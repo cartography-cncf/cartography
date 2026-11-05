@@ -125,15 +125,19 @@ def test_an_agent_langsmith_rejects_does_not_hide_the_other_agents_connections()
         {"data": [{"id": "conn-1"}]},
     ]
     agents = [
-        {"assistant_id": "personal-agent", "deployment_ids": ["dep-1"]},
-        {"assistant_id": "agent-2", "deployment_ids": ["dep-1"]},
+        {
+            "agent_id": "00000000-0000-4000-8000-000000000001",
+            "workspace_id": "ws-a",
+        },
+        {
+            "agent_id": "00000000-0000-4000-8000-000000000002",
+            "workspace_id": "ws-a",
+        },
     ]
 
     # Act
-    connections, complete = agent_auth.get_connections(
-        client, "org", agents, {"dep-1": "ws-a"}
-    )
+    connections, complete = agent_auth.get_connections(client, "org", agents)
 
     # Assert
-    assert connections == [{"id": "conn-1"}]
+    assert connections == [{"id": "conn-1", "workspace_id": "ws-a"}]
     assert complete is False

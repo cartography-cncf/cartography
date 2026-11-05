@@ -1,13 +1,10 @@
 import logging
-import threading
 from typing import Any
 
 import neo4j
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3 import Retry
-from urllib3.exceptions import MaxRetryError
-from urllib3.exceptions import ResponseError
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
@@ -22,18 +19,40 @@ _TIMEOUT = (60, 60)
 # LangSmith's member endpoints cap `limit` at 500. Deployments cap it at 100.
 _MEMBER_PAGE_SIZE = 500
 _DEPLOYMENT_PAGE_SIZE = 100
-# Cursor-paginated listings, such as user groups, cap `page_size` at 100.
+# Cursor-paginated listings, such as user groups and agents, cap `page_size` at 100.
 _CURSOR_PAGE_SIZE = 100
-# Assistant searches run concurrently across deployments, so one scaled-to-zero
-# deployment waking slowly no longer holds up the rest. That makes a tighter read
-# timeout safe, and it bounds the worst case for a workspace full of idle deployments.
-_ASSISTANT_TIMEOUT = (5, 15)
 _RETRY_STATUSES = [429, 500, 502, 503, 504]
+
+
+class CrossHostRedirect(requests.RequestException):
+    """Raised instead of following a redirect that leaves the host it came from."""
+
+
+class _LangSmithSession(requests.Session):
+    """
+    A session that keeps the LangSmith key on the host it was sent to.
+
+    requests drops only the Authorization header when a redirect leaves the host, so the
+    key in X-Api-Key would follow the redirect.
+    """
+
+    def rebuild_auth(
+        self,
+        prepared_request: requests.PreparedRequest,
+        response: requests.Response,
+    ) -> None:
+        if self.should_strip_auth(  # type: ignore[no-untyped-call]
+            response.request.url, prepared_request.url
+        ):
+            raise CrossHostRedirect("redirected to another host")
+        super().rebuild_auth(  # type: ignore[no-untyped-call]
+            prepared_request, response
+        )
 
 
 def _build_session() -> requests.Session:
     """Build a session with the shared retry policy."""
-    session = requests.Session()
+    session = _LangSmithSession()
     retry_policy = Retry(
         total=5,
         backoff_factor=1,
@@ -44,29 +63,6 @@ def _build_session() -> requests.Session:
     )
     session.mount("https://", HTTPAdapter(max_retries=retry_policy))
     session.mount("http://", HTTPAdapter(max_retries=retry_policy))
-    return session
-
-
-def _build_assistant_session() -> requests.Session:
-    """
-    Build a session for the read-only assistant search, which is expressed as a POST.
-
-    Throttling and transient 5xx responses are retried, but connect and read timeouts
-    are not: a scaled-to-zero or unreachable deployment that times out once will time out
-    again, and retrying it would multiply the worst case the tight timeout exists to
-    bound. A failed listing only defers agent cleanup, so giving up early is safe.
-    """
-    session = requests.Session()
-    retry_policy = Retry(
-        total=3,
-        connect=0,
-        read=0,
-        backoff_factor=1,
-        status_forcelist=_RETRY_STATUSES,
-        allowed_methods=["POST"],
-        respect_retry_after_header=True,
-    )
-    session.mount("https://", HTTPAdapter(max_retries=retry_policy))
     return session
 
 
@@ -104,21 +100,6 @@ class LangSmithClient:
         self.api_url = api_url.rstrip("/")
         self.host_api_url = host_api_url.rstrip("/")
         self._session = _build_session()
-        self._thread_local = threading.local()
-
-    @property
-    def _worker_session(self) -> requests.Session:
-        """
-        A session private to the calling thread.
-
-        requests.Session is not guaranteed thread-safe, and assistant searches run on a
-        thread pool, so each worker gets its own rather than sharing the client's.
-        """
-        session = getattr(self._thread_local, "session", None)
-        if session is None:
-            session = _build_assistant_session()
-            self._thread_local.session = session
-        return session
 
     def _headers(self, org_id: str | None, tenant_id: str | None) -> dict[str, str]:
         headers = {"X-Api-Key": self._pat}
@@ -235,7 +216,7 @@ class LangSmithClient:
     ) -> list[dict[str, Any]]:
         """
         Page through an endpoint that returns ``{"items": [...], "next_cursor": ...}``,
-        such as the user group listings.
+        such as the user group and agent registry listings.
         """
         results: list[dict[str, Any]] = []
         cursor: str | None = None
@@ -255,109 +236,6 @@ class LangSmithClient:
                 raise LangSmithFetchError(path, None, "repeated pagination cursor")
             seen.add(cursor)
 
-    def search_assistants(
-        self,
-        deployment_url: str,
-        tenant_id: str,
-        page_size: int = 100,
-    ) -> tuple[list[dict[str, Any]], str | None]:
-        """
-        List the assistants (agents) served by one deployment.
-
-        LangSmith agent ids are assistant ids, and they live on each deployment's own data
-        plane rather than in the control plane. This is the only way to enumerate them, and
-        it is what makes the agent-to-user OAuth graph reachable.
-
-        Expressed as a POST because /assistants/search is a search; it reads and never
-        mutates. The deployment API key check is tenant-scoped, so X-Tenant-Id is required:
-        without it the data plane answers 403 "Invalid tenant ID".
-
-        Returns the assistants and, when the listing did not complete, a short reason such
-        as ``HTTP 401`` or an exception class name (``None`` means it completed). A failure
-        must not be reported as an empty inventory, because callers use that inventory to
-        decide what to delete. HTTP and transport failures are logged at DEBUG, and the
-        caller reports them in aggregate, since one organization can have hundreds. A
-        non-HTTPS URL, a refused redirect, or a malformed response also logs a WARNING,
-        because each points at a misconfigured or untrusted deployment host.
-
-        Redirects are refused. The deployment host comes from API data rather than from
-        operator configuration, and requests only strips the Authorization header when a
-        redirect changes host — a custom header like X-Api-Key would be forwarded intact,
-        handing an organization-admin token to whatever the redirect names.
-        """
-        if not deployment_url.lower().startswith("https://"):
-            logger.warning(
-                "Refusing to send credentials to non-HTTPS deployment URL for tenant %s",
-                tenant_id,
-            )
-            return [], "non-HTTPS URL"
-
-        assistants: list[dict[str, Any]] = []
-        offset = 0
-        url = deployment_url.rstrip("/") + "/assistants/search"
-        headers = {
-            "X-Api-Key": self._pat,
-            "X-Tenant-Id": tenant_id,
-            # A deployment with custom auth hands every request to the customer's own
-            # handler, which rejects a LangSmith key with 401. This header asks it to
-            # route the key to LangSmith auth instead; deployments that disabled
-            # LangSmith (studio) auth ignore it and still refuse the key.
-            "x-auth-scheme": "langsmith",
-        }
-        while True:
-            try:
-                response = self._worker_session.post(
-                    url,
-                    json={"limit": page_size, "offset": offset},
-                    headers=headers,
-                    timeout=_ASSISTANT_TIMEOUT,
-                    allow_redirects=False,
-                )
-            except requests.RequestException as err:
-                logger.debug("Assistant search failed for %s: %s", url, err)
-                return assistants, _request_failure_reason(err)
-            if response.is_redirect or response.is_permanent_redirect:
-                logger.warning(
-                    "Refusing to follow a redirect from a deployment's assistant search "
-                    "(status %s): following it would forward the API key to another host.",
-                    response.status_code,
-                )
-                return assistants, "redirect"
-            if response.status_code != 200:
-                # Unlike a control-plane 404, this one is not an empty answer: every
-                # serving deployment exposes /assistants/search, so a 404 means the
-                # request did not reach its API, and its agents may still exist.
-                logger.debug(
-                    "Assistant search returned %s for %s", response.status_code, url
-                )
-                return assistants, f"HTTP {response.status_code}"
-            page = response.json()
-            if not isinstance(page, list):
-                logger.warning(
-                    "Assistant search returned an unexpected shape for a deployment"
-                )
-                return assistants, "unexpected response shape"
-            assistants.extend(page)
-            if len(page) < page_size:
-                return assistants, None
-            offset += len(page)
-
-
-def _request_failure_reason(err: requests.RequestException) -> str:
-    """
-    Name a transport failure by its root cause, without headers or the URL.
-
-    requests wraps exhausted retries in ConnectionError or RetryError, so the class name
-    alone would lump a connect timeout together with repeated 503s.
-    """
-    cause = err.args[0] if err.args else None
-    if isinstance(cause, MaxRetryError) and cause.reason is not None:
-        # ResponseError means the retryable statuses (429/5xx) never cleared.
-        if isinstance(cause.reason, ResponseError):
-            return "repeated 429/5xx"
-        return type(cause.reason).__name__
-    return type(err).__name__
-
 
 def org_scoped_id(org_id: str, raw_id: str | None) -> str | None:
     """
@@ -367,6 +245,16 @@ def org_scoped_id(org_id: str, raw_id: str | None) -> str | None:
     organization's cleanup would prune the other's relationships on them.
     """
     return f"{org_id}|{raw_id}" if raw_id else None
+
+
+def agent_node_id(org_id: str, workspace_id: str, agent_id: str) -> str:
+    """
+    Namespace an agent id by organization and workspace.
+
+    Users choose agent ids per workspace, so one id, such as ``default``, names a
+    different agent in each workspace that uses it.
+    """
+    return f"{org_id}|{workspace_id}|{agent_id}"
 
 
 def build_user_lookup(
