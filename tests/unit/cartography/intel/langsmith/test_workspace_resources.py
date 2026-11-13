@@ -1,3 +1,5 @@
+import logging
+from collections import Counter
 from unittest.mock import MagicMock
 
 import pytest
@@ -149,3 +151,22 @@ def test_get_projects_requests_tracing_projects_without_enrichment():
         tenant_id="ws-1",
         page_size=100,
     )
+
+
+def test_an_unconnected_vendor_is_tallied_not_warned(caplog):
+    # Arrange
+    client = _client([_http_error(400), []])
+    unconnected = Counter()
+
+    # Act
+    with caplog.at_level(logging.DEBUG):
+        _, complete = get_mcp_servers(
+            client, "org-1", "ws-1", unconnected_vendors=unconnected
+        )
+
+    # Assert
+    # Every workspace without an Arcade connection answers 400; that is an expected
+    # state, so it must not add a warning per workspace.
+    assert complete is True
+    assert unconnected == Counter({"arcade": 1})
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
