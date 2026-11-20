@@ -113,9 +113,10 @@ SIMPSON_CORP_ROUTES: dict[Route, Any] = {
     **_per_workspace(
         "/api/v1/workspaces/current/taggings", workspace_resources.LANGSMITH_TAGGINGS
     ),
-    **_per_workspace(
-        "/api/v1/platform/oauth/clients", workspace_resources.LANGSMITH_OAUTH_CLIENTS
-    ),
+    (
+        "/api/v1/platform/oauth/clients",
+        None,
+    ): workspace_resources.LANGSMITH_OAUTH_CLIENTS,
     **_per_workspace(
         "/api/v1/platform/mcp-vendors", workspace_resources.LANGSMITH_MCP_VENDORS
     ),
