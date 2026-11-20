@@ -49,6 +49,7 @@ expires and the sync fails with `401`. Rotate the token before it expires.
 | `projects:read` | Tracing projects and the resource tags applied to them | Cartography logs a warning and skips tracing projects for that workspace. |
 | `organization:user-groups:read` | User groups, their members, their roles in each workspace, and the access policies attached to them | Cartography logs a warning and skips user groups. LangSmith also answers this way when the organization doesn't have user groups. |
 | `workspaces:user-groups:read` | Workspace-scoped user groups, which hold workspace-only members and policies | LangSmith omits the workspace-scoped user groups in that workspace from the listing. |
+| `organization:infrastructure:read` | The full data plane listing, including `created_at` | Cartography falls back to the summary listing, which needs only `organization:read`. Data planes keep a `created_at` value from an earlier full sync, and new ones have none. |
 
 LangSmith evaluates permissions per workspace. If the token holds `workspaces:read` in
 only some workspaces, the graph covers only those workspaces, and Cartography logs a
@@ -114,6 +115,7 @@ to `--langsmith-host-api-url`.
 | `401 Unauthorized` on every route | The token expired, or LangSmith deactivated the identity that owns it. LangSmith rejects tokens that belong to a deactivated identity. |
 | No custom `LangSmithRole` nodes | Your plan doesn't include custom roles. |
 | Deleted agents stay in the graph | A deployment isn't `READY` or has no URL, so Cartography can't list its agents. Agent cleanup resumes when every deployment serves again or is deleted. |
+| Assistant search returns `401` or `403` for some deployments | The deployment uses custom auth. Cartography sends `x-auth-scheme: langsmith` to ask it to use LangSmith auth instead. A deployment that disables LangSmith (Studio) auth ignores the header and still rejects the token, and agent cleanup is skipped as for any other deployment Cartography can't list. |
 
 ## References
 
