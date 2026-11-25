@@ -107,8 +107,9 @@ def sync(
     if unconnected_vendors:
         logger.info(
             "LangSmith MCP gateways could not be listed in organization %s, so their "
-            "cleanup is skipped: %s. The vendor answers from the syncing user's own "
-            "connection to it, which the credential lacks.",
+            "cleanup is skipped: %s. The vendor answered 400, which it does when the "
+            "syncing user has no connection to it, the workspace has no vendor "
+            "configuration, or the caller has no user identity.",
             org_id,
             ", ".join(
                 f"{vendor} in {count} workspace(s)"

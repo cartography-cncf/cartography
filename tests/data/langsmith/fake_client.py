@@ -183,7 +183,7 @@ class FakeLangSmithClient:
         self, deployment_url: str, tenant_id: str
     ) -> tuple[list[dict[str, Any]], str | None]:
         if deployment_url in self.cold_deployment_urls:
-            return [], "ReadTimeoutError"
+            return [], "ReadTimeout"
         return (
             copy.deepcopy(deployments.LANGSMITH_ASSISTANTS.get(deployment_url, [])),
             None,

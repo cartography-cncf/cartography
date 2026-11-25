@@ -51,6 +51,20 @@ def test_providers_are_incomplete_when_no_workspace_allows_them():
     assert complete is False
 
 
+def test_providers_are_incomplete_when_there_is_no_workspace_to_read_through():
+    # Arrange
+    client = MagicMock()
+
+    # Act
+    providers, complete = agent_auth.get_providers(client, "org", [])
+
+    # Assert
+    # Nothing was read, so cleanup must not treat this as an empty listing.
+    assert providers == []
+    assert complete is False
+    client.get.assert_not_called()
+
+
 def test_a_denied_data_plane_listing_falls_back_to_the_summary_view():
     # Arrange
     client = MagicMock()

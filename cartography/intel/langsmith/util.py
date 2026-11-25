@@ -272,8 +272,10 @@ class LangSmithClient:
         Returns the assistants and, when the listing did not complete, a short reason such
         as ``HTTP 401`` or an exception class name (``None`` means it completed). A failure
         must not be reported as an empty inventory, because callers use that inventory to
-        decide what to delete. Per-deployment failures are logged at DEBUG; the caller
-        reports them in aggregate, since one organization can have hundreds.
+        decide what to delete. HTTP and transport failures are logged at DEBUG, and the
+        caller reports them in aggregate, since one organization can have hundreds. A
+        non-HTTPS URL, a refused redirect, or a malformed response also logs a WARNING,
+        because each points at a misconfigured or untrusted deployment host.
 
         Redirects are refused. The deployment host comes from API data rather than from
         operator configuration, and requests only strips the Authorization header when a

@@ -118,7 +118,7 @@ def get_data_planes(
         if err.not_found or err.status_code not in (401, 403):
             logger.warning("Skipping LangSmith %s: %s", path, err)
             return [], err.not_found
-        logger.info(
+        logger.warning(
             "LangSmith %s full view was denied (%s); using the summary view, which "
             "omits created_at.",
             path,
