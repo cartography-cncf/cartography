@@ -53,8 +53,8 @@ def _fake_rulesets(client, account_id, zone_id):
     return tests.data.cloudflare.rulesets.CLOUDFLARE_ACCOUNT_RULESETS
 
 
-def _fake_ruleset_rules(client, account_id, zone_id, ruleset_id):
-    return tests.data.cloudflare.rulesets.CLOUDFLARE_RULESET_RULES[ruleset_id]
+def _fake_ruleset_rules(client, account_id, zone_id, ruleset):
+    return tests.data.cloudflare.rulesets.CLOUDFLARE_RULESET_RULES[ruleset["id"]]
 
 
 def _ensure_local_neo4j_has_test_rulesets(neo4j_session):
