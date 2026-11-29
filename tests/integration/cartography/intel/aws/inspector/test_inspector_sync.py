@@ -603,13 +603,15 @@ def test_sync_inspector_migrates_only_the_synced_accounts_cve_findings(
     neo4j_session,
 ):
     # Arrange: two admin accounts each hold a finding that an earlier version
-    # labeled :CVE and CVEMetadata enriched. Only one of them syncs.
+    # labeled :CVE and CVEMetadata enriched. The synced account also holds one
+    # that CVEMetadata never enriched. Only one account syncs.
     _kernel, openssl = LIST_FINDINGS_EC2_PACKAGE
     neo4j_session.run("MATCH (n) DETACH DELETE n")
     neo4j_session.run(
         """
         MERGE (m:CVEMetadata {id: 'CVE-2023-1234'})
-        MERGE (:AWSAccount {id: $acc})-[:RESOURCE]->(synced:AWSInspectorFinding:CVE {id: $arn})
+        MERGE (a:AWSAccount {id: $acc})-[:RESOURCE]->(synced:AWSInspectorFinding:CVE {id: $arn})
+        MERGE (a)-[:RESOURCE]->(:AWSInspectorFinding:CVE {id: 'arn:never-enriched'})
         MERGE (:AWSAccount {id: '999999999999'})
               -[:RESOURCE]->(other:AWSInspectorFinding:CVE {id: 'arn:other-admin'})
         MERGE (m)-[:ENRICHES]->(synced)
