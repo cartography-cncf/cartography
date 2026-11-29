@@ -72,14 +72,14 @@ def _mock_client_listing_every_jurisdiction(failures=None):
     """
     failures = failures or {}
 
-    def _list(account_id, per_page, jurisdiction, **kwargs):
-        if jurisdiction in failures:
-            raise failures[jurisdiction]
+    def _list(account_id, per_page, cf_r2_jurisdiction, **kwargs):
+        if cf_r2_jurisdiction in failures:
+            raise failures[cf_r2_jurisdiction]
         page = MagicMock()
         page.buckets = [
             MagicMock(to_dict=MagicMock(return_value=dict(bucket)))
             for bucket in tests.data.cloudflare.r2buckets.CLOUDFLARE_R2_BUCKETS_BY_JURISDICTION[
-                jurisdiction
+                cf_r2_jurisdiction
             ]
         ]
         return page
@@ -447,7 +447,7 @@ def test_get_lists_every_jurisdiction():
     # Assert
     assert complete is True
     assert [
-        call.kwargs["jurisdiction"]
+        call.kwargs["cf_r2_jurisdiction"]
         for call in mock_client.r2.buckets.list.call_args_list
     ] == ["default", "eu", "fedramp"]
     assert {(bucket["jurisdiction"], bucket["name"]) for bucket in buckets} == {
