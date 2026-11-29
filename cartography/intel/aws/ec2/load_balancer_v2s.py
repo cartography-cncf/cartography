@@ -178,7 +178,12 @@ def get_load_balancer_v2_region_target_groups(
     boto3_session: boto3.Session,
     region: str,
 ) -> List[Dict]:
-    """Return every target group in the region, with no targets attached."""
+    """Return every target group in the region, with no targets attached.
+
+    A transient endpoint failure raises ELBV2TransientRegionFailure, which
+    aws_handle_regions does not catch, so the sync skips cleanup. Only a region
+    that is disabled or denied returns [], as get_loadbalancer_v2_data does.
+    """
     client = create_boto3_client(
         boto3_session,
         "elbv2",

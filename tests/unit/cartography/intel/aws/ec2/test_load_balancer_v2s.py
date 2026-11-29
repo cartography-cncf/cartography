@@ -93,6 +93,66 @@ def test_sync_load_balancer_v2s_skips_cleanup_after_retryable_client_error(mocke
     cleanup.assert_not_called()
 
 
+def test_get_region_target_groups_raises_transient_region_failure_on_connect_timeout():
+    # aws_handle_regions turns a bare timeout into [], so the getter must raise
+    # ELBV2TransientRegionFailure itself for the sync to see the failed region.
+    boto3_session = MagicMock()
+    client = boto3_session.client.return_value
+    paginator = client.get_paginator.return_value
+    paginator.paginate.side_effect = ConnectTimeoutError(
+        endpoint_url="https://elasticloadbalancing.me-central-1.amazonaws.com/",
+        error="timed out",
+    )
+
+    with pytest.raises(load_balancer_v2s.ELBV2TransientRegionFailure):
+        load_balancer_v2s.get_load_balancer_v2_region_target_groups(
+            boto3_session,
+            "me-central-1",
+        )
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        load_balancer_v2s.ELBV2TransientRegionFailure("temporary failure"),
+        _make_client_error("ServiceUnavailable", 503, "DescribeTargetGroups"),
+    ],
+)
+def test_sync_load_balancer_v2s_skips_cleanup_after_region_target_group_failure(
+    mocker,
+    error,
+):
+    mocker.patch(
+        "cartography.intel.aws.ec2.load_balancer_v2s._migrate_legacy_loadbalancerv2_labels"
+    )
+    mocker.patch(
+        "cartography.intel.aws.ec2.load_balancer_v2s.get_load_balancer_v2_region_target_groups",
+        side_effect=error,
+    )
+    get_data = mocker.patch(
+        "cartography.intel.aws.ec2.load_balancer_v2s.get_loadbalancer_v2_data"
+    )
+    load = mocker.patch(
+        "cartography.intel.aws.ec2.load_balancer_v2s.load_load_balancer_v2s"
+    )
+    cleanup = mocker.patch(
+        "cartography.intel.aws.ec2.load_balancer_v2s.cleanup_load_balancer_v2s"
+    )
+
+    load_balancer_v2s.sync_load_balancer_v2s(
+        MagicMock(),
+        MagicMock(),
+        ["me-central-1"],
+        "123456789012",
+        1,
+        {"AWS_ID": "123456789012", "UPDATE_TAG": 1},
+    )
+
+    get_data.assert_not_called()
+    load.assert_not_called()
+    cleanup.assert_not_called()
+
+
 def test_sync_load_balancer_v2_expose_skips_cleanup_after_transient_region_failure(
     mocker,
 ):
