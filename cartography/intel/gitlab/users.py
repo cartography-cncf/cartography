@@ -12,8 +12,6 @@ could add commit author tracking to capture these users.
 """
 
 import logging
-from dataclasses import dataclass
-from dataclasses import field
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
@@ -23,8 +21,7 @@ import neo4j
 import requests
 
 from cartography.client.core.tx import load
-from cartography.client.core.tx import run_autocommit_query_with_retry
-from cartography.intel.common.user_memberships import reconcile_user_memberships
+from cartography.graph.job import GraphJob
 from cartography.intel.gitlab.organizations import get_organization
 from cartography.intel.gitlab.util import get_paginated
 from cartography.models.gitlab.users import GitLabUserSchema
@@ -38,20 +35,17 @@ ACCESS_LEVEL_TO_ROLE = {
     10: "guest",
     15: "planner",
     20: "reporter",
-    25: "security_manager",
     30: "developer",
     40: "maintainer",
     50: "owner",
 }
 
-_RECOVERABLE_SCOPE_STATUS_CODES = {403, 404}
 
-
-def _is_recoverable_scope_error(err: requests.exceptions.HTTPError) -> bool:
-    return (
-        err.response is not None
-        and err.response.status_code in _RECOVERABLE_SCOPE_STATUS_CODES
-    )
+def _fails_every_request(err: requests.exceptions.RequestException) -> bool:
+    # A rejected token or an exhausted rate limit fails every later read too. Skipping that
+    # group or project as unreadable would let the cleanup delete memberships and commit
+    # activity the sync never read.
+    return err.response is not None and err.response.status_code in (401, 429)
 
 
 def get_group_members(
@@ -195,7 +189,7 @@ def transform_commit_activity(
             "first_commit_date": first_date,
             "last_commit_date": last_date,
         }
-        # Remove group relationship properties since this is for commits
+        # A commit row that kept a group identifier would rewrite that membership without its role.
         record.pop("group_id", None)
         record.pop("root_group_id", None)
         record.pop("role", None)
@@ -213,14 +207,22 @@ def transform_users_and_memberships(
     gitlab_url: str,
     organization_id: int,
 ) -> list[dict[str, Any]]:
-    """Emit a separate membership row for the root group and each descendant."""
-    records = []
+    """
+    Transform raw GitLab members into one record per membership.
+
+    A member of the top-level group gets a record with ``root_group_id``, which links them to the
+    GitLabOrganization, and a member of a descendant group gets a record with ``group_id``, which
+    links them to that GitLabGroup. Each record carries the role and access level of that one
+    membership. Bot users (group and project access tokens) are skipped.
+    """
+    records: list[dict[str, Any]] = []
     for group_id, members in [
         (organization_id, org_members),
         *group_members_by_group.items(),
     ]:
         group_field = "root_group_id" if group_id == organization_id else "group_id"
         for member in members:
+            # Access token bots have usernames like group_123_bot_abc or project_456_bot_xyz.
             if not member.get("id") or "_bot_" in member.get("username", ""):
                 continue
             access_level = member.get("access_level")
@@ -232,17 +234,18 @@ def transform_users_and_memberships(
                     "name": member.get("name"),
                     "state": member.get("state"),
                     "email": member.get("email"),
-                    "access_level": access_level,
+                    "is_admin": member.get("is_admin", False),
                     group_field: group_id,
                     "gitlab_url": gitlab_url,
-                    "is_admin": member.get("is_admin", False),
                     "role": (
                         ACCESS_LEVEL_TO_ROLE.get(access_level, "unknown")
                         if isinstance(access_level, int)
                         else "unknown"
                     ),
+                    "access_level": access_level,
                 }
             )
+    logger.info("Transformed %d GitLab memberships", len(records))
     return records
 
 
@@ -260,7 +263,7 @@ def load_users(
     Note: Uses GitLabUserSchema which defines both MEMBER_OF (to groups) and
     COMMITTED_TO (to projects) relationships. Cartography automatically skips
     relationships when the required PropertyRef fields are missing from the data.
-    Membership rows identify a root group or a descendant group.
+    Here, records contain root_group_id or group_id but not project_id, so only MEMBER_OF is created.
     """
     load(
         neo4j_session,
@@ -285,7 +288,7 @@ def load_commit_activity(
 
     Note: Uses the same GitLabUserSchema as load_users(). Cartography automatically
     skips relationships when the required PropertyRef fields are missing from the data.
-    Commit rows identify a project and omit the group membership identifiers.
+    Here, records contain project_id but neither group identifier, so only COMMITTED_TO is created.
     """
     load(
         neo4j_session,
@@ -297,81 +300,23 @@ def load_commit_activity(
     )
 
 
-@dataclass
-class UserSyncCoverage:
-    """Membership and activity reads that could not complete for this root group."""
-
-    unread_groups: set[int] = field(default_factory=set)
-    unread_projects: set[int] = field(default_factory=set)
-
-
 @timeit
 def cleanup_users(
     neo4j_session: neo4j.Session,
     common_job_parameters: dict[str, Any],
     org_id: int,
     gitlab_url: str,
-    coverage: UserSyncCoverage | None = None,
 ) -> None:
-    """Prune membership and activity edges only at their owning targets."""
-    coverage = coverage or UserSyncCoverage()
-    params = {
+    """
+    Remove stale GitLab users from the graph for a specific organization.
+    """
+    logger.info(f"Running GitLab users cleanup for organization {org_id}")
+    cleanup_params = {
         **common_job_parameters,
         "org_id": org_id,
         "gitlab_url": gitlab_url,
-        "unread_groups": list(coverage.unread_groups),
-        "unread_projects": list(coverage.unread_projects),
     }
-    root = "MATCH (org:GitLabOrganization{id: $org_id, gitlab_url: $gitlab_url})"
-    group_targets = """
-        CALL (org) {
-            RETURN org AS target
-            UNION ALL
-            MATCH (org)-[:RESOURCE]->(target:GitLabGroup) RETURN target
-        }
-        WITH target WHERE NOT target.id IN $unread_groups
-        MATCH (:GitLabUser)-[r:MEMBER_OF]->(target)
-    """
-    delete_stale = """
-        WHERE r.lastupdated <> $UPDATE_TAG
-        CALL (r) { DELETE r } IN TRANSACTIONS OF 500 ROWS
-    """
-    run_autocommit_query_with_retry(
-        neo4j_session, root + group_targets + delete_stale, params
-    )
-    if coverage.unread_groups:
-        # Both commit attribution and the set of users owned by the organization
-        # require a complete membership inventory.
-        logger.warning(
-            "Preserving GitLab users and commit activity after incomplete membership reads for organization %s",
-            org_id,
-        )
-        return
-    project_targets = """
-        MATCH (org)-[:RESOURCE]->(target:GitLabProject)
-        WHERE NOT target.id IN $unread_projects
-        MATCH (:GitLabUser)-[r:COMMITTED_TO]->(target)
-    """
-    run_autocommit_query_with_retry(
-        neo4j_session, root + project_targets + delete_stale, params
-    )
-    # Keep any user that still holds preserved COMMITTED_TO edges on an unread
-    # project in this organization so DETACH DELETE does not wipe that activity
-    # (and keeping RESOURCE lets the next complete sync clean up the user).
-    preserve_unread_project_authors = (
-        "EXISTS { (user)-[:COMMITTED_TO]->(p:GitLabProject)<-[:RESOURCE]-(scope) "
-        "WHERE p.id IN $unread_projects }"
-        if coverage.unread_projects
-        else None
-    )
-    reconcile_user_memberships(
-        neo4j_session,
-        scope_match="id: $org_id, gitlab_url: $gitlab_url",
-        user_label="GitLabUser",
-        scope_label="GitLabOrganization",
-        parameters=params,
-        preserve_user_where=preserve_unread_project_authors,
-    )
+    GraphJob.from_node_schema(GitLabUserSchema(), cleanup_params).run(neo4j_session)
 
 
 @timeit
@@ -384,7 +329,7 @@ def sync_gitlab_users(
     groups: list[dict[str, Any]],
     projects: list[dict[str, Any]],
     commits_since_days: int = 90,
-) -> UserSyncCoverage:
+) -> None:
     """
     Sync GitLab users, their group memberships, and commit activity for a specific organization.
 
@@ -403,24 +348,10 @@ def sync_gitlab_users(
 
     logger.info(f"Syncing users for organization: {org_name} ({org_url})")
 
-    coverage = UserSyncCoverage()
-
-    # Fetch organization members
-    try:
-        org_members = get_group_members(gitlab_url, token, organization_id)
-        logger.debug(
-            "Fetched %s members from organization %s", len(org_members), org_name
-        )
-    except requests.exceptions.HTTPError as e:
-        if not _is_recoverable_scope_error(e):
-            raise
-        logger.warning(
-            "Failed to fetch members for organization %s (status %s); preserving existing memberships",
-            org_name,
-            e.response.status_code if e.response is not None else None,
-        )
-        coverage.unread_groups.add(organization_id)
-        org_members = []
+    # An unreadable top-level group fails the sync: reading it as empty would make the cleanup
+    # delete every membership in the organization.
+    org_members = get_group_members(gitlab_url, token, organization_id)
+    logger.debug("Fetched %s members from organization %s", len(org_members), org_name)
 
     # Fetch members for all descendant groups
     group_members_by_group: dict[int, list[dict[str, Any]]] = {}
@@ -433,16 +364,13 @@ def sync_gitlab_users(
             members = get_group_members(gitlab_url, token, group_id)
             if members:
                 group_members_by_group[group_id] = members
-                logger.debug("Fetched %s members for group %s", len(members), group_id)
-        except requests.exceptions.HTTPError as e:
-            if not _is_recoverable_scope_error(e):
+                logger.debug(f"Fetched {len(members)} members for group {group_id}")
+        except (requests.exceptions.HTTPError, requests.exceptions.Timeout) as e:
+            if _fails_every_request(e):
                 raise
             logger.warning(
-                "Failed to fetch members for group %s (status %s); preserving existing memberships",
-                group_id,
-                e.response.status_code if e.response is not None else None,
+                f"Failed to fetch members for group {group_id}", exc_info=True
             )
-            coverage.unread_groups.add(group_id)
             continue
 
     logger.info(
@@ -456,7 +384,7 @@ def sync_gitlab_users(
 
     if not user_records:
         logger.info(f"No users found for organization {org_name}")
-        return coverage
+        return
 
     # Load users and their group memberships into Neo4j
     load_users(neo4j_session, user_records, organization_id, gitlab_url, update_tag)
@@ -503,18 +431,13 @@ def sync_gitlab_users(
             commits = get_commits(gitlab_url, token, project_id, commits_since_days)
             if commits:
                 commits_by_project[project_id] = commits
-                logger.debug(
-                    "Fetched %s commits for project %s", len(commits), project_id
-                )
-        except requests.exceptions.HTTPError as e:
-            if not _is_recoverable_scope_error(e):
+                logger.debug(f"Fetched {len(commits)} commits for project {project_id}")
+        except (requests.exceptions.HTTPError, requests.exceptions.Timeout) as e:
+            if _fails_every_request(e):
                 raise
             logger.warning(
-                "Failed to fetch commits for project %s (status %s); preserving existing commit activity",
-                project_id,
-                e.response.status_code if e.response is not None else None,
+                f"Failed to fetch commits for project {project_id}", exc_info=True
             )
-            coverage.unread_projects.add(project_id)
             continue
 
     logger.debug("Fetched commits from %s projects", len(commits_by_project))
@@ -534,4 +457,3 @@ def sync_gitlab_users(
             )
 
     logger.info("GitLab users sync completed")
-    return coverage

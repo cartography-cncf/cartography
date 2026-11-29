@@ -138,11 +138,11 @@ def test_shared_user_memberships(
     for team in order:
         sync(team, True, 1)
 
-    # Assert: highest-privilege role, confirmed-in-any-team, earliest created_at,
-    # and lowest-team-ID joined_from win regardless of sync order.
+    # Assert: the highest-privilege membership's role and join method, confirmed in any
+    # team, and the earliest created_at win regardless of sync order.
     first = ["MEMBER", False, "mail", 1700000000000]
     second = ["OWNER", True, "link", 1710000000000]
-    combined = ["OWNER", True, "mail", 1700000000000]
+    combined = ["OWNER", True, "link", 1700000000000]
     assert neo4j_session.run(query).values() == [
         ["team-a", *first, *combined, True],
         ["team-b", *second, *combined, True],

@@ -69,6 +69,9 @@ def build_cleanup_queries(
         4. **Unscoped cleanup**: No sub resource + scoped cleanup = False
            → Clean up all stale nodes regardless of scope
 
+        A node with ``shared_across_sub_resources=True`` is a variant of case 1: its stale
+        sub resource relationship is deleted, and the node only once no sub resource holds it.
+
         Nodes without relationships (like SyncMetadata) are left for manual management.
     """
     # Validate: cascade_delete only makes sense with scoped cleanup
@@ -79,6 +82,16 @@ def build_cleanup_queries(
             "sub_resource_relationship rel_label. "
             "Unscoped cleanups delete all stale nodes globally and typically don't have a parent-child ownership model.",
         )
+
+    if node_schema.shared_across_sub_resources:
+        sub_resource_rel = node_schema.sub_resource_relationship
+        if not sub_resource_rel or not node_schema.scoped_cleanup or cascade_delete:
+            raise ValueError(
+                f"Invalid configuration for {node_schema.label}: shared_across_sub_resources=True requires a "
+                "sub_resource_relationship and scoped_cleanup=True, and does not support cascade_delete, "
+                "because another sub resource may still hold the node and its children.",
+            )
+        return _build_shared_node_cleanup_queries(node_schema, sub_resource_rel)
 
     # If the node has no relationships, do not delete the node. Leave this behind for the user to manage.
     # Oftentimes these are SyncMetadata nodes.
@@ -136,6 +149,86 @@ def build_cleanup_queries(
             else:
                 queries.append(_build_cleanup_rel_queries_unscoped(node_schema, rel))
 
+    return queries
+
+
+def _link(direction: LinkDirection, rel: str) -> str:
+    return f"<-[{rel}]-" if direction == LinkDirection.INWARD else f"-[{rel}]->"
+
+
+def _build_shared_node_cleanup_queries(
+    node_schema: CartographyNodeSchema,
+    sub_resource_rel: CartographyRelSchema,
+) -> List[str]:
+    """
+    Generate cleanup queries for a node that several sub resources can hold at once.
+
+    Staleness comes from the current sub resource's relationship rather than the node's
+    ``lastupdated``, which whichever sub resource synced last wrote. The first query deletes the
+    current sub resource's stale sub resource relationships and deletes each node that no sub
+    resource holds anymore. The other queries anchor on the current sub resource or the nodes it
+    holds instead of on the node's sub resource relationship, so they still reach a node the first
+    query detached from the current sub resource while another sub resource keeps it.
+
+    Examples:
+        >>> queries = _build_shared_node_cleanup_queries(
+        ...     node_schema, node_schema.sub_resource_relationship
+        ... )
+        >>> print(queries[0])
+        MATCH (n:VercelUser)<-[s:RESOURCE]-(:VercelTeam{id: $TEAM_ID})
+        WHERE s.lastupdated <> $UPDATE_TAG
+        WITH n, s LIMIT $SCAN_LIMIT_SIZE
+        CALL (n, s) {
+            DELETE s
+            WITH n WHERE NOT EXISTS { (n)<-[:RESOURCE]-(:VercelTeam) }
+            DETACH DELETE n
+        } IN TRANSACTIONS OF $LIMIT_SIZE ROWS;
+
+        >>> print(queries[1])
+        MATCH (target:VercelTeam{id: $TEAM_ID})
+        MATCH (n:VercelUser)-[r:MEMBER_OF]->(target)
+        WHERE r.lastupdated <> $UPDATE_TAG
+        WITH r LIMIT $SCAN_LIMIT_SIZE
+        CALL (r) {
+            DELETE r
+        } IN TRANSACTIONS OF $LIMIT_SIZE ROWS;
+    """
+    _validate_target_node_matcher_for_cleanup_job(sub_resource_rel.target_node_matcher)
+    sub_resource = (
+        f"{sub_resource_rel.target_node_label}"
+        f"{{{_build_match_clause(sub_resource_rel.target_node_matcher)}}}"
+    )
+    direction = sub_resource_rel.direction
+    rel_label = sub_resource_rel.rel_label
+    detach_unheld_node = f"""DELETE s
+            WITH n WHERE NOT EXISTS {{ (n){_link(direction, f':{rel_label}')}(:{sub_resource_rel.target_node_label}) }}
+            DETACH DELETE n"""
+    queries = [
+        f"""
+        MATCH (n:{node_schema.label}){_link(direction, f's:{rel_label}')}(:{sub_resource})
+        WHERE s.lastupdated <> $UPDATE_TAG
+        {_delete_in_batches('n, s', detach_unheld_node)}
+        """,
+    ]
+    other_rels = (
+        node_schema.other_relationships.rels if node_schema.other_relationships else []
+    )
+    for rel in other_rels:
+        if rel.target_node_label == sub_resource_rel.target_node_label:
+            target = f"MATCH (target:{sub_resource})"
+        else:
+            target = (
+                f"MATCH (target:{rel.target_node_label})"
+                f"{_link(direction, f':{rel_label}')}(:{sub_resource})"
+            )
+        queries.append(
+            f"""
+            {target}
+            MATCH (n:{node_schema.label}){_link(rel.direction, f'r:{rel.rel_label}')}(target)
+            WHERE r.lastupdated <> $UPDATE_TAG
+            {_delete_in_batches('r', 'DELETE r')}
+            """,
+        )
     return queries
 
 

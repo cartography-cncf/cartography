@@ -2,7 +2,8 @@
 GitLab User Schema
 
 GitLab users belong to organizations and can be members of groups.
-Users are scoped to their organization for cleanup purposes.
+A user can belong to several organizations on the same instance, so each organization holds the
+user through its own RESOURCE relationship, and cleanup deletes the user only after the last one.
 """
 
 from dataclasses import dataclass
@@ -134,7 +135,10 @@ class GitLabUserMemberOfGroupRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class GitLabUserMemberOfOrganizationRel(GitLabUserMemberOfGroupRel):
-    """The user's effective membership in a configured top-level group."""
+    """
+    Relationship from GitLabUser to GitLabOrganization via MEMBER_OF.
+    Represents user membership in the top-level group with access permissions.
+    """
 
     target_node_label: str = "GitLabOrganization"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
@@ -207,3 +211,4 @@ class GitLabUserSchema(CartographyNodeSchema):
     sub_resource_relationship: GitLabUserToOrganizationRel = (
         GitLabUserToOrganizationRel()
     )
+    shared_across_sub_resources: bool = True

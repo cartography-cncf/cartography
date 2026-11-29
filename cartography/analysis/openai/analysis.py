@@ -1,34 +1,29 @@
 from cartography.graph.analysis import AnalysisJob
 from cartography.graph.analysis import AnalysisStatement
+from cartography.graph.analysis import Param
 from cartography.graph.analysis import SetProperties
 from cartography.graph.analysis import Var
 
-OPENAI_USER_MEMBERSHIP_FACTS = AnalysisJob(
-    name="OpenAIUser membership facts",
-    short_name="openai_user_membership_facts",
+# A user can belong to several OpenAI organizations, and each organization's RESOURCE
+# relationship holds its own role and join time. The OpenAIUser node holds the combination:
+# the highest-privilege role and the earliest join time. Runs after the user cleanup, so a
+# membership the organization dropped no longer counts.
+OPENAI_USER_ORGANIZATION_FACTS = AnalysisJob(
+    name="OpenAI user organization facts",
+    short_name="openai_user_organization_facts",
     statements=(
         AnalysisStatement(
             match="""
-                MATCH (user:OpenAIUser)
-                WITH user,
-                    head(COLLECT {
-                        MATCH (tenant:OpenAIOrganization)-[member:RESOURCE]->(user)
-                        WHERE member.role IS NOT NULL
-                        RETURN member.role
-                        ORDER BY CASE member.role
-                            WHEN 'owner' THEN 0
-                            WHEN 'reader' THEN 1
-                            ELSE 2
-                        END, tenant.id
-                        LIMIT 1
-                    }) AS role,
-                    head(COLLECT {
-                        MATCH (tenant:OpenAIOrganization)-[member:RESOURCE]->(user)
-                        WHERE member.added_at IS NOT NULL
-                        RETURN member.added_at
-                        ORDER BY member.added_at
-                        LIMIT 1
-                    }) AS added_at
+            MATCH (member_of:OpenAIOrganization)-[membership:RESOURCE]->(user:OpenAIUser)
+            WITH user, membership, member_of
+            ORDER BY CASE membership.role
+                WHEN 'owner' THEN 0
+                WHEN 'reader' THEN 1
+                ELSE 2
+            END, member_of.id
+            WITH user,
+                head(collect(membership.role)) AS role,
+                min(membership.added_at) AS added_at
             """,
             effects=(
                 SetProperties(
@@ -36,8 +31,10 @@ OPENAI_USER_MEMBERSHIP_FACTS = AnalysisJob(
                     {
                         "role": Var("role"),
                         "added_at": Var("added_at"),
+                        "organization_facts_lastupdated": Param("UPDATE_TAG"),
                     },
                     label="OpenAIUser",
+                    cleanup_stamp="organization_facts_lastupdated",
                 ),
             ),
         ),

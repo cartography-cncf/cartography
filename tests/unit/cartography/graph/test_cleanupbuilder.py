@@ -26,6 +26,7 @@ from tests.data.graph.querybuilder.sample_models.interesting_asset import (
 from tests.data.graph.querybuilder.sample_models.invalid_unscoped import (
     InvalidUnscopedNodeSchema,
 )
+from tests.data.graph.querybuilder.sample_models.shared_asset import SharedAssetSchema
 from tests.data.graph.querybuilder.sample_models.simple_node import SimpleNodeSchema
 from tests.unit.cartography.graph.helpers import clean_query_list
 
@@ -136,6 +137,45 @@ def test_build_cleanup_queries():
         """
         MATCH (n:InterestingAsset)<-[s:RELATIONSHIP_LABEL]-(:SubResource{id: $sub_resource_id})
         MATCH (n)<-[r:CONNECTED]-(:WorldAsset)
+        WHERE r.lastupdated <> $UPDATE_TAG
+        WITH r LIMIT $SCAN_LIMIT_SIZE
+        CALL (r) {
+            DELETE r
+        } IN TRANSACTIONS OF $LIMIT_SIZE ROWS;
+        """,
+    ]
+    assert clean_query_list(actual_queries) == clean_query_list(expected_queries)
+
+
+def test_build_cleanup_queries_shared_across_sub_resources():
+    """
+    A node that several sub resources hold is deleted only once none holds it, and each other
+    relationship is pruned only where it reaches this sub resource or a node this sub resource holds.
+    """
+    actual_queries: list[str] = build_cleanup_queries(SharedAssetSchema())
+    expected_queries = [
+        """
+        MATCH (n:InterestingAsset)<-[s:RELATIONSHIP_LABEL]-(:SubResource{id: $sub_resource_id})
+        WHERE s.lastupdated <> $UPDATE_TAG
+        WITH n, s LIMIT $SCAN_LIMIT_SIZE
+        CALL (n, s) {
+            DELETE s
+            WITH n WHERE NOT EXISTS { (n)<-[:RELATIONSHIP_LABEL]-(:SubResource) }
+            DETACH DELETE n
+        } IN TRANSACTIONS OF $LIMIT_SIZE ROWS;
+        """,
+        """
+        MATCH (target:SubResource{id: $sub_resource_id})
+        MATCH (n:InterestingAsset)-[r:MEMBER_OF]->(target)
+        WHERE r.lastupdated <> $UPDATE_TAG
+        WITH r LIMIT $SCAN_LIMIT_SIZE
+        CALL (r) {
+            DELETE r
+        } IN TRANSACTIONS OF $LIMIT_SIZE ROWS;
+        """,
+        """
+        MATCH (target:WorldAsset)<-[:RELATIONSHIP_LABEL]-(:SubResource{id: $sub_resource_id})
+        MATCH (n:InterestingAsset)<-[r:CONNECTED]-(target)
         WHERE r.lastupdated <> $UPDATE_TAG
         WITH r LIMIT $SCAN_LIMIT_SIZE
         CALL (r) {

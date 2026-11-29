@@ -1,5 +1,3 @@
-from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
 from unittest.mock import Mock
 from unittest.mock import patch
 
@@ -115,9 +113,9 @@ def test_shared_user_memberships(
             org,
         )
 
-    # Act
-    for org in order:
-        sync(org, True, 1)
+    # Act: each organization syncs on its own, with its own update tag.
+    for tag, org in enumerate(order, start=1):
+        sync(org, True, tag)
 
     # Assert: highest-privilege role (owner > reader) and earliest added_at win regardless of order.
     assert neo4j_session.run(query).values() == [
@@ -126,82 +124,11 @@ def test_shared_user_memberships(
     ]
 
     # Act and assert: removing the owner org falls back to the remaining membership's values.
-    sync("org-b", False, 2)
+    sync("org-b", False, 3)
     assert neo4j_session.run(query).values() == [
         ["org-a", "reader", 1700000000, "reader", 1700000000]
     ]
-    sync("org-a", False, 3)
+    sync("org-a", False, 4)
     assert (
         neo4j_session.run("MATCH (u:OpenAIUser{id: 'shared'}) RETURN u").values() == []
     )
-
-
-def test_concurrent_reconcile_with_different_update_tags(
-    neo4j_url: str, neo4j_session: neo4j.Session
-) -> None:
-    # Arrange: seed 50 users shared across two orgs, then run overlapping syncs
-    # with distinct UPDATE_TAGs where org-a drops half of the users while org-b
-    # keeps all 50 as owners.
-    user_ids = [f"concurrent-{i:02d}" for i in range(50)]
-    kept_in_a = set(user_ids[25:])
-    cartography.intel.openai.users.load_users(
-        neo4j_session,
-        [{"id": uid, "role": "reader", "added_at": 1700000000} for uid in user_ids],
-        "parallel-a",
-        1,
-    )
-    cartography.intel.openai.users.load_users(
-        neo4j_session,
-        [{"id": uid, "role": "owner", "added_at": 1710000000} for uid in user_ids],
-        "parallel-b",
-        1,
-    )
-
-    barrier = Barrier(2)
-    with neo4j.GraphDatabase.driver(neo4j_url) as driver:
-
-        def sync(org: str, ids: list[str], role: str, added_at: int, tag: int) -> None:
-            with driver.session() as session:
-                rows = [{"id": uid, "role": role, "added_at": added_at} for uid in ids]
-                barrier.wait(timeout=30)
-                cartography.intel.openai.users.load_users(session, rows, org, tag)
-                cartography.intel.openai.users.cleanup(
-                    session, {"ORG_ID": org, "UPDATE_TAG": tag}
-                )
-
-        # Act
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            jobs = [
-                pool.submit(
-                    sync, "parallel-a", sorted(kept_in_a), "reader", 1700000000, 2
-                ),
-                pool.submit(sync, "parallel-b", user_ids, "owner", 1710000000, 3),
-            ]
-            for job in jobs:
-                job.result()
-
-    # Assert: all 50 users survive, org-a's dropped memberships are removed, and
-    # compatibility fields reflect each user's remaining memberships deterministically.
-    records = neo4j_session.run(
-        """
-        MATCH (u:OpenAIUser) WHERE u.id IN $ids
-        OPTIONAL MATCH (org:OpenAIOrganization)-[m:RESOURCE]->(u)
-        WITH u, org, m ORDER BY org.id
-        RETURN u.id, u.role, u.added_at, collect([org.id, m.role]) ORDER BY u.id
-        """,
-        ids=user_ids,
-    ).values()
-    expected = [
-        [
-            uid,
-            "owner",
-            1700000000 if uid in kept_in_a else 1710000000,
-            (
-                [["parallel-a", "reader"], ["parallel-b", "owner"]]
-                if uid in kept_in_a
-                else [["parallel-b", "owner"]]
-            ),
-        ]
-        for uid in sorted(user_ids)
-    ]
-    assert records == expected

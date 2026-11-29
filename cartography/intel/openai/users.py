@@ -5,12 +5,13 @@ from typing import List
 import neo4j
 import requests
 
-from cartography.analysis.openai.analysis import OPENAI_USER_MEMBERSHIP_FACTS
+from cartography.analysis.openai.analysis import OPENAI_USER_ORGANIZATION_FACTS
 from cartography.client.core.tx import load
-from cartography.intel.common.user_memberships import reconcile_user_memberships
+from cartography.graph.job import GraphJob
 from cartography.intel.openai.util import paginated_get
 from cartography.models.openai.organization import OpenAIOrganizationSchema
 from cartography.models.openai.user import OpenAIUserSchema
+from cartography.util import run_typed_analysis_job
 from cartography.util import timeit
 
 # Connect and read timeouts of 60 seconds each; see https://requests.readthedocs.io/en/master/user/advanced/#timeouts
@@ -68,11 +69,9 @@ def load_users(
 def cleanup(
     neo4j_session: neo4j.Session, common_job_parameters: Dict[str, Any]
 ) -> None:
-    reconcile_user_memberships(
-        neo4j_session,
-        scope_match="id: $ORG_ID",
-        user_label="OpenAIUser",
-        scope_label="OpenAIOrganization",
-        projection=OPENAI_USER_MEMBERSHIP_FACTS,
-        parameters=common_job_parameters,
+    GraphJob.from_node_schema(OpenAIUserSchema(), common_job_parameters).run(
+        neo4j_session
+    )
+    run_typed_analysis_job(
+        OPENAI_USER_ORGANIZATION_FACTS, neo4j_session, common_job_parameters
     )

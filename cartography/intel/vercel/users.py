@@ -4,11 +4,12 @@ from typing import Any
 import neo4j
 import requests
 
-from cartography.analysis.vercel.analysis import VERCEL_USER_MEMBERSHIP_FACTS
+from cartography.analysis.vercel.analysis import VERCEL_USER_TEAM_FACTS
 from cartography.client.core.tx import load
-from cartography.intel.common.user_memberships import reconcile_user_memberships
+from cartography.graph.job import GraphJob
 from cartography.intel.vercel.util import paginated_get
 from cartography.models.vercel.user import VercelUserSchema
+from cartography.util import run_typed_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -81,12 +82,7 @@ def cleanup(
     neo4j_session: neo4j.Session,
     common_job_parameters: dict[str, Any],
 ) -> None:
-    reconcile_user_memberships(
+    GraphJob.from_node_schema(VercelUserSchema(), common_job_parameters).run(
         neo4j_session,
-        scope_match="id: $TEAM_ID",
-        user_label="VercelUser",
-        scope_label="VercelTeam",
-        projection=VERCEL_USER_MEMBERSHIP_FACTS,
-        remove_member_of=True,
-        parameters=common_job_parameters,
     )
+    run_typed_analysis_job(VERCEL_USER_TEAM_FACTS, neo4j_session, common_job_parameters)

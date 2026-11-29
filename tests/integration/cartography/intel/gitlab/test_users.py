@@ -249,52 +249,50 @@ def test_sync_gitlab_users(
     ), "Bob's last commit date should match his only commit"
 
 
-def _http_error(status_code: int) -> requests.exceptions.HTTPError:
-    response = requests.Response()
-    response.status_code = status_code
-    return requests.exceptions.HTTPError(response=response)
-
-
 @patch("cartography.intel.gitlab.users.get_commits")
 @patch("cartography.intel.gitlab.users.get_group_members")
 @patch("cartography.intel.gitlab.users.get_organization")
-def test_root_memberships_survive_other_roots_and_incomplete_reads(
+def test_user_shared_by_two_root_groups(
     get_org: Mock, get_members: Mock, get_commits: Mock, neo4j_session: neo4j.Session
 ) -> None:
-    # Arrange
-    roots = [801, 802]
+    # Arrange: root groups 801 and 802 each own subgroup id + 10 and project id + 20.
     neo4j_session.run(
         """
-        UNWIND $roots AS id
+        UNWIND [801, 802] AS id
         MERGE (org:GitLabOrganization{id: id, gitlab_url: $url})
         MERGE (org)-[:RESOURCE]->(:GitLabGroup{id: id + 10, gitlab_url: $url})
         MERGE (org)-[:RESOURCE]->(:GitLabProject{id: id + 20, gitlab_url: $url})
         """,
-        roots=roots,
         url=TEST_GITLAB_URL,
     )
     get_org.return_value = {"name": "example", "web_url": TEST_ORG_URL}
-    member = {"id": 800, "username": "shared", "name": "Example User"}
-    other_member = {"id": 805, "username": "other", "name": "Other User"}
     get_commits.return_value = [
         {"author_name": "Example User", "committed_date": "2025-01-01T00:00:00Z"}
     ]
-    activity_query = """
+    memberships = """
+        MATCH (:GitLabUser{id: 800})-[r:MEMBER_OF]->(target)
+        RETURN target.id, r.role ORDER BY target.id
+    """
+    commit_activity = """
         MATCH (:GitLabUser{id: 800})-[:COMMITTED_TO]->(p:GitLabProject)
         RETURN p.id ORDER BY p.id
     """
-    subgroup_query = """
-        MATCH (:GitLabUser{id: 800})-[r:MEMBER_OF]->(g:GitLabGroup)
-        RETURN g.id, r.role ORDER BY g.id
-    """
-    query = """
-        MATCH (:GitLabUser{id: 800})-[r:MEMBER_OF]->(org:GitLabOrganization)
-        RETURN org.id, r.role, r.access_level ORDER BY org.id
-    """
 
-    def sync(org: int, tag: int) -> None:
+    def sync(org: int, tag: int, levels: dict[int, int]) -> None:
+        get_members.side_effect = lambda _url, _token, group_id: (
+            [
+                {
+                    "id": 800,
+                    "username": "shared",
+                    "name": "Example User",
+                    "access_level": levels[group_id],
+                }
+            ]
+            if group_id in levels
+            else []
+        )
         params = {"ORGANIZATION_ID": org, "UPDATE_TAG": tag}
-        coverage = sync_gitlab_users(
+        sync_gitlab_users(
             neo4j_session,
             TEST_GITLAB_URL,
             "fake",
@@ -303,58 +301,50 @@ def test_root_memberships_survive_other_roots_and_incomplete_reads(
             [{"id": org + 10}],
             [{"id": org + 20}],
         )
-        cleanup_users(neo4j_session, params, org, TEST_GITLAB_URL, coverage)
+        cleanup_users(neo4j_session, params, org, TEST_GITLAB_URL)
 
     # Act
-    get_members.side_effect = [
-        [{**member, "access_level": 5}],
-        [{**member, "access_level": 30}],
-        [{**member, "access_level": 50}],
-        [{**member, "access_level": 50}],
-    ]
-    for org in roots:
-        sync(org, 1)
+    sync(801, 1, {801: 5, 811: 30})
+    sync(802, 2, {802: 50, 812: 50})
 
-    # Assert
-    assert neo4j_session.run(query).values() == [
-        [801, "minimal_access", 5],
-        [802, "owner", 50],
-    ]
-
-    assert neo4j_session.run(subgroup_query).values() == [
+    # Assert: each root group keeps its own roles and commit activity after the other syncs.
+    assert neo4j_session.run(memberships).values() == [
+        [801, "minimal_access"],
+        [802, "owner"],
         [811, "developer"],
         [812, "owner"],
     ]
-    assert neo4j_session.run(activity_query).value() == [821, 822]
-    # Act and assert: an unreadable root (403) keeps its membership until a complete empty read.
-    get_members.side_effect = [_http_error(403), []]
-    sync(801, 2)
-    assert neo4j_session.run(query).values() == [
-        [801, "minimal_access", 5],
-        [802, "owner", 50],
-    ]
-    assert neo4j_session.run(subgroup_query).values() == [[812, "owner"]]
-    assert neo4j_session.run(activity_query).value() == [821, 822]
-    get_members.side_effect = None
-    get_members.return_value = []
-    sync(801, 3)
-    assert neo4j_session.run(query).values() == [[802, "owner", 50]]
-    assert neo4j_session.run(activity_query).value() == [822]
-    # An unreadable project (403) keeps its activity and author node even if the
-    # author leaves the organization while another member keeps commit reads active.
-    get_members.return_value = [{**other_member, "access_level": 30}]
-    get_commits.side_effect = _http_error(403)
-    sync(802, 4)
-    assert neo4j_session.run(query).values() == []
-    assert neo4j_session.run(activity_query).value() == [822]
-    # Once the project read completes, both the stale commit activity and user are removed.
-    get_commits.side_effect = None
-    get_commits.return_value = []
-    get_members.return_value = []
-    sync(802, 5)
+    assert neo4j_session.run(commit_activity).value() == [821, 822]
+
+    # Act and assert: leaving 801 removes only 801's memberships and activity.
+    sync(801, 3, {})
+    assert neo4j_session.run(memberships).values() == [[802, "owner"], [812, "owner"]]
+    assert neo4j_session.run(commit_activity).value() == [822]
+
+    # Act and assert: leaving the last root group deletes the user.
+    sync(802, 4, {})
     assert neo4j_session.run("MATCH (u:GitLabUser{id: 800}) RETURN u").values() == []
 
-    # Systemic errors (such as 401 auth failure) must propagate rather than be swallowed.
-    get_members.side_effect = _http_error(401)
+
+@patch("cartography.intel.gitlab.users.get_group_members")
+@patch("cartography.intel.gitlab.users.get_organization")
+def test_unreadable_root_group_fails_the_sync(
+    get_org: Mock, get_members: Mock, neo4j_session: neo4j.Session
+) -> None:
+    # Arrange
+    get_org.return_value = {"name": "example", "web_url": TEST_ORG_URL}
+    forbidden = requests.Response()
+    forbidden.status_code = 403
+    get_members.side_effect = requests.exceptions.HTTPError(response=forbidden)
+
+    # Act and assert: reading the root group as empty would let cleanup delete every membership.
     with pytest.raises(requests.exceptions.HTTPError):
-        sync(802, 6)
+        sync_gitlab_users(
+            neo4j_session,
+            TEST_GITLAB_URL,
+            "fake",
+            TEST_UPDATE_TAG,
+            {"ORGANIZATION_ID": 803, "UPDATE_TAG": TEST_UPDATE_TAG},
+            [],
+            [],
+        )

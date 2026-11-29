@@ -27,22 +27,22 @@ class VercelUserNodeProperties(CartographyNodeProperties):
     role: PropertyRef = PropertyRef(
         "role",
         set_by_analysis=True,
-        description="Team role. For users in multiple teams, this holds the highest-privilege role across teams.",
+        description="Highest-privilege role across the user's teams, ranked OWNER, MEMBER, DEVELOPER, SECURITY, BILLING, VIEWER, VIEWER_FOR_PLUS, CONTRIBUTOR. Each team's role is on its MEMBER_OF relationship.",
     )
     created_at: PropertyRef = PropertyRef(
         "createdAt",
         set_by_analysis=True,
-        description="Unix timestamp in milliseconds when the user joined the team. For users in multiple teams, this holds the earliest timestamp across teams.",
+        description="Earliest Unix timestamp, in milliseconds, at which the user joined one of their teams.",
     )
     joined_from: PropertyRef = PropertyRef(
         "joinedFrom",
         set_by_analysis=True,
-        description="Method by which the user joined the team. For users in multiple teams, this comes from the team with the lowest ID that reports it.",
+        description="Method by which the user joined the team that grants their highest-privilege role.",
     )
     confirmed: PropertyRef = PropertyRef(
         "confirmed",
         set_by_analysis=True,
-        description="Whether the team membership is confirmed. True when any of the user's teams reports it confirmed, false when none does and one reports it unconfirmed, and unset otherwise.",
+        description="Whether the user confirmed a team membership: true when any of the user's teams reports it confirmed, false when none does and one reports it unconfirmed, and unset otherwise.",
     )
 
 
@@ -112,3 +112,4 @@ class VercelUserSchema(CartographyNodeSchema):
     other_relationships: OtherRelationships = OtherRelationships(
         [VercelUserToTeamMemberRel()],
     )
+    shared_across_sub_resources: bool = True

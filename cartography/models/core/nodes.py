@@ -282,3 +282,23 @@ class CartographyNodeSchema(abc.ABC):
             - This affects how the cleanup queries are generated
         """
         return True
+
+    @property
+    def shared_across_sub_resources(self) -> bool:
+        """
+        Whether one node can belong to several sub resources at once.
+
+        A user who is a member of several organizations is one node with a sub resource
+        relationship from each organization, and each organization syncs and cleans up on its
+        own schedule. The default scoped cleanup compares the node's ``lastupdated``, which the
+        organization that synced last wrote, so dropping the user from one organization would
+        delete the node that the others still hold.
+
+        Returns:
+            bool: False by default. When True, scoped cleanup deletes the current sub
+                resource's stale sub resource relationship and deletes the node only once no
+                sub resource relationship remains. Each of the node's other relationships is
+                cleaned up only where its other end is the current sub resource, or a node the
+                current sub resource holds through the sub resource relationship's label.
+        """
+        return False

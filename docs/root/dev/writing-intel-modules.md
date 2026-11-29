@@ -689,6 +689,39 @@ synced.
 For some other modules that don't have a clear tenant-like relationship, you can set `scoped_cleanup` to False on the
 node_schema. This might make sense for a vuln scanner module where there is no logical tenant object.
 
+#### Nodes shared across sub resources
+
+Some nodes belong to several sub resources at once. A user who is a member of several organizations is one
+`OpenAIUser` node with a `RESOURCE` relationship from each organization, and each organization syncs on its own
+schedule. The default scoped cleanup compares the node's `lastupdated`, which the organization that synced last wrote,
+so dropping the user from one organization would delete the node that the others still hold.
+
+Set `shared_across_sub_resources` to True on such a node schema:
+
+```python
+@dataclass(frozen=True)
+class OpenAIUserSchema(CartographyNodeSchema):
+    label: str = "OpenAIUser"
+    properties: OpenAIUserNodeProperties = OpenAIUserNodeProperties()
+    sub_resource_relationship: OpenAIUserToOrganizationRel = OpenAIUserToOrganizationRel()
+    shared_across_sub_resources: bool = True
+```
+
+`GraphJob.from_node_schema` then generates:
+
+- One query that deletes the current sub resource's stale sub resource relationships, and deletes each node that no sub
+  resource holds anymore.
+- One query per other relationship that deletes the stale relationships whose other end is the current sub resource,
+  or a node the current sub resource holds through the sub resource relationship's label. For example,
+  `(:VercelUser)-[:MEMBER_OF]->(:VercelTeam)` is pruned only for the team being synced, and
+  `(:GitLabUser)-[:COMMITTED_TO]->(:GitLabProject)` only for the projects of the organization being synced.
+
+Facts that differ between sub resources, such as a user's role in each organization, belong on the sub resource
+relationship. To also keep a combined value on the node, mark the node property `set_by_analysis=True` and compute it
+with an analysis job that runs after the cleanup, as `cartography.analysis.openai.analysis` does.
+
+`cascade_delete` is not supported on shared nodes.
+
 #### Hierarchical data and cascade_delete
 
 Some data sources have multi-tier hierarchical structures where nodes own other nodes via RESOURCE relationships. Examples include:
