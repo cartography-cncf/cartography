@@ -4,7 +4,7 @@ from typing import Any
 import neo4j
 import requests
 
-from cartography.analysis.vercel.analysis import VERCEL_USER_TEAM_FACTS
+from cartography.analysis.vercel.analysis import VERCEL_TEAM_USER_FACTS
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.vercel.util import paginated_get
@@ -33,6 +33,7 @@ def sync(
         common_job_parameters["TEAM_ID"],
         common_job_parameters["UPDATE_TAG"],
     )
+    run_typed_analysis_job(VERCEL_TEAM_USER_FACTS, neo4j_session, common_job_parameters)
     cleanup(neo4j_session, common_job_parameters)
     return users
 
@@ -85,4 +86,3 @@ def cleanup(
     GraphJob.from_node_schema(VercelUserSchema(), common_job_parameters).run(
         neo4j_session,
     )
-    run_typed_analysis_job(VERCEL_USER_TEAM_FACTS, neo4j_session, common_job_parameters)

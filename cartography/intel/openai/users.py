@@ -5,7 +5,7 @@ from typing import List
 import neo4j
 import requests
 
-from cartography.analysis.openai.analysis import OPENAI_USER_ORGANIZATION_FACTS
+from cartography.analysis.openai.analysis import OPENAI_ORGANIZATION_USER_FACTS
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.openai.util import paginated_get
@@ -30,6 +30,9 @@ def sync(
         common_job_parameters["BASE_URL"],
     )
     load_users(neo4j_session, users, ORG_ID, common_job_parameters["UPDATE_TAG"])
+    run_typed_analysis_job(
+        OPENAI_ORGANIZATION_USER_FACTS, neo4j_session, common_job_parameters
+    )
     cleanup(neo4j_session, common_job_parameters)
 
 
@@ -71,7 +74,4 @@ def cleanup(
 ) -> None:
     GraphJob.from_node_schema(OpenAIUserSchema(), common_job_parameters).run(
         neo4j_session
-    )
-    run_typed_analysis_job(
-        OPENAI_USER_ORGANIZATION_FACTS, neo4j_session, common_job_parameters
     )

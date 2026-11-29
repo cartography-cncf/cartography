@@ -1,21 +1,29 @@
 from cartography.graph.analysis import AnalysisJob
 from cartography.graph.analysis import AnalysisStatement
-from cartography.graph.analysis import Param
+from cartography.graph.analysis import ScopeById
 from cartography.graph.analysis import SetProperties
 from cartography.graph.analysis import Var
 
 # A user can belong to several Vercel teams, and each team's MEMBER_OF relationship holds its
 # own membership details. The VercelUser node holds the combination: the role and join method
 # of the user's highest-privilege membership, the earliest join time, and confirmed when any
-# team reports it (max() skips nulls and ranks true above false). Runs after the user cleanup,
-# so a membership the team dropped no longer counts.
-VERCEL_USER_TEAM_FACTS = AnalysisJob(
-    name="Vercel user team facts",
-    short_name="vercel_user_team_facts",
+# team reports it (max() skips nulls and ranks true above false). The job runs in each team's
+# user sync between load and cleanup, and only reaches that team's users, so users of teams
+# that have not synced since an upgrade keep their values. The team sync that precedes the user
+# sync refreshes the team node, so a membership of this team that the sync did not write is one
+# the cleanup is about to delete, and it no longer counts. The generated cleanup clears the
+# values before the statement sets them, so two teams syncing at once cannot erase each other's
+# values.
+VERCEL_TEAM_USER_FACTS = AnalysisJob(
+    name="Vercel user team facts for one team",
+    short_name="vercel_team_user_facts",
+    scope=ScopeById("VercelTeam", "TEAM_ID", scope_on="team"),
     statements=(
         AnalysisStatement(
             match="""
-            MATCH (user:VercelUser)-[membership:MEMBER_OF]->(member_of:VercelTeam)
+            MATCH (team:VercelTeam)-[:RESOURCE]->(user:VercelUser)
+            MATCH (user)-[membership:MEMBER_OF]->(member_of:VercelTeam)
+            WHERE member_of <> team OR membership.lastupdated = team.lastupdated
             WITH user, membership, member_of
             ORDER BY CASE toUpper(membership.role)
                 WHEN 'OWNER' THEN 0
@@ -43,10 +51,8 @@ VERCEL_USER_TEAM_FACTS = AnalysisJob(
                         "created_at": Var("created_at"),
                         "confirmed": Var("confirmed"),
                         "_ont_active": Var("confirmed"),
-                        "team_facts_lastupdated": Param("UPDATE_TAG"),
                     },
                     label="VercelUser",
-                    cleanup_stamp="team_facts_lastupdated",
                 ),
             ),
         ),

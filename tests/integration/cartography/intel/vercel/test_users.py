@@ -117,9 +117,6 @@ def test_shared_user_memberships(
             "createdAt": 1710000000000,
         },
     }
-    cartography.intel.vercel.teams.load_teams(
-        neo4j_session, [{"id": team} for team in order], 1
-    )
     query = """
         MATCH (u:VercelUser{id: 'shared'})-[r:MEMBER_OF]->(t:VercelTeam)
         RETURN t.id, r.role, r.confirmed, r.joined_from, r.created_at,
@@ -127,6 +124,8 @@ def test_shared_user_memberships(
     """
 
     def sync(team: str, present: bool, tag: int) -> None:
+        # The Vercel ingestion syncs the team before its users, with the same update tag.
+        cartography.intel.vercel.teams.load_teams(neo4j_session, [{"id": team}], tag)
         get_users.return_value = [dict(rows[team])] if present else []
         cartography.intel.vercel.users.sync(
             neo4j_session,
@@ -134,9 +133,9 @@ def test_shared_user_memberships(
             {"TEAM_ID": team, "BASE_URL": "", "UPDATE_TAG": tag},
         )
 
-    # Act
-    for team in order:
-        sync(team, True, 1)
+    # Act: each team syncs on its own, with its own update tag.
+    for tag, team in enumerate(order, start=1):
+        sync(team, True, tag)
 
     # Assert: the highest-privilege membership's role and join method, confirmed in any
     # team, and the earliest created_at win regardless of sync order.
@@ -155,7 +154,7 @@ def test_shared_user_memberships(
         REMOVE r.created_at
         """
     )
-    sync("team-b", True, 2)
+    sync("team-b", True, 3)
     assert (
         neo4j_session.run(
             "MATCH (u:VercelUser{id: 'shared'}) RETURN u.created_at"
@@ -164,13 +163,13 @@ def test_shared_user_memberships(
     )
 
     # Restore team-a, then remove team-b (the OWNER/confirmed team) and finally team-a.
-    sync("team-a", True, 2)
-    sync("team-b", False, 3)
+    sync("team-a", True, 4)
+    sync("team-b", False, 5)
     assert neo4j_session.run(query).values() == [["team-a", *first, *first, False]]
     assert neo4j_session.run(
         "MATCH (t:VercelTeam)-[:RESOURCE]->(:VercelUser{id:'shared'}) RETURN t.id"
     ).value() == ["team-a"]
-    sync("team-a", False, 4)
+    sync("team-a", False, 6)
     assert (
         neo4j_session.run("MATCH (u:VercelUser{id: 'shared'}) RETURN u").values() == []
     )

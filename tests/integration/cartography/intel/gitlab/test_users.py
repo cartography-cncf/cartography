@@ -1,5 +1,6 @@
 """Integration tests for GitLab users module."""
 
+from typing import Any
 from unittest.mock import Mock
 from unittest.mock import patch
 
@@ -271,7 +272,7 @@ def test_user_shared_by_two_root_groups(
     ]
     memberships = """
         MATCH (:GitLabUser{id: 800})-[r:MEMBER_OF]->(target)
-        RETURN target.id, r.role ORDER BY target.id
+        RETURN target.id, r.role, r.access_level ORDER BY target.id
     """
     commit_activity = """
         MATCH (:GitLabUser{id: 800})-[:COMMITTED_TO]->(p:GitLabProject)
@@ -309,16 +310,19 @@ def test_user_shared_by_two_root_groups(
 
     # Assert: each root group keeps its own roles and commit activity after the other syncs.
     assert neo4j_session.run(memberships).values() == [
-        [801, "minimal_access"],
-        [802, "owner"],
-        [811, "developer"],
-        [812, "owner"],
+        [801, "minimal_access", 5],
+        [802, "owner", 50],
+        [811, "developer", 30],
+        [812, "owner", 50],
     ]
     assert neo4j_session.run(commit_activity).value() == [821, 822]
 
     # Act and assert: leaving 801 removes only 801's memberships and activity.
     sync(801, 3, {})
-    assert neo4j_session.run(memberships).values() == [[802, "owner"], [812, "owner"]]
+    assert neo4j_session.run(memberships).values() == [
+        [802, "owner", 50],
+        [812, "owner", 50],
+    ]
     assert neo4j_session.run(commit_activity).value() == [822]
 
     # Act and assert: leaving the last root group deletes the user.
@@ -326,18 +330,44 @@ def test_user_shared_by_two_root_groups(
     assert neo4j_session.run("MATCH (u:GitLabUser{id: 800}) RETURN u").values() == []
 
 
+def _http_error(status_code: int) -> requests.exceptions.HTTPError:
+    response = requests.Response()
+    response.status_code = status_code
+    return requests.exceptions.HTTPError(response=response)
+
+
+@pytest.mark.parametrize(  # type: ignore[misc]
+    "member_errors, commit_error",
+    [
+        pytest.param({803: _http_error(403)}, None, id="top-level group 403"),
+        pytest.param({813: _http_error(401)}, None, id="subgroup 401"),
+        pytest.param({}, _http_error(429), id="project 429"),
+    ],
+)
+@patch("cartography.intel.gitlab.users.get_commits")
 @patch("cartography.intel.gitlab.users.get_group_members")
 @patch("cartography.intel.gitlab.users.get_organization")
-def test_unreadable_root_group_fails_the_sync(
-    get_org: Mock, get_members: Mock, neo4j_session: neo4j.Session
+def test_sync_fails_rather_than_read_unread_data_as_empty(
+    get_org: Mock,
+    get_members: Mock,
+    get_commits: Mock,
+    neo4j_session: neo4j.Session,
+    member_errors: dict[int, requests.exceptions.HTTPError],
+    commit_error: requests.exceptions.HTTPError | None,
 ) -> None:
-    # Arrange
+    # Arrange: root group 803 owns subgroup 813 and project 823.
     get_org.return_value = {"name": "example", "web_url": TEST_ORG_URL}
-    forbidden = requests.Response()
-    forbidden.status_code = 403
-    get_members.side_effect = requests.exceptions.HTTPError(response=forbidden)
 
-    # Act and assert: reading the root group as empty would let cleanup delete every membership.
+    def members(_url: str, _token: str, group_id: int) -> list[dict[str, Any]]:
+        if group_id in member_errors:
+            raise member_errors[group_id]
+        return [{"id": 806, "username": "member", "name": "Member", "access_level": 30}]
+
+    get_members.side_effect = members
+    get_commits.return_value = []
+    get_commits.side_effect = commit_error
+
+    # Act and assert: reading these as empty would let cleanup delete data the sync never read.
     with pytest.raises(requests.exceptions.HTTPError):
         sync_gitlab_users(
             neo4j_session,
@@ -345,6 +375,6 @@ def test_unreadable_root_group_fails_the_sync(
             "fake",
             TEST_UPDATE_TAG,
             {"ORGANIZATION_ID": 803, "UPDATE_TAG": TEST_UPDATE_TAG},
-            [],
-            [],
+            [{"id": 813}],
+            [{"id": 823}],
         )

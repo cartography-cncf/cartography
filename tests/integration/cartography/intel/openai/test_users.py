@@ -99,6 +99,14 @@ def test_shared_user_memberships(
         "org-a": {"id": "shared", "role": "reader", "added_at": 1700000000},
         "org-b": {"id": "shared", "role": "owner", "added_at": 1710000000},
     }
+    # A user of an organization that has not synced since the upgrade, so its membership
+    # carries no role yet.
+    neo4j_session.run(
+        """
+        MERGE (:OpenAIOrganization{id: 'org-legacy'})-[:RESOURCE]->(u:OpenAIUser{id: 'legacy'})
+        SET u.role = 'owner'
+        """
+    )
     query = """
         MATCH (org:OpenAIOrganization)-[r:RESOURCE]->(u:OpenAIUser{id: 'shared'})
         RETURN org.id, r.role, r.added_at, u.role, u.added_at ORDER BY org.id
@@ -132,3 +140,8 @@ def test_shared_user_memberships(
     assert (
         neo4j_session.run("MATCH (u:OpenAIUser{id: 'shared'}) RETURN u").values() == []
     )
+
+    # Assert: syncing other organizations leaves the legacy user's role alone.
+    assert neo4j_session.run(
+        "MATCH (u:OpenAIUser{id: 'legacy'}) RETURN u.role"
+    ).value() == ["owner"]

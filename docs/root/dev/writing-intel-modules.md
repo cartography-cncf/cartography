@@ -716,9 +716,10 @@ class OpenAIUserSchema(CartographyNodeSchema):
   `(:VercelUser)-[:MEMBER_OF]->(:VercelTeam)` is pruned only for the team being synced, and
   `(:GitLabUser)-[:COMMITTED_TO]->(:GitLabProject)` only for the projects of the organization being synced.
 
-Facts that differ between sub resources, such as a user's role in each organization, belong on the sub resource
-relationship. To also keep a combined value on the node, mark the node property `set_by_analysis=True` and compute it
-with an analysis job that runs after the cleanup, as `cartography.analysis.openai.analysis` does.
+Facts that differ between sub resources, such as a user's role in each organization, belong on a relationship to the
+sub resource: the sub resource relationship itself, or a membership relationship such as Vercel's `MEMBER_OF`. To also
+keep a combined value on the node, mark the node property `set_by_analysis=True` and compute it with an analysis job
+scoped to the sub resource that runs between load and cleanup, as `cartography.analysis.openai.analysis` does.
 
 `cascade_delete` is not supported on shared nodes.
 
