@@ -24,15 +24,25 @@ class VercelUserNodeProperties(CartographyNodeProperties):
         "username", extra_index=True, description="Vercel username."
     )
     name: PropertyRef = PropertyRef("name", description="User display name.")
-    role: PropertyRef = PropertyRef("role", description="User role in the team.")
+    role: PropertyRef = PropertyRef(
+        "role",
+        set_by_analysis=True,
+        description="Team role. For users in multiple teams, this value comes from the team with the lowest ID.",
+    )
     created_at: PropertyRef = PropertyRef(
-        "createdAt", description="Timestamp when the user account was created."
+        "createdAt",
+        set_by_analysis=True,
+        description="Unix timestamp in milliseconds when the user joined the team. For users in multiple teams, this value comes from the team with the lowest ID.",
     )
     joined_from: PropertyRef = PropertyRef(
-        "joinedFrom", description="Method by which the user joined the team."
+        "joinedFrom",
+        set_by_analysis=True,
+        description="Method by which the user joined the team. For users in multiple teams, this value comes from the team with the lowest ID.",
     )
     confirmed: PropertyRef = PropertyRef(
-        "confirmed", description="Whether the team membership is confirmed."
+        "confirmed",
+        set_by_analysis=True,
+        description="Whether the team membership is confirmed. For users in multiple teams, this value comes from the team with the lowest ID.",
     )
 
 
@@ -60,9 +70,17 @@ class VercelUserToTeamResourceRel(CartographyRelSchema):
 @dataclass(frozen=True)
 class VercelUserToTeamMemberRelProperties(CartographyRelProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-    role: PropertyRef = PropertyRef("role")
-    confirmed: PropertyRef = PropertyRef("confirmed")
-    joined_from: PropertyRef = PropertyRef("joinedFrom")
+    role: PropertyRef = PropertyRef("role", description="Team role.")
+    created_at: PropertyRef = PropertyRef(
+        "createdAt",
+        description="Unix timestamp in milliseconds when the user joined the team.",
+    )
+    joined_from: PropertyRef = PropertyRef(
+        "joinedFrom", description="Method by which the user joined the team."
+    )
+    confirmed: PropertyRef = PropertyRef(
+        "confirmed", description="Whether the team membership is confirmed."
+    )
 
 
 @dataclass(frozen=True)
@@ -85,6 +103,7 @@ class VercelUserToTeamMemberRel(CartographyRelSchema):
 class VercelUserSchema(CartographyNodeSchema):
     """A Vercel team member with the canonical UserAccount label."""
 
+    serialize_scoped_loads: bool = True
     label: str = "VercelUser"
     properties: VercelUserNodeProperties = VercelUserNodeProperties()
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([USER_ACCOUNT])

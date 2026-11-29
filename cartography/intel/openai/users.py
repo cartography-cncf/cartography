@@ -6,7 +6,7 @@ import neo4j
 import requests
 
 from cartography.client.core.tx import load
-from cartography.graph.job import GraphJob
+from cartography.intel.common.user_memberships import reconcile_user_memberships
 from cartography.intel.openai.util import paginated_get
 from cartography.models.openai.organization import OpenAIOrganizationSchema
 from cartography.models.openai.user import OpenAIUserSchema
@@ -67,6 +67,19 @@ def load_users(
 def cleanup(
     neo4j_session: neo4j.Session, common_job_parameters: Dict[str, Any]
 ) -> None:
-    GraphJob.from_node_schema(OpenAIUserSchema(), common_job_parameters).run(
-        neo4j_session
+    reconcile_user_memberships(
+        neo4j_session,
+        scope_match="id: $ORG_ID",
+        user_label="OpenAIUser",
+        scope_label="OpenAIOrganization",
+        reconcile="""
+            WITH user, head(COLLECT {
+                MATCH (tenant:OpenAIOrganization)-[member:RESOURCE]->(user)
+                WHERE member.role IS NOT NULL OR member.added_at IS NOT NULL
+                RETURN member ORDER BY tenant.id LIMIT 1
+            }) AS membership
+            SET user.role = membership.role,
+                user.added_at = membership.added_at
+        """,
+        parameters=common_job_parameters,
     )

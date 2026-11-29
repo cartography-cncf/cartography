@@ -107,7 +107,7 @@ def start_gitlab_ingestion(neo4j_session: neo4j.Session, config: Config) -> None
 
     # Sync users (members of organization and groups) with commit activity
     # Must happen after projects sync since we need projects to fetch commits
-    cartography.intel.gitlab.users.sync_gitlab_users(
+    user_coverage = cartography.intel.gitlab.users.sync_gitlab_users(
         neo4j_session,
         gitlab_url,
         token,
@@ -388,7 +388,7 @@ def start_gitlab_ingestion(neo4j_session: neo4j.Session, config: Config) -> None
 
     # Cleanup users
     cartography.intel.gitlab.users.cleanup_users(
-        neo4j_session, common_job_parameters, organization_id, gitlab_url
+        neo4j_session, common_job_parameters, organization_id, gitlab_url, user_coverage
     )
 
     # Cleanup groups with cascade delete

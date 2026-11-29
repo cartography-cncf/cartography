@@ -12,6 +12,8 @@ could add commit author tracking to capture these users.
 """
 
 import logging
+from dataclasses import dataclass
+from dataclasses import field
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
@@ -20,7 +22,8 @@ from typing import Any
 import neo4j
 
 from cartography.client.core.tx import load
-from cartography.graph.job import GraphJob
+from cartography.client.core.tx import run_autocommit_query_with_retry
+from cartography.intel.common.user_memberships import reconcile_user_memberships
 from cartography.intel.gitlab.organizations import get_organization
 from cartography.intel.gitlab.util import get_paginated
 from cartography.models.gitlab.users import GitLabUserSchema
@@ -30,8 +33,11 @@ logger = logging.getLogger(__name__)
 
 # Map GitLab access levels to role names
 ACCESS_LEVEL_TO_ROLE = {
+    5: "minimal_access",
     10: "guest",
+    15: "planner",
     20: "reporter",
+    25: "security_manager",
     30: "developer",
     40: "maintainer",
     50: "owner",
@@ -180,7 +186,8 @@ def transform_commit_activity(
             "last_commit_date": last_date,
         }
         # Remove group relationship properties since this is for commits
-        record.pop("group_url", None)
+        record.pop("group_id", None)
+        record.pop("root_group_id", None)
         record.pop("role", None)
         record.pop("access_level", None)
 
@@ -194,112 +201,38 @@ def transform_users_and_memberships(
     org_members: list[dict[str, Any]],
     group_members_by_group: dict[int, list[dict[str, Any]]],
     gitlab_url: str,
+    organization_id: int,
 ) -> list[dict[str, Any]]:
-    """
-    Transform raw GitLab user and membership data into the format expected by the schema.
-
-    Returns a list of user records where each record represents a user-group membership.
-    For users with multiple group memberships, there will be multiple records with the
-    same user data but different group_url/role/access_level.
-
-    For users with no group memberships (org-level only), there will be one record with
-    user data but no group relationship fields.
-    """
-    # Track which users we've seen and their group memberships
-    user_memberships: dict[int, list[dict[str, Any]]] = {}
-
-    # Process organization members (these may or may not have group memberships)
-    for member in org_members:
-        user_id = member.get("id")
-        username = member.get("username", "")
-
-        if not user_id:
-            continue
-
-        # Skip bot users (group/project access tokens)
-        # These have usernames like: group_123_bot_abc or project_456_bot_xyz
-        if "_bot_" in username:
-            logger.debug(f"Skipping bot user: {username}")
-            continue
-
-        # Initialize user if not seen before
-        if user_id not in user_memberships:
-            user_memberships[user_id] = []
-
-    # Process group memberships
-    for group_id, members in group_members_by_group.items():
+    """Emit a separate membership row for the root group and each descendant."""
+    records = []
+    for group_id, members in [
+        (organization_id, org_members),
+        *group_members_by_group.items(),
+    ]:
+        group_field = "root_group_id" if group_id == organization_id else "group_id"
         for member in members:
-            user_id = member.get("id")
-            username = member.get("username", "")
-
-            if not user_id:
+            if not member.get("id") or "_bot_" in member.get("username", ""):
                 continue
-
-            # Skip bot users (group/project access tokens)
-            if "_bot_" in username:
-                logger.debug(f"Skipping bot user: {username}")
-                continue
-
-            # Initialize user if not seen before
-            if user_id not in user_memberships:
-                user_memberships[user_id] = []
-
-            # Add group membership
             access_level = member.get("access_level")
-            role = (
-                ACCESS_LEVEL_TO_ROLE.get(access_level, "unknown")
-                if isinstance(access_level, int)
-                else "unknown"
+            records.append(
+                {
+                    "id": member["id"],
+                    "web_url": member.get("web_url"),
+                    "username": member.get("username"),
+                    "name": member.get("name"),
+                    "state": member.get("state"),
+                    "email": member.get("email"),
+                    "access_level": access_level,
+                    group_field: group_id,
+                    "gitlab_url": gitlab_url,
+                    "is_admin": member.get("is_admin", False),
+                    "role": (
+                        ACCESS_LEVEL_TO_ROLE.get(access_level, "unknown")
+                        if isinstance(access_level, int)
+                        else "unknown"
+                    ),
+                }
             )
-
-            membership = {
-                "id": user_id,
-                "web_url": member.get("web_url"),
-                "username": member.get("username"),
-                "name": member.get("name"),
-                "state": member.get("state"),
-                "email": member.get("email"),
-                "is_admin": member.get("is_admin", False),
-                "group_id": group_id,
-                "gitlab_url": gitlab_url,
-                "role": role,
-                "access_level": access_level,
-            }
-            user_memberships[user_id].append(membership)
-
-    # Build final records: one record per user-group membership
-    records: list[dict[str, Any]] = []
-    users_without_groups = 0
-
-    for user_id, memberships in user_memberships.items():
-        if memberships:
-            # User has group memberships - add one record per membership
-            records.extend(memberships)
-        else:
-            # User has no group memberships - add single record with just user data
-            # Find user data from org_members
-            user_data = next((m for m in org_members if m.get("id") == user_id), None)
-            if user_data:
-                records.append(
-                    {
-                        "id": user_id,
-                        "web_url": user_data.get("web_url"),
-                        "username": user_data.get("username"),
-                        "name": user_data.get("name"),
-                        "state": user_data.get("state"),
-                        "email": user_data.get("email"),
-                        "is_admin": user_data.get("is_admin", False),
-                        "gitlab_url": gitlab_url,
-                        # No group_id = no MEMBER_OF relationship created
-                    }
-                )
-                users_without_groups += 1
-
-    total_memberships = len(records) - users_without_groups
-    logger.info(
-        f"Transformed {len(user_memberships)} unique users: "
-        f"{users_without_groups} org-only, {total_memberships} group memberships"
-    )
     return records
 
 
@@ -317,7 +250,7 @@ def load_users(
     Note: Uses GitLabUserSchema which defines both MEMBER_OF (to groups) and
     COMMITTED_TO (to projects) relationships. Cartography automatically skips
     relationships when the required PropertyRef fields are missing from the data.
-    Here, records contain group_url but not project_url, so only MEMBER_OF is created.
+    Membership rows identify a root group or a descendant group.
     """
     load(
         neo4j_session,
@@ -342,7 +275,7 @@ def load_commit_activity(
 
     Note: Uses the same GitLabUserSchema as load_users(). Cartography automatically
     skips relationships when the required PropertyRef fields are missing from the data.
-    Here, records contain project_url but not group_url, so only COMMITTED_TO is created.
+    Commit rows identify a project and omit the group membership identifiers.
     """
     load(
         neo4j_session,
@@ -354,23 +287,73 @@ def load_commit_activity(
     )
 
 
+@dataclass
+class UserSyncCoverage:
+    """Membership and activity reads that could not complete for this root group."""
+
+    unread_groups: set[int] = field(default_factory=set)
+    unread_projects: set[int] = field(default_factory=set)
+
+
 @timeit
 def cleanup_users(
     neo4j_session: neo4j.Session,
     common_job_parameters: dict[str, Any],
     org_id: int,
     gitlab_url: str,
+    coverage: UserSyncCoverage | None = None,
 ) -> None:
-    """
-    Remove stale GitLab users from the graph for a specific organization.
-    """
-    logger.info(f"Running GitLab users cleanup for organization {org_id}")
-    cleanup_params = {
+    """Prune membership and activity edges only at their owning targets."""
+    coverage = coverage or UserSyncCoverage()
+    params = {
         **common_job_parameters,
         "org_id": org_id,
         "gitlab_url": gitlab_url,
+        "unread_groups": list(coverage.unread_groups),
+        "unread_projects": list(coverage.unread_projects),
     }
-    GraphJob.from_node_schema(GitLabUserSchema(), cleanup_params).run(neo4j_session)
+    root = "MATCH (org:GitLabOrganization{id: $org_id, gitlab_url: $gitlab_url})"
+    group_targets = """
+        CALL (org) {
+            RETURN org AS target
+            UNION ALL
+            MATCH (org)-[:RESOURCE]->(target:GitLabGroup) RETURN target
+        }
+        WITH target WHERE NOT target.id IN $unread_groups
+        MATCH (:GitLabUser)-[r:MEMBER_OF]->(target)
+    """
+    delete_stale = """
+        WHERE r.lastupdated <> $UPDATE_TAG
+        CALL (r) { DELETE r } IN TRANSACTIONS OF 500 ROWS
+    """
+    run_autocommit_query_with_retry(
+        neo4j_session, root + group_targets + delete_stale, params
+    )
+    if coverage.unread_groups:
+        # Both commit attribution and the set of users owned by the organization
+        # require a complete membership inventory.
+        logger.warning(
+            "Preserving GitLab users and commit activity after incomplete membership reads for organization %s",
+            org_id,
+        )
+        return
+    project_targets = """
+        MATCH (org)-[:RESOURCE]->(target:GitLabProject)
+        WHERE NOT target.id IN $unread_projects
+        MATCH (:GitLabUser)-[r:COMMITTED_TO]->(target)
+    """
+    run_autocommit_query_with_retry(
+        neo4j_session, root + project_targets + delete_stale, params
+    )
+    reconcile_user_memberships(
+        neo4j_session,
+        scope_match="id: $org_id, gitlab_url: $gitlab_url",
+        user_label="GitLabUser",
+        scope_label="GitLabOrganization",
+        reconcile="",
+        parameters=params,
+        stale_only=True,
+    )
 
 
 @timeit
@@ -383,7 +366,7 @@ def sync_gitlab_users(
     groups: list[dict[str, Any]],
     projects: list[dict[str, Any]],
     commits_since_days: int = 90,
-) -> None:
+) -> UserSyncCoverage:
     """
     Sync GitLab users, their group memberships, and commit activity for a specific organization.
 
@@ -402,6 +385,8 @@ def sync_gitlab_users(
 
     logger.info(f"Syncing users for organization: {org_name} ({org_url})")
 
+    coverage = UserSyncCoverage()
+
     # Fetch organization members
     try:
         org_members = get_group_members(gitlab_url, token, organization_id)
@@ -412,6 +397,7 @@ def sync_gitlab_users(
         logger.warning(
             f"Failed to fetch members for organization {org_name}", exc_info=True
         )
+        coverage.unread_groups.add(organization_id)
         org_members = []
 
     # Fetch members for all descendant groups
@@ -430,6 +416,7 @@ def sync_gitlab_users(
             logger.warning(
                 f"Failed to fetch members for group {group_id}", exc_info=True
             )
+            coverage.unread_groups.add(group_id)
             continue
 
     logger.info(
@@ -438,12 +425,12 @@ def sync_gitlab_users(
 
     # Transform users and memberships into records
     user_records = transform_users_and_memberships(
-        org_members, group_members_by_group, gitlab_url
+        org_members, group_members_by_group, gitlab_url, organization_id
     )
 
     if not user_records:
         logger.info(f"No users found for organization {org_name}")
-        return
+        return coverage
 
     # Load users and their group memberships into Neo4j
     load_users(neo4j_session, user_records, organization_id, gitlab_url, update_tag)
@@ -495,6 +482,7 @@ def sync_gitlab_users(
             logger.warning(
                 f"Failed to fetch commits for project {project_id}", exc_info=True
             )
+            coverage.unread_projects.add(project_id)
             continue
 
     logger.debug("Fetched commits from %s projects", len(commits_by_project))
@@ -514,3 +502,4 @@ def sync_gitlab_users(
             )
 
     logger.info("GitLab users sync completed")
+    return coverage

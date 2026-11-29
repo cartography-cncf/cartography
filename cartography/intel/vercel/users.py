@@ -5,7 +5,7 @@ import neo4j
 import requests
 
 from cartography.client.core.tx import load
-from cartography.graph.job import GraphJob
+from cartography.intel.common.user_memberships import reconcile_user_memberships
 from cartography.intel.vercel.util import paginated_get
 from cartography.models.vercel.user import VercelUserSchema
 from cartography.util import timeit
@@ -80,6 +80,25 @@ def cleanup(
     neo4j_session: neo4j.Session,
     common_job_parameters: dict[str, Any],
 ) -> None:
-    GraphJob.from_node_schema(VercelUserSchema(), common_job_parameters).run(
+    reconcile_user_memberships(
         neo4j_session,
+        scope_match="id: $TEAM_ID",
+        user_label="VercelUser",
+        scope_label="VercelTeam",
+        reconcile="""
+            WITH scope, user
+            OPTIONAL MATCH (user)-[stale:MEMBER_OF]->(scope)
+            WHERE stale.lastupdated <> $UPDATE_TAG
+            DELETE stale
+            WITH user, head(COLLECT {
+                MATCH (user)-[member:MEMBER_OF]->(tenant:VercelTeam)
+                RETURN member ORDER BY tenant.id LIMIT 1
+            }) AS membership
+            SET user.role = membership.role,
+                user.created_at = membership.created_at,
+                user.joined_from = membership.joined_from,
+                user.confirmed = membership.confirmed,
+                user._ont_active = membership.confirmed
+        """,
+        parameters=common_job_parameters,
     )

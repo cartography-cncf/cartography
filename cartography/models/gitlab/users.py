@@ -133,6 +133,19 @@ class GitLabUserMemberOfGroupRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class GitLabUserMemberOfOrganizationRel(GitLabUserMemberOfGroupRel):
+    """The user's effective membership in a configured top-level group."""
+
+    target_node_label: str = "GitLabOrganization"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {
+            "id": PropertyRef("root_group_id"),
+            "gitlab_url": PropertyRef("gitlab_url"),
+        },
+    )
+
+
+@dataclass(frozen=True)
 class GitLabUserCommittedToProjectRelProperties(CartographyRelProperties):
     """
     Properties for the COMMITTED_TO relationship between GitLabUser and GitLabProject.
@@ -179,6 +192,7 @@ class GitLabUserCommittedToProjectRel(CartographyRelSchema):
 class GitLabUserSchema(CartographyNodeSchema):
     """A current GitLab organization or group member."""
 
+    serialize_scoped_loads: bool = True
     label: str = "GitLabUser"
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels(
         [USER_ACCOUNT]
@@ -187,6 +201,7 @@ class GitLabUserSchema(CartographyNodeSchema):
     other_relationships: OtherRelationships = OtherRelationships(
         [
             GitLabUserMemberOfGroupRel(),
+            GitLabUserMemberOfOrganizationRel(),
             GitLabUserCommittedToProjectRel(),
         ],
     )

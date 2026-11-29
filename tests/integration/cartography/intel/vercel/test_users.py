@@ -1,7 +1,11 @@
+from unittest.mock import Mock
 from unittest.mock import patch
 
+import neo4j
+import pytest
 import requests
 
+import cartography.intel.vercel.teams
 import cartography.intel.vercel.users
 import tests.data.vercel.users
 from tests.integration.cartography.intel.vercel.test_teams import (
@@ -88,4 +92,67 @@ def test_load_vercel_users(mock_api, neo4j_session):
             rel_direction_right=True,
         )
         == expected_rels
+    )
+
+
+@pytest.mark.parametrize("order", [("team-a", "team-b"), ("team-b", "team-a")])  # type: ignore[misc]
+@patch.object(cartography.intel.vercel.users, "get")
+def test_shared_user_memberships(
+    get_users: Mock, neo4j_session: neo4j.Session, order: tuple[str, str]
+) -> None:
+    # Arrange
+    rows = {
+        "team-a": {
+            "uid": "shared",
+            "role": "MEMBER",
+            "confirmed": False,
+            "joinedFrom": {"origin": "mail"},
+            "createdAt": 1700000000000,
+        },
+        "team-b": {
+            "uid": "shared",
+            "role": "OWNER",
+            "confirmed": True,
+            "joinedFrom": {"origin": "link"},
+            "createdAt": 1710000000000,
+        },
+    }
+    cartography.intel.vercel.teams.load_teams(
+        neo4j_session, [{"id": team} for team in order], 1
+    )
+    query = """
+        MATCH (u:VercelUser{id: 'shared'})-[r:MEMBER_OF]->(t:VercelTeam)
+        RETURN t.id, r.role, r.confirmed, r.joined_from, r.created_at,
+               u.role, u.confirmed, u.joined_from, u.created_at, u._ont_active ORDER BY t.id
+    """
+
+    def sync(team: str, present: bool, tag: int) -> None:
+        get_users.return_value = [dict(rows[team])] if present else []
+        cartography.intel.vercel.users.sync(
+            neo4j_session,
+            requests.Session(),
+            {"TEAM_ID": team, "BASE_URL": "", "UPDATE_TAG": tag},
+        )
+
+    # Act
+    for team in order:
+        sync(team, True, 1)
+
+    # Assert
+    first = ["MEMBER", False, "mail", 1700000000000]
+    second = ["OWNER", True, "link", 1710000000000]
+    assert neo4j_session.run(query).values() == [
+        ["team-a", *first, *first, False],
+        ["team-b", *second, *first, False],
+    ]
+
+    # Act and assert: remove the selected team, then remove the final team.
+    sync("team-a", False, 2)
+    assert neo4j_session.run(query).values() == [["team-b", *second, *second, True]]
+    assert neo4j_session.run(
+        "MATCH (t:VercelTeam)-[:RESOURCE]->(:VercelUser{id:'shared'}) RETURN t.id"
+    ).value() == ["team-b"]
+    sync("team-b", False, 3)
+    assert (
+        neo4j_session.run("MATCH (u:VercelUser{id: 'shared'}) RETURN u").values() == []
     )

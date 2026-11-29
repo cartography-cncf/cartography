@@ -1,7 +1,11 @@
 """Integration tests for GitLab users module."""
 
+from unittest.mock import Mock
 from unittest.mock import patch
 
+import neo4j
+
+from cartography.intel.gitlab.users import cleanup_users
 from cartography.intel.gitlab.users import sync_gitlab_users
 from tests.data.gitlab.users import GET_GITLAB_COMMITS
 from tests.data.gitlab.users import GET_GITLAB_GROUP_MEMBERS
@@ -160,6 +164,20 @@ def test_sync_gitlab_users(
         == expected_memberships
     )
 
+    assert (
+        neo4j_session.run(
+            """
+        MATCH (u:GitLabUser)-[r:MEMBER_OF]->(target)
+        RETURN u.id, target.id, r.role, r.access_level ORDER BY u.id, target.id
+    """
+        ).values()
+        == [
+            [1, TEST_GROUP_ID, "maintainer", 40],
+            [1, TEST_ORG_ID, "owner", 50],
+            [2, TEST_ORG_ID, "guest", 10],
+        ]
+    )
+
     # Assert - Check COMMITTED_TO relationship to project
     # Both Alice and Bob have commits
     expected_commits = {
@@ -227,3 +245,97 @@ def test_sync_gitlab_users(
     assert (
         bob_result["last_commit_date"] == "2024-12-03T09:15:00Z"
     ), "Bob's last commit date should match his only commit"
+
+
+@patch("cartography.intel.gitlab.users.get_commits")
+@patch("cartography.intel.gitlab.users.get_group_members")
+@patch("cartography.intel.gitlab.users.get_organization")
+def test_root_memberships_survive_other_roots_and_incomplete_reads(
+    get_org: Mock, get_members: Mock, get_commits: Mock, neo4j_session: neo4j.Session
+) -> None:
+    # Arrange
+    roots = [801, 802]
+    neo4j_session.run(
+        """
+        UNWIND $roots AS id
+        MERGE (org:GitLabOrganization{id: id, gitlab_url: $url})
+        MERGE (org)-[:RESOURCE]->(:GitLabGroup{id: id + 10, gitlab_url: $url})
+        MERGE (org)-[:RESOURCE]->(:GitLabProject{id: id + 20, gitlab_url: $url})
+        """,
+        roots=roots,
+        url=TEST_GITLAB_URL,
+    )
+    get_org.return_value = {"name": "example", "web_url": TEST_ORG_URL}
+    member = {"id": 800, "username": "shared", "name": "Example User"}
+    get_commits.return_value = [
+        {"author_name": "Example User", "committed_date": "2025-01-01T00:00:00Z"}
+    ]
+    activity_query = """
+        MATCH (:GitLabUser{id: 800})-[:COMMITTED_TO]->(p:GitLabProject)
+        RETURN p.id ORDER BY p.id
+    """
+    subgroup_query = """
+        MATCH (:GitLabUser{id: 800})-[r:MEMBER_OF]->(g:GitLabGroup)
+        RETURN g.id, r.role ORDER BY g.id
+    """
+    query = """
+        MATCH (:GitLabUser{id: 800})-[r:MEMBER_OF]->(org:GitLabOrganization)
+        RETURN org.id, r.role, r.access_level ORDER BY org.id
+    """
+
+    def sync(org: int, tag: int) -> None:
+        params = {"ORGANIZATION_ID": org, "UPDATE_TAG": tag}
+        coverage = sync_gitlab_users(
+            neo4j_session,
+            TEST_GITLAB_URL,
+            "fake",
+            tag,
+            params,
+            [{"id": org + 10}],
+            [{"id": org + 20}],
+        )
+        cleanup_users(neo4j_session, params, org, TEST_GITLAB_URL, coverage)
+
+    # Act
+    get_members.side_effect = [
+        [{**member, "access_level": 5}],
+        [{**member, "access_level": 30}],
+        [{**member, "access_level": 50}],
+        [{**member, "access_level": 50}],
+    ]
+    for org in roots:
+        sync(org, 1)
+
+    # Assert
+    assert neo4j_session.run(query).values() == [
+        [801, "minimal_access", 5],
+        [802, "owner", 50],
+    ]
+
+    assert neo4j_session.run(subgroup_query).values() == [
+        [811, "developer"],
+        [812, "owner"],
+    ]
+    assert neo4j_session.run(activity_query).value() == [821, 822]
+    # Act and assert: an unreadable root keeps its membership until a complete empty read.
+    get_members.side_effect = [PermissionError(), []]
+    sync(801, 2)
+    assert neo4j_session.run(query).values() == [
+        [801, "minimal_access", 5],
+        [802, "owner", 50],
+    ]
+    assert neo4j_session.run(subgroup_query).values() == [[812, "owner"]]
+    assert neo4j_session.run(activity_query).value() == [821, 822]
+    get_members.side_effect = None
+    get_members.return_value = []
+    sync(801, 3)
+    assert neo4j_session.run(query).values() == [[802, "owner", 50]]
+    assert neo4j_session.run(activity_query).value() == [822]
+    # An unreadable project keeps its activity through a complete membership refresh.
+    get_members.return_value = [{**member, "access_level": 50}]
+    get_commits.side_effect = PermissionError()
+    sync(802, 4)
+    assert neo4j_session.run(activity_query).value() == [822]
+    get_members.return_value = []
+    sync(802, 5)
+    assert neo4j_session.run("MATCH (u:GitLabUser{id: 800}) RETURN u").values() == []

@@ -741,7 +741,7 @@ vercel_mapping = OntologyMapping(
                 ),
                 OntologyFieldMapping(ontology_field="username", node_field="username"),
                 OntologyFieldMapping(ontology_field="fullname", node_field="name"),
-                OntologyFieldMapping(ontology_field="active", node_field="confirmed"),
+                # The team membership reconciliation sets _ont_active alongside confirmed.
             ],
         ),
     ],

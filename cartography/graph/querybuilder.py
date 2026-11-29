@@ -1370,6 +1370,26 @@ def build_ingestion_query(
             other_rels,
         ),
     )
+    if node_schema.serialize_scoped_loads:
+        scope = node_schema.sub_resource_relationship
+        if scope is None:
+            raise ValueError(
+                "Serialized scoped loads require a sub-resource relationship."
+            )
+        # An ordinary id index cannot serialize two MERGEs of an absent node.
+        # Every caller commits its own scope before loading these nodes. Taking
+        # the visible scope locks in a common order therefore serializes even the
+        # first overlapping batches, including when a new scope has just appeared.
+        ingest_query = f"""
+            CALL () {{
+                MATCH (scope:{scope.target_node_label})
+                WITH scope ORDER BY scope.id
+                SET scope._cartography_load_lock = true
+                REMOVE scope._cartography_load_lock
+            }}
+            WITH 1 AS locked
+            {ingest_query}
+        """
     return ingest_query
 
 
