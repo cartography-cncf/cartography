@@ -1,15 +1,19 @@
+import logging
 from typing import Any
 from typing import Dict
 from typing import List
 
 import neo4j
 from cloudflare import Cloudflare
+from cloudflare import PermissionDeniedError
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.models.cloudflare.ruleset import CloudflareRulesetSchema
 from cartography.models.cloudflare.rulesetrule import CloudflareRulesetRuleSchema
 from cartography.util import timeit
+
+logger = logging.getLogger(__name__)
 
 # Phases whose rules decide whether traffic is allowed, blocked or challenged.
 # The other phases configure caching, transforms, redirects and custom errors,
@@ -113,7 +117,7 @@ def sync_scope(
     # in this scope. Keyed by ruleset API ID, since that is what an execute rule
     # refers to.
     rules_by_ruleset: Dict[str, List[Dict[str, Any]]] = {
-        ruleset["id"]: get_ruleset_rules(client, account_id, zone_id, ruleset["id"])
+        ruleset["id"]: get_ruleset_rules(client, account_id, zone_id, ruleset)
         for ruleset in entry_points
     }
     entry_point_ids = {ruleset["id"] for ruleset in entry_points}
@@ -141,7 +145,7 @@ def sync_scope(
         if ruleset["kind"] == _VENDOR_RULESET_KIND:
             continue
         rules_by_ruleset[ruleset["id"]] = get_ruleset_rules(
-            client, account_id, zone_id, ruleset["id"]
+            client, account_id, zone_id, ruleset
         )
 
     for ruleset_id, rules in rules_by_ruleset.items():
@@ -188,15 +192,40 @@ def get_rulesets(
 
 @timeit
 def get_ruleset_rules(
-    client: Cloudflare, account_id: str, zone_id: str | None, ruleset_id: str
+    client: Cloudflare,
+    account_id: str,
+    zone_id: str | None,
+    ruleset: Dict[str, Any],
 ) -> List[Dict[str, Any]]:
+    """
+    Return the rules of a listed ruleset, or no rules if the token may not read it.
+
+    Reading a ruleset needs the permission of its phase (WAF, transform rules,
+    cache rules, ...), and each phase has its own permission group, so a token
+    can list a scope's rulesets yet be refused one of them. Refusing that one
+    must not abort the whole Cloudflare sync: the ruleset itself is still
+    loaded from the listing, only its rules are left out.
+    """
     # The list endpoint returns ruleset metadata only; the rules of a ruleset
     # require fetching the ruleset itself.
     scope_params = {"zone_id": zone_id} if zone_id else {"account_id": account_id}
-    ruleset = client.rulesets.get(ruleset_id, **scope_params)
+    try:
+        fetched = client.rulesets.get(ruleset["id"], **scope_params)
+    except PermissionDeniedError:
+        logger.warning(
+            "Unable to read the rules of the %s ruleset %r (phase %s) in %s %s; "
+            "check that the token carries the read permission for that phase. "
+            "The ruleset is loaded without its rules.",
+            ruleset.get("kind"),
+            ruleset.get("name"),
+            ruleset.get("phase"),
+            "zone" if zone_id else "account",
+            zone_id or account_id,
+        )
+        return []
     # The SDK types `rules` as required, but the API omits it for a ruleset with
     # no rules configured, so it arrives as None.
-    return [rule.to_dict() for rule in ruleset.rules or []]
+    return [rule.to_dict() for rule in fetched.rules or []]
 
 
 def deployment_id(account_id: str, zone_id: str | None, ruleset_id: str) -> str:
