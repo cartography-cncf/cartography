@@ -110,6 +110,12 @@ def get_load_balancer_v2_target_groups(
     client: botocore.client.BaseClient,
     load_balancer_arn: str,
 ) -> List[Dict]:
+    """Return the target groups of one load balancer, each with its Targets.
+
+    The sync lists target groups once per region instead, with
+    get_load_balancer_v2_region_target_groups. This function stays for callers
+    that use the per-load-balancer listing.
+    """
     paginator = client.get_paginator("describe_target_groups")
     target_groups: List[Dict] = []
     try:
@@ -120,26 +126,80 @@ def get_load_balancer_v2_target_groups(
             f"Encountered a transient regional ELBV2 endpoint failure while calling DescribeTargetGroups on load balancer {load_balancer_arn}"
         ) from error
 
-    # Add instance data
-    for target_group in target_groups:
-        target_group["Targets"] = []
-        try:
-            target_health = client.describe_target_health(
-                TargetGroupArn=target_group["TargetGroupArn"],
-            )
-        except TRANSIENT_REGION_EXCEPTIONS as error:
-            raise ELBV2TransientRegionFailure(
-                f"Encountered a transient regional ELBV2 endpoint failure while calling DescribeTargetHealth on target group {target_group['TargetGroupArn']}"
-            ) from error
-        for target_health_description in target_health["TargetHealthDescriptions"]:
-            target_group["Targets"].append(target_health_description["Target"]["Id"])
+    return [
+        _add_target_group_targets(client, target_group)
+        for target_group in target_groups
+    ]
 
+
+def _describe_region_target_groups(
+    client: botocore.client.BaseClient,
+) -> List[Dict]:
+    """List every target group in the client's region.
+
+    DescribeTargetGroups with a LoadBalancerArn filter returns only the target
+    groups that the load balancer uses, so a per-load-balancer listing never sees
+    a target group that no load balancer references. One unfiltered call per
+    region returns all of them, each with its LoadBalancerArns.
+    """
+    paginator = client.get_paginator("describe_target_groups")
+    target_groups: List[Dict] = []
+    try:
+        for page in paginator.paginate():
+            target_groups.extend(page["TargetGroups"])
+    except TRANSIENT_REGION_EXCEPTIONS as error:
+        raise ELBV2TransientRegionFailure(
+            "Encountered a transient regional ELBV2 endpoint failure while calling DescribeTargetGroups"
+        ) from error
     return target_groups
+
+
+def _add_target_group_targets(
+    client: botocore.client.BaseClient,
+    target_group: Dict,
+) -> Dict:
+    target_group = {**target_group, "Targets": []}
+    try:
+        target_health = client.describe_target_health(
+            TargetGroupArn=target_group["TargetGroupArn"],
+        )
+    except TRANSIENT_REGION_EXCEPTIONS as error:
+        raise ELBV2TransientRegionFailure(
+            f"Encountered a transient regional ELBV2 endpoint failure while calling DescribeTargetHealth on target group {target_group['TargetGroupArn']}"
+        ) from error
+    for target_health_description in target_health["TargetHealthDescriptions"]:
+        target_group["Targets"].append(target_health_description["Target"]["Id"])
+    return target_group
 
 
 @timeit
 @aws_handle_regions
-def get_loadbalancer_v2_data(boto3_session: boto3.Session, region: str) -> List[Dict]:
+def get_load_balancer_v2_region_target_groups(
+    boto3_session: boto3.Session,
+    region: str,
+) -> List[Dict]:
+    """Return every target group in the region, with no targets attached."""
+    client = create_boto3_client(
+        boto3_session,
+        "elbv2",
+        region_name=region,
+        config=get_botocore_config(),
+    )
+    return _describe_region_target_groups(client)
+
+
+@timeit
+@aws_handle_regions
+def get_loadbalancer_v2_data(
+    boto3_session: boto3.Session,
+    region: str,
+    region_target_groups: List[Dict] | None = None,
+) -> List[Dict]:
+    """Return the region's load balancers with their listeners and target groups.
+
+    region_target_groups is the region's DescribeTargetGroups result. When the
+    caller already holds it, pass it in so the region is not listed again.
+    """
     client = create_boto3_client(
         boto3_session,
         "elbv2",
@@ -155,6 +215,8 @@ def get_loadbalancer_v2_data(boto3_session: boto3.Session, region: str) -> List[
         raise ELBV2TransientRegionFailure(
             "Encountered a transient regional ELBV2 endpoint failure while calling DescribeLoadBalancers"
         ) from error
+    if not elbv2s:
+        return elbv2s
 
     # Make extra calls to get listeners
     for elbv2 in elbv2s:
@@ -162,11 +224,41 @@ def get_loadbalancer_v2_data(boto3_session: boto3.Session, region: str) -> List[
             client,
             elbv2["LoadBalancerArn"],
         )
-        elbv2["TargetGroups"] = get_load_balancer_v2_target_groups(
-            client,
-            elbv2["LoadBalancerArn"],
-        )
+        elbv2["TargetGroups"] = []
+
+    if region_target_groups is None:
+        region_target_groups = _describe_region_target_groups(client)
+
+    # Attach each target group to every load balancer that it lists.
+    elbv2s_by_arn = {elbv2["LoadBalancerArn"]: elbv2 for elbv2 in elbv2s}
+    for target_group in region_target_groups:
+        attached = [
+            elbv2s_by_arn[lb_arn]
+            for lb_arn in target_group.get("LoadBalancerArns") or []
+            if lb_arn in elbv2s_by_arn
+        ]
+        if not attached:
+            continue
+        target_group = _add_target_group_targets(client, target_group)
+        for elbv2 in attached:
+            elbv2["TargetGroups"].append(target_group)
     return elbv2s
+
+
+def get_unattached_load_balancer_v2_target_groups(
+    region_target_groups: List[Dict],
+) -> List[Dict]:
+    """Return the target groups that no load balancer uses.
+
+    These target groups expose nothing, so they carry no targets, but they are
+    real resources: one listener change puts their registered targets behind a
+    load balancer.
+    """
+    return [
+        target_group
+        for target_group in region_target_groups
+        if not target_group.get("LoadBalancerArns")
+    ]
 
 
 def _transform_listener(listener: Dict, load_balancer_id: str) -> Dict:
@@ -189,11 +281,27 @@ def _transform_listener(listener: Dict, load_balancer_id: str) -> Dict:
     }
 
 
+def _transform_target_group_node(target_group: Dict) -> Dict:
+    return {
+        "TargetGroupArn": target_group["TargetGroupArn"],
+        "TargetGroupName": target_group.get("TargetGroupName"),
+        "TargetType": target_group.get("TargetType"),
+        "Protocol": target_group.get("Protocol"),
+        "Port": target_group.get("Port"),
+        "VpcId": target_group.get("VpcId"),
+        "LoadBalancerId": [],
+    }
+
+
 def _transform_load_balancer_v2_data(
     data: List[Dict],
+    unattached_target_groups: List[Dict] | None = None,
 ) -> Tuple[List[Dict], List[Dict], List[Dict], List[Dict]]:
     """
     Transform load balancer v2 data, extracting relationships into separate lists.
+
+    unattached_target_groups are target groups that no load balancer uses. They
+    become target group nodes with no load balancer and no targets.
 
     Returns a tuple of:
     - Load balancer data list (includes SecurityGroupIds and SubnetIds for one_to_many)
@@ -249,18 +357,9 @@ def _transform_load_balancer_v2_data(
         # Extract target group nodes and target relationships
         for target_group in lb.get("TargetGroups", []):
             tg_arn = target_group["TargetGroupArn"]
-            if tg_arn in tg_by_arn:
-                tg_by_arn[tg_arn]["LoadBalancerId"].append(dns_name)
-            else:
-                tg_by_arn[tg_arn] = {
-                    "TargetGroupArn": tg_arn,
-                    "TargetGroupName": target_group.get("TargetGroupName"),
-                    "TargetType": target_group.get("TargetType"),
-                    "Protocol": target_group.get("Protocol"),
-                    "Port": target_group.get("Port"),
-                    "VpcId": target_group.get("VpcId"),
-                    "LoadBalancerId": [dns_name],
-                }
+            if tg_arn not in tg_by_arn:
+                tg_by_arn[tg_arn] = _transform_target_group_node(target_group)
+            tg_by_arn[tg_arn]["LoadBalancerId"].append(dns_name)
 
             target_type = target_group.get("TargetType")
             for target_id in target_group.get("Targets", []):
@@ -276,6 +375,12 @@ def _transform_load_balancer_v2_data(
                     }
                 )
 
+    for target_group in unattached_target_groups or []:
+        tg_by_arn.setdefault(
+            target_group["TargetGroupArn"],
+            _transform_target_group_node(target_group),
+        )
+
     return lb_data, listener_data, list(tg_by_arn.values()), target_data
 
 
@@ -286,10 +391,11 @@ def load_load_balancer_v2s(
     region: str,
     current_aws_account_id: str,
     update_tag: int,
+    unattached_target_groups: List[Dict] | None = None,
 ) -> None:
     # Transform data
     lb_data, listener_data, tg_node_data, target_data = (
-        _transform_load_balancer_v2_data(data)
+        _transform_load_balancer_v2_data(data, unattached_target_groups)
     )
 
     # Load main load balancer nodes (includes security group and subnet relationships via schema)
@@ -565,7 +671,15 @@ def sync_load_balancer_v2s(
             current_aws_account_id,
         )
         try:
-            data = get_loadbalancer_v2_data(boto3_session, region)
+            region_target_groups = get_load_balancer_v2_region_target_groups(
+                boto3_session,
+                region,
+            )
+            data = get_loadbalancer_v2_data(
+                boto3_session,
+                region,
+                region_target_groups=region_target_groups,
+            )
         except ELBV2TransientRegionFailure as error:
             cleanup_safe = False
             logger.warning(
@@ -592,6 +706,7 @@ def sync_load_balancer_v2s(
             region,
             current_aws_account_id,
             update_tag,
+            get_unattached_load_balancer_v2_target_groups(region_target_groups),
         )
     if cleanup_safe:
         cleanup_load_balancer_v2s(neo4j_session, common_job_parameters)
