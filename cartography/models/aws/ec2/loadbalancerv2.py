@@ -189,11 +189,15 @@ class LoadBalancerV2NodeProperties(CartographyNodeProperties):
         "Scheme",
         description="The type of load balancer.  If scheme is `internet-facing`, the load balancer has a public DNS name that resolves to a public IP address.  If scheme is `internal`, the load balancer has a public DNS name that resolves to a private IP address.",
     )
+    ip_address_type: PropertyRef = PropertyRef(
+        "IpAddressType",
+        description="The IP address types that the load balancer accepts from clients: `ipv4`, `dualstack`, or `dualstack-without-public-ipv4`.",
+    )
     exposed_internet: PropertyRef = PropertyRef(
         "exposed_internet",
         set_by_analysis=True,
         extra_index=True,
-        description="The `exposed_internet` flag is set to `True` by the `aws_ec2_asset_exposure` analysis job when internet reachability is inferred. For NLBs (`type='network'`), this is based on `scheme='internet-facing'` and listener presence. For ALBs, this requires `scheme='internet-facing'` plus a security group path open from `0.0.0.0/0` to a listener port.",
+        description="The `exposed_internet` flag is set to `True` by the `aws_ec2_asset_exposure` analysis job when internet reachability is inferred. For NLBs (`type='network'`), this is based on `scheme='internet-facing'` and listener presence. For ALBs, this requires `scheme='internet-facing'` plus a security group path open to a listener port from `0.0.0.0/0`, or from `::/0` when `ip_address_type` is a dual-stack type.",
     )  # Populated by AWS_EC2_ASSET_EXPOSURE_JOBS.
     arn: PropertyRef = PropertyRef(
         "LoadBalancerArn",

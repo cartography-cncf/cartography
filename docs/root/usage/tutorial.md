@@ -185,7 +185,9 @@ several node types. When the signal is entirely local to one API response, compu
 
 Note that "the internet" is not a node. It is modelled as the `0.0.0.0/0` range:
 `(:AWSIpRange {range: '0.0.0.0/0'})`, `(:GCPIpRange {id: '0.0.0.0/0'})`, or on Azure a
-`source_address_prefix` of `*`, `Internet` or `0.0.0.0/0`.
+`source_address_prefix` of `*`, `Internet` or `0.0.0.0/0`. On AWS, the IPv6 range
+`(:AWSIpRange {range: '::/0'})` counts in the same way for dual-stack Application Load
+Balancers, EC2 instances and ECS containers.
 
 #### Per-resource derivations
 
@@ -196,11 +198,13 @@ missing property means "not found exposed" rather than a stored `false`.
 
 	- **Elastic Load Balancers**: The `exposed_internet` flag is set to `True` when the load balancer's `scheme` field is set to `internet-facing`, and the load balancer has an attached source security group with rules allowing `0.0.0.0/0` ingress on ports or port ranges matching listeners on the load balancer. This scheme indicates that the load balancer has a public DNS name that resolves to a public IP address.
 
-	- **Application Load Balancers**: The `exposed_internet` flag is set to `True` when the load balancer's `scheme` field is set to `internet-facing`, and the load balancer has an attached security group with rules allowing `0.0.0.0/0` ingress on ports or port ranges matching listeners on the load balancer. This scheme indicates that the load balancer has a public DNS name that resolves to a public IP address.
+	- **Application Load Balancers**: The `exposed_internet` flag is set to `True` when the load balancer's `scheme` field is set to `internet-facing`, and the load balancer has an attached security group with rules allowing `0.0.0.0/0` ingress on ports or port ranges matching listeners on the load balancer. This scheme indicates that the load balancer has a public DNS name that resolves to a public IP address. A rule allowing `::/0` ingress counts in the same way when the load balancer's `ip_address_type` starts with `dualstack`.
 
 	- **EC2 instances**: The `exposed_internet` flag on an EC2 instance is set to `True` when any of following apply:
 
 		- The instance is part of an EC2 security group or is connected to a network interface connected to an EC2 security group that allows connectivity from the 0.0.0.0/0 subnet.
+
+		- A network interface of the instance has an IPv6 address and is connected to an EC2 security group that allows connectivity from `::/0`. This check does not read the subnet route table.
 
 		- The instance is connected to an Elastic Load Balancer that has its own `exposed_internet` flag set to `True`.
 

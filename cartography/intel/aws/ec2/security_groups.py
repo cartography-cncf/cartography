@@ -11,6 +11,7 @@ from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.aws.util.botocore_config import create_boto3_client
 from cartography.intel.aws.util.botocore_config import get_botocore_config
+from cartography.models.aws.ec2.security_group_rules import EC2PrefixListSchema
 from cartography.models.aws.ec2.security_group_rules import IpPermissionInboundSchema
 from cartography.models.aws.ec2.security_group_rules import IpRangeSchema
 from cartography.models.aws.ec2.security_group_rules import IpRuleSchema
@@ -49,6 +50,13 @@ Ec2SecurityGroupData = namedtuple(
 )
 
 
+def _ip_rule_id(group_id: str, rule_type: str, rule: Dict[str, Any]) -> str:
+    protocol = rule.get("IpProtocol", "all")
+    from_port = rule.get("FromPort")
+    to_port = rule.get("ToPort")
+    return f"{group_id}/{rule_type}/{from_port}/{to_port}/{protocol}"
+
+
 def transform_ec2_security_group_data(
     data: List[Dict[str, Any]],
 ) -> Ec2SecurityGroupData:
@@ -75,9 +83,7 @@ def transform_ec2_security_group_data(
                 protocol = rule.get("IpProtocol", "all")
                 from_port = rule.get("FromPort")
                 to_port = rule.get("ToPort")
-                rule_id = (
-                    f"{group['GroupId']}/{rule_type}/{from_port}/{to_port}/{protocol}"
-                )
+                rule_id = _ip_rule_id(group["GroupId"], rule_type, rule)
                 target.append(
                     {
                         "RuleId": rule_id,
@@ -88,7 +94,21 @@ def transform_ec2_security_group_data(
                     },
                 )
                 for ip_range in rule.get("IpRanges", []):
-                    ranges.append({"RangeId": ip_range["CidrIp"], "RuleId": rule_id})
+                    ranges.append(
+                        {
+                            "RangeId": ip_range["CidrIp"],
+                            "RuleId": rule_id,
+                            "Family": "ipv4",
+                        }
+                    )
+                for ipv6_range in rule.get("Ipv6Ranges", []):
+                    ranges.append(
+                        {
+                            "RangeId": ipv6_range["CidrIpv6"],
+                            "RuleId": rule_id,
+                            "Family": "ipv6",
+                        }
+                    )
                 for pair in rule.get("UserIdGroupPairs", []):
                     sg_id = pair.get("GroupId")
                     if sg_id:
@@ -103,6 +123,28 @@ def transform_ec2_security_group_data(
         egress_rules=egress_rules,
         ranges=ranges,
     )
+
+
+def transform_ec2_security_group_prefix_lists(
+    data: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Return one record for each prefix list that a security group rule names.
+
+    This is separate from transform_ec2_security_group_data so that
+    Ec2SecurityGroupData keeps its four fields.
+    """
+    prefix_lists: List[Dict[str, Any]] = []
+    for group in data:
+        for rule_type in ("IpPermissions", "IpPermissionsEgress"):
+            for rule in group.get(rule_type, []):
+                rule_id = _ip_rule_id(group["GroupId"], rule_type, rule)
+                for prefix_list in rule.get("PrefixListIds", []):
+                    prefix_list_id = prefix_list.get("PrefixListId")
+                    if prefix_list_id:
+                        prefix_lists.append(
+                            {"PrefixListId": prefix_list_id, "RuleId": rule_id}
+                        )
+    return prefix_lists
 
 
 @timeit
@@ -150,6 +192,7 @@ def load_ec2_security_groupinfo(
     region: str,
     current_aws_account_id: str,
     update_tag: int,
+    prefix_lists: List[Dict[str, Any]] | None = None,
 ) -> None:
     load(
         neo4j_session,
@@ -183,6 +226,14 @@ def load_ec2_security_groupinfo(
         current_aws_account_id,
         update_tag,
     )
+    load(
+        neo4j_session,
+        EC2PrefixListSchema(),
+        prefix_lists or [],
+        Region=region,
+        AWS_ID=current_aws_account_id,
+        lastupdated=update_tag,
+    )
 
 
 @timeit
@@ -199,6 +250,9 @@ def cleanup_ec2_security_groupinfo(
     )
     GraphJob.from_node_schema(IpRuleSchema(), common_job_parameters).run(neo4j_session)
     GraphJob.from_node_schema(IpRangeSchema(), common_job_parameters).run(neo4j_session)
+    GraphJob.from_node_schema(EC2PrefixListSchema(), common_job_parameters).run(
+        neo4j_session,
+    )
     GraphJob.from_node_schema(
         EC2SecurityGroupInstanceSchema(),
         common_job_parameters,
@@ -228,5 +282,6 @@ def sync_ec2_security_groupinfo(
             region,
             current_aws_account_id,
             update_tag,
+            transform_ec2_security_group_prefix_lists(data),
         )
     cleanup_ec2_security_groupinfo(neo4j_session, common_job_parameters)

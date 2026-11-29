@@ -341,6 +341,7 @@ def _transform_load_balancer_v2_data(
                 or lb.get("CanonicalHostedZoneId"),
                 "Type": lb.get("Type"),
                 "Scheme": lb.get("Scheme"),
+                "IpAddressType": lb.get("IpAddressType"),
                 "LoadBalancerArn": lb.get("LoadBalancerArn"),
                 "CreatedTime": str(lb["CreatedTime"]),
                 # Security groups as list for one_to_many relationship

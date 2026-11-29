@@ -1144,6 +1144,52 @@ def test_ecs_direct_internet_exposure(neo4j_session):
     assert "direct" in result["types"]
 
 
+def test_ecs_direct_internet_exposure_over_ipv6(neo4j_session):
+    """
+    An ECS task ENI with an IPv6 address and a security group open to ::/0 is directly exposed.
+    An ENI in the same security group with no IPv6 address is not.
+    """
+    container_ids = {}
+    for suffix, ipv6 in (("ipv6", ["2001:db8::20"]), ("ipv6-none", None)):
+        container_id = (
+            f"arn:aws:ecs:us-east-1:000000000000:container/cluster/task-{suffix}/web"
+        )
+        container_ids[suffix] = container_id
+        neo4j_session.run(
+            """
+            MERGE (r:AWSIpRange{id: '::/0'}) SET r.lastupdated = $tag
+            MERGE (perm:AWSIpPermissionInbound{id: 'perm-ipv6'}) SET perm.lastupdated = $tag
+            MERGE (sg:AWSEC2SecurityGroup{id: 'sg-ipv6', groupid: 'sg-ipv6'}) SET sg.lastupdated = $tag
+            MERGE (ni:AWSNetworkInterface{id: 'eni-' + $suffix})
+                SET ni.lastupdated = $tag, ni.ipv6_addresses = $ipv6
+            MERGE (task:AWSECSTask{id: 'arn:aws:ecs:us-east-1:000000000000:task/cluster/task-' + $suffix})
+                SET task.lastupdated = $tag
+            MERGE (c:AWSECSContainer{id: $container_id}) SET c.lastupdated = $tag, c.name = 'web'
+            MERGE (r)-[:MEMBER_OF_IP_RULE]->(perm)
+            MERGE (perm)-[:MEMBER_OF_EC2_SECURITY_GROUP]->(sg)
+            MERGE (ni)-[:MEMBER_OF_EC2_SECURITY_GROUP]->(sg)
+            MERGE (task)-[:NETWORK_INTERFACE]->(ni)
+            MERGE (task)-[:HAS_CONTAINER]->(c)
+            """,
+            tag=TEST_UPDATE_TAG,
+            suffix=suffix,
+            ipv6=ipv6,
+            container_id=container_id,
+        )
+
+    run_typed_analysis_job(
+        AWS_ECS_ASSET_EXPOSURE,
+        neo4j_session,
+        {"UPDATE_TAG": TEST_UPDATE_TAG},
+    )
+
+    exposed = _get_container_exposure(neo4j_session, container_ids["ipv6"])
+    assert exposed["exposed"] is True
+    assert "direct" in exposed["types"]
+    unexposed = _get_container_exposure(neo4j_session, container_ids["ipv6-none"])
+    assert unexposed["exposed"] is None
+
+
 def test_ecs_direct_exposure_skipped_when_security_group_not_synced(neo4j_session):
     """
     A partial sync that omits ec2:security_group must NOT recompute ECS exposure: the security-group
