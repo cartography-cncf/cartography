@@ -65,10 +65,17 @@ def get_backup_plan_details(
     boto3_session: boto3.session.Session,
     region: str,
     plan_ids: list[str],
-) -> dict[str, dict[str, Any]]:
-    """Return `GetBackupPlan` output, keyed by plan ID, for the plans listed in the region."""
+) -> tuple[dict[str, dict[str, Any]], bool]:
+    """
+    Return `GetBackupPlan` output, keyed by plan ID, for the plans listed in the region.
+
+    The second value is `False` when Cartography couldn't read one or more plans,
+    for example because access was denied. A plan that AWS reports as not found
+    counts as read, because it no longer exists.
+    """
     client = _backup_client(boto3_session, region)
     details: dict[str, dict[str, Any]] = {}
+    complete = True
     for plan_id in plan_ids:
         try:
             details[plan_id] = client.get_backup_plan(BackupPlanId=plan_id)
@@ -81,13 +88,14 @@ def get_backup_plan_details(
         except botocore.exceptions.ClientError as e:
             if not is_aws_region_skippable_client_error(e):
                 raise
+            complete = False
             logger.warning(
                 "Could not get backup plan %s in region %s (%s); skipping it.",
                 plan_id,
                 region,
                 e.response.get("Error", {}).get("Code"),
             )
-    return details
+    return details, complete
 
 
 @timeit
@@ -95,11 +103,18 @@ def get_backup_selections(
     boto3_session: boto3.session.Session,
     region: str,
     plan_ids: list[str],
-) -> dict[str, list[dict[str, Any]]]:
-    """Return `ListBackupSelections` output, keyed by plan ID."""
+) -> tuple[dict[str, list[dict[str, Any]]], bool]:
+    """
+    Return `ListBackupSelections` output, keyed by plan ID.
+
+    The second value is `False` when Cartography couldn't list the selections of
+    one or more plans, for example because access was denied. An empty list for a
+    plan is a successful read.
+    """
     client = _backup_client(boto3_session, region)
     paginator = client.get_paginator("list_backup_selections")
     selections: dict[str, list[dict[str, Any]]] = {}
+    complete = True
     for plan_id in plan_ids:
         plan_selections: list[dict[str, Any]] = []
         try:
@@ -115,6 +130,7 @@ def get_backup_selections(
         except botocore.exceptions.ClientError as e:
             if not is_aws_region_skippable_client_error(e):
                 raise
+            complete = False
             logger.warning(
                 "Could not list selections of backup plan %s in region %s (%s); skipping them.",
                 plan_id,
@@ -123,7 +139,7 @@ def get_backup_selections(
             )
             continue
         selections[plan_id] = plan_selections
-    return selections
+    return selections, complete
 
 
 @timeit
@@ -284,15 +300,47 @@ def load_backup_data(
 def cleanup(
     neo4j_session: neo4j.Session,
     common_job_parameters: dict[str, Any],
+    *,
+    plans_cleanup_safe: bool = True,
+    selections_cleanup_safe: bool = True,
 ) -> None:
+    """
+    Delete AWS Backup nodes and relationships that the current sync didn't touch.
+
+    When a plan or a plan's selections couldn't be read, the matching cleanup is
+    skipped so that the last-known-good state of those nodes stays in the graph.
+    """
     logger.debug("Running AWS Backup cleanup job.")
-    for schema in (
+    GraphJob.from_node_schema(
         AWSBackupProtectedResourceSchema(),
-        AWSBackupSelectionSchema(),
-        AWSBackupPlanSchema(),
-        AWSBackupVaultSchema(),
-    ):
-        GraphJob.from_node_schema(schema, common_job_parameters).run(neo4j_session)
+        common_job_parameters,
+    ).run(neo4j_session)
+
+    if selections_cleanup_safe:
+        GraphJob.from_node_schema(
+            AWSBackupSelectionSchema(),
+            common_job_parameters,
+        ).run(neo4j_session)
+    else:
+        logger.warning(
+            "Skipping AWS Backup selection cleanup because the selections of one or "
+            "more plans could not be read. Preserving last-known-good selection state.",
+        )
+
+    if plans_cleanup_safe:
+        GraphJob.from_node_schema(
+            AWSBackupPlanSchema(),
+            common_job_parameters,
+        ).run(neo4j_session)
+    else:
+        logger.warning(
+            "Skipping AWS Backup plan cleanup because one or more plans could not be "
+            "read. Preserving last-known-good plan state.",
+        )
+
+    GraphJob.from_node_schema(AWSBackupVaultSchema(), common_job_parameters).run(
+        neo4j_session,
+    )
 
 
 @timeit
@@ -304,6 +352,8 @@ def sync(
     update_tag: int,
     common_job_parameters: dict[str, Any],
 ) -> None:
+    plans_cleanup_safe = True
+    selections_cleanup_safe = True
     for region in regions:
         logger.info(
             "Syncing AWS Backup for region '%s' in account '%s'.",
@@ -313,8 +363,23 @@ def sync(
         vaults = get_backup_vaults(boto3_session, region)
         plans = get_backup_plans(boto3_session, region)
         plan_ids = [plan["BackupPlanId"] for plan in plans]
-        plan_details = get_backup_plan_details(boto3_session, region, plan_ids)
-        selections_by_plan = get_backup_selections(boto3_session, region, plan_ids)
+        plan_details, plans_complete = get_backup_plan_details(
+            boto3_session,
+            region,
+            plan_ids,
+        )
+        selections_by_plan, selections_complete = get_backup_selections(
+            boto3_session,
+            region,
+            plan_ids,
+        )
+        # An unreadable plan isn't loaded, so its selections aren't loaded either.
+        # Skip both cleanups to keep the nodes from the last successful read.
+        if not plans_complete:
+            plans_cleanup_safe = False
+            selections_cleanup_safe = False
+        if not selections_complete:
+            selections_cleanup_safe = False
         protected_resources = get_protected_resources(boto3_session, region)
 
         transformed_plans = transform_backup_plans(
@@ -333,7 +398,12 @@ def sync(
             update_tag,
         )
 
-    cleanup(neo4j_session, common_job_parameters)
+    cleanup(
+        neo4j_session,
+        common_job_parameters,
+        plans_cleanup_safe=plans_cleanup_safe,
+        selections_cleanup_safe=selections_cleanup_safe,
+    )
 
     for synced_type in (
         "AWSBackupVault",

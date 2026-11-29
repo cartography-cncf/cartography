@@ -129,14 +129,15 @@ def test_get_backup_plan_details_skips_a_denied_plan(error_code):
 
     # Act
     with stubber, mock.patch.object(backup, "_backup_client", return_value=client):
-        details = backup.get_backup_plan_details(
+        details, complete = backup.get_backup_plan_details(
             mock.MagicMock(),
             "us-east-1",
             [PLAN_ID],
         )
 
-    # Assert
+    # Assert: the plan is skipped and the read is reported as incomplete.
     assert details == {}
+    assert complete is False
     stubber.assert_no_pending_responses()
 
 
@@ -151,14 +152,15 @@ def test_get_backup_selections_skips_a_denied_plan():
 
     # Act
     with stubber, mock.patch.object(backup, "_backup_client", return_value=client):
-        selections = backup.get_backup_selections(
+        selections, complete = backup.get_backup_selections(
             mock.MagicMock(),
             "us-east-1",
             [PLAN_ID],
         )
 
-    # Assert
+    # Assert: the plan is skipped and the read is reported as incomplete.
     assert selections == {}
+    assert complete is False
     stubber.assert_no_pending_responses()
 
 
@@ -192,14 +194,15 @@ def test_get_backup_plan_details_skips_a_plan_that_is_not_found():
 
     # Act
     with stubber, mock.patch.object(backup, "_backup_client", return_value=client):
-        details = backup.get_backup_plan_details(
+        details, complete = backup.get_backup_plan_details(
             mock.MagicMock(),
             "us-east-1",
             [PLAN_ID],
         )
 
-    # Assert
+    # Assert: a plan that no longer exists counts as read.
     assert details == {}
+    assert complete is True
     stubber.assert_no_pending_responses()
 
 
@@ -214,12 +217,87 @@ def test_get_backup_selections_skips_a_plan_that_is_not_found():
 
     # Act
     with stubber, mock.patch.object(backup, "_backup_client", return_value=client):
-        selections = backup.get_backup_selections(
+        selections, complete = backup.get_backup_selections(
             mock.MagicMock(),
             "us-east-1",
             [PLAN_ID],
         )
 
-    # Assert
+    # Assert: a plan that no longer exists counts as read.
     assert selections == {}
+    assert complete is True
     stubber.assert_no_pending_responses()
+
+
+def test_get_backup_selections_reports_an_empty_list_as_complete():
+    # Arrange
+    client, stubber = _stubbed_backup_client()
+    stubber.add_response(
+        "list_backup_selections",
+        {"BackupSelectionsList": []},
+        expected_params={"BackupPlanId": PLAN_ID},
+    )
+
+    # Act
+    with stubber, mock.patch.object(backup, "_backup_client", return_value=client):
+        selections, complete = backup.get_backup_selections(
+            mock.MagicMock(),
+            "us-east-1",
+            [PLAN_ID],
+        )
+
+    # Assert: an empty successful listing stays deletable by cleanup.
+    assert selections == {PLAN_ID: []}
+    assert complete is True
+    stubber.assert_no_pending_responses()
+
+
+def _run_sync_with_read_results(plans_complete, selections_complete):
+    with (
+        mock.patch.object(backup, "get_backup_vaults", return_value=[]),
+        mock.patch.object(backup, "get_backup_plans", return_value=LIST_BACKUP_PLANS),
+        mock.patch.object(
+            backup,
+            "get_backup_plan_details",
+            return_value=(GET_BACKUP_PLAN, plans_complete),
+        ),
+        mock.patch.object(
+            backup,
+            "get_backup_selections",
+            return_value=(LIST_BACKUP_SELECTIONS, selections_complete),
+        ),
+        mock.patch.object(backup, "get_protected_resources", return_value=[]),
+        mock.patch.object(backup, "load_backup_data"),
+        mock.patch.object(backup, "merge_module_sync_metadata"),
+        mock.patch.object(backup, "cleanup") as cleanup,
+    ):
+        backup.sync(
+            mock.MagicMock(),
+            mock.MagicMock(),
+            ["us-east-1"],
+            "000000000000",
+            1,
+            {"UPDATE_TAG": 1, "AWS_ID": "000000000000"},
+        )
+    return cleanup.call_args.kwargs
+
+
+@pytest.mark.parametrize(
+    ("plans_complete", "selections_complete", "expected"),
+    [
+        (True, True, {"plans_cleanup_safe": True, "selections_cleanup_safe": True}),
+        (True, False, {"plans_cleanup_safe": True, "selections_cleanup_safe": False}),
+        # An unreadable plan isn't loaded, so neither are its selections.
+        (False, True, {"plans_cleanup_safe": False, "selections_cleanup_safe": False}),
+    ],
+)
+def test_sync_skips_cleanup_for_unreadable_plans_and_selections(
+    plans_complete,
+    selections_complete,
+    expected,
+):
+    # Act
+    cleanup_kwargs = _run_sync_with_read_results(plans_complete, selections_complete)
+
+    # Assert
+    assert cleanup_kwargs == expected

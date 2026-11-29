@@ -74,8 +74,9 @@ RETURN image.architecture, labels(finding), count(finding) AS findings
 ```
 
 A Trivy report of a multi-architecture tag carries the manifest list digest.
-Cartography links its findings to the platform image that the report scanned.
-See the [Trivy configuration guide](../trivy/config.md).
+Cartography links its findings to the platform image that the report scanned
+only when the report's architecture and OS identify exactly one platform image
+in the list. Otherwise, Cartography keeps the index digest. See the [Trivy configuration guide](../trivy/config.md).
 
 Inspect attestations for an image:
 

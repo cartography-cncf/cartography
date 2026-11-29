@@ -79,16 +79,21 @@ def _patch_get_functions():
         patch.object(
             cartography.intel.aws.backup,
             "get_backup_plan_details",
-            side_effect=lambda session, region, plan_ids: {
-                plan_id: GET_BACKUP_PLAN[plan_id] for plan_id in plan_ids
-            },
+            side_effect=lambda session, region, plan_ids: (
+                {plan_id: GET_BACKUP_PLAN[plan_id] for plan_id in plan_ids},
+                True,
+            ),
         ),
         patch.object(
             cartography.intel.aws.backup,
             "get_backup_selections",
-            side_effect=lambda session, region, plan_ids: {
-                plan_id: LIST_BACKUP_SELECTIONS.get(plan_id, []) for plan_id in plan_ids
-            },
+            side_effect=lambda session, region, plan_ids: (
+                {
+                    plan_id: LIST_BACKUP_SELECTIONS.get(plan_id, [])
+                    for plan_id in plan_ids
+                },
+                True,
+            ),
         ),
         patch.object(
             cartography.intel.aws.backup,
@@ -315,12 +320,12 @@ def test_sync_backup_cleanup_removes_stale_nodes(neo4j_session):
         patch.object(
             cartography.intel.aws.backup,
             "get_backup_plan_details",
-            return_value={},
+            return_value=({}, True),
         ),
         patch.object(
             cartography.intel.aws.backup,
             "get_backup_selections",
-            return_value={},
+            return_value=({}, True),
         ),
         patch.object(
             cartography.intel.aws.backup,
@@ -347,3 +352,130 @@ def test_sync_backup_cleanup_removes_stale_nodes(neo4j_session):
     # Nodes owned by other modules are untouched.
     assert check_nodes(neo4j_session, "AWSEBSVolume", ["id"]) == {(VOLUME_ID,)}
     assert check_nodes(neo4j_session, "AWSDynamoDBTable", ["id"]) == {(TABLE_ARN,)}
+
+
+def _resync_with_plan_reads(neo4j_session, update_tag, plan_details, selections):
+    with (
+        patch.object(
+            cartography.intel.aws.backup,
+            "get_backup_vaults",
+            return_value=LIST_BACKUP_VAULTS,
+        ),
+        patch.object(
+            cartography.intel.aws.backup,
+            "get_backup_plans",
+            return_value=LIST_BACKUP_PLANS,
+        ),
+        patch.object(
+            cartography.intel.aws.backup,
+            "get_backup_plan_details",
+            return_value=plan_details,
+        ),
+        patch.object(
+            cartography.intel.aws.backup,
+            "get_backup_selections",
+            return_value=selections,
+        ),
+        patch.object(
+            cartography.intel.aws.backup,
+            "get_protected_resources",
+            return_value=LIST_PROTECTED_RESOURCES,
+        ),
+    ):
+        sync(
+            neo4j_session,
+            MagicMock(),
+            [TEST_REGION],
+            TEST_ACCOUNT_ID,
+            update_tag,
+            {"UPDATE_TAG": update_tag, "AWS_ID": TEST_ACCOUNT_ID},
+        )
+
+
+def _first_sync(neo4j_session):
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
+    _seed_existing_resources(neo4j_session, TEST_UPDATE_TAG)
+    _run_sync(neo4j_session, TEST_UPDATE_TAG)
+    new_tag = TEST_UPDATE_TAG + 1
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, new_tag)
+    return new_tag
+
+
+def test_sync_backup_preserves_a_plan_that_cannot_be_read(neo4j_session):
+    # Arrange
+    new_tag = _first_sync(neo4j_session)
+
+    # Act: `GetBackupPlan` is denied, so the plan details are incomplete.
+    _resync_with_plan_reads(
+        neo4j_session,
+        new_tag,
+        plan_details=({}, False),
+        selections=(LIST_BACKUP_SELECTIONS, True),
+    )
+
+    # Assert: the plan, its selection, and their relationships survive cleanup.
+    assert check_nodes(neo4j_session, "AWSBackupPlan", ["id"]) == {(PLAN_ARN,)}
+    assert check_nodes(neo4j_session, "AWSBackupSelection", ["id"]) == {
+        (SELECTION_NODE_ID,),
+    }
+    assert check_rels(
+        neo4j_session,
+        "AWSBackupPlan",
+        "id",
+        "AWSBackupVault",
+        "id",
+        "BACKS_UP_TO",
+    ) == {(PLAN_ARN, VAULT_ARN)}
+    assert check_rels(
+        neo4j_session,
+        "AWSBackupPlan",
+        "id",
+        "AWSBackupSelection",
+        "id",
+        "HAS_SELECTION",
+    ) == {(PLAN_ARN, SELECTION_NODE_ID)}
+
+
+def test_sync_backup_preserves_selections_that_cannot_be_listed(neo4j_session):
+    # Arrange
+    new_tag = _first_sync(neo4j_session)
+
+    # Act: `ListBackupSelections` is denied for the plan.
+    _resync_with_plan_reads(
+        neo4j_session,
+        new_tag,
+        plan_details=(GET_BACKUP_PLAN, True),
+        selections=({}, False),
+    )
+
+    # Assert
+    assert check_nodes(neo4j_session, "AWSBackupPlan", ["id"]) == {(PLAN_ARN,)}
+    assert check_nodes(neo4j_session, "AWSBackupSelection", ["id"]) == {
+        (SELECTION_NODE_ID,),
+    }
+    assert check_rels(
+        neo4j_session,
+        "AWSBackupPlan",
+        "id",
+        "AWSBackupSelection",
+        "id",
+        "HAS_SELECTION",
+    ) == {(PLAN_ARN, SELECTION_NODE_ID)}
+
+
+def test_sync_backup_removes_selections_when_the_listing_is_empty(neo4j_session):
+    # Arrange
+    new_tag = _first_sync(neo4j_session)
+
+    # Act: the listing succeeds and returns no selections.
+    _resync_with_plan_reads(
+        neo4j_session,
+        new_tag,
+        plan_details=(GET_BACKUP_PLAN, True),
+        selections=({PLAN_ID: []}, True),
+    )
+
+    # Assert
+    assert check_nodes(neo4j_session, "AWSBackupPlan", ["id"]) == {(PLAN_ARN,)}
+    assert check_nodes(neo4j_session, "AWSBackupSelection", ["id"]) == set()

@@ -123,8 +123,12 @@ When you scan a multi-architecture tag, Trivy scans one platform image but write
 the digest of the image index in `Metadata.RepoDigests`. When that digest is a
 manifest list in the graph, Cartography links the findings to the one platform
 image in the list whose architecture, and OS when both sides have one, match
-`Metadata.ImageConfig`. If no platform image or more than one platform image
-matches, Cartography keeps the index digest and links no image. Cartography also
+`Metadata.ImageConfig`. Before it compares them, Cartography normalizes the
+report's architecture to the canonical name that platform images use. For
+example, `x86_64` becomes `amd64`, `aarch64` becomes `arm64`, and `armv7l`
+becomes `arm`. The OS comparison ignores case. If the architecture is missing or
+unrecognized, or if no platform image or more than one platform image matches,
+Cartography keeps the index digest and links no image. Cartography also
 keeps the index digest when an `Image` node in the graph already has it, so
 findings that reached that node before still reach it. In that case the platform
 images in the list get no findings from that report. To scan each platform, run
