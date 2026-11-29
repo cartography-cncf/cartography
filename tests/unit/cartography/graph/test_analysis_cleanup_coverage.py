@@ -409,6 +409,20 @@ CLEANUP_CASES = [
         id="aws_s3acl_analysis_actions",
     ),
     pytest.param(
+        PropertyEffect("AWSS3Bucket", ("anonymous_access", "anonymous_actions")),
+        AWS,
+        _prop_cleanup(
+            "AWSS3Bucket", "anonymous_access", "anonymous_actions", scope=AWS
+        ),
+        id="aws_s3acl_analysis_policy_result",
+    ),
+    pytest.param(
+        PropertyEffect("AWSS3Bucket", ("_ont_public",)),
+        AWS,
+        _prop_cleanup("AWSS3Bucket", "_ont_public", scope=AWS),
+        id="aws_s3acl_analysis_ont_public",
+    ),
+    pytest.param(
         RelationshipEffect("AzureFirewall", "PROTECTS", "AzureLoadBalancer"),
         AZURE,
         _rel_cleanup("AzureFirewall", "PROTECTS", "AzureLoadBalancer", scope=AZURE),

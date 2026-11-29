@@ -53,7 +53,7 @@ These instances are open to the internet either through permissive inbound IP pe
 
 If you know a lot about AWS, you may have noticed that EC2 instances [don't actually have an exposed_internet field](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_Instance.html). We're able to query for this because Cartography performs some [data enrichment](#data-enrichment) to add this field to AWSEC2Instance nodes.
 
-### Which [S3](https://aws.amazon.com/s3/) buckets have a policy granting any level of anonymous access to the bucket?
+### Which [S3](https://aws.amazon.com/s3/) buckets allow any level of anonymous access through their policy or their ACL?
 ```cypher
 MATCH (s:AWSS3Bucket)
 WHERE s.anonymous_access = true
@@ -62,7 +62,7 @@ RETURN s
 
 ![S3 buckets that allow anon access](../images/anonbuckets.png)
 
-These S3 buckets allow for any user to read data from them anonymously. Similar to the EC2 instance example above, S3 buckets returned by the S3 API [don't actually have an anonymous_access field](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Bucket.html) and this field is added by one of Cartography's [data augmentation steps](#data-enrichment).
+These S3 buckets allow for any user to read data from them anonymously. Similar to the EC2 instance example above, S3 buckets returned by the S3 API [don't actually have an anonymous_access field](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Bucket.html) and this field is added by one of Cartography's [data augmentation steps](#data-enrichment). To find only the buckets that are public through their bucket policy, query `policy_anonymous_access = true` instead.
 
 A couple of other things to notice: instead of using the "{}" notation to filter for anonymous buckets, we can use SQL-style `WHERE` clauses. Also, we used the SQL-style `AS` operator to relabel our output header rows.
 
@@ -132,6 +132,8 @@ The result will look like this:
   "versioning_status": "Enabled",
   "block_public_acls": true,
   "anonymous_actions": [],
+  "policy_anonymous_access": false,
+  "policy_anonymous_actions": [],
   "name": "my-fake-bucket-123",
   "lastupdated": 1688605272,
   "encryption_algorithm": "AES256",
@@ -226,14 +228,15 @@ missing property means "not found exposed" rather than a stored `false`.
 
 - `anonymous_access` indicates whether the asset allows access without needing to specify an identity.
 
-	- **S3 buckets**: Two independent paths can set `anonymous_access` and
-	  `anonymous_actions`. The ACL analysis directly matches `AWSS3Acl` records
-	  whose URI names the predefined AWS
-	  ["Authenticated Users" or "All Users" groups](https://docs.aws.amazon.com/AmazonS3/latest/dev/acl-overview.html#specifying-grantee-predefined-groups),
-	  then maps the ACL permission to S3 actions. Bucket policies are evaluated
-	  separately with the
+	- **S3 buckets**: `anonymous_access` and `anonymous_actions` combine two
+	  sources. Cartography evaluates the bucket policy with the
 	  [policyuniverse](https://github.com/Netflix-Skunkworks/policyuniverse)
-	  library.
+	  library and stores the result in `policy_anonymous_access` and
+	  `policy_anonymous_actions`. The ACL analysis starts from that result, then
+	  adds the S3 actions of each `AWSS3Acl` record whose URI names the predefined AWS
+	  ["Authenticated Users" or "All Users" groups](https://docs.aws.amazon.com/AmazonS3/latest/dev/acl-overview.html#specifying-grantee-predefined-groups).
+	  A bucket whose policy Cartography has not read yet has no policy result. Its
+	  `anonymous_access` is then `null`, not `false`, unless a public ACL grant exists.
 
 ### Extending Cartography with Analysis Jobs
 You can add your own custom attributes and relationships without writing Python code!  Here's [how](../dev/writing-analysis-jobs.md).
