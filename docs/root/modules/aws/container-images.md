@@ -62,6 +62,21 @@ RETURN image.architecture, image.os, image.variant, image.digest
 ORDER BY image.os, image.architecture, image.variant
 ```
 
+Scanners report findings on platform images, not on manifest lists. A finding
+on a platform image is reachable from the tag that a workload references
+through the manifest list:
+
+```cypher
+MATCH (reference:AWSECRRepositoryImage {uri: $uri})-[:IMAGE]->
+      (:ImageManifestList)-[:CONTAINS_IMAGE]->(image:Image)
+      <-[:AFFECTS]-(finding)
+RETURN image.architecture, labels(finding), count(finding) AS findings
+```
+
+A Trivy report of a multi-architecture tag carries the manifest list digest.
+Cartography links its findings to the platform image that the report scanned.
+See the [Trivy configuration guide](../trivy/config.md).
+
 Inspect attestations for an image:
 
 ```cypher

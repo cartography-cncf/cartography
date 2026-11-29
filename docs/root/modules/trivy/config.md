@@ -119,6 +119,17 @@ URIs such as `repo@sha256:abc123...`. Digest-qualified URIs support
 multi-architecture images where each platform has its own digest. Cartography
 matches scans to canonical images using the digest in `Metadata.RepoDigests`.
 
+When you scan a multi-architecture tag, Trivy scans one platform image but writes
+the digest of the image index in `Metadata.RepoDigests`. When that digest is a
+manifest list in the graph, Cartography links the findings to the one platform
+image in the list whose architecture, and OS when both sides have one, match
+`Metadata.ImageConfig`. If no platform image or more than one platform image
+matches, Cartography keeps the index digest and links no image. Cartography also
+keeps the index digest when an `Image` node in the graph already has it, so
+findings that reached that node before still reach it. In that case the platform
+images in the list get no findings from that report. To scan each platform, run
+Trivy once per platform with `--platform`.
+
 Filesystem reports must use `ArtifactType` `filesystem` or `repository` and
 include `Metadata.RepoURL` plus a 40-character `Metadata.Commit`. Reports without
 an exact graph match are skipped.
