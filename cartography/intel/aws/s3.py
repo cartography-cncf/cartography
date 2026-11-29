@@ -38,7 +38,6 @@ from cartography.models.aws.s3.policy_statement import S3PolicyStatementSchema
 from cartography.stats import get_stats_client
 from cartography.util import aws_handle_regions
 from cartography.util import merge_module_sync_metadata
-from cartography.util import run_cleanup_job
 from cartography.util import run_typed_analysis_job
 from cartography.util import timeit
 from cartography.util import to_asynchronous
@@ -455,7 +454,7 @@ def _load_s3_acls(
         AWS_ID=aws_account_id,
     )
 
-    # implement the acl permission
+    # Combine the bucket policy result with the ACL grants.
     # https://docs.aws.amazon.com/AmazonS3/latest/dev/acl-overview.html#permissions
     run_typed_analysis_job(
         AWS_S3ACL_ANALYSIS,
@@ -552,12 +551,16 @@ def _merge_bucket_details(
             parsed_policy = parse_policy(bucket_name, policy)
             policy_data = {
                 "Name": bucket_name,
-                "anonymous_access": False,
-                "anonymous_actions": [],
+                "policy_anonymous_access": False,
+                "policy_anonymous_actions": [],
             }
             if parsed_policy is not None:
-                policy_data["anonymous_access"] = parsed_policy["internet_accessible"]
-                policy_data["anonymous_actions"] = parsed_policy["accessible_actions"]
+                policy_data["policy_anonymous_access"] = parsed_policy[
+                    "internet_accessible"
+                ]
+                policy_data["policy_anonymous_actions"] = parsed_policy[
+                    "accessible_actions"
+                ]
             policy_buckets.append(policy_data)
 
             # Parse and collect policy statements
@@ -699,13 +702,6 @@ def load_s3_details(
         partition,
     )
 
-    # cleanup existing policy properties set on S3 Buckets
-    run_cleanup_job(
-        "aws_s3_details.json",
-        neo4j_session,
-        {"UPDATE_TAG": update_tag, "AWS_ID": aws_account_id},
-    )
-
     # Load base bucket properties (always done for all buckets)
     load(
         neo4j_session,
@@ -833,7 +829,8 @@ def parse_policy(bucket: str, policyDict: Optional[Dict]) -> Optional[Dict]:
         return {
             "bucket": bucket,
             "internet_accessible": True,
-            "accessible_actions": list(policy.internet_accessible_actions()),
+            # Sort the set so that the stored list has the same order in each sync.
+            "accessible_actions": sorted(policy.internet_accessible_actions()),
         }
     else:
         return {
