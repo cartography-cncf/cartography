@@ -90,8 +90,8 @@ def test_load_vercel_firewall_bypass_rules(mock_api, neo4j_session):
 
     # Assert Firewall Bypass Rules are connected to VercelUser via CREATED_BY
     expected_user_rels = {
-        ("fbr_123", "user_homer"),
-        ("fbr_456", "user_homer"),
+        ("fbr_123", f"{TEST_TEAM_ID}/user_homer"),
+        ("fbr_456", f"{TEST_TEAM_ID}/user_homer"),
     }
     assert (
         check_rels(

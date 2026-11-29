@@ -4,6 +4,12 @@ from typing import Generator
 import requests
 
 
+def org_scoped_user_id(org_id: str, user_id: str) -> str:
+    # OpenAI user IDs are global, but a user's role and join time belong to one organization,
+    # so each organization holds its own OpenAIUser node for the user.
+    return f"{org_id}/{user_id}"
+
+
 def paginated_get(
     api_session: requests.Session,
     url: str,

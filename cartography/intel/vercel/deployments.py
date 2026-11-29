@@ -7,6 +7,7 @@ import requests
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.vercel.util import paginated_get
+from cartography.intel.vercel.util import team_scoped_user_id
 from cartography.models.vercel.deployment import VercelDeploymentSchema
 from cartography.util import timeit
 
@@ -27,7 +28,7 @@ def sync(
         common_job_parameters["TEAM_ID"],
         project_id,
     )
-    transform(deployments, protection)
+    transform(deployments, common_job_parameters["TEAM_ID"], protection)
     load_deployments(
         neo4j_session,
         deployments,
@@ -55,11 +56,16 @@ def get(
 
 def transform(
     deployments: list[dict[str, Any]],
+    team_id: str,
     protection: dict[str, Any] | None = None,
 ) -> None:
     protection = protection or {}
     for d in deployments:
-        d["creator_uid"] = d.get("creator", {}).get("uid")
+        creator_uid = d.get("creator", {}).get("uid")
+        d["creator_uid"] = creator_uid
+        d["creator_user_id"] = (
+            team_scoped_user_id(team_id, creator_uid) if creator_uid else None
+        )
         d["meta_git_commit_sha"] = d.get("meta", {}).get("githubCommitSha")
         d["meta_git_branch"] = d.get("meta", {}).get("branchAlias")
         exposed = _is_exposed(d, protection)

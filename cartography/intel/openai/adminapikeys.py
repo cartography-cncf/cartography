@@ -8,6 +8,7 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.openai.util import org_scoped_user_id
 from cartography.intel.openai.util import paginated_get
 from cartography.models.openai.adminapikey import OpenAIAdminApiKeySchema
 from cartography.util import timeit
@@ -29,7 +30,9 @@ def sync(
         api_session,
         common_job_parameters["BASE_URL"],
     )
-    transformed_adminapikeys = transform(adminapikeys, known_project_key_ids or set())
+    transformed_adminapikeys = transform(
+        adminapikeys, ORG_ID, known_project_key_ids or set()
+    )
     load_adminapikeys(
         neo4j_session,
         transformed_adminapikeys,
@@ -53,6 +56,7 @@ def get(
 
 def transform(
     adminapikeys: List[Dict[str, Any]],
+    org_id: str,
     known_project_key_ids: set[str] | None = None,
 ) -> List[Dict[str, Any]]:
     result: List[Dict[str, Any]] = []
@@ -64,7 +68,9 @@ def transform(
             skipped += 1
             continue
         if adminapikey["owner"]["type"] == "user":
-            adminapikey["owner_user_id"] = adminapikey["owner"]["id"]
+            adminapikey["owner_user_id"] = org_scoped_user_id(
+                org_id, adminapikey["owner"]["id"]
+            )
         else:
             adminapikey["owner_sa_id"] = adminapikey["owner"]["id"]
         result.append(adminapikey)
