@@ -21,6 +21,7 @@ from policyuniverse.policy import Policy
 from cartography.analysis.aws.s3.analysis import AWS_S3ACL_ANALYSIS
 from cartography.client.core.tx import load
 from cartography.client.core.tx import load_matchlinks
+from cartography.client.core.tx import run_write_query
 from cartography.graph.job import GraphJob
 from cartography.intel.aws.util.arns import get_account_partition
 from cartography.intel.aws.util.botocore_config import create_boto3_client
@@ -482,6 +483,38 @@ def _load_s3_policy_statements(
     )
 
 
+@timeit
+def _keep_s3_policy_statements(
+    neo4j_session: neo4j.Session,
+    bucket_names: List[str],
+    update_tag: int,
+    aws_account_id: str,
+) -> None:
+    """
+    Keep the policy statements of buckets whose policy fetch failed in this sync.
+
+    A failed fetch keeps the last policy result on the bucket, so the statements of
+    that result must stay too. This sets the update tag on those statements and
+    their relationships, so the statement cleanup does not delete them.
+    """
+    if not bucket_names:
+        return
+    run_write_query(
+        neo4j_session,
+        """
+        MATCH (:AWSAccount {id: $AWS_ID})-[r1:RESOURCE]->(s:AWSS3PolicyStatement)
+              <-[r2:POLICY_STATEMENT]-(b:AWSS3Bucket)
+        WHERE b.id IN $BUCKET_NAMES
+        SET s.lastupdated = $UPDATE_TAG,
+            r1.lastupdated = $UPDATE_TAG,
+            r2.lastupdated = $UPDATE_TAG
+        """,
+        AWS_ID=aws_account_id,
+        BUCKET_NAMES=bucket_names,
+        UPDATE_TAG=update_tag,
+    )
+
+
 def _merge_bucket_details(
     bucket_data: Dict,
     s3_details_iter: Generator[Any, Any, Any],
@@ -505,6 +538,7 @@ def _merge_bucket_details(
         - logging_buckets: List of bucket dicts with logging properties
         - acls: List of parsed ACL dicts
         - statements: List of parsed policy statement dicts
+        - policy_failed_buckets: Names of buckets whose policy fetch failed
     """
     # Create a dict for quick lookup by bucket name
     buckets_by_name: Dict[str, Dict] = {}
@@ -525,6 +559,7 @@ def _merge_bucket_details(
     logging_buckets: List[Dict] = []
     acls: List[Dict] = []
     statements: List[Dict] = []
+    policy_failed_buckets: List[str] = []
 
     for (
         bucket_name,
@@ -567,6 +602,8 @@ def _merge_bucket_details(
             parsed_statements = parse_policy_statements(bucket_name, policy)
             if parsed_statements is not None:
                 statements.extend(parsed_statements)
+        else:
+            policy_failed_buckets.append(bucket_name)
 
         # Parse encryption (skip if fetch failed)
         if encryption is not FETCH_FAILED:
@@ -676,6 +713,7 @@ def _merge_bucket_details(
         "logging_buckets": logging_buckets,
         "acls": acls,
         "statements": statements,
+        "policy_failed_buckets": policy_failed_buckets,
     }
 
 
@@ -778,6 +816,13 @@ def load_s3_details(
     # Load policy statements
     _load_s3_policy_statements(
         neo4j_session, merged_data["statements"], update_tag, aws_account_id
+    )
+    # A failed policy fetch keeps the last policy result, so keep its statements.
+    _keep_s3_policy_statements(
+        neo4j_session,
+        merged_data["policy_failed_buckets"],
+        update_tag,
+        aws_account_id,
     )
 
 

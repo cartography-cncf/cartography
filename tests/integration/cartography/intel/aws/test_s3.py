@@ -803,9 +803,95 @@ def test_sync_s3_keeps_policy_result_when_policy_fetch_fails(
     # Assert - the policy result of the first sync still counts
     assert before == _EXPOSURE_AFTER_FULL_SYNC
     assert _bucket_exposure(neo4j_session) == before
-    # The statement cleanup still runs, so the bucket keeps its policy result
-    # with no statement nodes.
-    assert _policy_statement_count(neo4j_session, "policy-public-bucket") == 0
+    # The statements of the last policy result stay with that result.
+    assert _policy_statement_count(neo4j_session, "policy-public-bucket") == 1
+    assert _policy_statement_count(neo4j_session, "policy-and-acl-public-bucket") == 1
+
+
+@patch.object(cartography.intel.aws.s3, "_sync_s3_notifications")
+@patch.object(cartography.intel.aws.s3, "get_s3_bucket_details")
+@patch.object(
+    cartography.intel.aws.s3,
+    "get_s3_bucket_list",
+    return_value=tests.data.aws.s3.EXPOSURE_BUCKETS,
+)
+def test_sync_s3_failed_policy_fetch_keeps_only_that_bucket_statements(
+    mock_get_bucket_list,
+    mock_get_bucket_details,
+    mock_sync_notifications,
+    neo4j_session,
+):
+    """
+    A failed policy fetch keeps the statements of that bucket only. A bucket whose
+    policy read succeeds and has no policy loses its old statements.
+    """
+    # Arrange - a first sync reads every bucket policy
+    neo4j_session.run("MATCH (n:AWSS3Bucket) DETACH DELETE n")
+    neo4j_session.run("MATCH (n:AWSS3Acl) DETACH DELETE n")
+    neo4j_session.run("MATCH (n:AWSS3PolicyStatement) DETACH DELETE n")
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
+    details = tests.data.aws.s3.EXPOSURE_BUCKET_DETAILS
+    _sync_exposure_buckets(
+        neo4j_session,
+        mock_get_bucket_details,
+        details,
+        TEST_UPDATE_TAG,
+    )
+
+    # Act - the policy fetch of one bucket fails, and the other bucket has no policy
+    next_tag = TEST_UPDATE_TAG + 1
+    _sync_exposure_buckets(
+        neo4j_session,
+        mock_get_bucket_details,
+        _with_policy(
+            details,
+            {
+                "policy-public-bucket": FETCH_FAILED,
+                "policy-and-acl-public-bucket": None,
+            },
+        ),
+        next_tag,
+    )
+
+    # Assert - the failed bucket keeps its statement, with its relationships
+    # touched in this sync, and the other bucket loses its statement
+    assert check_nodes(
+        neo4j_session,
+        "AWSS3PolicyStatement",
+        ["bucket", "lastupdated"],
+    ) == {("policy-public-bucket", next_tag)}
+    assert check_rels(
+        neo4j_session,
+        "AWSS3Bucket",
+        "name",
+        "AWSS3PolicyStatement",
+        "bucket",
+        "POLICY_STATEMENT",
+        rel_direction_right=True,
+    ) == {("policy-public-bucket", "policy-public-bucket")}
+    assert check_rels(
+        neo4j_session,
+        "AWSAccount",
+        "id",
+        "AWSS3PolicyStatement",
+        "bucket",
+        "RESOURCE",
+        rel_direction_right=True,
+    ) == {(TEST_ACCOUNT_ID, "policy-public-bucket")}
+
+    # Act - the next sync reads the policy, and the bucket no longer has one
+    _sync_exposure_buckets(
+        neo4j_session,
+        mock_get_bucket_details,
+        _with_policy(
+            details,
+            {"policy-public-bucket": None, "policy-and-acl-public-bucket": None},
+        ),
+        next_tag + 1,
+    )
+
+    # Assert - the old statement is gone
+    assert check_nodes(neo4j_session, "AWSS3PolicyStatement", ["bucket"]) == set()
 
 
 @patch.object(cartography.intel.aws.s3, "_sync_s3_notifications")
