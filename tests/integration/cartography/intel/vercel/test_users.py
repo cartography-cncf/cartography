@@ -138,21 +138,39 @@ def test_shared_user_memberships(
     for team in order:
         sync(team, True, 1)
 
-    # Assert
+    # Assert: highest-privilege role, confirmed-in-any-team, earliest created_at,
+    # and lowest-team-ID joined_from win regardless of sync order.
     first = ["MEMBER", False, "mail", 1700000000000]
     second = ["OWNER", True, "link", 1710000000000]
+    combined = ["OWNER", True, "mail", 1700000000000]
     assert neo4j_session.run(query).values() == [
-        ["team-a", *first, *first, False],
-        ["team-b", *second, *first, False],
+        ["team-a", *first, *combined, True],
+        ["team-b", *second, *combined, True],
     ]
 
-    # Act and assert: remove the selected team, then remove the final team.
-    sync("team-a", False, 2)
-    assert neo4j_session.run(query).values() == [["team-b", *second, *second, True]]
+    # Pre-upgrade MEMBER_OF edges lacking created_at must not wipe a known created_at.
+    neo4j_session.run(
+        """
+        MATCH (:VercelUser{id: 'shared'})-[r:MEMBER_OF]->(:VercelTeam{id: 'team-a'})
+        REMOVE r.created_at
+        """
+    )
+    sync("team-b", True, 2)
+    assert (
+        neo4j_session.run(
+            "MATCH (u:VercelUser{id: 'shared'}) RETURN u.created_at"
+        ).single()["u.created_at"]
+        == 1710000000000
+    )
+
+    # Restore team-a, then remove team-b (the OWNER/confirmed team) and finally team-a.
+    sync("team-a", True, 2)
+    sync("team-b", False, 3)
+    assert neo4j_session.run(query).values() == [["team-a", *first, *first, False]]
     assert neo4j_session.run(
         "MATCH (t:VercelTeam)-[:RESOURCE]->(:VercelUser{id:'shared'}) RETURN t.id"
-    ).value() == ["team-b"]
-    sync("team-b", False, 3)
+    ).value() == ["team-a"]
+    sync("team-a", False, 4)
     assert (
         neo4j_session.run("MATCH (u:VercelUser{id: 'shared'}) RETURN u").values() == []
     )

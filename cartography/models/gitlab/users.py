@@ -192,7 +192,6 @@ class GitLabUserCommittedToProjectRel(CartographyRelSchema):
 class GitLabUserSchema(CartographyNodeSchema):
     """A current GitLab organization or group member."""
 
-    serialize_scoped_loads: bool = True
     label: str = "GitLabUser"
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels(
         [USER_ACCOUNT]

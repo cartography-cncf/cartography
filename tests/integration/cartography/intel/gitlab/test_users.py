@@ -4,6 +4,8 @@ from unittest.mock import Mock
 from unittest.mock import patch
 
 import neo4j
+import pytest
+import requests
 
 from cartography.intel.gitlab.users import cleanup_users
 from cartography.intel.gitlab.users import sync_gitlab_users
@@ -247,6 +249,12 @@ def test_sync_gitlab_users(
     ), "Bob's last commit date should match his only commit"
 
 
+def _http_error(status_code: int) -> requests.exceptions.HTTPError:
+    response = requests.Response()
+    response.status_code = status_code
+    return requests.exceptions.HTTPError(response=response)
+
+
 @patch("cartography.intel.gitlab.users.get_commits")
 @patch("cartography.intel.gitlab.users.get_group_members")
 @patch("cartography.intel.gitlab.users.get_organization")
@@ -267,6 +275,7 @@ def test_root_memberships_survive_other_roots_and_incomplete_reads(
     )
     get_org.return_value = {"name": "example", "web_url": TEST_ORG_URL}
     member = {"id": 800, "username": "shared", "name": "Example User"}
+    other_member = {"id": 805, "username": "other", "name": "Other User"}
     get_commits.return_value = [
         {"author_name": "Example User", "committed_date": "2025-01-01T00:00:00Z"}
     ]
@@ -317,8 +326,8 @@ def test_root_memberships_survive_other_roots_and_incomplete_reads(
         [812, "owner"],
     ]
     assert neo4j_session.run(activity_query).value() == [821, 822]
-    # Act and assert: an unreadable root keeps its membership until a complete empty read.
-    get_members.side_effect = [PermissionError(), []]
+    # Act and assert: an unreadable root (403) keeps its membership until a complete empty read.
+    get_members.side_effect = [_http_error(403), []]
     sync(801, 2)
     assert neo4j_session.run(query).values() == [
         [801, "minimal_access", 5],
@@ -331,11 +340,21 @@ def test_root_memberships_survive_other_roots_and_incomplete_reads(
     sync(801, 3)
     assert neo4j_session.run(query).values() == [[802, "owner", 50]]
     assert neo4j_session.run(activity_query).value() == [822]
-    # An unreadable project keeps its activity through a complete membership refresh.
-    get_members.return_value = [{**member, "access_level": 50}]
-    get_commits.side_effect = PermissionError()
+    # An unreadable project (403) keeps its activity and author node even if the
+    # author leaves the organization while another member keeps commit reads active.
+    get_members.return_value = [{**other_member, "access_level": 30}]
+    get_commits.side_effect = _http_error(403)
     sync(802, 4)
+    assert neo4j_session.run(query).values() == []
     assert neo4j_session.run(activity_query).value() == [822]
+    # Once the project read completes, both the stale commit activity and user are removed.
+    get_commits.side_effect = None
+    get_commits.return_value = []
     get_members.return_value = []
     sync(802, 5)
     assert neo4j_session.run("MATCH (u:GitLabUser{id: 800}) RETURN u").values() == []
+
+    # Systemic errors (such as 401 auth failure) must propagate rather than be swallowed.
+    get_members.side_effect = _http_error(401)
+    with pytest.raises(requests.exceptions.HTTPError):
+        sync(802, 6)

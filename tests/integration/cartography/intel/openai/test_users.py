@@ -119,60 +119,89 @@ def test_shared_user_memberships(
     for org in order:
         sync(org, True, 1)
 
-    # Assert
+    # Assert: highest-privilege role (owner > reader) and earliest added_at win regardless of order.
     assert neo4j_session.run(query).values() == [
-        ["org-a", "reader", 1700000000, "reader", 1700000000],
-        ["org-b", "owner", 1710000000, "reader", 1700000000],
+        ["org-a", "reader", 1700000000, "owner", 1700000000],
+        ["org-b", "owner", 1710000000, "owner", 1700000000],
     ]
 
-    # Act and assert: only the remaining membership supplies compatibility values.
-    sync("org-a", False, 2)
+    # Act and assert: removing the owner org falls back to the remaining membership's values.
+    sync("org-b", False, 2)
     assert neo4j_session.run(query).values() == [
-        ["org-b", "owner", 1710000000, "owner", 1710000000]
+        ["org-a", "reader", 1700000000, "reader", 1700000000]
     ]
-    sync("org-b", False, 3)
+    sync("org-a", False, 3)
     assert (
         neo4j_session.run("MATCH (u:OpenAIUser{id: 'shared'}) RETURN u").values() == []
     )
 
 
-def test_concurrent_first_sync_creates_one_user_per_id(
+def test_concurrent_reconcile_with_different_update_tags(
     neo4j_url: str, neo4j_session: neo4j.Session
 ) -> None:
-    # Arrange
+    # Arrange: seed 50 users shared across two orgs, then run overlapping syncs
+    # with distinct UPDATE_TAGs where org-a drops half of the users while org-b
+    # keeps all 50 as owners.
+    user_ids = [f"concurrent-{i:02d}" for i in range(50)]
+    kept_in_a = set(user_ids[25:])
+    cartography.intel.openai.users.load_users(
+        neo4j_session,
+        [{"id": uid, "role": "reader", "added_at": 1700000000} for uid in user_ids],
+        "parallel-a",
+        1,
+    )
+    cartography.intel.openai.users.load_users(
+        neo4j_session,
+        [{"id": uid, "role": "owner", "added_at": 1710000000} for uid in user_ids],
+        "parallel-b",
+        1,
+    )
+
     barrier = Barrier(2)
-    user_ids = [f"concurrent-{i}" for i in range(50)]
     with neo4j.GraphDatabase.driver(neo4j_url) as driver:
 
-        def sync(org: str, role: str) -> None:
+        def sync(org: str, ids: list[str], role: str, added_at: int, tag: int) -> None:
             with driver.session() as session:
-                rows = [{"id": uid, "role": role} for uid in user_ids]
+                rows = [{"id": uid, "role": role, "added_at": added_at} for uid in ids]
                 barrier.wait(timeout=30)
-                cartography.intel.openai.users.load_users(session, rows, org, 1)
+                cartography.intel.openai.users.load_users(session, rows, org, tag)
                 cartography.intel.openai.users.cleanup(
-                    session, {"ORG_ID": org, "UPDATE_TAG": 1}
+                    session, {"ORG_ID": org, "UPDATE_TAG": tag}
                 )
 
         # Act
         with ThreadPoolExecutor(max_workers=2) as pool:
             jobs = [
-                pool.submit(sync, "parallel-a", "owner"),
-                pool.submit(sync, "parallel-b", "reader"),
+                pool.submit(
+                    sync, "parallel-a", sorted(kept_in_a), "reader", 1700000000, 2
+                ),
+                pool.submit(sync, "parallel-b", user_ids, "owner", 1710000000, 3),
             ]
             for job in jobs:
                 job.result()
 
-    # Assert
+    # Assert: all 50 users survive, org-a's dropped memberships are removed, and
+    # compatibility fields reflect each user's remaining memberships deterministically.
     records = neo4j_session.run(
         """
         MATCH (u:OpenAIUser) WHERE u.id IN $ids
         OPTIONAL MATCH (org:OpenAIOrganization)-[m:RESOURCE]->(u)
         WITH u, org, m ORDER BY org.id
-        RETURN u.id, u.role, collect([org.id, m.role]) ORDER BY u.id
+        RETURN u.id, u.role, u.added_at, collect([org.id, m.role]) ORDER BY u.id
         """,
         ids=user_ids,
     ).values()
-    assert records == [
-        [uid, "owner", [["parallel-a", "owner"], ["parallel-b", "reader"]]]
+    expected = [
+        [
+            uid,
+            "owner",
+            1700000000 if uid in kept_in_a else 1710000000,
+            (
+                [["parallel-a", "reader"], ["parallel-b", "owner"]]
+                if uid in kept_in_a
+                else [["parallel-b", "owner"]]
+            ),
+        ]
         for uid in sorted(user_ids)
     ]
+    assert records == expected

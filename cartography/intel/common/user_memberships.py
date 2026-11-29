@@ -18,6 +18,7 @@ def reconcile_user_memberships(
     parameters: dict[str, Any],
     projection: AnalysisJob | None = None,
     remove_member_of: bool = False,
+    preserve_user_where: str | None = None,
 ) -> None:
     """Reconcile one tenant's RESOURCE edges and remove users after their last membership.
 
@@ -27,11 +28,17 @@ def reconcile_user_memberships(
     """
     # The outer transaction already binds and locks the affected user, including
     # users leaving this scope. Compile the typed write inside that transaction
-    # so a concurrent refresh cannot interleave a read and a compatibility write.
+    # so a concurrent refresh cannot interleave a read and a compatibility write,
+    # and skip projection for users about to be deleted.
     project = ""
     if projection is not None:
         (statement,) = projection.statements
-        project = "WITH user CALL (user) { " + compile_query(statement) + " }"
+        project = (
+            "WITH user CALL (user) { "
+            f"WITH user WHERE EXISTS {{ (:{scope_label})-[:RESOURCE]->(user) }}\n"
+            + compile_query(statement)
+            + "\n}"
+        )
     remove_membership = (
         """
         WITH scope, user
@@ -42,6 +49,7 @@ def reconcile_user_memberships(
         if remove_member_of
         else ""
     )
+    preserve_guard = f" AND NOT ({preserve_user_where})" if preserve_user_where else ""
     run_autocommit_query_with_retry(
         session,
         f"""
@@ -50,7 +58,7 @@ def reconcile_user_memberships(
         CALL (scope, resource, user) {{
             SET user._membership_lock = true
             REMOVE user._membership_lock
-            FOREACH (_ IN CASE WHEN resource.lastupdated <> $UPDATE_TAG THEN [1] ELSE [] END |
+            FOREACH (_ IN CASE WHEN resource.lastupdated <> $UPDATE_TAG{preserve_guard} THEN [1] ELSE [] END |
                 DELETE resource)
             {remove_membership}
             {project}

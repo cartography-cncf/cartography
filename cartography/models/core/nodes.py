@@ -187,11 +187,6 @@ class CartographyNodeSchema(abc.ABC):
     """
 
     @property
-    def serialize_scoped_loads(self) -> bool:
-        """Serialize write batches for nodes whose identity is shared across scopes."""
-        return False
-
-    @property
     @abc.abstractmethod
     def label(self) -> str:
         """

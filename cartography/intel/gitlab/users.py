@@ -20,6 +20,7 @@ from datetime import timezone
 from typing import Any
 
 import neo4j
+import requests
 
 from cartography.client.core.tx import load
 from cartography.client.core.tx import run_autocommit_query_with_retry
@@ -42,6 +43,15 @@ ACCESS_LEVEL_TO_ROLE = {
     40: "maintainer",
     50: "owner",
 }
+
+_RECOVERABLE_SCOPE_STATUS_CODES = {403, 404}
+
+
+def _is_recoverable_scope_error(err: requests.exceptions.HTTPError) -> bool:
+    return (
+        err.response is not None
+        and err.response.status_code in _RECOVERABLE_SCOPE_STATUS_CODES
+    )
 
 
 def get_group_members(
@@ -345,12 +355,22 @@ def cleanup_users(
     run_autocommit_query_with_retry(
         neo4j_session, root + project_targets + delete_stale, params
     )
+    # Keep any user that still holds preserved COMMITTED_TO edges on an unread
+    # project in this organization so DETACH DELETE does not wipe that activity
+    # (and keeping RESOURCE lets the next complete sync clean up the user).
+    preserve_unread_project_authors = (
+        "EXISTS { (user)-[:COMMITTED_TO]->(p:GitLabProject)<-[:RESOURCE]-(scope) "
+        "WHERE p.id IN $unread_projects }"
+        if coverage.unread_projects
+        else None
+    )
     reconcile_user_memberships(
         neo4j_session,
         scope_match="id: $org_id, gitlab_url: $gitlab_url",
         user_label="GitLabUser",
         scope_label="GitLabOrganization",
         parameters=params,
+        preserve_user_where=preserve_unread_project_authors,
     )
 
 
@@ -391,9 +411,13 @@ def sync_gitlab_users(
         logger.debug(
             "Fetched %s members from organization %s", len(org_members), org_name
         )
-    except Exception:
+    except requests.exceptions.HTTPError as e:
+        if not _is_recoverable_scope_error(e):
+            raise
         logger.warning(
-            f"Failed to fetch members for organization {org_name}", exc_info=True
+            "Failed to fetch members for organization %s (status %s); preserving existing memberships",
+            org_name,
+            e.response.status_code if e.response is not None else None,
         )
         coverage.unread_groups.add(organization_id)
         org_members = []
@@ -409,10 +433,14 @@ def sync_gitlab_users(
             members = get_group_members(gitlab_url, token, group_id)
             if members:
                 group_members_by_group[group_id] = members
-                logger.debug(f"Fetched {len(members)} members for group {group_id}")
-        except Exception:
+                logger.debug("Fetched %s members for group %s", len(members), group_id)
+        except requests.exceptions.HTTPError as e:
+            if not _is_recoverable_scope_error(e):
+                raise
             logger.warning(
-                f"Failed to fetch members for group {group_id}", exc_info=True
+                "Failed to fetch members for group %s (status %s); preserving existing memberships",
+                group_id,
+                e.response.status_code if e.response is not None else None,
             )
             coverage.unread_groups.add(group_id)
             continue
@@ -475,10 +503,16 @@ def sync_gitlab_users(
             commits = get_commits(gitlab_url, token, project_id, commits_since_days)
             if commits:
                 commits_by_project[project_id] = commits
-                logger.debug(f"Fetched {len(commits)} commits for project {project_id}")
-        except Exception:
+                logger.debug(
+                    "Fetched %s commits for project %s", len(commits), project_id
+                )
+        except requests.exceptions.HTTPError as e:
+            if not _is_recoverable_scope_error(e):
+                raise
             logger.warning(
-                f"Failed to fetch commits for project {project_id}", exc_info=True
+                "Failed to fetch commits for project %s (status %s); preserving existing commit activity",
+                project_id,
+                e.response.status_code if e.response is not None else None,
             )
             coverage.unread_projects.add(project_id)
             continue

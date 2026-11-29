@@ -27,22 +27,22 @@ class VercelUserNodeProperties(CartographyNodeProperties):
     role: PropertyRef = PropertyRef(
         "role",
         set_by_analysis=True,
-        description="Team role. For users in multiple teams, this value comes from the team with the lowest ID.",
+        description="Team role. For users in multiple teams, this holds the highest-privilege role across teams.",
     )
     created_at: PropertyRef = PropertyRef(
         "createdAt",
         set_by_analysis=True,
-        description="Unix timestamp in milliseconds when the user joined the team. For users in multiple teams, this value comes from the team with the lowest ID.",
+        description="Unix timestamp in milliseconds when the user joined the team. For users in multiple teams, this holds the earliest timestamp across teams.",
     )
     joined_from: PropertyRef = PropertyRef(
         "joinedFrom",
         set_by_analysis=True,
-        description="Method by which the user joined the team. For users in multiple teams, this value comes from the team with the lowest ID.",
+        description="Method by which the user joined the team. For users in multiple teams, this comes from the team with the lowest ID that reports it.",
     )
     confirmed: PropertyRef = PropertyRef(
         "confirmed",
         set_by_analysis=True,
-        description="Whether the team membership is confirmed. For users in multiple teams, this value comes from the team with the lowest ID.",
+        description="Whether the team membership is confirmed. True when any of the user's teams reports it confirmed, false when none does and one reports it unconfirmed, and unset otherwise.",
     )
 
 
@@ -103,7 +103,6 @@ class VercelUserToTeamMemberRel(CartographyRelSchema):
 class VercelUserSchema(CartographyNodeSchema):
     """A Vercel team member with the canonical UserAccount label."""
 
-    serialize_scoped_loads: bool = True
     label: str = "VercelUser"
     properties: VercelUserNodeProperties = VercelUserNodeProperties()
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([USER_ACCOUNT])

@@ -28,12 +28,12 @@ class OpenAIUserNodeProperties(CartographyNodeProperties):
     role: PropertyRef = PropertyRef(
         "role",
         set_by_analysis=True,
-        description="Organization role. For users in multiple organizations, this value comes from the organization with the lowest ID.",
+        description="Organization role. For users in multiple organizations, this holds the highest-privilege role across organizations (owner outranks reader).",
     )
     added_at: PropertyRef = PropertyRef(
         "added_at",
         set_by_analysis=True,
-        description="Unix timestamp in seconds when the user joined the organization. For users in multiple organizations, this value comes from the organization with the lowest ID.",
+        description="Unix timestamp in seconds when the user joined the organization. For users in multiple organizations, this holds the earliest timestamp across organizations.",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
@@ -68,7 +68,6 @@ class OpenAIUserToOrganizationRel(CartographyRelSchema):
 class OpenAIUserSchema(CartographyNodeSchema):
     """A user account in an OpenAI organization."""
 
-    serialize_scoped_loads: bool = True
     label: str = "OpenAIUser"
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels(
         [USER_ACCOUNT]
