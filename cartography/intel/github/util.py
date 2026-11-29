@@ -883,13 +883,20 @@ def get_file_content(
     :param path: The path to the file within the repository
     :param ref: The git reference (branch, tag, or commit SHA) to get the file from
     :param base_url: The base URL for the GitHub API
-    :return: The file content as a string, or None if retrieval fails
+    :return: The file content as a string, or None if the path is not a file or retrieval fails
     """
     endpoint = f"/repos/{owner}/{repo}/contents/{path}"
     params: dict[str, Any] = {"ref": ref}
 
     try:
-        response = call_github_rest_api(endpoint, token, base_url, params)
+        response: dict[str, Any] | list[Any] = call_github_rest_api(
+            endpoint, token, base_url, params
+        )
+
+        # The Contents API lists a directory's entries instead of returning a file.
+        if isinstance(response, list):
+            logger.debug("Path is a directory, not a file: %s/%s/%s", owner, repo, path)
+            return None
 
         # The content is base64 encoded
         if response.get("encoding") == "base64":
