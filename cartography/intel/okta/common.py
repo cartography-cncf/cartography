@@ -316,10 +316,15 @@ _TRANSIENT_ERROR_RETRIES = 3
 _TRANSIENT_ERROR_BACKOFF_SECONDS = 1.0
 
 
-def _is_transient_error(error: Any) -> bool:
+def _is_transient_sdk_error(error: Any) -> bool:
     if isinstance(error, TimeoutError):
         return True
     return isinstance(error, (HTTPError, OktaAPIError)) and (error.status or 0) >= 500
+
+
+def is_transient_error(error: OktaApiError) -> bool:
+    """Return True when Okta timed out or answered with a 5xx."""
+    return _is_transient_sdk_error(error.error)
 
 
 async def _call_retrying_transient_errors(
@@ -330,7 +335,7 @@ async def _call_retrying_transient_errors(
     for attempt in range(_TRANSIENT_ERROR_RETRIES):
         result = await api_method(**kwargs)
         error = result[2]
-        if not _is_transient_error(error):
+        if not _is_transient_sdk_error(error):
             return result
         delay = _TRANSIENT_ERROR_BACKOFF_SECONDS * 2**attempt
         logger.warning(
