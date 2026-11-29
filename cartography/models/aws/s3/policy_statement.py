@@ -92,7 +92,7 @@ class S3PolicyStatementToS3BucketRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class S3PolicyStatementSchema(CartographyNodeSchema):
-    """Representation of an AWS S3 [Bucket Policy Statements](https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucket-policies.html) for controlling ownership of objects and ACLs of the bucket."""
+    """Representation of an AWS S3 [Bucket Policy Statements](https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucket-policies.html) for controlling ownership of objects and ACLs of the bucket. When a bucket policy read fails, the bucket keeps the statements of the last successful read."""
 
     label: str = "AWSS3PolicyStatement"
     # DEPRECATED: legacy S3PolicyStatement node label will be removed in v1.0.0.
