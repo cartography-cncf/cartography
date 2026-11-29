@@ -967,7 +967,7 @@ requires-dist = [
     { name = "backoff", specifier = ">=2.1.2" },
     { name = "boto3", specifier = ">=1.15.1" },
     { name = "botocore", specifier = ">=1.18.1" },
-    { name = "cloudflare", specifier = ">=4.1.0,<5.10.0" },
+    { name = "cloudflare", specifier = ">=5.8.0,<5.10.0" },
     { name = "crowdstrike-falconpy", specifier = ">=0.5.1" },
     { name = "cryptography", specifier = ">=45.0.0" },
     { name = "dnspython", specifier = ">=2.0.0" },

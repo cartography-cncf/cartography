@@ -64,7 +64,7 @@ def sync(
     # Rulesets deploy at two levels: an account-level ruleset covers every zone
     # in the account, a zone-level one covers a single zone. Both are read.
     # See https://developers.cloudflare.com/ruleset-engine/managed-rulesets/deploy-managed-ruleset/
-    sync_scope(
+    complete = sync_scope(
         neo4j_session,
         client,
         account_id,
@@ -75,13 +75,25 @@ def sync(
     # after every scope has been loaded: cleaning up per zone would delete the
     # rulesets of zones not yet synced in this run.
     for zone in zones:
-        sync_scope(
+        complete &= sync_scope(
             neo4j_session,
             client,
             account_id,
             zone["id"],
             common_job_parameters["UPDATE_TAG"],
         )
+    if not complete:
+        # Cleanup deletes whatever this run did not refresh. The rules of an
+        # unreadable ruleset were not refreshed, and neither were the rulesets an
+        # unreadable entry point deploys, so cleaning up now would delete data
+        # this run simply could not see.
+        logger.warning(
+            "Skipping the ruleset cleanup for account %s: at least one ruleset could "
+            "not be read, and cleanup would delete its previously ingested rules "
+            "and deployments.",
+            account_id,
+        )
+        return
     cleanup(neo4j_session, common_job_parameters)
 
 
@@ -91,10 +103,14 @@ def sync_scope(
     account_id: str,
     zone_id: str | None,
     update_tag: int,
-) -> None:
+) -> bool:
     """
     Load the rulesets deployed in a single scope, and the rules of the
     customer-authored ones. A `zone_id` of None reads the account level.
+
+    Return whether every ruleset whose rules were needed could be read. When one
+    could not, its rules are not loaded, and the deployments it may enable are
+    unknown, so the caller must hold back the cleanup.
 
     The listing endpoint returns every ruleset *available* at the scope rather
     than the deployed ones: the Cloudflare-provided rulesets are listed in every
@@ -116,9 +132,17 @@ def sync_scope(
     # The entry point rules come first: they are what names the rulesets deployed
     # in this scope. Keyed by ruleset API ID, since that is what an execute rule
     # refers to.
-    rules_by_ruleset: Dict[str, List[Dict[str, Any]]] = {
+    fetched_rules: Dict[str, List[Dict[str, Any]] | None] = {
         ruleset["id"]: get_ruleset_rules(client, account_id, zone_id, ruleset)
         for ruleset in entry_points
+    }
+    complete = all(rules is not None for rules in fetched_rules.values())
+    # An unreadable ruleset (None) is left out: loading it as empty would make
+    # it look like a ruleset without rules.
+    rules_by_ruleset: Dict[str, List[Dict[str, Any]]] = {
+        ruleset_id: rules
+        for ruleset_id, rules in fetched_rules.items()
+        if rules is not None
     }
     entry_point_ids = {ruleset["id"] for ruleset in entry_points}
     executed_ids = executed_ruleset_ids(
@@ -144,9 +168,11 @@ def sync_scope(
         # on, and that one lives in an entry point already read above.
         if ruleset["kind"] == _VENDOR_RULESET_KIND:
             continue
-        rules_by_ruleset[ruleset["id"]] = get_ruleset_rules(
-            client, account_id, zone_id, ruleset
-        )
+        rules = get_ruleset_rules(client, account_id, zone_id, ruleset)
+        if rules is None:
+            complete = False
+            continue
+        rules_by_ruleset[ruleset["id"]] = rules
 
     for ruleset_id, rules in rules_by_ruleset.items():
         # The rules hang off the deployment, not off the shared API ID.
@@ -163,6 +189,7 @@ def sync_scope(
             ruleset_deployment_id,
             update_tag,
         )
+    return complete
 
 
 def executed_ruleset_ids(rules: List[Dict[str, Any]]) -> set[str]:
@@ -196,15 +223,16 @@ def get_ruleset_rules(
     account_id: str,
     zone_id: str | None,
     ruleset: Dict[str, Any],
-) -> List[Dict[str, Any]]:
+) -> List[Dict[str, Any]] | None:
     """
-    Return the rules of a listed ruleset, or no rules if the token may not read it.
+    Return the rules of a listed ruleset, or None if the token may not read it.
 
     Reading a ruleset needs the permission of its phase (WAF, transform rules,
     cache rules, ...), and each phase has its own permission group, so a token
     can list a scope's rulesets yet be refused one of them. Refusing that one
     must not abort the whole Cloudflare sync: the ruleset itself is still
-    loaded from the listing, only its rules are left out.
+    loaded from the listing, only its rules are left out. None, not an empty
+    list, so the caller can tell an unreadable ruleset from one without rules.
     """
     # The list endpoint returns ruleset metadata only; the rules of a ruleset
     # require fetching the ruleset itself.
@@ -215,14 +243,15 @@ def get_ruleset_rules(
         logger.warning(
             "Unable to read the rules of the %s ruleset %r (phase %s) in %s %s; "
             "check that the token carries the read permission for that phase. "
-            "The ruleset is loaded without its rules.",
+            "The ruleset is loaded without its rules, and the ruleset cleanup is "
+            "skipped for this account.",
             ruleset.get("kind"),
             ruleset.get("name"),
             ruleset.get("phase"),
             "zone" if zone_id else "account",
             zone_id or account_id,
         )
-        return []
+        return None
     # The SDK types `rules` as required, but the API omits it for a ruleset with
     # no rules configured, so it arrives as None.
     return [rule.to_dict() for rule in fetched.rules or []]
