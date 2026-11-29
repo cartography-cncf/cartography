@@ -5,6 +5,7 @@ from typing import List
 import neo4j
 import requests
 
+from cartography.analysis.openai.analysis import OPENAI_USER_MEMBERSHIP_FACTS
 from cartography.client.core.tx import load
 from cartography.intel.common.user_memberships import reconcile_user_memberships
 from cartography.intel.openai.util import paginated_get
@@ -72,14 +73,6 @@ def cleanup(
         scope_match="id: $ORG_ID",
         user_label="OpenAIUser",
         scope_label="OpenAIOrganization",
-        reconcile="""
-            WITH user, head(COLLECT {
-                MATCH (tenant:OpenAIOrganization)-[member:RESOURCE]->(user)
-                WHERE member.role IS NOT NULL OR member.added_at IS NOT NULL
-                RETURN member ORDER BY tenant.id LIMIT 1
-            }) AS membership
-            SET user.role = membership.role,
-                user.added_at = membership.added_at
-        """,
+        projection=OPENAI_USER_MEMBERSHIP_FACTS,
         parameters=common_job_parameters,
     )

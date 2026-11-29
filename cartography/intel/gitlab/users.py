@@ -350,9 +350,7 @@ def cleanup_users(
         scope_match="id: $org_id, gitlab_url: $gitlab_url",
         user_label="GitLabUser",
         scope_label="GitLabOrganization",
-        reconcile="",
         parameters=params,
-        stale_only=True,
     )
 
 

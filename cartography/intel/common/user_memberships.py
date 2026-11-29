@@ -5,6 +5,8 @@ from typing import Any
 import neo4j
 
 from cartography.client.core.tx import run_autocommit_query_with_retry
+from cartography.graph.analysis import AnalysisJob
+from cartography.graph.analysisbuilder import compile_query
 
 
 def reconcile_user_memberships(
@@ -13,9 +15,9 @@ def reconcile_user_memberships(
     scope_match: str,
     user_label: str,
     scope_label: str,
-    reconcile: str,
     parameters: dict[str, Any],
-    stale_only: bool = False,
+    projection: AnalysisJob | None = None,
+    remove_member_of: bool = False,
 ) -> None:
     """Reconcile one tenant's RESOURCE edges and remove users after their last membership.
 
@@ -23,17 +25,35 @@ def reconcile_user_memberships(
     the user locked, so overlapping tenant syncs see each other's committed edges
     when choosing compatibility properties or checking the last membership.
     """
+    # The outer transaction already binds and locks the affected user, including
+    # users leaving this scope. Compile the typed write inside that transaction
+    # so a concurrent refresh cannot interleave a read and a compatibility write.
+    project = ""
+    if projection is not None:
+        (statement,) = projection.statements
+        project = "WITH user CALL (user) { " + compile_query(statement) + " }"
+    remove_membership = (
+        """
+        WITH scope, user
+        OPTIONAL MATCH (user)-[stale:MEMBER_OF]->(scope)
+        WHERE stale.lastupdated <> $UPDATE_TAG
+        DELETE stale
+    """
+        if remove_member_of
+        else ""
+    )
     run_autocommit_query_with_retry(
         session,
         f"""
         MATCH (scope:{scope_label}{{{scope_match}}})-[resource:RESOURCE]->(user:{user_label})
-        {"WHERE resource.lastupdated <> $UPDATE_TAG" if stale_only else ""}
+        {"WHERE resource.lastupdated <> $UPDATE_TAG" if projection is None else ""}
         CALL (scope, resource, user) {{
             SET user._membership_lock = true
             REMOVE user._membership_lock
             FOREACH (_ IN CASE WHEN resource.lastupdated <> $UPDATE_TAG THEN [1] ELSE [] END |
                 DELETE resource)
-            {reconcile}
+            {remove_membership}
+            {project}
             WITH user WHERE NOT EXISTS {{ (:{scope_label})-[:RESOURCE]->(user) }}
             DETACH DELETE user
         }} IN TRANSACTIONS OF 500 ROWS
