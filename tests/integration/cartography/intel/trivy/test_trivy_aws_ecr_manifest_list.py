@@ -186,6 +186,24 @@ def test_trivy_report_with_no_matching_platform_is_not_guessed(neo4j_session):
     assert _affected_digests(neo4j_session) == set()
 
 
+def test_trivy_report_is_not_linked_to_a_child_without_an_os(neo4j_session):
+    # Arrange: the amd64 child matches the report's architecture but has no OS.
+    _sync_multi_arch_repository(neo4j_session)
+    neo4j_session.run(
+        """
+        MATCH (i:AWSECRImage {digest: $digest})
+        REMOVE i.os, i._ont_os
+        """,
+        digest=AMD64_DIGEST,
+    )
+
+    # Act
+    _sync_trivy_report(neo4j_session, _trivy_report_for_tag("amd64", "linux"))
+
+    # Assert: the child's platform can't be verified, so no image gets the findings.
+    assert _affected_digests(neo4j_session) == set()
+
+
 def test_trivy_report_keeps_the_index_digest_when_an_image_node_has_it(
     neo4j_session,
 ):

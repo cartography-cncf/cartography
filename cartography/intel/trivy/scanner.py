@@ -428,8 +428,10 @@ def resolve_manifest_list_digest(
     `ImageManifestList` label, not `Image`, so findings that target the index digest
     reach no image. When the digest is a manifest list, this picks the one child that
     `CONTAINS_IMAGE` links to with the architecture (and, when the report has one,
-    the OS) in the report's `ImageConfig`. Otherwise it returns the digest unchanged,
-    and it never guesses between several matching children. It also returns the
+    the OS) in the report's `ImageConfig`. A child with no OS doesn't match a report
+    that has one, because its platform can't be verified. Otherwise it returns the
+    digest unchanged, and it never guesses between several matching children. It
+    also returns the
     digest unchanged when an `Image` node already has it, because some registry
     modules label every digest `Image` and the findings already reach that node.
     """
@@ -442,7 +444,7 @@ def resolve_manifest_list_digest(
         MATCH (:ImageManifestList {_ont_digest: $digest})-[:CONTAINS_IMAGE]->(child:Image)
         WHERE NOT EXISTS { MATCH (:Image {_ont_digest: $digest}) }
           AND child._ont_architecture = $architecture
-          AND ($os IS NULL OR child._ont_os IS NULL OR toLower(child._ont_os) = $os)
+          AND ($os IS NULL OR toLower(child._ont_os) = $os)
         RETURN DISTINCT child._ont_digest
         """,
         digest=image_digest,

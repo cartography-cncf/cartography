@@ -62,9 +62,11 @@ RETURN image.architecture, image.os, image.variant, image.digest
 ORDER BY image.os, image.architecture, image.variant
 ```
 
-Scanners report findings on platform images, not on manifest lists. A finding
-on a platform image is reachable from the tag that a workload references
-through the manifest list:
+A scanner can report findings against a platform image or against a manifest list
+digest. Cartography links findings to platform images, and resolves a manifest
+list digest to the platform image that the scanner scanned when it can. A finding
+on a platform image is reachable from the tag that a workload references through
+the manifest list:
 
 ```cypher
 MATCH (reference:AWSECRRepositoryImage {uri: $uri})-[:IMAGE]->

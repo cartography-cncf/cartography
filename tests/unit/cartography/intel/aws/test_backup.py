@@ -4,6 +4,7 @@ from unittest import mock
 
 import boto3
 import pytest
+from botocore.exceptions import ReadTimeoutError
 from botocore.stub import Stubber
 
 from cartography.intel.aws import backup
@@ -252,10 +253,164 @@ def test_get_backup_selections_reports_an_empty_list_as_complete():
     stubber.assert_no_pending_responses()
 
 
-def _run_sync_with_read_results(plans_complete, selections_complete):
+@pytest.mark.parametrize(
+    ("getter", "operation", "result_key"),
+    [
+        (backup.get_backup_vaults, "list_backup_vaults", "BackupVaultList"),
+        (backup.get_backup_plans, "list_backup_plans", "BackupPlansList"),
+        (backup.get_protected_resources, "list_protected_resources", "Results"),
+    ],
+)
+def test_regional_listing_reports_an_empty_region_as_read(
+    getter,
+    operation,
+    result_key,
+):
+    # Arrange
+    client, stubber = _stubbed_backup_client()
+    stubber.add_response(operation, {result_key: []})
+
+    # Act
+    with stubber, mock.patch.object(backup, "_backup_client", return_value=client):
+        result = getter(mock.MagicMock(), "us-east-1")
+
+    # Assert: an empty listing stays deletable by cleanup.
+    assert result == []
+
+
+@pytest.mark.parametrize(
+    "error_code",
+    ["AccessDeniedException", "ThrottlingException", "ServiceUnavailableException"],
+)
+@pytest.mark.parametrize(
+    ("getter", "operation"),
+    [
+        (backup.get_backup_vaults, "list_backup_vaults"),
+        (backup.get_backup_plans, "list_backup_plans"),
+        (backup.get_protected_resources, "list_protected_resources"),
+    ],
+)
+def test_regional_listing_reports_a_skipped_region_as_unread(
+    getter,
+    operation,
+    error_code,
+):
+    # Arrange
+    client, stubber = _stubbed_backup_client()
+    stubber.add_client_error(operation, service_error_code=error_code)
+
+    # Act
+    with stubber, mock.patch.object(backup, "_backup_client", return_value=client):
+        result = getter(mock.MagicMock(), "us-east-1")
+
+    # Assert: a skipped region is not mistaken for an empty one.
+    assert result is None
+
+
+def test_regional_listing_reports_a_timeout_as_unread():
+    # Arrange
+    client = mock.MagicMock()
+    client.get_paginator.return_value.paginate.side_effect = ReadTimeoutError(
+        endpoint_url="https://backup.us-east-1.amazonaws.com",
+    )
+
+    # Act
+    with mock.patch.object(backup, "_backup_client", return_value=client):
+        result = backup.get_backup_vaults(mock.MagicMock(), "us-east-1")
+
+    # Assert
+    assert result is None
+
+
+@pytest.mark.parametrize(
+    "error_code",
+    ["ThrottlingException", "ServiceUnavailableException"],
+)
+def test_get_backup_plan_details_stops_at_a_transient_error(error_code):
+    # Arrange: the first plan's read fails after botocore's retries.
+    client, stubber = _stubbed_backup_client()
+    stubber.add_client_error(
+        "get_backup_plan",
+        service_error_code=error_code,
+        expected_params={"BackupPlanId": PLAN_ID},
+    )
+
+    # Act
+    with stubber, mock.patch.object(backup, "_backup_client", return_value=client):
+        details, complete = backup.get_backup_plan_details(
+            mock.MagicMock(),
+            "us-east-1",
+            [PLAN_ID, "other-plan"],
+        )
+
+    # Assert: the read is incomplete, and the second plan isn't requested.
+    assert details == {}
+    assert complete is False
+    stubber.assert_no_pending_responses()
+
+
+def test_get_backup_plan_details_reports_a_timeout_as_incomplete():
+    # Arrange
+    client, _ = _stubbed_backup_client()
+
+    # Act
     with (
-        mock.patch.object(backup, "get_backup_vaults", return_value=[]),
-        mock.patch.object(backup, "get_backup_plans", return_value=LIST_BACKUP_PLANS),
+        mock.patch.object(backup, "_backup_client", return_value=client),
+        mock.patch.object(
+            client,
+            "get_backup_plan",
+            side_effect=ReadTimeoutError(endpoint_url="https://backup"),
+        ) as get_backup_plan,
+    ):
+        details, complete = backup.get_backup_plan_details(
+            mock.MagicMock(),
+            "us-east-1",
+            [PLAN_ID, "other-plan"],
+        )
+
+    # Assert
+    assert details == {}
+    assert complete is False
+    assert get_backup_plan.call_count == 1
+
+
+def test_get_backup_selections_stops_at_a_transient_error():
+    # Arrange
+    client, stubber = _stubbed_backup_client()
+    stubber.add_client_error(
+        "list_backup_selections",
+        service_error_code="ThrottlingException",
+        expected_params={"BackupPlanId": PLAN_ID},
+    )
+
+    # Act
+    with stubber, mock.patch.object(backup, "_backup_client", return_value=client):
+        selections, complete = backup.get_backup_selections(
+            mock.MagicMock(),
+            "us-east-1",
+            [PLAN_ID, "other-plan"],
+        )
+
+    # Assert
+    assert selections == {}
+    assert complete is False
+    stubber.assert_no_pending_responses()
+
+
+def _run_sync_with_read_results(
+    plans_complete=True,
+    selections_complete=True,
+    vaults=(),
+    plans=LIST_BACKUP_PLANS,
+    protected_resources=(),
+):
+    with (
+        mock.patch.object(
+            backup,
+            "get_backup_vaults",
+            return_value=None if vaults is None else list(vaults),
+        ),
+        mock.patch.object(backup, "get_backup_plans", return_value=plans),
         mock.patch.object(
             backup,
             "get_backup_plan_details",
@@ -266,7 +421,13 @@ def _run_sync_with_read_results(plans_complete, selections_complete):
             "get_backup_selections",
             return_value=(LIST_BACKUP_SELECTIONS, selections_complete),
         ),
-        mock.patch.object(backup, "get_protected_resources", return_value=[]),
+        mock.patch.object(
+            backup,
+            "get_protected_resources",
+            return_value=(
+                None if protected_resources is None else list(protected_resources)
+            ),
+        ),
         mock.patch.object(backup, "load_backup_data"),
         mock.patch.object(backup, "merge_module_sync_metadata"),
         mock.patch.object(backup, "cleanup") as cleanup,
@@ -282,13 +443,27 @@ def _run_sync_with_read_results(plans_complete, selections_complete):
     return cleanup.call_args.kwargs
 
 
+def _cleanup_flags(
+    vaults=True,
+    plans=True,
+    selections=True,
+    protected_resources=True,
+):
+    return {
+        "vaults_cleanup_safe": vaults,
+        "plans_cleanup_safe": plans,
+        "selections_cleanup_safe": selections,
+        "protected_resources_cleanup_safe": protected_resources,
+    }
+
+
 @pytest.mark.parametrize(
     ("plans_complete", "selections_complete", "expected"),
     [
-        (True, True, {"plans_cleanup_safe": True, "selections_cleanup_safe": True}),
-        (True, False, {"plans_cleanup_safe": True, "selections_cleanup_safe": False}),
+        (True, True, _cleanup_flags()),
+        (True, False, _cleanup_flags(selections=False)),
         # An unreadable plan isn't loaded, so neither are its selections.
-        (False, True, {"plans_cleanup_safe": False, "selections_cleanup_safe": False}),
+        (False, True, _cleanup_flags(plans=False, selections=False)),
     ],
 )
 def test_sync_skips_cleanup_for_unreadable_plans_and_selections(
@@ -298,6 +473,23 @@ def test_sync_skips_cleanup_for_unreadable_plans_and_selections(
 ):
     # Act
     cleanup_kwargs = _run_sync_with_read_results(plans_complete, selections_complete)
+
+    # Assert
+    assert cleanup_kwargs == expected
+
+
+@pytest.mark.parametrize(
+    ("unread", "expected"),
+    [
+        # Plans resolve their target vaults against the vault listing.
+        ("vaults", _cleanup_flags(vaults=False, plans=False)),
+        ("plans", _cleanup_flags(plans=False, selections=False)),
+        ("protected_resources", _cleanup_flags(protected_resources=False)),
+    ],
+)
+def test_sync_skips_cleanup_for_a_region_listing_that_was_not_read(unread, expected):
+    # Act
+    cleanup_kwargs = _run_sync_with_read_results(**{unread: None})
 
     # Assert
     assert cleanup_kwargs == expected

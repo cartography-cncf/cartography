@@ -4,6 +4,7 @@ from typing import Any
 import boto3
 import botocore.exceptions
 import neo4j
+from botocore.parsers import ResponseParserError
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
@@ -25,6 +26,21 @@ logger = logging.getLogger(__name__)
 stat_handler = get_stats_client(__name__)
 
 
+_RETRYABLE_HTTP_STATUS_CODES = {429, 500, 502, 503, 504}
+
+# Failures that mean the regional endpoint couldn't answer. Like a throttling or
+# server error that outlasts botocore's retries, they say nothing about whether a
+# resource exists.
+_TRANSIENT_ENDPOINT_ERRORS = (
+    botocore.exceptions.ConnectionClosedError,
+    botocore.exceptions.ConnectTimeoutError,
+    botocore.exceptions.EndpointConnectionError,
+    botocore.exceptions.ReadTimeoutError,
+    botocore.exceptions.SSLError,
+    ResponseParserError,
+)
+
+
 def _backup_client(boto3_session: boto3.session.Session, region: str) -> Any:
     return create_boto3_client(
         boto3_session,
@@ -34,30 +50,113 @@ def _backup_client(boto3_session: boto3.session.Session, region: str) -> Any:
     )
 
 
-@timeit
+def _is_retryable_backup_error(error: botocore.exceptions.ClientError) -> bool:
+    error_code = error.response.get("Error", {}).get("Code", "")
+    status_code = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+    return (
+        error_code
+        in {
+            "InternalFailure",
+            "InternalServerException",
+            "RequestLimitExceeded",
+            "RequestThrottled",
+            "RequestTimeout",
+            "RequestTimeoutException",
+            "ServiceUnavailable",
+            "ServiceUnavailableException",
+            "Throttling",
+            "ThrottlingException",
+            "TooManyRequestsException",
+        }
+        or status_code in _RETRYABLE_HTTP_STATUS_CODES
+    )
+
+
+def _is_transient_failure(error: Exception) -> bool:
+    if isinstance(error, botocore.exceptions.ClientError):
+        return _is_retryable_backup_error(error)
+    return isinstance(error, _TRANSIENT_ENDPOINT_ERRORS)
+
+
+def _is_skippable_failure(error: Exception) -> bool:
+    return isinstance(
+        error,
+        botocore.exceptions.ClientError,
+    ) and is_aws_region_skippable_client_error(error)
+
+
 @aws_handle_regions
+def _list_backup_resources(
+    boto3_session: boto3.session.Session,
+    region: str,
+    operation: str,
+    result_key: str,
+) -> list[list[dict[str, Any]]]:
+    """
+    Page through a regional Backup listing.
+
+    `aws_handle_regions` reports a skipped region as an empty list, which an empty
+    listing would also return, so the items are wrapped to keep the two apart.
+    A transient failure also skips the region, so that it isn't read as empty.
+    """
+    client = _backup_client(boto3_session, region)
+    items: list[dict[str, Any]] = []
+    try:
+        for page in client.get_paginator(operation).paginate():
+            items.extend(page.get(result_key, []))
+    except (botocore.exceptions.ClientError, *_TRANSIENT_ENDPOINT_ERRORS) as e:
+        if not _is_transient_failure(e):
+            raise
+        logger.warning(
+            "Transient failure calling %s in region %s (%s); skipping the region.",
+            operation,
+            region,
+            e,
+        )
+        return []
+    return [items]
+
+
+def _unwrap_listing(
+    pages: list[list[dict[str, Any]]],
+) -> list[dict[str, Any]] | None:
+    return pages[0] if pages else None
+
+
+@timeit
 def get_backup_vaults(
     boto3_session: boto3.session.Session,
     region: str,
-) -> list[dict[str, Any]]:
-    client = _backup_client(boto3_session, region)
-    vaults: list[dict[str, Any]] = []
-    for page in client.get_paginator("list_backup_vaults").paginate():
-        vaults.extend(page.get("BackupVaultList", []))
-    return vaults
+) -> list[dict[str, Any]] | None:
+    """
+    Return the region's backup vaults, or `None` when the region couldn't be read.
+    """
+    return _unwrap_listing(
+        _list_backup_resources(
+            boto3_session,
+            region,
+            "list_backup_vaults",
+            "BackupVaultList",
+        ),
+    )
 
 
 @timeit
-@aws_handle_regions
 def get_backup_plans(
     boto3_session: boto3.session.Session,
     region: str,
-) -> list[dict[str, Any]]:
-    client = _backup_client(boto3_session, region)
-    plans: list[dict[str, Any]] = []
-    for page in client.get_paginator("list_backup_plans").paginate():
-        plans.extend(page.get("BackupPlansList", []))
-    return plans
+) -> list[dict[str, Any]] | None:
+    """
+    Return the region's backup plans, or `None` when the region couldn't be read.
+    """
+    return _unwrap_listing(
+        _list_backup_resources(
+            boto3_session,
+            region,
+            "list_backup_plans",
+            "BackupPlansList",
+        ),
+    )
 
 
 @timeit
@@ -70,8 +169,10 @@ def get_backup_plan_details(
     Return `GetBackupPlan` output, keyed by plan ID, for the plans listed in the region.
 
     The second value is `False` when Cartography couldn't read one or more plans,
-    for example because access was denied. A plan that AWS reports as not found
-    counts as read, because it no longer exists.
+    for example because access was denied, the endpoint timed out, or AWS kept
+    throttling or failing after botocore's retries. A transient failure stops the
+    region's remaining reads, because they would hit the same endpoint. A plan
+    that AWS reports as not found counts as read, because it no longer exists.
     """
     client = _backup_client(boto3_session, region)
     details: dict[str, dict[str, Any]] = {}
@@ -85,15 +186,24 @@ def get_backup_plan_details(
                 plan_id,
                 region,
             )
-        except botocore.exceptions.ClientError as e:
-            if not is_aws_region_skippable_client_error(e):
+        except (botocore.exceptions.ClientError, *_TRANSIENT_ENDPOINT_ERRORS) as e:
+            if _is_transient_failure(e):
+                logger.warning(
+                    "Transient failure getting backup plan %s in region %s (%s); "
+                    "skipping the region's remaining plans.",
+                    plan_id,
+                    region,
+                    e,
+                )
+                return details, False
+            if not _is_skippable_failure(e):
                 raise
             complete = False
             logger.warning(
                 "Could not get backup plan %s in region %s (%s); skipping it.",
                 plan_id,
                 region,
-                e.response.get("Error", {}).get("Code"),
+                e,
             )
     return details, complete
 
@@ -108,8 +218,10 @@ def get_backup_selections(
     Return `ListBackupSelections` output, keyed by plan ID.
 
     The second value is `False` when Cartography couldn't list the selections of
-    one or more plans, for example because access was denied. An empty list for a
-    plan is a successful read.
+    one or more plans, for example because access was denied, the endpoint timed
+    out, or AWS kept throttling or failing after botocore's retries. A transient
+    failure stops the region's remaining reads. An empty list for a plan is a
+    successful read.
     """
     client = _backup_client(boto3_session, region)
     paginator = client.get_paginator("list_backup_selections")
@@ -127,15 +239,24 @@ def get_backup_selections(
                 region,
             )
             continue
-        except botocore.exceptions.ClientError as e:
-            if not is_aws_region_skippable_client_error(e):
+        except (botocore.exceptions.ClientError, *_TRANSIENT_ENDPOINT_ERRORS) as e:
+            if _is_transient_failure(e):
+                logger.warning(
+                    "Transient failure listing selections of backup plan %s in "
+                    "region %s (%s); skipping the region's remaining plans.",
+                    plan_id,
+                    region,
+                    e,
+                )
+                return selections, False
+            if not _is_skippable_failure(e):
                 raise
             complete = False
             logger.warning(
                 "Could not list selections of backup plan %s in region %s (%s); skipping them.",
                 plan_id,
                 region,
-                e.response.get("Error", {}).get("Code"),
+                e,
             )
             continue
         selections[plan_id] = plan_selections
@@ -143,16 +264,21 @@ def get_backup_selections(
 
 
 @timeit
-@aws_handle_regions
 def get_protected_resources(
     boto3_session: boto3.session.Session,
     region: str,
-) -> list[dict[str, Any]]:
-    client = _backup_client(boto3_session, region)
-    resources: list[dict[str, Any]] = []
-    for page in client.get_paginator("list_protected_resources").paginate():
-        resources.extend(page.get("Results", []))
-    return resources
+) -> list[dict[str, Any]] | None:
+    """
+    Return the region's protected resources, or `None` when the region couldn't be read.
+    """
+    return _unwrap_listing(
+        _list_backup_resources(
+            boto3_session,
+            region,
+            "list_protected_resources",
+            "Results",
+        ),
+    )
 
 
 def transform_backup_vaults(vaults: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -301,46 +427,35 @@ def cleanup(
     neo4j_session: neo4j.Session,
     common_job_parameters: dict[str, Any],
     *,
+    vaults_cleanup_safe: bool = True,
     plans_cleanup_safe: bool = True,
     selections_cleanup_safe: bool = True,
+    protected_resources_cleanup_safe: bool = True,
 ) -> None:
     """
     Delete AWS Backup nodes and relationships that the current sync didn't touch.
 
-    When a plan or a plan's selections couldn't be read, the matching cleanup is
-    skipped so that the last-known-good state of those nodes stays in the graph.
+    When a region's listing, a plan, or a plan's selections couldn't be read, the
+    matching cleanup is skipped so that the last-known-good state of those nodes
+    stays in the graph.
     """
     logger.debug("Running AWS Backup cleanup job.")
-    GraphJob.from_node_schema(
-        AWSBackupProtectedResourceSchema(),
-        common_job_parameters,
-    ).run(neo4j_session)
-
-    if selections_cleanup_safe:
-        GraphJob.from_node_schema(
-            AWSBackupSelectionSchema(),
-            common_job_parameters,
-        ).run(neo4j_session)
-    else:
-        logger.warning(
-            "Skipping AWS Backup selection cleanup because the selections of one or "
-            "more plans could not be read. Preserving last-known-good selection state.",
-        )
-
-    if plans_cleanup_safe:
-        GraphJob.from_node_schema(
-            AWSBackupPlanSchema(),
-            common_job_parameters,
-        ).run(neo4j_session)
-    else:
-        logger.warning(
-            "Skipping AWS Backup plan cleanup because one or more plans could not be "
-            "read. Preserving last-known-good plan state.",
-        )
-
-    GraphJob.from_node_schema(AWSBackupVaultSchema(), common_job_parameters).run(
-        neo4j_session,
-    )
+    for safe, schema in (
+        (protected_resources_cleanup_safe, AWSBackupProtectedResourceSchema()),
+        (selections_cleanup_safe, AWSBackupSelectionSchema()),
+        (plans_cleanup_safe, AWSBackupPlanSchema()),
+        (vaults_cleanup_safe, AWSBackupVaultSchema()),
+    ):
+        if safe:
+            GraphJob.from_node_schema(schema, common_job_parameters).run(
+                neo4j_session,
+            )
+        else:
+            logger.warning(
+                "Skipping %s cleanup because some AWS Backup data could not be "
+                "read. Preserving last-known-good state.",
+                schema.label,
+            )
 
 
 @timeit
@@ -352,8 +467,10 @@ def sync(
     update_tag: int,
     common_job_parameters: dict[str, Any],
 ) -> None:
+    vaults_cleanup_safe = True
     plans_cleanup_safe = True
     selections_cleanup_safe = True
+    protected_resources_cleanup_safe = True
     for region in regions:
         logger.info(
             "Syncing AWS Backup for region '%s' in account '%s'.",
@@ -361,7 +478,17 @@ def sync(
             current_aws_account_id,
         )
         vaults = get_backup_vaults(boto3_session, region)
+        if vaults is None:
+            # Plans resolve their target vaults against this listing, so their
+            # BACKS_UP_TO edges can't be refreshed either.
+            vaults_cleanup_safe = False
+            plans_cleanup_safe = False
+            vaults = []
         plans = get_backup_plans(boto3_session, region)
+        if plans is None:
+            plans_cleanup_safe = False
+            selections_cleanup_safe = False
+            plans = []
         plan_ids = [plan["BackupPlanId"] for plan in plans]
         plan_details, plans_complete = get_backup_plan_details(
             boto3_session,
@@ -381,6 +508,9 @@ def sync(
         if not selections_complete:
             selections_cleanup_safe = False
         protected_resources = get_protected_resources(boto3_session, region)
+        if protected_resources is None:
+            protected_resources_cleanup_safe = False
+            protected_resources = []
 
         transformed_plans = transform_backup_plans(
             plans,
@@ -401,8 +531,10 @@ def sync(
     cleanup(
         neo4j_session,
         common_job_parameters,
+        vaults_cleanup_safe=vaults_cleanup_safe,
         plans_cleanup_safe=plans_cleanup_safe,
         selections_cleanup_safe=selections_cleanup_safe,
+        protected_resources_cleanup_safe=protected_resources_cleanup_safe,
     )
 
     for synced_type in (

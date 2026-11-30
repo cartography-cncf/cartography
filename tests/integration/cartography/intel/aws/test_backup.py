@@ -479,3 +479,68 @@ def test_sync_backup_removes_selections_when_the_listing_is_empty(neo4j_session)
     # Assert
     assert check_nodes(neo4j_session, "AWSBackupPlan", ["id"]) == {(PLAN_ARN,)}
     assert check_nodes(neo4j_session, "AWSBackupSelection", ["id"]) == set()
+
+
+def test_sync_backup_preserves_data_when_region_listings_are_skipped(neo4j_session):
+    # Arrange
+    new_tag = _first_sync(neo4j_session)
+
+    # Act: every regional listing is skipped, for example by a timeout.
+    with (
+        patch.object(
+            cartography.intel.aws.backup,
+            "get_backup_vaults",
+            return_value=None,
+        ),
+        patch.object(
+            cartography.intel.aws.backup,
+            "get_backup_plans",
+            return_value=None,
+        ),
+        patch.object(
+            cartography.intel.aws.backup,
+            "get_backup_plan_details",
+            return_value=({}, True),
+        ),
+        patch.object(
+            cartography.intel.aws.backup,
+            "get_backup_selections",
+            return_value=({}, True),
+        ),
+        patch.object(
+            cartography.intel.aws.backup,
+            "get_protected_resources",
+            return_value=None,
+        ),
+    ):
+        sync(
+            neo4j_session,
+            MagicMock(),
+            [TEST_REGION],
+            TEST_ACCOUNT_ID,
+            new_tag,
+            {"UPDATE_TAG": new_tag, "AWS_ID": TEST_ACCOUNT_ID},
+        )
+
+    # Assert: the last-known-good nodes and their relationships survive cleanup.
+    assert check_nodes(neo4j_session, "AWSBackupVault", ["id"]) == {
+        (VAULT_ARN,),
+        (LOCKED_VAULT_ARN,),
+    }
+    assert check_nodes(neo4j_session, "AWSBackupPlan", ["id"]) == {(PLAN_ARN,)}
+    assert check_nodes(neo4j_session, "AWSBackupSelection", ["id"]) == {
+        (SELECTION_NODE_ID,),
+    }
+    assert check_nodes(
+        neo4j_session,
+        "AWSBackupProtectedResource",
+        ["id"],
+    ) == {(resource["ResourceArn"],) for resource in LIST_PROTECTED_RESOURCES}
+    assert check_rels(
+        neo4j_session,
+        "AWSBackupPlan",
+        "id",
+        "AWSBackupVault",
+        "id",
+        "BACKS_UP_TO",
+    ) == {(PLAN_ARN, VAULT_ARN)}
