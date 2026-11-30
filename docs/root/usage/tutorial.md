@@ -62,7 +62,7 @@ RETURN s
 
 ![S3 buckets that allow anon access](../images/anonbuckets.png)
 
-These S3 buckets allow for any user to read data from them anonymously. Similar to the EC2 instance example above, S3 buckets returned by the S3 API [don't actually have an anonymous_access field](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Bucket.html) and this field is added by one of Cartography's [data augmentation steps](#data-enrichment). To find only the buckets that are public through their bucket policy, query `policy_anonymous_access = true` instead.
+Each of these S3 buckets allows anonymous users to perform at least one S3 operation, such as reading objects, writing objects, or changing the bucket ACL. Similar to the EC2 instance example above, S3 buckets returned by the S3 API [don't actually have an anonymous_access field](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Bucket.html) and this field is added by one of Cartography's [data augmentation steps](#data-enrichment). To find only the buckets that are public through their bucket policy, use `WHERE s.policy_anonymous_access = true` instead.
 
 A couple of other things to notice: instead of using the "{}" notation to filter for anonymous buckets, we can use SQL-style `WHERE` clauses. Also, we used the SQL-style `AS` operator to relabel our output header rows.
 

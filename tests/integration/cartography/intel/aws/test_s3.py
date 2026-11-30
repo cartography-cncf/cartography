@@ -682,6 +682,31 @@ def _with_policy(details, policy_by_bucket):
     ]
 
 
+def _with_acl(details, acl_by_bucket):
+    return [(name, acl_by_bucket.get(name, acl), *rest) for name, acl, *rest in details]
+
+
+def _public_acl_grants(neo4j_session):
+    return {
+        (
+            record["bucket"],
+            record["permission"],
+            record["acl_tag"],
+            tuple(record["rel_tags"]),
+        )
+        for record in neo4j_session.run(
+            """
+            MATCH (a:AWSAccount)-[r1:RESOURCE]->(acl:AWSS3Acl)
+                  -[r2:APPLIES_TO]->(b:AWSS3Bucket)
+            WHERE acl.uri = 'http://acs.amazonaws.com/groups/global/AllUsers'
+            RETURN b.name AS bucket, acl.permission AS permission,
+                   acl.lastupdated AS acl_tag,
+                   [r1.lastupdated, r2.lastupdated] AS rel_tags
+            """,
+        )
+    }
+
+
 @patch.object(cartography.intel.aws.s3, "_sync_s3_notifications")
 @patch.object(cartography.intel.aws.s3, "get_s3_bucket_details")
 @patch.object(
@@ -990,4 +1015,93 @@ def test_sync_s3_removed_public_policy_clears_anonymous_access(
         **_EXPOSURE_AFTER_FULL_SYNC,
         "policy-public-bucket": (False, [], False, [], False),
         "policy-and-acl-public-bucket": (False, [], True, _ACL_READ_ACTIONS, True),
+    }
+
+
+@patch.object(cartography.intel.aws.s3, "_sync_s3_notifications")
+@patch.object(cartography.intel.aws.s3, "get_s3_bucket_details")
+@patch.object(
+    cartography.intel.aws.s3,
+    "get_s3_bucket_list",
+    return_value=tests.data.aws.s3.EXPOSURE_BUCKETS,
+)
+def test_sync_s3_keeps_acl_result_when_acl_fetch_fails(
+    mock_get_bucket_list,
+    mock_get_bucket_details,
+    mock_sync_notifications,
+    neo4j_session,
+):
+    """
+    A failed ACL fetch keeps the last ACL nodes of that bucket, so a bucket that is
+    public through its ACL stays public until a successful read shows otherwise.
+    """
+    # Arrange - a first sync reads every ACL, and one bucket is public by ACL only
+    neo4j_session.run("MATCH (n:AWSS3Bucket) DETACH DELETE n")
+    neo4j_session.run("MATCH (n:AWSS3Acl) DETACH DELETE n")
+    neo4j_session.run("MATCH (n:AWSS3PolicyStatement) DETACH DELETE n")
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
+    details = tests.data.aws.s3.EXPOSURE_BUCKET_DETAILS
+    _sync_exposure_buckets(
+        neo4j_session,
+        mock_get_bucket_details,
+        details,
+        TEST_UPDATE_TAG,
+    )
+    acl_failed = _with_acl(details, {"acl-public-bucket": FETCH_FAILED})
+
+    # Act - two syncs in a row where the ACL fetch of that bucket fails. The
+    # second sync shows whether the first one's cleanup kept the ACL nodes.
+    _sync_exposure_buckets(
+        neo4j_session,
+        mock_get_bucket_details,
+        acl_failed,
+        TEST_UPDATE_TAG + 1,
+    )
+    _sync_exposure_buckets(
+        neo4j_session,
+        mock_get_bucket_details,
+        acl_failed,
+        TEST_UPDATE_TAG + 2,
+    )
+
+    # Assert - the bucket is still public through its last ACL, and its ACL node
+    # and relationships carry the update tag of this sync. The ACL node ID does not
+    # include the bucket name, so both buckets share one public-read ACL node.
+    assert _bucket_exposure(neo4j_session) == _EXPOSURE_AFTER_FULL_SYNC
+    tag = TEST_UPDATE_TAG + 2
+    assert _public_acl_grants(neo4j_session) == {
+        ("acl-public-bucket", "READ", tag, (tag, tag)),
+        ("policy-and-acl-public-bucket", "READ", tag, (tag, tag)),
+    }
+
+    # Act - the next sync reads the ACL, and the bucket is now private
+    _sync_exposure_buckets(
+        neo4j_session,
+        mock_get_bucket_details,
+        _with_acl(details, {"acl-public-bucket": tests.data.aws.s3.PRIVATE_ACL}),
+        TEST_UPDATE_TAG + 3,
+    )
+
+    # Assert - the old public grant no longer applies to the bucket. The other
+    # bucket still has the same grant. The ACL analysis ran before the cleanup
+    # removed the old grant, so the bucket stays public for this one sync, as it
+    # does when any public ACL grant is removed.
+    tag = TEST_UPDATE_TAG + 3
+    assert _public_acl_grants(neo4j_session) == {
+        ("policy-and-acl-public-bucket", "READ", tag, (tag, tag)),
+    }
+    assert _bucket_exposure(neo4j_session) == _EXPOSURE_AFTER_FULL_SYNC
+
+    # Act - the next sync reads the same private ACL
+    _sync_exposure_buckets(
+        neo4j_session,
+        mock_get_bucket_details,
+        _with_acl(details, {"acl-public-bucket": tests.data.aws.s3.PRIVATE_ACL}),
+        TEST_UPDATE_TAG + 4,
+    )
+
+    # Assert - the bucket is now private
+    assert _bucket_exposure(neo4j_session) == {
+        **_EXPOSURE_AFTER_FULL_SYNC,
+        "acl-public-bucket": (False, [], False, [], False),
     }
