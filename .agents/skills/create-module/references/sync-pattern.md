@@ -246,10 +246,11 @@ getter whose result grows with the tenant so that memory stays flat:
    field once instead of scanning every record for each lookup.
 8. **Batch handwritten writes whose matches grow with the data.** One write
    transaction over millions of rows exceeds Neo4j's transaction memory limit
-   (`dbms.memory.transaction.total.max`). Use `load()` or `load_matchlinks()`,
-   or an `AnalysisStatement` with `match` and `effects` (not `query`),
-   `batched_transactions=True`, and a positive `iterationsize`, instead of one
-   `run_write_query()` over every row.
+   (`dbms.memory.transaction.total.max`). Use `load()` or `load_matchlinks()`
+   instead of one `run_write_query()` over every row. An analysis job that only
+   adds relationships can batch too: give its `AnalysisStatement` a `match`,
+   `AddRelationship` effects without `properties` or `firstseen`,
+   `batched_transactions=True`, and a positive `iterationsize`.
 
 Collecting a list is fine when its size is bounded by configuration rather than
 by the tenant, such as accounts, regions, projects, or organizations.

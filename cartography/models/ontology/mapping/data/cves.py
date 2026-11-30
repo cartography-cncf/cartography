@@ -23,17 +23,6 @@ _CVSS_SEVERITY = {
     "CRITICAL": "critical",
 }
 
-# Orca's VulnerabilityV2 query emits uppercase CVSS severity names. Include
-# lowercase variants so normalized results remain stable across API casing.
-_ORCA_CVSS_SEVERITY = {
-    **_CVSS_SEVERITY,
-    "none": "info",
-    "low": "low",
-    "medium": "medium",
-    "high": "high",
-    "critical": "critical",
-}
-
 # GitHub GraphQL severity (uppercase API + lowercase fixture variants)
 _GITHUB_SEVERITY = {
     "LOW": "low",
@@ -322,7 +311,7 @@ github_mapping = OntologyMapping(
     module_name="github",
     nodes=[
         OntologyNodeMapping(
-            node_label="GitHubDependabotAlert",
+            node_label="GitHubSecurityAdvisory",
             fields=[
                 OntologyFieldMapping(ontology_field="cve_id", node_field="cve_id"),
                 OntologyFieldMapping(
@@ -371,7 +360,7 @@ sentinelone_mapping = OntologyMapping(
     module_name="sentinelone",
     nodes=[
         OntologyNodeMapping(
-            node_label="S1AppFinding",
+            node_label="S1Vulnerability",
             fields=[
                 OntologyFieldMapping(ontology_field="cve_id", node_field="cve_id"),
                 OntologyFieldMapping(
@@ -390,15 +379,16 @@ sentinelone_mapping = OntologyMapping(
 # and state describe a detection rather than a CVE and stay on :TenableFinding,
 # reachable from the CVE through the plugin that names it.
 #
-# Note the shape differs from most scanners. Trivy, SentinelOne, Orca, Wiz and
-# Sweet put :CVE on the finding; of those, only Trivy and Sweet map
-# _ont_vuln_status, as a detection status. Tenable puts :CVE on the vulnerability
-# record, like the NVD (`cve`), Ubuntu, CrowdStrike and AWS Inspector mappings.
-# Tenable and Inspector map none of _ont_base_score, _ont_base_severity or
+# Note the shape differs between scanners. Trivy and Sweet put :CVE on the
+# finding and map _ont_vuln_status, as a detection status. Tenable puts :CVE on
+# the vulnerability record, like the NVD (`cve`), Ubuntu, CrowdStrike,
+# SentinelOne, Semgrep, AWS Inspector, Wiz and Orca mappings.
+# Tenable, Inspector and Orca map none of _ont_base_score, _ont_base_severity or
 # _ont_vuln_status. Tenable scores each detection. Inspector rates severity on each finding, and its vulnerability node
 # keeps CVSS scores as a per-source list (vendorcvssscores) with no single base
-# score to map. Queries filtering :CVE on those fields will not return Tenable or
-# Inspector data.
+# score to map. Orca scores each finding with the advisory of its package's
+# distribution. Queries filtering :CVE on those fields will not return Tenable,
+# Inspector or Orca data.
 tenable_mapping = OntologyMapping(
     module_name="tenable",
     nodes=[
@@ -416,27 +406,17 @@ tenable_mapping = OntologyMapping(
 )
 
 
-# SemgrepSCAFinding is a hybrid finding: it carries :CVE when CVE-backed and
-# :SecurityIssue when advisory-only (see cartography/models/semgrep/findings.py).
-# The semantic-label resolver returns a single mapping per primary label regardless
-# of which conditional label is applied, so this one mapping must carry BOTH the CVE
-# fields (used by :CVE nodes) and the SecurityIssue fields (title/severity/status/
-# first_seen, used by advisory :SecurityIssue nodes). Label-gated queries only ever
-# read the fields relevant to the label actually present, so the extra properties on
-# the other kind of finding are inert.
+# SemgrepSCAVulnerability is one node per Semgrep advisory and deployment, and carries
+# :CVE when the advisory is a CVE. Each SemgrepSCAFinding links to it through
+# HAS_VULNERABILITY rather than carrying :CVE. Semgrep can report one advisory through
+# several rules whose messages differ, so the node maps no description.
 semgrep_mapping = OntologyMapping(
     module_name="semgrep",
     nodes=[
         OntologyNodeMapping(
-            node_label="SemgrepSCAFinding",
+            node_label="SemgrepSCAVulnerability",
             fields=[
-                # CVE fields (populated on CVE-backed findings)
                 OntologyFieldMapping(ontology_field="cve_id", node_field="cve_id"),
-                OntologyFieldMapping(
-                    ontology_field="description",
-                    node_field="description",
-                    indexed=False,
-                ),
                 OntologyFieldMapping(
                     ontology_field="references",
                     node_field="ref_urls",
@@ -447,24 +427,6 @@ semgrep_mapping = OntologyMapping(
                     node_field="severity",
                     special_handling="mapping",
                     extra={"map": _CVSS_SEVERITY},
-                ),
-                # SecurityIssue fields (preserved for advisory-only findings)
-                OntologyFieldMapping(
-                    ontology_field="title",
-                    node_field="summary",
-                    required=True,
-                ),
-                OntologyFieldMapping(
-                    ontology_field="severity",
-                    node_field="severity",
-                ),
-                OntologyFieldMapping(
-                    ontology_field="status",
-                    node_field="triage_status",
-                ),
-                OntologyFieldMapping(
-                    ontology_field="first_seen",
-                    node_field="scan_time",
                 ),
             ],
         ),
@@ -493,15 +455,13 @@ aws_inspector_mapping = OntologyMapping(
     ],
 )
 
-# Wiz findings are either CVE-backed vulnerabilities or non-CVE security issues.
-# The ingestion resolver selects the security-issues mapping first, so that mapping
-# owns the normalized fields; this entry registers the conditional :CVE label for
-# ontology documentation and validation.
+# Wiz can report a different score for findings of one CVE, so the score stays on
+# WizFinding and WizVulnerability maps no _ont_base_score.
 wiz_mapping = OntologyMapping(
     module_name="wiz",
     nodes=[
         OntologyNodeMapping(
-            node_label="WizFinding",
+            node_label="WizVulnerability",
             fields=[
                 OntologyFieldMapping(ontology_field="cve_id", node_field="cve_id"),
                 OntologyFieldMapping(
@@ -509,7 +469,6 @@ wiz_mapping = OntologyMapping(
                     node_field="cve_description",
                     indexed=False,
                 ),
-                OntologyFieldMapping(ontology_field="base_score", node_field="score"),
                 OntologyFieldMapping(
                     ontology_field="base_severity",
                     node_field="cvss_severity",
@@ -528,11 +487,14 @@ wiz_mapping = OntologyMapping(
     ],
 )
 
+# Orca scores each finding with the CVSS of the affected package's distribution
+# and links that distribution's advisory, so the vulnerability maps no
+# _ont_references, _ont_vector_string, _ont_base_score or _ont_base_severity.
 orca_mapping = OntologyMapping(
     module_name="orca",
     nodes=[
         OntologyNodeMapping(
-            node_label="OrcaVulnerabilityFinding",
+            node_label="OrcaVulnerability",
             fields=[
                 OntologyFieldMapping(
                     ontology_field="cve_id",
@@ -543,25 +505,6 @@ orca_mapping = OntologyMapping(
                     ontology_field="description",
                     node_field="description",
                     indexed=False,
-                ),
-                OntologyFieldMapping(
-                    ontology_field="references",
-                    node_field="references",
-                    indexed=False,
-                ),
-                OntologyFieldMapping(
-                    ontology_field="vector_string",
-                    node_field="vector_string",
-                ),
-                OntologyFieldMapping(
-                    ontology_field="base_score",
-                    node_field="base_score",
-                ),
-                OntologyFieldMapping(
-                    ontology_field="base_severity",
-                    node_field="base_severity",
-                    special_handling="mapping",
-                    extra={"map": _ORCA_CVSS_SEVERITY},
                 ),
             ],
         ),

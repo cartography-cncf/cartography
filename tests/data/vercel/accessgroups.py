@@ -47,6 +47,7 @@ VERCEL_ACCESS_GROUPS = [
         "projectsCount": 1,
         "isDsyncManaged": False,
         "member_ids": ["user_homer", "user_marge"],
+        "member_user_ids": ["team_abc123/user_homer", "team_abc123/user_marge"],
     },
     {
         "accessGroupId": "ag_456",
@@ -57,5 +58,6 @@ VERCEL_ACCESS_GROUPS = [
         "projectsCount": 1,
         "isDsyncManaged": True,
         "member_ids": ["user_homer"],
+        "member_user_ids": ["team_abc123/user_homer"],
     },
 ]
