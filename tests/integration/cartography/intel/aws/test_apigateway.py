@@ -561,3 +561,22 @@ def test_apigateway_integration_to_lambda(neo4j_session):
     ) == {
         ("test-001/3kzxbg5sa2/GET", lambda_arn),
     }
+
+
+def test_selecting_apigateway_alone_warns_about_lambda(neo4j_session, mocker, caplog):
+    import cartography.intel.aws as aws
+
+    mocker.patch.dict(aws.RESOURCE_FUNCTIONS, {"apigateway": mocker.Mock()})
+    aws._sync_one_account(
+        neo4j_session,
+        mocker.Mock(),
+        "account",
+        1,
+        {"AWS_ID": "account", "UPDATE_TAG": 1},
+        regions=["us-east-1"],
+        aws_requested_syncs=["apigateway"],
+    )
+    assert (
+        "Module 'apigateway' is requested without its dependencies ['lambda_function']"
+        in caplog.text
+    )
