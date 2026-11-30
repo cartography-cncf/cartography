@@ -13,7 +13,7 @@ Add one API resource to a cloud module that already exists. Do **not** create a 
 2. **Registry order is execution order.** On AWS the `OrderedDict` in `cartography/intel/aws/resources.py` is the schedule, including when the user requests a subset. Place a sibling after every sync whose nodes it matches.
 3. **Selective sync is a filter, not a force.** Missing dependency nodes means empty relationship edges, then cleanup deletes the edges from the previous run. Record dependencies in the module's warning map when the resource matches other syncs' nodes.
 4. **Loop the tenant unit once, clean up once.** AWS regions, GCP projects, Azure subscriptions, Kubernetes clusters. Cleanup runs after every unit succeeds, scoped to that tenant via `common_job_parameters` (`AWS_ID`, `PROJECT_ID`, `AZURE_SUBSCRIPTION_ID`, `CLUSTER_ID`).
-5. **Skip cleanup on an ambiguous read.** A transient failure in one region must not look like an empty account. Follow the Lambda `*_cleanup_safe` pattern.
+5. **Skip cleanup on an ambiguous read.** A transient failure in one region must not look like an empty account. Each module defines its own exception (`LambdaTransientRegionFailure`, `CloudTrailTransientRegionFailure`, …). Set a `*_cleanup_safe` flag and pass it into the cleanup helper, as `cleanup_lambda` does.
 6. **Schemas use the data model.** Call `add-node-type` / `add-relationship` for the node and edges. Sub-resource relationships point at the tenant (`AWSAccount`, `GCPProject`, `AzureSubscription`, `KubernetesCluster`), direction `INWARD`, `scoped_cleanup` left `True`.
 7. **Integration tests call the sync the module exposes**, with the API client mocked. Assert nodes and `RESOURCE` edges with `check_nodes` / `check_rels`. See `create-module` → `references/testing.md`.
 8. **All commits use `git commit -s`** (DCO).
@@ -58,17 +58,20 @@ def sync(
     update_tag: int,
     common_job_parameters: dict,
 ) -> None:
-    cleanup_safe = True
+    functions_cleanup_safe = True
     for region in regions:
         try:
             raw = get(boto3_session, region)
-        except TransientRegionFailure as error:
-            cleanup_safe = False
+        except YourServiceTransientRegionFailure as error:
+            functions_cleanup_safe = False
             logger.warning("Skipping ... region %s: %s", region, error)
             continue
         load(..., transform(raw), ..., AWS_ID=current_aws_account_id)
-    if cleanup_safe:
-        GraphJob.from_node_schema(YourSchema(), common_job_parameters).run(neo4j_session)
+    cleanup(
+        neo4j_session,
+        common_job_parameters,
+        functions_cleanup_safe=functions_cleanup_safe,
+    )
 ```
 
 **AWS child**: add get/transform/load inside the parent's region loop; extend the parent's cleanup helper. Do not add a registry key.
@@ -79,10 +82,10 @@ def sync(
 
 Provider-specific file touches are in [`references/provider-wiring.md`](references/provider-wiring.md). Summary:
 
-- **AWS sibling**: import + entry in `RESOURCE_FUNCTIONS` `OrderedDict` at the dependency position; add `module_dependencies` in `_sync_one_account` when the resource matches other syncs; special-case only if it must run after the main loop (`permission_relationships`, tags).
-- **GCP sibling**: name in `cartography/intel/gcp/resources.py`; `if service_names.<name> in enabled_services:` (or requested-sync check) call in `_sync_project_resources` in dependency order. Selective sync intersects Service Usage.
+- **AWS sibling**: import + entry in `RESOURCE_FUNCTIONS` `OrderedDict` at the dependency position; add `module_dependencies` in `_sync_one_account` when the resource matches other syncs; special-case only if it must run after the main loop (`permission_relationships`, tags). An aioboto3 sync also joins `AIOBOTO3_RESOURCE_FUNCTIONS` and gets its own branch in `_sync_one_account` (`ecr:image_layers`, `inspector`).
+- **GCP sibling**: name in `cartography/intel/gcp/resources.py`; `if service_names.<name> in enabled_services:` (or requested-sync check) call in `_sync_project_resources` in dependency order. Selective sync intersects Service Usage. `PROJECT_ID` is already set per project.
 - **Azure sibling**: name in `cartography/intel/azure/resources.py`; `if is_requested("<name>"):` call in `_sync_one_subscription`. Tenant / subscriptions always sync.
-- **Microsoft**: name in `cartography/intel/microsoft/resources.py` (`ENTRA_RESOURCES` / `DEFENDER_RESOURCES` / top-level); call from the Microsoft entry point. Entra tenant always syncs.
+- **Microsoft**: name in `cartography/intel/microsoft/resources.py`. Intune and O365 are whole units gated in `cartography/intel/microsoft/__init__.py`. An Entra dataset goes in `ENTRA_RESOURCES` and is dispatched from `cartography/intel/microsoft/entra/__init__.py`. A Defender dataset goes in `DEFENDER_RESOURCES` and is dispatched from `cartography/intel/microsoft/defender/__init__.py`. The Entra tenant always syncs.
 - **Kubernetes**: no registry. Insert the call in `start_k8s_ingestion` where its inputs already exist (workloads before pods, pods before services). Thread `CLUSTER_ID` through `common_job_parameters`.
 
 ### Step 5 — Docs and tests
@@ -128,4 +131,3 @@ See the `troubleshooting` skill for PropertyRef / GraphJob errors.
 ## References (load on demand)
 
 - [`references/provider-wiring.md`](references/provider-wiring.md) — AWS / GCP / Azure / Microsoft / Kubernetes registry, order, and cleanup details with file paths.
-- [`references/tdd.md`](references/tdd.md) — Short TDD: problem, child vs sibling, tenant-loop diagrams, failure modes.

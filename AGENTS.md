@@ -16,7 +16,7 @@ This guide teaches you how to write intel modules for Cartography using the mode
 
 ## Procedure Skills
 
-Procedures for building and extending Cartography intel modules ship as Claude skills under `.agents/skills/`. Skill-aware agents auto-load each skill from its YAML frontmatter when a relevant task starts; you do not need to open the files manually. The available skills are:
+Procedures for building and extending Cartography intel modules ship as Claude skills under `.agents/skills/`. Skill-aware agents auto-load each skill from its YAML frontmatter when a relevant task starts; you do not need to open the files manually. Intel-module skills:
 
 - `create-module`
 - `add-cloud-resource`
@@ -28,6 +28,9 @@ Procedures for building and extending Cartography intel modules ship as Claude s
 - `promote-ontology-relationship`
 - `refactor-legacy`
 - `troubleshooting`
+
+Audit and review-config skills in the same directory:
+
 - `audit-frameworks`
 - `cubic-audit`
 

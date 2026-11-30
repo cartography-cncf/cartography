@@ -22,11 +22,12 @@ Read this after choosing child vs sibling in the skill. Paths are from the repo 
 
 **Adding a sibling**
 
-1. Implement `cartography/intel/aws/<service>.py` with the standard `sync(...)` signature above.
+1. Implement `cartography/intel/aws/<service>.py` with the `sync(...)` signature in `SKILL.md` (boto3 session, `regions`, account id, update tag, `common_job_parameters`).
 2. Import the module (or sync callable) in `resources.py`.
 3. Insert `"key": sync_fn` in the `OrderedDict` **after** every dependency. Add an inline comment naming the dependency (match the existing comments for `kms`, `route53`, `wafv2`, `ecs`).
 4. If the resource matches nodes from other syncs, add `"key": ["dep1", "dep2"]` to `module_dependencies` in `_sync_one_account`.
 5. Prefer a colon key for sub-APIs (`ec2:instance`, `ecr:image_layers`) when the parent service already has other keys.
+6. If the sync calls AWS through aioboto3, add the key to `AIOBOTO3_RESOURCE_FUNCTIONS` and a dispatch branch in `_sync_one_account`, as `ecr:image_layers` and `inspector` have. The generic `**sync_args` path passes a boto3 session and will call the sync with the wrong arguments.
 
 **Adding a child**
 
@@ -64,7 +65,7 @@ A name in `resources.py` with no matching `if` branch is a dead flag. A branch w
 
 1. Add the string to `RESOURCE_FUNCTIONS` in `resources.py`.
 2. Ensure `service_names` exposes the API id used in the enabled-services set (follow neighboring services).
-3. Add the `if` + `sync(...)` call in `_sync_project_resources`, after dependencies. Set `common_job_parameters["PROJECT_ID"]` is already done per project.
+3. Add the `if` + `sync(...)` call in `_sync_project_resources`, after dependencies. `common_job_parameters["PROJECT_ID"]` is already set per project.
 4. For expensive follow-ons (image layers), use a **separate** requested-sync name and gate the call on that name even when the parent service is enabled — see `artifact_registry` vs `artifact_registry_image_layers`.
 
 **Cleanup params**
@@ -104,7 +105,11 @@ A name in `resources.py` with no matching `if` branch is a dead flag. A branch w
 - Validation: `cartography/intel/microsoft/util.py`
 - CLI: `--microsoft-requested-syncs`
 
-The Entra tenant always syncs. Entra datasets are selectable one at a time; Intune and O365 run as whole units; each Defender dataset needs its own permission and is skipped when unavailable. Add the name to the right list, then the call in the Microsoft entry point next to its peers.
+`cartography/intel/microsoft/__init__.py` only starts whole submodules (Entra, Intune, O365, Defender). It does not dispatch individual datasets.
+
+- Entra tenant always syncs. Add a dataset name to `ENTRA_RESOURCES` and dispatch it from `cartography/intel/microsoft/entra/__init__.py` (`is_requested` inside `start_entra_ingestion`).
+- Defender datasets are selectable one at a time and skipped when the tenant cannot provide them. Add the name to `DEFENDER_RESOURCES` and dispatch it from `cartography/intel/microsoft/defender/__init__.py`.
+- Intune and O365 run as whole units. Gate those names in `cartography/intel/microsoft/__init__.py`.
 
 ## Kubernetes
 
@@ -117,7 +122,7 @@ There is **no** `RESOURCE_FUNCTIONS` and **no** `--k8s-requested-syncs`. Every c
 
 **Order that already exists (do not reorder lightly)**
 
-1. Cluster node → sets `CLUSTER_ID`
+1. Cluster node. `sync_kubernetes_cluster` returns the cluster info; `start_k8s_ingestion` stores `cluster_info["id"]` as `common_job_parameters["CLUSTER_ID"]`. The assignment is not inside `clusters.py`.
 2. Namespaces, nodes, RBAC
 3. Workloads (before pods — returns ReplicaSet→Deployment map)
 4. Storage
