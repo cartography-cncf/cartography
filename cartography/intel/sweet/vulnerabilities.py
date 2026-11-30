@@ -39,12 +39,19 @@ DETECTIONS_PER_WRITE = 10_000
 def get(
     session: requests.Session,
     api_url: str,
+    min_score: float | None = None,
 ) -> Iterator[list[dict[str, Any]]]:
+    params: dict[str, Any] = {"status": ACTIVE_STATUSES}
+    # A large tenant reports more vulnerabilities than Sweet's rate limit can serve in
+    # one sync, so it can fetch only those that Sweet scores highest. Cleanup then
+    # removes the ones whose score drops below the minimum.
+    if min_score is not None:
+        params["sweetScore[gte]"] = min_score
     return api.iter_pages(
         session,
         api_url,
         "/v1/vulnerability",
-        {"status": ACTIVE_STATUSES},
+        params,
         "vulnerabilities",
     )
 
@@ -258,13 +265,14 @@ def sync(
     tenant_id: str,
     update_tag: int,
     common_job_parameters: dict[str, Any],
+    min_score: float | None = None,
 ) -> None:
     # A large tenant reports hundreds of millions of detections, mostly the same
     # findings on workloads that run the same images. Vulnerabilities load as each
     # page arrives; contents and workload sets load once every page has, since a
     # workload's detections are spread across pages.
     state = _SyncState(finding_sets=WorkloadFindingSets(tenant_id))
-    for page in get(session, api_url):
+    for page in get(session, api_url, min_score):
         _load_page(neo4j_session, page, state, tenant_id, update_tag)
     _load_finding_sets(neo4j_session, state, tenant_id, update_tag)
     cleanup(neo4j_session, common_job_parameters)

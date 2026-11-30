@@ -62,6 +62,11 @@ def start_sweet_ingestion(neo4j_session: neo4j.Session, config: Config) -> None:
         )
 
     api_url = api.normalize_api_url(config.sweet_api_url or api.DEFAULT_API_URL)
+    min_score = config.sweet_min_score
+    if min_score is not None and not 0 <= min_score <= 10:
+        raise ValueError(
+            f"sweet_min_score must be between 0 and 10, got {min_score}.",
+        )
 
     common_job_parameters = {
         "UPDATE_TAG": config.update_tag,
@@ -87,6 +92,7 @@ def start_sweet_ingestion(neo4j_session: neo4j.Session, config: Config) -> None:
             tenant_id,
             config.update_tag,
             common_job_parameters,
+            min_score,
         )
         cartography.intel.sweet.attack_chains.sync(
             neo4j_session,

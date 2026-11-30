@@ -646,6 +646,9 @@ class Config:
     :type sweet_api_url: str
     :param sweet_api_url: Sweet Security API origin. Defaults to
         https://eapi.sweet.security. Optional.
+    :type sweet_min_score: float
+    :param sweet_min_score: Lowest Sweet score, from 0 to 10, of the vulnerabilities to
+        sync. Defaults to syncing every active vulnerability. Optional.
     :type zoom_account_id: str
     :param zoom_account_id: Zoom account ID for server-to-server OAuth. Optional.
     :type zoom_client_id: str
@@ -952,6 +955,7 @@ class Config:
         sweet_api_secret: str | None = None,
         sweet_tenant_id: str | None = None,
         sweet_api_url: str | None = None,
+        sweet_min_score: float | None = None,
         bitbucket_workspaces: str | None = None,
         bitbucket_auth_method: str | None = None,
         bitbucket_token: str | None = None,
@@ -1296,6 +1300,7 @@ class Config:
         self.sweet_api_secret = sweet_api_secret
         self.sweet_tenant_id = sweet_tenant_id
         self.sweet_api_url = sweet_api_url
+        self.sweet_min_score = sweet_min_score
         self.ubuntu_security_enabled = ubuntu_security_enabled
         self.ubuntu_security_api_url = ubuntu_security_api_url
         self.zoom_account_id = zoom_account_id
