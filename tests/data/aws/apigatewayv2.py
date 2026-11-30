@@ -57,7 +57,5 @@ STAGES_BY_API_ID = {
     "api-002": [],
 }
 
-# The ARN format of the api-001 stages, matching what WAFv2
-# ListResourcesForWebACL returns for API_GATEWAY associations.
 STAGE_API_001_PROD_ARN = "arn:aws:apigateway:us-east-1::/apis/api-001/stages/prod"
 STAGE_API_001_DEV_ARN = "arn:aws:apigateway:us-east-1::/apis/api-001/stages/dev"

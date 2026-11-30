@@ -1,6 +1,8 @@
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+from botocore.exceptions import ClientError
+
 import cartography.intel.aws.apigatewayv2
 from tests.data.aws.apigatewayv2 import GET_APIS
 from tests.data.aws.apigatewayv2 import STAGE_API_001_DEV_ARN
@@ -135,4 +137,42 @@ def test_sync_removes_stages_deleted_from_aws(
     assert check_nodes(neo4j_session, "AWSAPIGatewayV2API", ["id"]) == {
         ("api-001",),
         ("api-002",),
+    }
+
+
+def test_sync_preserves_stages_after_get_stages_denied(neo4j_session):
+    # Arrange
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
+    session = MagicMock()
+    apis = MagicMock()
+    apis.paginate.return_value = [{"Items": GET_APIS}]
+    stages = MagicMock()
+    stages.paginate.side_effect = lambda ApiId: [{"Items": STAGES_BY_API_ID[ApiId]}]
+    session.client.return_value.get_paginator.side_effect = {
+        "get_apis": apis,
+        "get_stages": stages,
+    }.__getitem__
+
+    def sync(tag):
+        cartography.intel.aws.apigatewayv2.sync(
+            neo4j_session,
+            session,
+            [TEST_REGION],
+            TEST_ACCOUNT_ID,
+            tag,
+            {"UPDATE_TAG": tag, "AWS_ID": TEST_ACCOUNT_ID},
+        )
+
+    sync(TEST_UPDATE_TAG)
+    stages.paginate.side_effect = ClientError(
+        {"Error": {"Code": "AccessDenied", "Message": "denied"}}, "GetStages"
+    )
+
+    # Act
+    sync(TEST_UPDATE_TAG + 1)
+
+    # Assert
+    assert check_nodes(neo4j_session, "AWSAPIGatewayV2Stage", ["id"]) == {
+        (STAGE_API_001_PROD_ARN,),
+        (STAGE_API_001_DEV_ARN,),
     }

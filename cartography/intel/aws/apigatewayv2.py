@@ -6,7 +6,9 @@ import neo4j
 from botocore.exceptions import ClientError
 from botocore.exceptions import ConnectionClosedError
 from botocore.exceptions import ConnectTimeoutError
+from botocore.exceptions import EndpointConnectionError
 from botocore.exceptions import ReadTimeoutError
+from botocore.exceptions import SSLError
 from botocore.parsers import ResponseParserError
 
 from cartography.client.core.tx import load
@@ -15,7 +17,7 @@ from cartography.intel.aws.util.arns import get_partition
 from cartography.intel.aws.util.botocore_config import create_boto3_client
 from cartography.models.aws.apigatewayv2.apigatewayv2 import APIGatewayV2APISchema
 from cartography.models.aws.apigatewayv2.apigatewayv2 import APIGatewayV2StageSchema
-from cartography.util import aws_handle_regions
+from cartography.util import is_aws_region_skippable_client_error
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -27,7 +29,7 @@ class APIGatewayV2TransientRegionFailure(Exception):
     pass
 
 
-def _is_retryable_apigatewayv2_error(error: ClientError) -> bool:
+def _is_incomplete_apigatewayv2_read(error: ClientError) -> bool:
     error_code = error.response.get("Error", {}).get("Code", "")
     error_message = error.response.get("Error", {}).get("Message", "")
     status_code = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
@@ -47,6 +49,8 @@ def _is_retryable_apigatewayv2_error(error: ClientError) -> bool:
             "ThrottlingException",
             "TooManyRequestsException",
         }
+        or status_code == 403
+        or is_aws_region_skippable_client_error(error)
         or status_code in _RETRYABLE_HTTP_STATUS_CODES
         or (
             error_code == "AuthorizerConfigurationException"
@@ -56,7 +60,6 @@ def _is_retryable_apigatewayv2_error(error: ClientError) -> bool:
 
 
 @timeit
-@aws_handle_regions
 def get_apigatewayv2_apis(
     boto3_session: boto3.session.Session,
     region: str,
@@ -68,13 +71,15 @@ def get_apigatewayv2_apis(
         for page in paginator.paginate():
             apis.extend(page.get("Items", []))
     except ClientError as error:
-        if _is_retryable_apigatewayv2_error(error):
+        if _is_incomplete_apigatewayv2_read(error):
             raise APIGatewayV2TransientRegionFailure(
-                "AWS SDK retries were exhausted for transient GetApis failure"
+                "Incomplete GetApis inventory"
             ) from error
         raise
     except (
         ConnectionClosedError,
+        EndpointConnectionError,
+        SSLError,
         ConnectTimeoutError,
         ReadTimeoutError,
         ResponseParserError,
@@ -105,7 +110,6 @@ def transform_apigatewayv2_apis(apis: list[dict[str, Any]]) -> list[dict[str, An
 
 
 @timeit
-@aws_handle_regions
 def get_apigatewayv2_stages(
     boto3_session: boto3.session.Session,
     region: str,
@@ -123,9 +127,9 @@ def get_apigatewayv2_stages(
             for page in paginator.paginate(ApiId=api_id):
                 stages.extend(page.get("Items", []))
         except ClientError as error:
-            if _is_retryable_apigatewayv2_error(error):
+            if _is_incomplete_apigatewayv2_read(error):
                 raise APIGatewayV2TransientRegionFailure(
-                    "AWS SDK retries were exhausted for transient GetStages failure"
+                    "Incomplete GetStages inventory"
                 ) from error
             # A failed GetStages must not look like an empty success: cleanup
             # would otherwise delete the API's last-known-good stage nodes.
@@ -133,6 +137,8 @@ def get_apigatewayv2_stages(
             raise
         except (
             ConnectionClosedError,
+            EndpointConnectionError,
+            SSLError,
             ConnectTimeoutError,
             ReadTimeoutError,
             ResponseParserError,
@@ -151,12 +157,7 @@ def transform_apigatewayv2_stages(
 ) -> list[dict[str, Any]]:
     transformed: list[dict[str, Any]] = []
     for stage in stages:
-        # The apigatewayv2 GetStages response has no ARN member, so the stage
-        # ARN must be constructed. This is the exact ARN format that WAFv2
-        # ListResourcesForWebACL returns for API_GATEWAY associations, which is
-        # what makes the WAFv2 PROTECTS matching on stage ids work. The
-        # partition is resolved from the region so GovCloud and China ARNs
-        # match what AWS returns there.
+        # GetStages omits the ARN. Build the partition-specific v2 resource identifier.
         arn = f"arn:{get_partition(region)}:apigateway:{region}::/apis/{api_id}/stages/{stage['StageName']}"
         transformed.append(
             {
@@ -244,9 +245,7 @@ def sync_apigatewayv2_apis(
     )
     api_ids = [api["ApiId"] for api in apis if api.get("ApiId")]
     stages_by_api = get_apigatewayv2_stages(boto3_session, region, api_ids)
-    # aws_handle_regions returns an empty list, not a dict, when the regional
-    # endpoint is unreachable; treat that as "no stages".
-    for api_id, stages in (stages_by_api or {}).items():
+    for api_id, stages in stages_by_api.items():
         load_apigatewayv2_stages(
             neo4j_session,
             transform_apigatewayv2_stages(stages, region, api_id),
@@ -281,7 +280,7 @@ def sync(
         except APIGatewayV2TransientRegionFailure as error:
             cleanup_safe = False
             logger.warning(
-                "Skipping API Gateway v2 sync for account %s in region %s after transient GetApis failure: %s",
+                "Skipping API Gateway v2 sync for account %s in region %s after incomplete regional inventory: %s",
                 current_aws_account_id,
                 region,
                 error,

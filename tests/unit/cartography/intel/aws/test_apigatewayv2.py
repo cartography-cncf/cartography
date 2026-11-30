@@ -1,4 +1,3 @@
-import inspect
 from unittest.mock import MagicMock
 
 import pytest
@@ -42,7 +41,8 @@ def test_get_apigatewayv2_apis_skips_endpoint_connection_error():
         endpoint_url="https://apigateway.us-iso-east-1.amazonaws.com"
     )
 
-    assert apigatewayv2.get_apigatewayv2_apis(boto3_session, "us-iso-east-1") == []
+    with pytest.raises(apigatewayv2.APIGatewayV2TransientRegionFailure):
+        apigatewayv2.get_apigatewayv2_apis(boto3_session, "us-iso-east-1")
 
 
 def test_sync_skips_cleanup_after_transient_region_failure(mocker):
@@ -79,8 +79,6 @@ def test_transform_apigatewayv2_stages_constructs_the_stage_arn():
 
     # Assert
     # The ARN is constructed because the GetStages response has no ARN member.
-    # This is the exact format WAFv2 ListResourcesForWebACL returns for
-    # API_GATEWAY associations.
     assert (
         transformed[0]["arn"]
         == "arn:aws:apigateway:us-east-1::/apis/api-001/stages/prod"
@@ -110,8 +108,7 @@ def test_transform_apigatewayv2_stages_constructs_the_stage_arn():
 
 
 def test_transform_apigatewayv2_stages_uses_the_region_partition():
-    # GovCloud and China ARNs must use their own partition so they match the
-    # ARNs WAFv2 ListResourcesForWebACL returns in those partitions.
+    # Arrange
     stages = [test_data.STAGE_API_001_PROD]
 
     gov = apigatewayv2.transform_apigatewayv2_stages(stages, "us-gov-west-1", "api-001")
@@ -170,11 +167,6 @@ def test_get_apigatewayv2_stages_merges_all_pages():
 
 
 def test_get_apigatewayv2_stages_raises_on_a_non_retryable_error():
-    # A failed GetStages must not look like an empty success: cleanup would
-    # otherwise delete the API's last-known-good stage nodes. Unwrap the
-    # aws_handle_regions decorator (as in test_cloudtrail): region-skippable
-    # errors such as AccessDenied are degraded to a regional skip by that
-    # shared decorator, like every other AWS connector.
     # Arrange
     boto3_session = MagicMock()
     client = boto3_session.client.return_value
@@ -190,9 +182,8 @@ def test_get_apigatewayv2_stages_raises_on_a_non_retryable_error():
     )
 
     # Act and assert
-    get_stages_unwrapped = inspect.unwrap(apigatewayv2.get_apigatewayv2_stages)
     with pytest.raises(ClientError):
-        get_stages_unwrapped(boto3_session, "us-east-1", ["api-001"])
+        apigatewayv2.get_apigatewayv2_stages(boto3_session, "us-east-1", ["api-001"])
 
 
 def test_get_apigatewayv2_stages_raises_transient_region_failure_on_throttling():
