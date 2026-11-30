@@ -36,16 +36,6 @@ class OpenAIProjectNodeProperties(CartographyNodeProperties):
         "status",
         description="Project status: active or archived.",
     )
-    data_retention: PropertyRef = PropertyRef(
-        "data_retention",
-        description=(
-            "Project data retention control: `organization_default` (inherits "
-            "the organization's `data_retention`), `none`, `zero_data_retention`, "
-            "`modified_abuse_monitoring`, `enhanced_zero_data_retention`, or "
-            "`enhanced_modified_abuse_monitoring`. Null when the Admin API key "
-            "cannot read it."
-        ),
-    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
 
@@ -128,3 +118,29 @@ class OpenAIProjectSchema(CartographyNodeSchema):
         [OpenAIProjectToUserRel(), OpenAIProjectToUserAdminRel()],
     )
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([TENANT])
+
+
+@dataclass(frozen=True)
+class OpenAIProjectDataRetentionProperties(CartographyNodeProperties):
+    id: PropertyRef = PropertyRef("id", description="OpenAI project ID.")
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    data_retention: PropertyRef = PropertyRef(
+        "data_retention",
+        description=(
+            "Project data retention control: `organization_default` (inherits "
+            "the organization's `data_retention`), `none`, `zero_data_retention`, "
+            "`modified_abuse_monitoring`, `enhanced_zero_data_retention`, or "
+            "`enhanced_modified_abuse_monitoring`. Preserves the last successfully "
+            "read value when access fails; null until the first successful read."
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class OpenAIProjectDataRetentionSchema(CartographyNodeSchema):
+    """Project retention properties loaded only after a successful read."""
+
+    label: str = "OpenAIProject"
+    properties: OpenAIProjectDataRetentionProperties = (
+        OpenAIProjectDataRetentionProperties()
+    )

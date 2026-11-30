@@ -63,7 +63,7 @@ def get_data_retention(
     req = api_session.get(url, timeout=timeout)
     if req.status_code in (403, 404):
         logger.warning(
-            "Cannot read OpenAI data retention from %s (HTTP %d); skipping.",
+            "Cannot read OpenAI data retention from %s (HTTP %d); preserving the stored value.",
             url,
             req.status_code,
         )

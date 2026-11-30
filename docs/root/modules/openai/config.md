@@ -10,7 +10,7 @@ Find the organization ID, such as `org-xxxxxxxxxx`, in the [organization setting
 
 Use a read-only Admin API key.
 
-Cartography also reads the organization and project data retention controls, such as zero data retention. If the key can't read them, Cartography logs a warning and leaves `data_retention` empty.
+Cartography also reads the organization and project data retention controls, such as zero data retention. On HTTP 403 or 404, Cartography logs a warning and preserves the last successfully read `data_retention` value. The property stays empty if it has never been read successfully. A retained value can be stale even when the node's `lastupdated` timestamp advances as other properties sync.
 
 ## Configure Cartography
 

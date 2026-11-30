@@ -10,6 +10,7 @@ from cartography.graph.job import GraphJob
 from cartography.intel.openai.util import get_data_retention
 from cartography.intel.openai.util import org_scoped_user_id
 from cartography.intel.openai.util import paginated_get
+from cartography.models.openai.organization import OpenAIOrganizationDataRetentionSchema
 from cartography.models.openai.organization import OpenAIOrganizationSchema
 from cartography.models.openai.user import OpenAIUserSchema
 from cartography.util import timeit
@@ -86,9 +87,16 @@ def load_users(
     load(
         neo4j_session,
         OpenAIOrganizationSchema(),
-        [{"id": ORG_ID, "data_retention": data_retention}],
+        [{"id": ORG_ID}],
         lastupdated=update_tag,
     )
+    if data_retention is not None:
+        load(
+            neo4j_session,
+            OpenAIOrganizationDataRetentionSchema(),
+            [{"id": ORG_ID, "data_retention": data_retention}],
+            lastupdated=update_tag,
+        )
     load(
         neo4j_session,
         OpenAIUserSchema(),

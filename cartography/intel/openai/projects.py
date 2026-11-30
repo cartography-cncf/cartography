@@ -10,6 +10,7 @@ from cartography.graph.job import GraphJob
 from cartography.intel.openai.util import get_data_retention
 from cartography.intel.openai.util import org_scoped_user_id
 from cartography.intel.openai.util import paginated_get
+from cartography.models.openai.project import OpenAIProjectDataRetentionSchema
 from cartography.models.openai.project import OpenAIProjectSchema
 from cartography.util import timeit
 
@@ -103,6 +104,12 @@ def load_projects(
         data,
         lastupdated=update_tag,
         ORG_ID=ORG_ID,
+    )
+    load(
+        neo4j_session,
+        OpenAIProjectDataRetentionSchema(),
+        (project for project in data if project.get("data_retention") is not None),
+        lastupdated=update_tag,
     )
 
 
