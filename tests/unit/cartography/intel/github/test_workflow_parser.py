@@ -433,3 +433,138 @@ jobs:
         "https://github.com/org/repo/actions/secrets/BACKUP",
         "https://github.com/org/actions/secrets/BACKUP",
     }
+
+
+def test_parse_workflow_yaml_permission_summary_ignores_job_order():
+    # Arrange
+    first = """
+name: repro
+on: workflow_dispatch
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - run: "true"
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - run: "true"
+"""
+    reversed_jobs = """
+name: repro
+on: workflow_dispatch
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - run: "true"
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - run: "true"
+"""
+
+    # Act
+    parsed_first = parse_workflow_yaml(first)
+    parsed_reversed = parse_workflow_yaml(reversed_jobs)
+
+    # Assert
+    assert parsed_first is not None and parsed_reversed is not None
+    assert (
+        parsed_first.permissions
+        == parsed_reversed.permissions
+        == {
+            "contents": "write",
+            "id_token": "write",
+        }
+    )
+
+
+def test_parse_workflow_yaml_job_write_is_not_hidden_by_workflow_read():
+    # Arrange
+    content = """
+name: repro
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - run: "true"
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - run: "true"
+"""
+
+    # Act
+    parsed = parse_workflow_yaml(content)
+
+    # Assert
+    assert parsed is not None
+    assert parsed.permissions["contents"] == "write"
+
+
+def test_parse_workflow_yaml_omitted_job_permissions_inherit_the_workflow_default():
+    # Arrange
+    content = """
+name: repro
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  inherit:
+    runs-on: ubuntu-latest
+    steps:
+      - run: "true"
+  locked:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: "true"
+"""
+
+    # Act
+    parsed = parse_workflow_yaml(content)
+
+    # Assert
+    assert parsed is not None
+    assert parsed.permissions == {"contents": "write"}
+
+
+def test_parse_workflow_yaml_explicit_empty_permissions_replace_the_default():
+    # Arrange
+    content = """
+name: repro
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  locked:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: "true"
+"""
+
+    # Act
+    parsed = parse_workflow_yaml(content)
+
+    # Assert
+    assert parsed is not None
+    assert parsed.permissions == {}
