@@ -8,6 +8,7 @@ import neo4j
 import pytest
 import requests
 
+from cartography.intel.gitlab.users import cleanup_users
 from cartography.intel.gitlab.users import sync_gitlab_users
 from tests.data.gitlab.users import GET_GITLAB_COMMITS
 from tests.data.gitlab.users import GET_GITLAB_GROUP_MEMBERS
@@ -350,3 +351,25 @@ def test_unreadable_subgroup_or_project_is_skipped(
     assert neo4j_session.run(
         "MATCH (:GitLabUser{id: 806})-[:COMMITTED_TO]->(p:GitLabProject) RETURN p.id"
     ).value() == [825]
+
+
+def test_cleanup_drops_the_retired_is_admin_property(neo4j_session):
+    # Arrange: an older version stored is_admin, which the group members API never returns,
+    # so it was false for every user.
+    neo4j_session.run(
+        """
+        MERGE (org:GitLabOrganization{id: 805, gitlab_url: $url})
+        MERGE (org)-[r:RESOURCE]->(u:GitLabUser{id: 807})
+        SET r.lastupdated = $tag, u.lastupdated = $tag, u.is_admin = false
+        """,
+        url=TEST_GITLAB_URL,
+        tag=TEST_UPDATE_TAG,
+    )
+
+    # Act
+    cleanup_users(neo4j_session, {"UPDATE_TAG": TEST_UPDATE_TAG}, 805, TEST_GITLAB_URL)
+
+    # Assert
+    assert neo4j_session.run(
+        "MATCH (u:GitLabUser{id: 807}) RETURN u.is_admin"
+    ).value() == [None]

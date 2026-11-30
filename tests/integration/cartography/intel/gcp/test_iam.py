@@ -448,10 +448,13 @@ def test_sync_org_iam_role_relationships(
     "get_gcp_org_roles",
     return_value=tests.data.gcp.iam.LIST_ORG_ROLES_RESPONSE["roles"],
 )
-def test_sync_org_iam_role_scope_property(
+def test_sync_org_iam_role_scope_and_owning_organization(
     _mock_get_org_roles, _mock_get_predefined, neo4j_session
 ):
-    """Test sync_org_iam() sets the scope property correctly on roles."""
+    """
+    Test sync_org_iam() sets each role's scope, and names the organization only on its
+    custom roles: every organization lists the same predefined and basic roles.
+    """
     neo4j_session.run("MATCH (n) DETACH DELETE n")
     _create_test_organization(neo4j_session, TEST_ORG_ID, TEST_UPDATE_TAG)
 
@@ -467,30 +470,38 @@ def test_sync_org_iam_role_scope_property(
     result = neo4j_session.run(
         """
         MATCH (r:GCPRole)
-        RETURN r.name as name, r.scope as scope, r.role_type as role_type
+        RETURN r.name as name, r.scope as scope, r.role_type as role_type,
+            r.organization_id as organization_id
         ORDER BY r.name
         """
     )
     roles = {
-        record["name"]: (record["scope"], record["role_type"]) for record in result
+        record["name"]: (
+            record["scope"],
+            record["role_type"],
+            record["organization_id"],
+        )
+        for record in result
     }
 
-    # Basic roles should have GLOBAL scope and BASIC type
-    assert roles["roles/owner"] == ("GLOBAL", "BASIC")
-    assert roles["roles/editor"] == ("GLOBAL", "BASIC")
-    assert roles["roles/viewer"] == ("GLOBAL", "BASIC")
+    # Basic roles should have GLOBAL scope, BASIC type, and no organization
+    assert roles["roles/owner"] == ("GLOBAL", "BASIC", None)
+    assert roles["roles/editor"] == ("GLOBAL", "BASIC", None)
+    assert roles["roles/viewer"] == ("GLOBAL", "BASIC", None)
 
-    # Predefined roles should have GLOBAL scope and PREDEFINED type
-    assert roles["roles/iam.securityAdmin"] == ("GLOBAL", "PREDEFINED")
+    # Predefined roles should have GLOBAL scope, PREDEFINED type, and no organization
+    assert roles["roles/iam.securityAdmin"] == ("GLOBAL", "PREDEFINED", None)
 
-    # Custom org roles should have ORGANIZATION scope and CUSTOM type
+    # Custom org roles should have ORGANIZATION scope, CUSTOM type, and their organization
     assert roles["organizations/123456789012/roles/customOrgRole1"] == (
         "ORGANIZATION",
         "CUSTOM",
+        TEST_ORG_ID,
     )
     assert roles["organizations/123456789012/roles/customOrgRole2"] == (
         "ORGANIZATION",
         "CUSTOM",
+        TEST_ORG_ID,
     )
 
 

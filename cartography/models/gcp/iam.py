@@ -126,8 +126,7 @@ class GCPOrgRoleNodeProperties(CartographyNodeProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     organization_id: PropertyRef = PropertyRef(
         "organizationId",
-        set_in_kwargs=True,
-        description="Google Cloud organization that owns this resource.",
+        description="Google Cloud organization that owns this custom role. Unset for predefined and basic roles, which every organization shares.",
     )
 
 

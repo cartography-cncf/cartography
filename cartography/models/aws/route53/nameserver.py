@@ -19,10 +19,6 @@ class NameServerNodeProperties(CartographyNodeProperties):
     name: PropertyRef = PropertyRef(
         "id", extra_index=True, description="The name or address of the nameserver"
     )
-    zoneid: PropertyRef = PropertyRef(
-        "zoneid",
-        description="The ID of the Route53 hosted zone this name server belongs to",
-    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
 
@@ -62,7 +58,12 @@ class NameServerToAWSAccountRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class NameServerSchema(CartographyNodeSchema):
-    """Representation of a DNS name server associated with an AWS Route53 hosted zone."""
+    """
+    A DNS name server that one or more AWS Route53 hosted zones use.
+
+    Several hosted zones can share a name server, so each zone links to it through its own
+    NAMESERVER relationship.
+    """
 
     label: str = "AWSNameServer"
     # DEPRECATED: legacy NameServer node label will be removed in v1.0.0.
