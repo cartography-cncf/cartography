@@ -5,13 +5,7 @@ Distributions served on the default cloudfront.net certificate, custom
 certificates on dedicated IPs instead of SNI, and minimum protocol versions
 below TLS 1.3.
 
-The TLS 1.3 rule is a post-quantum control. AWS supports X25519MLKEM768 and
-SecP256r1MLKEM768 hybrid key exchange, and quantum-safe key exchange is only
-available with TLS 1.3 - TLS 1.2 and earlier do not support it. A minimum
-below TLS 1.3 therefore permits a classical-only handshake. Distributions on
-the default certificate cannot select TLS-1.3-only policies, so
-cloudfront_default_certificate is returned for those rows to be filtered.
-Note TLSv1.2_2025 exists and is not TLS 1.3: it satisfies neither.
+The viewer policy records the protocol floor. Negotiated key exchange is not collected.
 
 No collector change is required: every property and relationship used
 here is synced by the existing CloudFront module. All rules are
@@ -138,7 +132,7 @@ aws_cloudfront_https_sni = Rule(
 )
 
 
-class AwsCloudfrontPqcTlsPolicyOutput(Finding):
+class AwsCloudfrontTls13MinimumOutput(Finding):
     account_id: str | None = None
     account: str | None = None
     distribution_id: str | None = None
@@ -147,8 +141,8 @@ class AwsCloudfrontPqcTlsPolicyOutput(Finding):
     cloudfront_default_certificate: bool | None = None
 
 
-_aws_cloudfront_pqc_tls_policy_fact = Fact(
-    id="aws_cloudfront_pqc_tls_policy_fact",
+_aws_cloudfront_tls13_minimum_fact = Fact(
+    id="aws_cloudfront_tls13_minimum_fact",
     name="Distribution without TLSv1.3_2025 policy",
     description="Distributions whose minimum_protocol_version is not 'TLSv1.3_2025'.",
     cypher_query="""
@@ -173,7 +167,7 @@ _aws_cloudfront_pqc_tls_policy_fact = Fact(
                d.cloudfront_default_certificate AS cloudfront_default_certificate
 
     """,
-    cypher_count_query="""        MATCH (d:AWSCloudFrontDistribution)
+    cypher_count_query="""        MATCH (d:AWSCloudFrontDistribution) WHERE d.enabled = true
     RETURN COUNT(d) AS count
     """,
     asset_label="AWSCloudFrontDistribution",
@@ -184,12 +178,12 @@ _aws_cloudfront_pqc_tls_policy_fact = Fact(
 )
 
 
-aws_cloudfront_pqc_tls_policy = Rule(
-    id="aws_cloudfront_pqc_tls_policy",
-    name="CloudFront Without Post-Quantum TLS Policy",
-    description="CloudFront distribution whose minimum_protocol_version is not 'TLSv1.3_2025', allowing TLS 1.2 fallback to classical (non-post-quantum) key exchange. NOTE: distributions using the default CloudFront certificate cannot select this policy; cloudfront_default_certificate is returned so those rows can be filtered downstream. Enabled distributions only.",
-    output_model=AwsCloudfrontPqcTlsPolicyOutput,
-    facts=(_aws_cloudfront_pqc_tls_policy_fact,),
+aws_cloudfront_tls13_minimum = Rule(
+    id="aws_cloudfront_tls13_minimum",
+    name="CloudFront Viewer TLS Minimum Below 1.3",
+    description="CloudFront distribution whose minimum_protocol_version is not 'TLSv1.3_2025', allowing a lower minimum viewer TLS version. NOTE: distributions using the default CloudFront certificate cannot select this policy; cloudfront_default_certificate is returned so those rows can be filtered downstream. Enabled distributions only.",
+    output_model=AwsCloudfrontTls13MinimumOutput,
+    facts=(_aws_cloudfront_tls13_minimum_fact,),
     tags=("cloudfront", "hygiene", "cspm", "low"),
     version="0.1.0",
 )

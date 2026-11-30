@@ -241,7 +241,7 @@ from cartography.rules.data.rules.cloudfront_tls_configuration import (
     aws_cloudfront_https_sni,
 )
 from cartography.rules.data.rules.cloudfront_tls_configuration import (
-    aws_cloudfront_pqc_tls_policy,
+    aws_cloudfront_tls13_minimum,
 )
 from cartography.rules.data.rules.cloudfront_viewer_protocol import (
     aws_cloudfront_https_viewer_policy,
@@ -424,7 +424,7 @@ RULES = {
     # CloudFront TLS, viewer protocol, WAF and geo restrictions
     aws_cloudfront_custom_ssl_certificate.id: aws_cloudfront_custom_ssl_certificate,
     aws_cloudfront_https_sni.id: aws_cloudfront_https_sni,
-    aws_cloudfront_pqc_tls_policy.id: aws_cloudfront_pqc_tls_policy,
+    aws_cloudfront_tls13_minimum.id: aws_cloudfront_tls13_minimum,
     aws_cloudfront_https_viewer_policy.id: aws_cloudfront_https_viewer_policy,
     aws_cloudfront_waf_attached.id: aws_cloudfront_waf_attached,
     aws_cloudfront_geo_restrictions.id: aws_cloudfront_geo_restrictions,
