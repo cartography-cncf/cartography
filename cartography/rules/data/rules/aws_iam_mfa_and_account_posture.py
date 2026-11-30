@@ -111,7 +111,7 @@ _aws_iam_securityaudit_role_exists = Fact(
     MATCH (a:AWSAccount) WHERE a.inscope = true
           AND NOT EXISTS {
             MATCH (a)-[:RESOURCE]->(:AWSRole)-[:POLICY]->(p:AWSManagedPolicy)
-            WHERE p.name = 'SecurityAudit'
+            WHERE p.arn =~ 'arn:[^:]+:iam::aws:policy/SecurityAudit'
         }
         RETURN a.id AS account_id, a.name AS account
 
@@ -120,7 +120,7 @@ _aws_iam_securityaudit_role_exists = Fact(
     MATCH (a:AWSAccount) WHERE a.inscope = true
           AND NOT EXISTS {
             MATCH (a)-[:RESOURCE]->(:AWSRole)-[:POLICY]->(p:AWSManagedPolicy)
-            WHERE p.name = 'SecurityAudit'
+            WHERE p.arn =~ 'arn:[^:]+:iam::aws:policy/SecurityAudit'
         }
         RETURN a.id AS account_id, a.name AS account
 
@@ -166,7 +166,7 @@ _aws_iam_support_role_exists = Fact(
     MATCH (a:AWSAccount) WHERE a.inscope = true
           AND NOT EXISTS {
             MATCH (a)-[:RESOURCE]->(:AWSRole)-[:POLICY]->(p:AWSManagedPolicy)
-            WHERE p.name = 'AWSSupportAccess'
+            WHERE p.arn =~ 'arn:[^:]+:iam::aws:policy/AWSSupportAccess'
         }
         RETURN a.id AS account_id, a.name AS account
 
@@ -175,7 +175,7 @@ _aws_iam_support_role_exists = Fact(
     MATCH (a:AWSAccount) WHERE a.inscope = true
           AND NOT EXISTS {
             MATCH (a)-[:RESOURCE]->(:AWSRole)-[:POLICY]->(p:AWSManagedPolicy)
-            WHERE p.name = 'AWSSupportAccess'
+            WHERE p.arn =~ 'arn:[^:]+:iam::aws:policy/AWSSupportAccess'
         }
         RETURN a.id AS account_id, a.name AS account
 
