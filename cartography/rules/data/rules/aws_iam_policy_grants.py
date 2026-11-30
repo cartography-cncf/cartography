@@ -36,6 +36,7 @@ class AwsIamPolicyCloudtrailFullAccessOutput(Finding):
     actions: list[str] | None = None
     resources: list[str] | None = None
     condition: str | None = None
+    attached_deny_statement_ids: list[str] | None = None
 
 
 _aws_iam_policy_cloudtrail_full_access = Fact(
@@ -46,13 +47,20 @@ _aws_iam_policy_cloudtrail_full_access = Fact(
     MATCH (a:AWSAccount)-[:RESOURCE]->(principal:AWSPrincipal)-[:POLICY]->(policy:AWSPolicy)-[:STATEMENT]->(stmt:AWSPolicyStatement)
     WHERE stmt.effect = 'Allow'
           AND (policy.arn IS NULL OR NOT policy.arn =~ 'arn:[^:]*:iam::aws:policy/.*')
-          AND (ANY(action IN coalesce(stmt.action, []) WHERE action IN ['cloudtrail:*', '*', '*:*']))
+          AND (ANY(action IN coalesce(stmt.action, []) WHERE toLower(action) IN ['cloudtrail:*', '*', '*:*']))
           AND NOT EXISTS {
               MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(d:AWSPolicyStatement)
               WHERE d.effect = 'Deny'
-                AND ANY(x IN coalesce(d.action, []) WHERE x IN ['cloudtrail:*', '*', '*:*'])
+                AND d.condition IS NULL
+                AND ('*' IN coalesce(d.resource, []) OR
+                     (size(coalesce(stmt.resource, [])) > 0 AND
+                      all(resource IN stmt.resource WHERE resource IN coalesce(d.resource, []))))
+                AND ANY(x IN coalesce(d.action, []) WHERE toLower(x) IN ['cloudtrail:*', '*', '*:*'])
           }
-        RETURN DISTINCT
+        OPTIONAL MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(attached_deny:AWSPolicyStatement)
+        WHERE attached_deny.effect = 'Deny'
+        WITH a, policy, stmt, collect(DISTINCT attached_deny.id) AS attached_deny_statement_ids
+        RETURN
         a.id AS account_id,
         a.name AS account,
         policy.id AS policy_id,
@@ -60,7 +68,7 @@ _aws_iam_policy_cloudtrail_full_access = Fact(
         stmt.id AS statement_id,
         coalesce(stmt.action, []) AS actions,
         coalesce(stmt.resource, []) AS resources,
-        stmt.condition AS condition
+        stmt.condition AS condition, attached_deny_statement_ids
     ORDER BY account, policy_name, statement_id
 
     """,
@@ -68,13 +76,20 @@ _aws_iam_policy_cloudtrail_full_access = Fact(
     MATCH (a:AWSAccount)-[:RESOURCE]->(principal:AWSPrincipal)-[:POLICY]->(policy:AWSPolicy)-[:STATEMENT]->(stmt:AWSPolicyStatement)
     WHERE stmt.effect = 'Allow'
           AND (policy.arn IS NULL OR NOT policy.arn =~ 'arn:[^:]*:iam::aws:policy/.*')
-          AND (ANY(action IN coalesce(stmt.action, []) WHERE action IN ['cloudtrail:*', '*', '*:*']))
+          AND (ANY(action IN coalesce(stmt.action, []) WHERE toLower(action) IN ['cloudtrail:*', '*', '*:*']))
           AND NOT EXISTS {
               MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(d:AWSPolicyStatement)
               WHERE d.effect = 'Deny'
-                AND ANY(x IN coalesce(d.action, []) WHERE x IN ['cloudtrail:*', '*', '*:*'])
+                AND d.condition IS NULL
+                AND ('*' IN coalesce(d.resource, []) OR
+                     (size(coalesce(stmt.resource, [])) > 0 AND
+                      all(resource IN stmt.resource WHERE resource IN coalesce(d.resource, []))))
+                AND ANY(x IN coalesce(d.action, []) WHERE toLower(x) IN ['cloudtrail:*', '*', '*:*'])
           }
-        RETURN DISTINCT
+        OPTIONAL MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(attached_deny:AWSPolicyStatement)
+        WHERE attached_deny.effect = 'Deny'
+        WITH a, policy, stmt, collect(DISTINCT attached_deny.id) AS attached_deny_statement_ids
+        RETURN
         a.id AS account_id,
         a.name AS account,
         policy.id AS policy_id,
@@ -82,7 +97,7 @@ _aws_iam_policy_cloudtrail_full_access = Fact(
         stmt.id AS statement_id,
         coalesce(stmt.action, []) AS actions,
         coalesce(stmt.resource, []) AS resources,
-        stmt.condition AS condition
+        stmt.condition AS condition, attached_deny_statement_ids
     ORDER BY account, policy_name, statement_id
 
     """,
@@ -102,7 +117,7 @@ _aws_iam_policy_cloudtrail_full_access = Fact(
 aws_iam_policy_cloudtrail_full_access = Rule(
     id="aws_iam_policy_cloudtrail_full_access",
     name="AWS IAM policies granting full CloudTrail access",
-    description="Customer-managed IAM policy allows 'cloudtrail:*' on every resource. Full CloudTrail control lets a principal read and delete audit trails and disable logging, which is the first thing an intruder with those rights does. Covers both managed and inline policies: :AWSPolicy is a shared label, and AWS-managed policies are excluded because their grants are not the customer's to change.",
+    description="A customer-managed policy grants all CloudTrail actions within the statement's resource and condition scope. Covers both managed and inline policies: :AWSPolicy is a shared label, and AWS-managed policies are excluded because their grants are not the customer's to change.",
     output_model=AwsIamPolicyCloudtrailFullAccessOutput,
     facts=(_aws_iam_policy_cloudtrail_full_access,),
     tags=("iam", "security", "cspm", "medium"),
@@ -123,6 +138,7 @@ class AwsIamPolicyKmsFullAccessOutput(Finding):
     actions: list[str] | None = None
     resources: list[str] | None = None
     condition: str | None = None
+    attached_deny_statement_ids: list[str] | None = None
 
 
 _aws_iam_policy_kms_full_access = Fact(
@@ -133,13 +149,20 @@ _aws_iam_policy_kms_full_access = Fact(
     MATCH (a:AWSAccount)-[:RESOURCE]->(principal:AWSPrincipal)-[:POLICY]->(policy:AWSPolicy)-[:STATEMENT]->(stmt:AWSPolicyStatement)
     WHERE stmt.effect = 'Allow'
           AND (policy.arn IS NULL OR NOT policy.arn =~ 'arn:[^:]*:iam::aws:policy/.*')
-          AND (ANY(action IN coalesce(stmt.action, []) WHERE action IN ['kms:*', '*', '*:*']))
+          AND (ANY(action IN coalesce(stmt.action, []) WHERE toLower(action) IN ['kms:*', '*', '*:*']))
           AND NOT EXISTS {
               MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(d:AWSPolicyStatement)
               WHERE d.effect = 'Deny'
-                AND ANY(x IN coalesce(d.action, []) WHERE x IN ['kms:*', '*', '*:*'])
+                AND d.condition IS NULL
+                AND ('*' IN coalesce(d.resource, []) OR
+                     (size(coalesce(stmt.resource, [])) > 0 AND
+                      all(resource IN stmt.resource WHERE resource IN coalesce(d.resource, []))))
+                AND ANY(x IN coalesce(d.action, []) WHERE toLower(x) IN ['kms:*', '*', '*:*'])
           }
-        RETURN DISTINCT
+        OPTIONAL MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(attached_deny:AWSPolicyStatement)
+        WHERE attached_deny.effect = 'Deny'
+        WITH a, policy, stmt, collect(DISTINCT attached_deny.id) AS attached_deny_statement_ids
+        RETURN
         a.id AS account_id,
         a.name AS account,
         policy.id AS policy_id,
@@ -147,7 +170,7 @@ _aws_iam_policy_kms_full_access = Fact(
         stmt.id AS statement_id,
         coalesce(stmt.action, []) AS actions,
         coalesce(stmt.resource, []) AS resources,
-        stmt.condition AS condition
+        stmt.condition AS condition, attached_deny_statement_ids
     ORDER BY account, policy_name, statement_id
 
     """,
@@ -155,13 +178,20 @@ _aws_iam_policy_kms_full_access = Fact(
     MATCH (a:AWSAccount)-[:RESOURCE]->(principal:AWSPrincipal)-[:POLICY]->(policy:AWSPolicy)-[:STATEMENT]->(stmt:AWSPolicyStatement)
     WHERE stmt.effect = 'Allow'
           AND (policy.arn IS NULL OR NOT policy.arn =~ 'arn:[^:]*:iam::aws:policy/.*')
-          AND (ANY(action IN coalesce(stmt.action, []) WHERE action IN ['kms:*', '*', '*:*']))
+          AND (ANY(action IN coalesce(stmt.action, []) WHERE toLower(action) IN ['kms:*', '*', '*:*']))
           AND NOT EXISTS {
               MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(d:AWSPolicyStatement)
               WHERE d.effect = 'Deny'
-                AND ANY(x IN coalesce(d.action, []) WHERE x IN ['kms:*', '*', '*:*'])
+                AND d.condition IS NULL
+                AND ('*' IN coalesce(d.resource, []) OR
+                     (size(coalesce(stmt.resource, [])) > 0 AND
+                      all(resource IN stmt.resource WHERE resource IN coalesce(d.resource, []))))
+                AND ANY(x IN coalesce(d.action, []) WHERE toLower(x) IN ['kms:*', '*', '*:*'])
           }
-        RETURN DISTINCT
+        OPTIONAL MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(attached_deny:AWSPolicyStatement)
+        WHERE attached_deny.effect = 'Deny'
+        WITH a, policy, stmt, collect(DISTINCT attached_deny.id) AS attached_deny_statement_ids
+        RETURN
         a.id AS account_id,
         a.name AS account,
         policy.id AS policy_id,
@@ -169,7 +199,7 @@ _aws_iam_policy_kms_full_access = Fact(
         stmt.id AS statement_id,
         coalesce(stmt.action, []) AS actions,
         coalesce(stmt.resource, []) AS resources,
-        stmt.condition AS condition
+        stmt.condition AS condition, attached_deny_statement_ids
     ORDER BY account, policy_name, statement_id
 
     """,
@@ -189,7 +219,7 @@ _aws_iam_policy_kms_full_access = Fact(
 aws_iam_policy_kms_full_access = Rule(
     id="aws_iam_policy_kms_full_access",
     name="AWS IAM policies granting full KMS access",
-    description="Customer-managed IAM policy allows 'kms:*' on every resource. Full KMS control includes ScheduleKeyDeletion and DisableKeyRotation, so a principal holding it can destroy the keys protecting every other data store in the account. Covers both managed and inline policies and excludes AWS-managed ones.",
+    description="A customer-managed policy grants all KMS actions within the statement's resource and condition scope, including key deletion where the resource permits it. Covers both managed and inline policies and excludes AWS-managed ones.",
     output_model=AwsIamPolicyKmsFullAccessOutput,
     facts=(_aws_iam_policy_kms_full_access,),
     tags=("iam", "security", "cspm", "medium"),
@@ -210,23 +240,31 @@ class AwsIamPolicyMarketplaceSubscribeWildcardOutput(Finding):
     actions: list[str] | None = None
     resources: list[str] | None = None
     condition: str | None = None
+    attached_deny_statement_ids: list[str] | None = None
 
 
 _aws_iam_policy_marketplace_subscribe_wildcard = Fact(
     id="aws_iam_policy_marketplace_subscribe_wildcard",
     name="Customer-managed policies with wildcard Marketplace Subscribe",
-    description="Customer-managed policy Allow statements granting 'aws-marketplace:Subscribe' (or the granting wildcards 'aws-marketplace:*' / '*' / '*:*') on resource '*'. AWS-managed policies are excluded.",
+    description="Customer-managed policy Allow statements granting 'aws-marketplace:subscribe' (or the granting wildcards 'aws-marketplace:*' / '*' / '*:*') on resource '*'. AWS-managed policies are excluded.",
     cypher_query="""
     MATCH (a:AWSAccount)-[:RESOURCE]->(principal:AWSPrincipal)-[:POLICY]->(policy:AWSPolicy)-[:STATEMENT]->(stmt:AWSPolicyStatement)
     WHERE stmt.effect = 'Allow'
           AND (policy.arn IS NULL OR NOT policy.arn =~ 'arn:[^:]*:iam::aws:policy/.*')
-          AND (ANY(action IN coalesce(stmt.action, []) WHERE action IN ['aws-marketplace:Subscribe', 'aws-marketplace:*', '*', '*:*']) AND '*' IN coalesce(stmt.resource, []))
+          AND (ANY(action IN coalesce(stmt.action, []) WHERE toLower(action) IN ['aws-marketplace:subscribe', 'aws-marketplace:*', '*', '*:*']) AND '*' IN coalesce(stmt.resource, []))
           AND NOT EXISTS {
               MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(d:AWSPolicyStatement)
               WHERE d.effect = 'Deny'
-                AND ANY(x IN coalesce(d.action, []) WHERE x IN ['aws-marketplace:Subscribe', 'aws-marketplace:*', '*', '*:*'])
+                AND d.condition IS NULL
+                AND ('*' IN coalesce(d.resource, []) OR
+                     (size(coalesce(stmt.resource, [])) > 0 AND
+                      all(resource IN stmt.resource WHERE resource IN coalesce(d.resource, []))))
+                AND ANY(x IN coalesce(d.action, []) WHERE toLower(x) IN ['aws-marketplace:subscribe', 'aws-marketplace:*', '*', '*:*'])
           }
-        RETURN DISTINCT
+        OPTIONAL MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(attached_deny:AWSPolicyStatement)
+        WHERE attached_deny.effect = 'Deny'
+        WITH a, policy, stmt, collect(DISTINCT attached_deny.id) AS attached_deny_statement_ids
+        RETURN
         a.id AS account_id,
         a.name AS account,
         policy.id AS policy_id,
@@ -234,7 +272,7 @@ _aws_iam_policy_marketplace_subscribe_wildcard = Fact(
         stmt.id AS statement_id,
         coalesce(stmt.action, []) AS actions,
         coalesce(stmt.resource, []) AS resources,
-        stmt.condition AS condition
+        stmt.condition AS condition, attached_deny_statement_ids
     ORDER BY account, policy_name, statement_id
 
     """,
@@ -242,13 +280,20 @@ _aws_iam_policy_marketplace_subscribe_wildcard = Fact(
     MATCH (a:AWSAccount)-[:RESOURCE]->(principal:AWSPrincipal)-[:POLICY]->(policy:AWSPolicy)-[:STATEMENT]->(stmt:AWSPolicyStatement)
     WHERE stmt.effect = 'Allow'
           AND (policy.arn IS NULL OR NOT policy.arn =~ 'arn:[^:]*:iam::aws:policy/.*')
-          AND (ANY(action IN coalesce(stmt.action, []) WHERE action IN ['aws-marketplace:Subscribe', 'aws-marketplace:*', '*', '*:*']) AND '*' IN coalesce(stmt.resource, []))
+          AND (ANY(action IN coalesce(stmt.action, []) WHERE toLower(action) IN ['aws-marketplace:subscribe', 'aws-marketplace:*', '*', '*:*']) AND '*' IN coalesce(stmt.resource, []))
           AND NOT EXISTS {
               MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(d:AWSPolicyStatement)
               WHERE d.effect = 'Deny'
-                AND ANY(x IN coalesce(d.action, []) WHERE x IN ['aws-marketplace:Subscribe', 'aws-marketplace:*', '*', '*:*'])
+                AND d.condition IS NULL
+                AND ('*' IN coalesce(d.resource, []) OR
+                     (size(coalesce(stmt.resource, [])) > 0 AND
+                      all(resource IN stmt.resource WHERE resource IN coalesce(d.resource, []))))
+                AND ANY(x IN coalesce(d.action, []) WHERE toLower(x) IN ['aws-marketplace:subscribe', 'aws-marketplace:*', '*', '*:*'])
           }
-        RETURN DISTINCT
+        OPTIONAL MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(attached_deny:AWSPolicyStatement)
+        WHERE attached_deny.effect = 'Deny'
+        WITH a, policy, stmt, collect(DISTINCT attached_deny.id) AS attached_deny_statement_ids
+        RETURN
         a.id AS account_id,
         a.name AS account,
         policy.id AS policy_id,
@@ -256,7 +301,7 @@ _aws_iam_policy_marketplace_subscribe_wildcard = Fact(
         stmt.id AS statement_id,
         coalesce(stmt.action, []) AS actions,
         coalesce(stmt.resource, []) AS resources,
-        stmt.condition AS condition
+        stmt.condition AS condition, attached_deny_statement_ids
     ORDER BY account, policy_name, statement_id
 
     """,
@@ -276,7 +321,7 @@ _aws_iam_policy_marketplace_subscribe_wildcard = Fact(
 aws_iam_policy_marketplace_subscribe_wildcard = Rule(
     id="aws_iam_policy_marketplace_subscribe_wildcard",
     name="AWS IAM policies granting wildcard AWS Marketplace access",
-    description="Customer-managed IAM policy allows 'aws-marketplace:Subscribe' or 'aws-marketplace:*' on every resource. A wildcard Marketplace subscription grant lets a principal commit the account to paid software and SaaS terms without review, producing unbudgeted spend. Covers both managed and inline policies and excludes AWS-managed ones.",
+    description="Customer-managed IAM policy allows 'aws-marketplace:subscribe' or 'aws-marketplace:*' on every resource. A wildcard Marketplace subscription grant lets a principal commit the account to paid software and SaaS terms without review, producing unbudgeted spend. Covers both managed and inline policies and excludes AWS-managed ones.",
     output_model=AwsIamPolicyMarketplaceSubscribeWildcardOutput,
     facts=(_aws_iam_policy_marketplace_subscribe_wildcard,),
     tags=("iam", "security", "cspm", "medium"),
@@ -297,6 +342,7 @@ class AwsIamPolicyRoleAssumptionPrivilegeEscalationOutput(Finding):
     actions: list[str] | None = None
     resources: list[str] | None = None
     condition: str | None = None
+    attached_deny_statement_ids: list[str] | None = None
 
 
 _aws_iam_policy_role_assumption_privilege_escalation = Fact(
@@ -307,18 +353,27 @@ _aws_iam_policy_role_assumption_privilege_escalation = Fact(
     MATCH (a:AWSAccount)-[:RESOURCE]->(principal:AWSPrincipal)-[:POLICY]->(policy:AWSPolicy)-[:STATEMENT]->(stmt:AWSPolicyStatement)
     WHERE stmt.effect = 'Allow'
           AND (policy.arn IS NULL OR NOT policy.arn =~ 'arn:[^:]*:iam::aws:policy/.*')
-          AND (ANY(action IN coalesce(stmt.action, []) WHERE action IN [
-            'iam:PassRole',
-            'sts:AssumeRole',
-            'sts:AssumeRoleWithSAML',
-            'sts:AssumeRoleWithWebIdentity',
-            'iam:SetDefaultPolicyVersion']))
-          AND NOT EXISTS {
-              MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(d:AWSPolicyStatement)
-              WHERE d.effect = 'Deny'
-                AND ANY(x IN coalesce(d.action, []) WHERE x IN ['iam:PassRole', 'sts:AssumeRole', 'sts:AssumeRoleWithSAML', 'sts:AssumeRoleWithWebIdentity', 'iam:SetDefaultPolicyVersion'])
+          AND EXISTS {
+              UNWIND coalesce(stmt.action, []) AS action
+              WITH toLower(action) AS granted
+              WHERE granted IN ['iam:passrole', 'sts:assumerole', 'sts:assumerolewithsaml',
+                                'sts:assumerolewithwebidentity', 'iam:setdefaultpolicyversion']
+                AND NOT EXISTS {
+                    MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(d:AWSPolicyStatement)
+                    WHERE d.effect = 'Deny'
+                      AND d.condition IS NULL
+                      AND ('*' IN coalesce(d.resource, []) OR
+                           (size(coalesce(stmt.resource, [])) > 0 AND
+                            all(resource IN stmt.resource WHERE resource IN coalesce(d.resource, []))))
+                      AND any(x IN coalesce(d.action, []) WHERE toLower(x) IN
+                              [granted, split(granted, ':')[0] + ':*', '*', '*:*'])
+                }
+              RETURN granted
           }
-        RETURN DISTINCT
+        OPTIONAL MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(attached_deny:AWSPolicyStatement)
+        WHERE attached_deny.effect = 'Deny'
+        WITH a, policy, stmt, collect(DISTINCT attached_deny.id) AS attached_deny_statement_ids
+        RETURN
         a.id AS account_id,
         a.name AS account,
         policy.id AS policy_id,
@@ -326,7 +381,7 @@ _aws_iam_policy_role_assumption_privilege_escalation = Fact(
         stmt.id AS statement_id,
         coalesce(stmt.action, []) AS actions,
         coalesce(stmt.resource, []) AS resources,
-        stmt.condition AS condition
+        stmt.condition AS condition, attached_deny_statement_ids
     ORDER BY account, policy_name, statement_id
 
     """,
@@ -334,18 +389,27 @@ _aws_iam_policy_role_assumption_privilege_escalation = Fact(
     MATCH (a:AWSAccount)-[:RESOURCE]->(principal:AWSPrincipal)-[:POLICY]->(policy:AWSPolicy)-[:STATEMENT]->(stmt:AWSPolicyStatement)
     WHERE stmt.effect = 'Allow'
           AND (policy.arn IS NULL OR NOT policy.arn =~ 'arn:[^:]*:iam::aws:policy/.*')
-          AND (ANY(action IN coalesce(stmt.action, []) WHERE action IN [
-            'iam:PassRole',
-            'sts:AssumeRole',
-            'sts:AssumeRoleWithSAML',
-            'sts:AssumeRoleWithWebIdentity',
-            'iam:SetDefaultPolicyVersion']))
-          AND NOT EXISTS {
-              MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(d:AWSPolicyStatement)
-              WHERE d.effect = 'Deny'
-                AND ANY(x IN coalesce(d.action, []) WHERE x IN ['iam:PassRole', 'sts:AssumeRole', 'sts:AssumeRoleWithSAML', 'sts:AssumeRoleWithWebIdentity', 'iam:SetDefaultPolicyVersion'])
+          AND EXISTS {
+              UNWIND coalesce(stmt.action, []) AS action
+              WITH toLower(action) AS granted
+              WHERE granted IN ['iam:passrole', 'sts:assumerole', 'sts:assumerolewithsaml',
+                                'sts:assumerolewithwebidentity', 'iam:setdefaultpolicyversion']
+                AND NOT EXISTS {
+                    MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(d:AWSPolicyStatement)
+                    WHERE d.effect = 'Deny'
+                      AND d.condition IS NULL
+                      AND ('*' IN coalesce(d.resource, []) OR
+                           (size(coalesce(stmt.resource, [])) > 0 AND
+                            all(resource IN stmt.resource WHERE resource IN coalesce(d.resource, []))))
+                      AND any(x IN coalesce(d.action, []) WHERE toLower(x) IN
+                              [granted, split(granted, ':')[0] + ':*', '*', '*:*'])
+                }
+              RETURN granted
           }
-        RETURN DISTINCT
+        OPTIONAL MATCH (principal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(attached_deny:AWSPolicyStatement)
+        WHERE attached_deny.effect = 'Deny'
+        WITH a, policy, stmt, collect(DISTINCT attached_deny.id) AS attached_deny_statement_ids
+        RETURN
         a.id AS account_id,
         a.name AS account,
         policy.id AS policy_id,
@@ -353,7 +417,7 @@ _aws_iam_policy_role_assumption_privilege_escalation = Fact(
         stmt.id AS statement_id,
         coalesce(stmt.action, []) AS actions,
         coalesce(stmt.resource, []) AS resources,
-        stmt.condition AS condition
+        stmt.condition AS condition, attached_deny_statement_ids
     ORDER BY account, policy_name, statement_id
 
     """,
@@ -373,7 +437,7 @@ _aws_iam_policy_role_assumption_privilege_escalation = Fact(
 aws_iam_policy_role_assumption_privilege_escalation = Rule(
     id="aws_iam_policy_role_assumption_privilege_escalation",
     name="AWS IAM policies permitting role assumption or role passing",
-    description="Customer-managed IAM policy allows iam:PassRole, iam:SetDefaultPolicyVersion or an sts:AssumeRole variant on every resource. These are the primitives that cross a trust boundary: PassRole hands a workload a role's credentials without that role being assumable by the principal directly, and SetDefaultPolicyVersion can roll a hardened policy back to a permissive version. Both managed and inline policies are covered, AWS-managed ones excluded. Scoped to these five actions because identity_administration_privileges already covers every iam:Create/Attach/Put/Update/Add action.",
+    description="Customer-managed IAM policy allows iam:PassRole, iam:SetDefaultPolicyVersion or an sts:AssumeRole variant within the reported resource and condition scope. These are the primitives that cross a trust boundary: PassRole hands a workload a role's credentials without that role being assumable by the principal directly, and SetDefaultPolicyVersion can roll a hardened policy back to a permissive version. Both managed and inline policies are covered, AWS-managed ones excluded. Scoped to these five actions because identity_administration_privileges already covers every iam:Create/Attach/Put/Update/Add action.",
     output_model=AwsIamPolicyRoleAssumptionPrivilegeEscalationOutput,
     facts=(_aws_iam_policy_role_assumption_privilege_escalation,),
     tags=("iam", "security", "cspm", "high"),
@@ -403,7 +467,7 @@ _aws_iam_unattached_admin_policy = Fact(
     MATCH (policy:AWSManagedPolicy)-[:STATEMENT]->(stmt:AWSPolicyStatement)
     WHERE NOT policy.arn =~ 'arn:[^:]*:iam::aws:policy/.*'
       AND stmt.effect = 'Allow'
-      AND ANY(action IN coalesce(stmt.action, []) WHERE action IN ['*', '*:*'])
+      AND ANY(action IN coalesce(stmt.action, []) WHERE toLower(action) IN ['*', '*:*'])
       AND '*' IN coalesce(stmt.resource, [])
       AND NOT (:AWSPrincipal)-[:POLICY]->(policy)
     OPTIONAL MATCH (a:AWSAccount {id: split(policy.arn, ':')[4]})
@@ -422,7 +486,7 @@ _aws_iam_unattached_admin_policy = Fact(
     MATCH (policy:AWSManagedPolicy)-[:STATEMENT]->(stmt:AWSPolicyStatement)
     WHERE NOT policy.arn =~ 'arn:[^:]*:iam::aws:policy/.*'
       AND stmt.effect = 'Allow'
-      AND ANY(action IN coalesce(stmt.action, []) WHERE action IN ['*', '*:*'])
+      AND ANY(action IN coalesce(stmt.action, []) WHERE toLower(action) IN ['*', '*:*'])
       AND '*' IN coalesce(stmt.resource, [])
       AND NOT (:AWSPrincipal)-[:POLICY]->(policy)
     OPTIONAL MATCH (a:AWSAccount {id: split(policy.arn, ':')[4]})
