@@ -317,6 +317,8 @@ def test_unreadable_subgroup_or_project_is_skipped(
     # The token cannot read subgroup 814, and reading project 824 fails.
     neo4j_session.run(
         """
+        OPTIONAL MATCH (stale:GitLabUser{id: 806})
+        DETACH DELETE stale
         MERGE (org:GitLabOrganization{id: 804, gitlab_url: $url})
         MERGE (org)-[:RESOURCE]->(:GitLabGroup{id: 815, gitlab_url: $url})
         MERGE (org)-[:RESOURCE]->(:GitLabProject{id: 825, gitlab_url: $url})
