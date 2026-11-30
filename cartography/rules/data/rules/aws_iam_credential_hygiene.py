@@ -1,6 +1,6 @@
 """
 AWS IAM credential hygiene: keys that have never been used, keys used outside the
-control plane, unused console passwords, and expired IAM server certificates.
+control plane, historical console sign-ins, and expired IAM server certificates.
 
 No collector change is required: every property and relationship used here is
 synced by the existing IAM module. All rules are EXPERIMENTAL until validated
@@ -180,8 +180,8 @@ class AwsIamUserConsoleAccessUnusedOutput(Finding):
 
 _aws_iam_user_console_access_unused_fact = Fact(
     id="aws_iam_user_console_access_unused_fact",
-    name="IAM users with stale console access",
-    description="IAM users whose passwordlastused_dt is non-null and older than 45 days (configurable inactivity window), indicating stale console access. LIMITATION: password_enabled is not stored by cartography (upstream TODO CIS 2.9), so users without a console password cannot be cleanly excluded and enabled-but-never-used passwords are missed; passwordlastused_dt non-null is only a proxy for console access.",
+    name="IAM users with a historical console sign-in",
+    description="Users whose most recent recorded password sign-in was over 45 days ago. IAM retains this timestamp after password deletion.",
     cypher_query="""
     MATCH (a:AWSAccount)-[:RESOURCE]->(u:AWSUser)
     WHERE u.passwordlastused_dt IS NOT NULL
@@ -209,7 +209,7 @@ _aws_iam_user_console_access_unused_fact = Fact(
 
     """,
     cypher_count_query="""
-        MATCH (u:AWSUser)
+        MATCH (u:AWSUser) WHERE u.passwordlastused_dt IS NOT NULL
         RETURN COUNT(u) AS count
 
     """,
@@ -223,8 +223,8 @@ _aws_iam_user_console_access_unused_fact = Fact(
 
 aws_iam_user_console_access_unused = Rule(
     id="aws_iam_user_console_access_unused",
-    name="AWS IAM users with an unused console password",
-    description="IAM user has a console password whose last use is more than 45 days ago. Console access that nobody uses is a phishing and credential-stuffing target with no owner actively watching it; the equivalent programmatic check is on access keys. Users who have never signed in are excluded because passwordlastused_dt is NULL for them - see aws_iam_user_console_access_never_used if that is needed separately.",
+    name="AWS IAM users whose last recorded console sign-in is older than 45 days",
+    description="The most recent recorded console sign-in is over 45 days old. Check the current login profile before taking action. Users without a recorded sign-in are outside this population.",
     output_model=AwsIamUserConsoleAccessUnusedOutput,
     facts=(_aws_iam_user_console_access_unused_fact,),
     tags=("iam", "security", "cspm", "medium"),
