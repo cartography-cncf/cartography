@@ -94,19 +94,17 @@ def test_load_openai_users(mock_api, neo4j_session):
 
 
 @patch.object(cartography.intel.openai.users, "get")
-def test_user_in_two_organizations(get_users, neo4j_session):
+def test_each_organization_holds_its_own_user_node(get_users, neo4j_session):
     # Arrange
+    reader = {"id": "user-shared", "email": "shared@example.com", "role": "reader"}
+    owner = {"id": "user-shared", "email": "shared@example.com", "role": "owner"}
     query = """
         MATCH (org:OpenAIOrganization)-[:RESOURCE]->(u:OpenAIUser{user_id: 'user-shared'})
         RETURN org.id, u.role ORDER BY org.id
     """
 
-    def sync(org, role, tag):
-        get_users.return_value = (
-            [{"id": "user-shared", "email": "shared@example.com", "role": role}]
-            if role
-            else []
-        )
+    def sync(org, users, tag):
+        get_users.return_value = users
         cartography.intel.openai.users.sync(
             neo4j_session,
             requests.Session(),
@@ -115,8 +113,8 @@ def test_user_in_two_organizations(get_users, neo4j_session):
         )
 
     # Act: each organization syncs on its own, with its own update tag.
-    sync("org-a", "reader", 1)
-    sync("org-b", "owner", 2)
+    sync("org-a", [reader], 1)
+    sync("org-b", [owner], 2)
 
     # Assert: each organization holds its own node with its own role.
     assert neo4j_session.run(query).values() == [
@@ -125,5 +123,5 @@ def test_user_in_two_organizations(get_users, neo4j_session):
     ]
 
     # Act and assert: dropping the user from one organization leaves the other's node.
-    sync("org-a", None, 3)
+    sync("org-a", [], 3)
     assert neo4j_session.run(query).values() == [["org-b", "owner"]]
