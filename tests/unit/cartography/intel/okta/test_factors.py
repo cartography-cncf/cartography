@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 from unittest.mock import patch
 
 import pytest
+from multidict import CIMultiDict
 from okta.http_client import HTTPClient
 
 import cartography.intel.okta.factors
@@ -16,12 +17,16 @@ from cartography.intel.okta.common import OktaApiError
 from tests.data.okta.userfactors import SMS_FACTOR_WITH_ACTIVE_STATUS
 
 
-def _okta_answer(status: int, body: Any) -> tuple[None, SimpleNamespace, str, None]:
+def _okta_answer(
+    status: int,
+    body: Any,
+    headers: dict[str, str] | None = None,
+) -> tuple[None, SimpleNamespace, str, None]:
     response = SimpleNamespace(
         status=status,
         reason=HTTPStatus(status).phrase,
         content_type="application/json",
-        headers={},
+        headers=CIMultiDict(headers or {}),
         links={},
     )
     return None, response, json.dumps(body), None
@@ -38,8 +43,17 @@ def _okta_answer(status: int, body: Any) -> tuple[None, SimpleNamespace, str, No
             True,
         ),
         ((None, None, None, TimeoutError()), False),
+        (
+            # Okta asks for a 600 s wait, past the client's 300 s request timeout.
+            _okta_answer(
+                429,
+                {"errorCode": "E0000047", "errorSummary": "API call exceeded"},
+                {"Date": "Thu, 01 Jan 1970 00:00:01 GMT", "X-Rate-Limit-Reset": "601"},
+            ),
+            False,
+        ),
     ],
-    ids=["user-deleted", "request-timed-out"],
+    ids=["user-deleted", "request-timed-out", "rate-limited-past-the-timeout"],
 )
 @patch.object(cartography.intel.okta.factors, "_cleanup_okta_user_factors")
 @patch.object(cartography.intel.okta.factors, "_load_okta_user_factors")
