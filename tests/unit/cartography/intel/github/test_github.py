@@ -21,6 +21,7 @@ from cartography.intel.github.repos import GitHubRepoSyncResult
 from cartography.intel.github.util import _GRAPHQL_RATE_LIMIT_REMAINING_THRESHOLD
 from cartography.intel.github.util import fetch_all
 from cartography.intel.github.util import fetch_all_rest_api_pages
+from cartography.intel.github.util import get_file_content
 from cartography.intel.github.util import github_org_url
 from cartography.intel.github.util import handle_rate_limit_sleep
 from cartography.intel.github.util import handle_rest_rate_limit_sleep
@@ -865,6 +866,39 @@ def test_get_repo_secrets_retries_github_dotcom_server_errors(
         get_repo_secrets("token", "https://api.github.com/graphql", "org", "repo")
 
     assert mock_requests_get.call_count == 5
+
+
+def _contents_response(body: typing.Any) -> Response:
+    response = Response()
+    response.status_code = 200
+    response._content = json.dumps(body).encode()
+    return response
+
+
+@pytest.mark.parametrize(  # type: ignore[misc]
+    "body, expected",
+    [
+        (
+            {
+                "type": "file",
+                "encoding": "base64",
+                "content": b64encode(b"FROM alpine\n").decode(),
+            },
+            "FROM alpine\n",
+        ),
+        ([{"type": "file", "name": "Dockerfile", "path": "app/Dockerfile"}], None),
+    ],
+    ids=["file", "directory"],
+)
+@patch("cartography.intel.github.util.requests.get")
+def test_get_file_content_returns_none_for_a_directory(
+    mock_requests_get: Mock,
+    body: typing.Any,
+    expected: str | None,
+) -> None:
+    mock_requests_get.return_value = _contents_response(body)
+
+    assert get_file_content("token", "org", "repo", "app") == expected
 
 
 @pytest.mark.parametrize(
