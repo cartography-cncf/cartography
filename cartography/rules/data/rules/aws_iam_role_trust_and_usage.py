@@ -37,18 +37,18 @@ class AwsIamRoleBedrockAccessStaleOutput(Finding):
 _aws_iam_role_bedrock_access_stale = Fact(
     id="aws_iam_role_bedrock_access_stale",
     name="Role with stale Bedrock access",
-    description="Bedrock-permitted roles never accessed, or whose most recent service access is older than 60 days.",
+    description="Bedrock-permitted roles with no recorded Bedrock usage, or whose most recent Bedrock access is older than 60 days.",
     cypher_query="""
     MATCH (a:AWSAccount)-[:RESOURCE]->(r:AWSRole)
         WHERE (EXISTS { (r)-[:POLICY]->(:AWSManagedPolicy)-[:STATEMENT]->(s:AWSPolicyStatement)
                WHERE s.effect = 'Allow' AND ANY(act IN coalesce(s.action, []) WHERE toLower(act) STARTS WITH 'bedrock:' OR act = '*' OR act = '*:*') }
         OR EXISTS { (r)-[:POLICY]->(:AWSInlinePolicy)-[:STATEMENT]->(s:AWSPolicyStatement)
                WHERE s.effect = 'Allow' AND ANY(act IN coalesce(s.action, []) WHERE toLower(act) STARTS WITH 'bedrock:' OR act = '*' OR act = '*:*') })
-          AND (r.last_authenticated IS NULL
-           OR datetime(replace(toString(r.last_authenticated), ' ', 'T'))
+          AND r.bedrock_usage_checked = true AND (r.bedrock_last_authenticated IS NULL
+           OR r.bedrock_last_authenticated
            < datetime() - duration('P60D'))
         RETURN a.id AS account_id, a.name AS account, r.id AS role_id,
-               r.name AS role_name, r.last_authenticated AS last_authenticated_at,
+               r.name AS role_name, toString(r.bedrock_last_authenticated) AS last_authenticated_at,
                r.last_accessed_service_namespace AS last_accessed_service_namespace,
                r.last_accessed_service_name AS last_accessed_service_name
 
@@ -59,17 +59,17 @@ _aws_iam_role_bedrock_access_stale = Fact(
                WHERE s.effect = 'Allow' AND ANY(act IN coalesce(s.action, []) WHERE toLower(act) STARTS WITH 'bedrock:' OR act = '*' OR act = '*:*') }
         OR EXISTS { (r)-[:POLICY]->(:AWSInlinePolicy)-[:STATEMENT]->(s:AWSPolicyStatement)
                WHERE s.effect = 'Allow' AND ANY(act IN coalesce(s.action, []) WHERE toLower(act) STARTS WITH 'bedrock:' OR act = '*' OR act = '*:*') })
-          AND (r.last_authenticated IS NULL
-           OR datetime(replace(toString(r.last_authenticated), ' ', 'T'))
+          AND r.bedrock_usage_checked = true AND (r.bedrock_last_authenticated IS NULL
+           OR r.bedrock_last_authenticated
            < datetime() - duration('P60D'))
         RETURN a.id AS account_id, a.name AS account, r.id AS role_id,
-               r.name AS role_name, r.last_authenticated AS last_authenticated_at,
+               r.name AS role_name, toString(r.bedrock_last_authenticated) AS last_authenticated_at,
                r.last_accessed_service_namespace AS last_accessed_service_namespace,
                r.last_accessed_service_name AS last_accessed_service_name
 
     """,
     cypher_count_query="""
-        MATCH (r:AWSRole)
+        MATCH (r:AWSRole) WHERE r.bedrock_usage_checked = true
         RETURN COUNT(r) AS count
 
     """,
@@ -84,7 +84,7 @@ _aws_iam_role_bedrock_access_stale = Fact(
 aws_iam_role_bedrock_access_stale = Rule(
     id="aws_iam_role_bedrock_access_stale",
     name="AWS IAM roles with unused Bedrock access",
-    description="IAM role is granted Bedrock actions by an Allow statement but has no recorded authentication for more than 60 days, or none at all. The grant is a standing path to a model endpoint and stays valid whether or not anyone uses it, so an unused one is pure attack surface. Scoped to the role that holds the grant, not to the policies describing it. LIMITATION: the collector writes last_authenticated only for principals that have at least one accessed service (transform_service_last_accessed_details skips the rest), so null normally means never authenticated. It is indistinguishable from a run where IAM Access Advisor details were not collected at all, and the graph carries no completeness marker, so on a partially enriched graph this rule over-reports.",
+    description="Principal with a Bedrock Allow statement and a completed IAM access report showing no Bedrock authentication in the last 60 days.",
     output_model=AwsIamRoleBedrockAccessStaleOutput,
     facts=(_aws_iam_role_bedrock_access_stale,),
     tags=("security", "iam", "bedrock", "access-advisor", "cspm"),
@@ -109,15 +109,15 @@ class AwsIamUserBedrockAccessStaleOutput(Finding):
 _aws_iam_user_bedrock_access_stale = Fact(
     id="aws_iam_user_bedrock_access_stale",
     name="User with stale Bedrock access",
-    description="Bedrock-permitted users never accessed, or whose most recent service access is older than 60 days.",
+    description="Bedrock-permitted users with no recorded Bedrock usage, or whose most recent Bedrock access is older than 60 days.",
     cypher_query="""
-    MATCH (a:AWSAccount)-[:RESOURCE]->(u:AWSUser) WHERE (EXISTS { MATCH (u)-[:MEMBER_AWS_GROUP*0..1]->(:AWSPrincipal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(s:AWSPolicyStatement) WHERE s.effect = 'Allow' AND ANY(act IN coalesce(s.action, []) WHERE toLower(act) STARTS WITH 'bedrock:' OR act = '*' OR act = '*:*') }) AND (u.last_authenticated IS NULL OR datetime(replace(toString(u.last_authenticated), ' ', 'T')) < datetime() - duration('P60D')) RETURN a.id AS account_id, a.name AS account, u.id AS user_id, u.name AS user_name, u.last_authenticated AS last_authenticated_at, u.last_accessed_service_namespace AS last_accessed_service_namespace, u.last_accessed_service_name AS last_accessed_service_name
+    MATCH (a:AWSAccount)-[:RESOURCE]->(u:AWSUser) WHERE (EXISTS { MATCH (u)-[:MEMBER_AWS_GROUP*0..1]->(:AWSPrincipal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(s:AWSPolicyStatement) WHERE s.effect = 'Allow' AND ANY(act IN coalesce(s.action, []) WHERE toLower(act) STARTS WITH 'bedrock:' OR act = '*' OR act = '*:*') }) AND u.bedrock_usage_checked = true AND (u.bedrock_last_authenticated IS NULL OR u.bedrock_last_authenticated < datetime() - duration('P60D')) RETURN a.id AS account_id, a.name AS account, u.id AS user_id, u.name AS user_name, toString(u.bedrock_last_authenticated) AS last_authenticated_at, u.last_accessed_service_namespace AS last_accessed_service_namespace, u.last_accessed_service_name AS last_accessed_service_name
     """,
     cypher_visual_query="""
-    MATCH (a:AWSAccount)-[:RESOURCE]->(u:AWSUser) WHERE (EXISTS { MATCH (u)-[:MEMBER_AWS_GROUP*0..1]->(:AWSPrincipal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(s:AWSPolicyStatement) WHERE s.effect = 'Allow' AND ANY(act IN coalesce(s.action, []) WHERE toLower(act) STARTS WITH 'bedrock:' OR act = '*' OR act = '*:*') }) AND (u.last_authenticated IS NULL OR datetime(replace(toString(u.last_authenticated), ' ', 'T')) < datetime() - duration('P60D')) RETURN a.id AS account_id, a.name AS account, u.id AS user_id, u.name AS user_name, u.last_authenticated AS last_authenticated_at, u.last_accessed_service_namespace AS last_accessed_service_namespace, u.last_accessed_service_name AS last_accessed_service_name
+    MATCH (a:AWSAccount)-[:RESOURCE]->(u:AWSUser) WHERE (EXISTS { MATCH (u)-[:MEMBER_AWS_GROUP*0..1]->(:AWSPrincipal)-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(s:AWSPolicyStatement) WHERE s.effect = 'Allow' AND ANY(act IN coalesce(s.action, []) WHERE toLower(act) STARTS WITH 'bedrock:' OR act = '*' OR act = '*:*') }) AND u.bedrock_usage_checked = true AND (u.bedrock_last_authenticated IS NULL OR u.bedrock_last_authenticated < datetime() - duration('P60D')) RETURN a.id AS account_id, a.name AS account, u.id AS user_id, u.name AS user_name, toString(u.bedrock_last_authenticated) AS last_authenticated_at, u.last_accessed_service_namespace AS last_accessed_service_namespace, u.last_accessed_service_name AS last_accessed_service_name
     """,
     cypher_count_query="""
-        MATCH (u:AWSUser)
+        MATCH (u:AWSUser) WHERE u.bedrock_usage_checked = true
         RETURN COUNT(u) AS count
 
     """,
@@ -132,7 +132,7 @@ _aws_iam_user_bedrock_access_stale = Fact(
 aws_iam_user_bedrock_access_stale = Rule(
     id="aws_iam_user_bedrock_access_stale",
     name="AWS IAM users with unused Bedrock access",
-    description="IAM user is granted Bedrock actions by an Allow statement - directly or through an IAM group - but has no recorded authentication for more than 60 days, or none at all. Same reasoning as the role rule: the grant outlives its use. Reported per user, keyed on account and user. LIMITATION: the null-means-never-authenticated reading depends on IAM Access Advisor details having been collected; the graph carries no completeness marker, so a partially enriched run over-reports.",
+    description="Principal with a Bedrock Allow statement and a completed IAM access report showing no Bedrock authentication in the last 60 days.",
     output_model=AwsIamUserBedrockAccessStaleOutput,
     facts=(_aws_iam_user_bedrock_access_stale,),
     tags=("security", "iam", "bedrock", "access-advisor", "cspm"),
@@ -163,19 +163,19 @@ _aws_iam_role_service_trust_source_account = Fact(
     MATCH (a:AWSAccount)-[:RESOURCE]->(role:AWSRole)-[t:TRUSTS_AWS_PRINCIPAL]->(sp:AWSServicePrincipal)
     WHERE coalesce(t.has_condition, false) = false
        OR (
-         NOT 'aws:SourceAccount' IN coalesce(t.condition_keys, [])
-         AND NOT 'aws:SourceArn' IN coalesce(t.condition_keys, [])
-         AND NOT 'aws:SourceOrgID' IN coalesce(t.condition_keys, [])
-         AND NOT 'aws:SourceOrgPaths' IN coalesce(t.condition_keys, [])
-         AND NOT toString(t.conditions) CONTAINS 'aws:SourceAccount'
-         AND NOT toString(t.conditions) CONTAINS 'aws:SourceArn'
-         AND NOT toString(t.conditions) CONTAINS 'aws:SourceOrgID'
-         AND NOT toString(t.conditions) CONTAINS 'aws:SourceOrgPaths'
+         NOT 'aws:sourceaccount' IN [key IN coalesce(t.condition_keys, []) | toLower(key)]
+         AND NOT 'aws:sourcearn' IN [key IN coalesce(t.condition_keys, []) | toLower(key)]
+         AND NOT 'aws:sourceorgid' IN [key IN coalesce(t.condition_keys, []) | toLower(key)]
+         AND NOT 'aws:sourceorgpaths' IN [key IN coalesce(t.condition_keys, []) | toLower(key)]
+         AND NOT toLower(coalesce(t.conditions, '')) CONTAINS 'aws:sourceaccount'
+         AND NOT toLower(coalesce(t.conditions, '')) CONTAINS 'aws:sourcearn'
+         AND NOT toLower(coalesce(t.conditions, '')) CONTAINS 'aws:sourceorgid'
+         AND NOT toLower(coalesce(t.conditions, '')) CONTAINS 'aws:sourceorgpaths'
        )
        OR toString(t.conditions) CONTAINS 'IfExists'
        OR toString(t.conditions) CONTAINS 'StringNotEquals'
        OR toString(t.conditions) CONTAINS 'ArnNotEquals'
-       OR (toString(t.conditions) CONTAINS 'aws:SourceArn'
+       OR (toLower(coalesce(t.conditions, '')) CONTAINS 'aws:sourcearn'
            AND toString(t.conditions) CONTAINS ':*:')
     RETURN
         a.id AS account_id,
@@ -193,19 +193,19 @@ _aws_iam_role_service_trust_source_account = Fact(
     MATCH (a:AWSAccount)-[:RESOURCE]->(role:AWSRole)-[t:TRUSTS_AWS_PRINCIPAL]->(sp:AWSServicePrincipal)
     WHERE coalesce(t.has_condition, false) = false
        OR (
-         NOT 'aws:SourceAccount' IN coalesce(t.condition_keys, [])
-         AND NOT 'aws:SourceArn' IN coalesce(t.condition_keys, [])
-         AND NOT 'aws:SourceOrgID' IN coalesce(t.condition_keys, [])
-         AND NOT 'aws:SourceOrgPaths' IN coalesce(t.condition_keys, [])
-         AND NOT toString(t.conditions) CONTAINS 'aws:SourceAccount'
-         AND NOT toString(t.conditions) CONTAINS 'aws:SourceArn'
-         AND NOT toString(t.conditions) CONTAINS 'aws:SourceOrgID'
-         AND NOT toString(t.conditions) CONTAINS 'aws:SourceOrgPaths'
+         NOT 'aws:sourceaccount' IN [key IN coalesce(t.condition_keys, []) | toLower(key)]
+         AND NOT 'aws:sourcearn' IN [key IN coalesce(t.condition_keys, []) | toLower(key)]
+         AND NOT 'aws:sourceorgid' IN [key IN coalesce(t.condition_keys, []) | toLower(key)]
+         AND NOT 'aws:sourceorgpaths' IN [key IN coalesce(t.condition_keys, []) | toLower(key)]
+         AND NOT toLower(coalesce(t.conditions, '')) CONTAINS 'aws:sourceaccount'
+         AND NOT toLower(coalesce(t.conditions, '')) CONTAINS 'aws:sourcearn'
+         AND NOT toLower(coalesce(t.conditions, '')) CONTAINS 'aws:sourceorgid'
+         AND NOT toLower(coalesce(t.conditions, '')) CONTAINS 'aws:sourceorgpaths'
        )
        OR toString(t.conditions) CONTAINS 'IfExists'
        OR toString(t.conditions) CONTAINS 'StringNotEquals'
        OR toString(t.conditions) CONTAINS 'ArnNotEquals'
-       OR (toString(t.conditions) CONTAINS 'aws:SourceArn'
+       OR (toLower(coalesce(t.conditions, '')) CONTAINS 'aws:sourcearn'
            AND toString(t.conditions) CONTAINS ':*:')
     RETURN
         a.id AS account_id,
