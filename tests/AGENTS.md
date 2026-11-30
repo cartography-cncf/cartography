@@ -75,6 +75,10 @@ test-specific expectations.
   cleaned up and incomplete scopes preserve prior data when that is the contract.
 - For generated IDs or canonicalization, include cases that would collide or
   drift without the intended stable identity input.
+- When the same provider ID can come from more than one tenant, sync it from
+  two tenants with different update tags, remove it from one, and assert that
+  the other tenant keeps its node and values. See "Tenancy and node identity"
+  in the root `AGENTS.md`.
 - For rule tests, keep `cypher_query`, `cypher_count_query`, and any visual query
   semantics aligned: count queries should count the intended eligible or failing
   population for that rule, and visual queries should not silently diverge.
