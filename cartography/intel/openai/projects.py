@@ -7,6 +7,7 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.openai.util import org_scoped_user_id
 from cartography.intel.openai.util import paginated_get
 from cartography.models.openai.project import OpenAIProjectSchema
 from cartography.util import timeit
@@ -34,9 +35,10 @@ def sync(
             common_job_parameters["BASE_URL"],
             project["id"],
         ):
-            project["users"].append(user["id"])
+            user_id = org_scoped_user_id(ORG_ID, user["id"])
+            project["users"].append(user_id)
             if user["role"] == "owner":
-                project["admins"].append(user["id"])
+                project["admins"].append(user_id)
     load_projects(neo4j_session, projects, ORG_ID, common_job_parameters["UPDATE_TAG"])
     cleanup(neo4j_session, common_job_parameters)
     return projects
