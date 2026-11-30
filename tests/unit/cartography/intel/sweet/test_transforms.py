@@ -198,7 +198,19 @@ def test_content_status_is_normalized_from_sweet_title_case():
     assert [v["status"] for v in result] == ["open", "in_progress", "ignored", None]
 
 
-def test_vulnerability_status_filter_uses_sweet_title_case(mocker):
+@pytest.mark.parametrize(
+    ("min_score", "expected_params"),
+    [
+        (None, {"status": "Open,In Progress,Ignored"}),
+        (8.5, {"status": "Open,In Progress,Ignored", "sweetScore[gte]": 8.5}),
+        (0, {"status": "Open,In Progress,Ignored", "sweetScore[gte]": 0}),
+    ],
+)
+def test_vulnerability_filter_sends_title_case_status_and_min_score(
+    mocker,
+    min_score,
+    expected_params,
+):
     # Arrange
     iter_pages = mocker.patch(
         "cartography.intel.sweet.api.iter_pages",
@@ -206,7 +218,7 @@ def test_vulnerability_status_filter_uses_sweet_title_case(mocker):
     )
 
     # Act
-    vulnerabilities.get(mocker.MagicMock(), "https://eapi.sweet.security")
+    vulnerabilities.get(mocker.MagicMock(), "https://eapi.sweet.security", min_score)
 
     # Assert
-    assert iter_pages.call_args.args[3] == {"status": "Open,In Progress,Ignored"}
+    assert iter_pages.call_args.args[3] == expected_params

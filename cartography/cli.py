@@ -2954,6 +2954,20 @@ class CLI:
                     hidden=PANEL_SWEET not in visible_panels,
                 ),
             ] = None,
+            sweet_min_score: Annotated[
+                float | None,
+                typer.Option(
+                    "--sweet-min-score",
+                    help=(
+                        "Lowest Sweet score, from 0 to 10, of the vulnerabilities to "
+                        "sync. Defaults to syncing every active vulnerability."
+                    ),
+                    min=0,
+                    max=10,
+                    rich_help_panel=PANEL_SWEET,
+                    hidden=PANEL_SWEET not in visible_panels,
+                ),
+            ] = None,
             # =================================================================
             # Keycloak Options
             # =================================================================
@@ -4675,6 +4689,7 @@ class CLI:
                 sweet_api_secret=sweet_api_secret,
                 sweet_tenant_id=sweet_tenant_id,
                 sweet_api_url=sweet_api_url,
+                sweet_min_score=sweet_min_score,
                 ontology_users_source=ontology_users_source,
                 ontology_devices_source=ontology_devices_source,
                 scaleway_access_key=scaleway_access_key,
