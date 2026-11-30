@@ -61,7 +61,7 @@ def transform(
 ) -> None:
     protection = protection or {}
     for d in deployments:
-        creator_uid = d.get("creator", {}).get("uid")
+        creator_uid = (d.get("creator") or {}).get("uid")
         d["creator_uid"] = creator_uid
         d["creator_user_id"] = (
             team_scoped_user_id(team_id, creator_uid) if creator_uid else None

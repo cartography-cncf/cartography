@@ -68,9 +68,11 @@ def transform(
             skipped += 1
             continue
         if adminapikey["owner"]["type"] == "user":
-            adminapikey["owner_user_id"] = org_scoped_user_id(
-                org_id, adminapikey["owner"]["id"]
-            )
+            # OpenAI marks the owner's ID optional; without it the key has no owner edge.
+            if adminapikey["owner"].get("id"):
+                adminapikey["owner_user_id"] = org_scoped_user_id(
+                    org_id, adminapikey["owner"]["id"]
+                )
         else:
             adminapikey["owner_sa_id"] = adminapikey["owner"]["id"]
         result.append(adminapikey)

@@ -92,7 +92,10 @@ def transform_access_groups(
     project_assignments: list[dict[str, Any]] = []
     for group in groups:
         members = group.pop("members", []) or []
-        group["member_ids"] = [team_scoped_user_id(team_id, m["uid"]) for m in members]
+        group["member_ids"] = [m["uid"] for m in members]
+        group["member_user_ids"] = [
+            team_scoped_user_id(team_id, m["uid"]) for m in members
+        ]
 
         projects = group.pop("projects", []) or []
         for project in projects:

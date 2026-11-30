@@ -99,8 +99,9 @@ def test_each_organization_holds_its_own_user_node(get_users, neo4j_session):
     reader = {"id": "user-shared", "email": "shared@example.com", "role": "reader"}
     owner = {"id": "user-shared", "email": "shared@example.com", "role": "owner"}
     query = """
-        MATCH (org:OpenAIOrganization)-[:RESOURCE]->(u:OpenAIUser{user_id: 'user-shared'})
-        RETURN org.id, u.role ORDER BY org.id
+        MATCH (u:OpenAIUser{user_id: 'user-shared'})
+        OPTIONAL MATCH (org:OpenAIOrganization)-[:RESOURCE]->(u)
+        RETURN u.id, org.id, u.role ORDER BY u.id
     """
 
     def sync(org, users, tag):
@@ -118,10 +119,12 @@ def test_each_organization_holds_its_own_user_node(get_users, neo4j_session):
 
     # Assert: each organization holds its own node with its own role.
     assert neo4j_session.run(query).values() == [
-        ["org-a", "reader"],
-        ["org-b", "owner"],
+        ["org-a/user-shared", "org-a", "reader"],
+        ["org-b/user-shared", "org-b", "owner"],
     ]
 
-    # Act and assert: dropping the user from one organization leaves the other's node.
+    # Act and assert: dropping the user from one organization deletes only that organization's node.
     sync("org-a", [], 3)
-    assert neo4j_session.run(query).values() == [["org-b", "owner"]]
+    assert neo4j_session.run(query).values() == [
+        ["org-b/user-shared", "org-b", "owner"]
+    ]

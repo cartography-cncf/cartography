@@ -64,9 +64,10 @@ def transform(
     result: List[Dict[str, Any]] = []
     for apikey in apikeys:
         if apikey["owner"]["type"] == "user":
-            apikey["owner_user_id"] = org_scoped_user_id(
-                org_id, apikey["owner"]["user"]["id"]
-            )
+            # OpenAI marks the owner's user object optional; without it the key has no owner edge.
+            user_id = (apikey["owner"].get("user") or {}).get("id")
+            if user_id:
+                apikey["owner_user_id"] = org_scoped_user_id(org_id, user_id)
         else:
             apikey["owner_sa_id"] = apikey["owner"]["service_account"]["id"]
         result.append(apikey)

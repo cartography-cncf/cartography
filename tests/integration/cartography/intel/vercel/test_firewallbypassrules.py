@@ -25,7 +25,10 @@ TEST_PROJECT_ID = "prj_abc"
 def _ensure_local_neo4j_has_test_firewall_bypass_rules(neo4j_session):
     cartography.intel.vercel.firewallbypassrules.load_firewall_bypass_rules(
         neo4j_session,
-        tests.data.vercel.firewallbypassrules.VERCEL_FIREWALL_BYPASS_RULES,
+        cartography.intel.vercel.firewallbypassrules.transform(
+            tests.data.vercel.firewallbypassrules.VERCEL_FIREWALL_BYPASS_RULES,
+            TEST_TEAM_ID,
+        ),
         TEST_PROJECT_ID,
         TEST_UPDATE_TAG,
     )
