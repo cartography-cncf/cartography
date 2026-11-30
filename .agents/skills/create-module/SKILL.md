@@ -15,6 +15,7 @@ Build a brand new Cartography intel module from scratch using the modern declara
 4. **Only standard schema fields**: any custom field added to a `CartographyNodeSchema` / `CartographyRelSchema` subclass is ignored. See the `add-node-type` and `add-relationship` skills.
 5. **Integration tests must call `sync()`**, not individual `load()` calls. Mock only external boundaries (API clients, credentials).
 6. **All commits use `git commit -s`** (DCO).
+7. **Expect one graph to hold several tenants of your module**, such as two OpenAI organizations or many AWS accounts, each synced separately. Key nodes on IDs that are unique across those tenants, and keep tenant-specific values on tenant-scoped nodes or on relationships to the tenant. See "Tenancy and node identity" in `AGENTS.md`.
 
 ## Instructions
 

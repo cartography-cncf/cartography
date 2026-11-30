@@ -19,6 +19,7 @@ from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
 TEST_PROJECT_ID = tests.data.openai.projects.OPENAI_PROJECTS[0]["id"]
+TEST_ORG_ID = "org-iwai3meew4phaeNgu8ae"
 
 
 @patch.object(
@@ -36,6 +37,7 @@ def test_load_openai_apikeys(mock_api, neo4j_session):
     common_job_parameters = {
         "UPDATE_TAG": TEST_UPDATE_TAG,
         "BASE_URL": "https://api.openai.con/v1",
+        "ORG_ID": TEST_ORG_ID,
         "project_id": TEST_PROJECT_ID,
     }
     _ensure_local_neo4j_has_test_users(neo4j_session)
@@ -85,7 +87,7 @@ def test_load_openai_apikeys(mock_api, neo4j_session):
     expected_rels = {
         (
             "key_Eek1lae1au5Iepi2eeza",
-            "user-ou3doohoeX6xie1Quiem",
+            f"{TEST_ORG_ID}/user-ou3doohoeX6xie1Quiem",
         ),
     }
     assert (

@@ -1,6 +1,12 @@
 """Integration tests for GitLab users module."""
 
+from typing import Any
+from unittest.mock import Mock
 from unittest.mock import patch
+
+import neo4j
+import pytest
+import requests
 
 from cartography.intel.gitlab.users import sync_gitlab_users
 from tests.data.gitlab.users import GET_GITLAB_COMMITS
@@ -141,23 +147,15 @@ def test_sync_gitlab_users(
     )
 
     # Assert - Check MEMBER_OF relationship to group
-    # Only Alice is in the Platform group, Bob is org-only
-    expected_memberships = {
-        (
-            1,
-            TEST_GROUP_ID,
-        ),
-    }
+    # Only Alice is in the Platform group, Bob is org-only. Her role survives loading her commits.
     assert (
-        check_rels(
-            neo4j_session,
-            "GitLabUser",
-            "id",
-            "GitLabGroup",
-            "id",
-            "MEMBER_OF",
-        )
-        == expected_memberships
+        neo4j_session.run(
+            """
+        MATCH (u:GitLabUser)-[r:MEMBER_OF]->(g:GitLabGroup)
+        RETURN u.id, g.id, r.role, r.access_level
+        """
+        ).values()
+        == [[1, TEST_GROUP_ID, "maintainer", 40]]
     )
 
     # Assert - Check COMMITTED_TO relationship to project
@@ -227,3 +225,128 @@ def test_sync_gitlab_users(
     assert (
         bob_result["last_commit_date"] == "2024-12-03T09:15:00Z"
     ), "Bob's last commit date should match his only commit"
+
+
+def _http_error(status_code: int) -> requests.exceptions.HTTPError:
+    response = requests.Response()
+    response.status_code = status_code
+    return requests.exceptions.HTTPError(response=response)
+
+
+MEMBER = {"id": 806, "username": "member", "name": "Member", "access_level": 30}
+
+
+@patch("cartography.intel.gitlab.users.get_group_members")
+@patch("cartography.intel.gitlab.users.get_organization")
+def test_unreadable_top_level_group_fails_the_sync(
+    get_org: Mock, get_members: Mock, neo4j_session: neo4j.Session
+) -> None:
+    # Arrange
+    get_org.return_value = {"name": "example", "web_url": TEST_ORG_URL}
+    get_members.side_effect = _http_error(403)
+
+    # Act and assert: reading the group as empty would let cleanup delete every user in it.
+    with pytest.raises(requests.exceptions.HTTPError):
+        sync_gitlab_users(
+            neo4j_session,
+            TEST_GITLAB_URL,
+            "fake",
+            TEST_UPDATE_TAG,
+            {"ORGANIZATION_ID": 803, "UPDATE_TAG": TEST_UPDATE_TAG},
+            [],
+            [],
+        )
+
+
+@pytest.mark.parametrize(  # type: ignore[misc]
+    "subgroup_members, project_commits",
+    [
+        pytest.param(_http_error(401), [], id="subgroup 401"),
+        pytest.param([MEMBER], _http_error(429), id="project 429"),
+    ],
+)
+@patch("cartography.intel.gitlab.users.get_commits")
+@patch("cartography.intel.gitlab.users.get_group_members")
+@patch("cartography.intel.gitlab.users.get_organization")
+def test_rejected_token_or_exhausted_rate_limit_fails_the_sync(
+    get_org: Mock,
+    get_members: Mock,
+    get_commits: Mock,
+    neo4j_session: neo4j.Session,
+    subgroup_members: list[dict[str, Any]] | requests.exceptions.HTTPError,
+    project_commits: list[dict[str, Any]] | requests.exceptions.HTTPError,
+) -> None:
+    # Arrange: the sync reads the top-level group, then subgroup 813, then project 823.
+    get_org.return_value = {"name": "example", "web_url": TEST_ORG_URL}
+    get_members.side_effect = [[MEMBER], subgroup_members]
+    get_commits.side_effect = [project_commits]
+
+    # Act and assert: every later read would fail the same way, so the sync stops.
+    with pytest.raises(requests.exceptions.HTTPError):
+        sync_gitlab_users(
+            neo4j_session,
+            TEST_GITLAB_URL,
+            "fake",
+            TEST_UPDATE_TAG,
+            {"ORGANIZATION_ID": 803, "UPDATE_TAG": TEST_UPDATE_TAG},
+            [{"id": 813}],
+            [{"id": 823}],
+        )
+
+
+@pytest.mark.parametrize(  # type: ignore[misc]
+    "project_failure",
+    [
+        pytest.param(requests.exceptions.Timeout(), id="project timeout"),
+        pytest.param(
+            requests.exceptions.ChunkedEncodingError(), id="project truncated response"
+        ),
+    ],
+)
+@patch("cartography.intel.gitlab.users.get_commits")
+@patch("cartography.intel.gitlab.users.get_group_members")
+@patch("cartography.intel.gitlab.users.get_organization")
+def test_unreadable_subgroup_or_project_is_skipped(
+    get_org: Mock,
+    get_members: Mock,
+    get_commits: Mock,
+    neo4j_session: neo4j.Session,
+    project_failure: requests.exceptions.RequestException,
+) -> None:
+    # Arrange: top-level group 804 owns subgroups 814 and 815 and projects 824 and 825.
+    # The token cannot read subgroup 814, and reading project 824 fails.
+    neo4j_session.run(
+        """
+        OPTIONAL MATCH (stale:GitLabUser{id: 806})
+        DETACH DELETE stale
+        MERGE (org:GitLabOrganization{id: 804, gitlab_url: $url})
+        MERGE (org)-[:RESOURCE]->(:GitLabGroup{id: 815, gitlab_url: $url})
+        MERGE (org)-[:RESOURCE]->(:GitLabProject{id: 825, gitlab_url: $url})
+        """,
+        url=TEST_GITLAB_URL,
+    )
+    get_org.return_value = {"name": "example", "web_url": TEST_ORG_URL}
+    get_members.side_effect = [[MEMBER], _http_error(403), [MEMBER]]
+    get_commits.side_effect = [
+        project_failure,
+        [{"author_name": "Member", "committed_date": "2025-01-01T00:00:00Z"}],
+    ]
+
+    # Act
+    sync_gitlab_users(
+        neo4j_session,
+        TEST_GITLAB_URL,
+        "fake",
+        TEST_UPDATE_TAG,
+        {"ORGANIZATION_ID": 804, "UPDATE_TAG": TEST_UPDATE_TAG},
+        [{"id": 814}, {"id": 815}],
+        [{"id": 824}, {"id": 825}],
+    )
+
+    # Assert: the sync goes on to the readable subgroup and project.
+    assert neo4j_session.run(
+        "MATCH (:GitLabUser{id: 806})-[:MEMBER_OF]->(g:GitLabGroup) RETURN g.id"
+    ).value() == [815]
+    assert neo4j_session.run(
+        "MATCH (:GitLabUser{id: 806})-[:COMMITTED_TO]->(p:GitLabProject) RETURN p.id"
+    ).value() == [825]
