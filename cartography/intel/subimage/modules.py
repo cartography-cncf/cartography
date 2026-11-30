@@ -29,7 +29,7 @@ def sync(
 def get(api_session: requests.Session, base_url: str) -> dict[str, Any]:
     response = api_session.get(f"{base_url}/api/modules/config", timeout=_TIMEOUT)
     response.raise_for_status()
-    return response.json()
+    return response.json()["modules"]
 
 
 def transform(raw_data: dict[str, Any]) -> list[dict[str, Any]]:
