@@ -158,6 +158,17 @@ class CloudFrontDistributionNodeProperties(CartographyNodeProperties):
         "default_target_origin_id",
         description="Origin id used when no cache behavior path pattern matches the request.",
     )
+    origin_ids: PropertyRef = PropertyRef(
+        "origin_ids",
+        description="Configured origin IDs, aligned with origin_domains and origin_paths.",
+    )
+    origin_domains: PropertyRef = PropertyRef(
+        "origin_domains", description="Origin domain names in origin_ids order."
+    )
+    origin_paths: PropertyRef = PropertyRef(
+        "origin_paths",
+        description="Origin paths in origin_ids order, including empty paths.",
+    )
     origin_id_domain_pairs: PropertyRef = PropertyRef(
         "origin_id_domain_pairs",
         description="Paired 'origin_id|domain_name' entries mapping behavior target origin ids to origin domains.",

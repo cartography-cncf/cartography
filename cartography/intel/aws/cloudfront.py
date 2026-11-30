@@ -94,6 +94,7 @@ def _path_pattern_to_regex(pattern: str) -> str:
     '?' matches exactly one character. All other characters are literal and
     matching is case-sensitive.
     """
+    pattern = "/" + pattern.removeprefix("/")
     return "^" + re.escape(pattern).replace(r"\*", ".*").replace(r"\?", ".") + "$"
 
 
@@ -257,6 +258,14 @@ def transform_cloudfront_distributions(
         # OriginId|DomainName pairs: behaviors reference origins by id, which the
         # flat origin_domain_names list loses. Domain lowercased to match
         # origin_domain_names.
+        ordered_origins = sorted(origin_items, key=lambda origin: origin["Id"])
+        item["origin_ids"] = [origin["Id"] for origin in ordered_origins]
+        item["origin_domains"] = [
+            origin["DomainName"].lower() for origin in ordered_origins
+        ]
+        item["origin_paths"] = [
+            origin.get("OriginPath", "") for origin in ordered_origins
+        ]
         item["origin_id_domain_pairs"] = (
             sorted(
                 {

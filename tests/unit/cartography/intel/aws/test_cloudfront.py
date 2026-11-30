@@ -329,6 +329,9 @@ def test_path_pattern_to_regex():
     assert re.match(rx, "/api/v2/users")
     assert not re.match(rx, "/api/v22/users")
 
+    assert cloudfront._path_pattern_to_regex(
+        "images/*.jpg"
+    ) == cloudfront._path_pattern_to_regex("/images/*.jpg")
     rx = cloudfront._path_pattern_to_regex("*.jpg")
     assert re.match(rx, "/img/a.jpg")
     assert not re.match(rx, "/img/a.jpeg")
@@ -387,4 +390,18 @@ def test_transform_cloudfront_distributions_no_behaviors():
     assert d["default_target_origin_id"] == "S3-my-bucket"
     assert d["origin_id_domain_pairs"] == [
         "S3-my-bucket|my-test-bucket.s3.amazonaws.com",
+    ]
+
+
+def test_origin_ids_distinguish_paths_on_the_same_domain():
+    dist = copy.deepcopy(test_data.CLOUDFRONT_DISTRIBUTIONS_MULTI_ORIGIN[0])
+    for origin in dist["Origins"]["Items"]:
+        origin["DomainName"] = "Example.COM"
+        origin["OriginPath"] = "/" + origin["Id"]
+    item = cloudfront.transform_cloudfront_distributions([dist])[0]
+    assert list(
+        zip(item["origin_ids"], item["origin_domains"], item["origin_paths"])
+    ) == [
+        ("S3-backup", "example.com", "/S3-backup"),
+        ("S3-primary", "example.com", "/S3-primary"),
     ]
