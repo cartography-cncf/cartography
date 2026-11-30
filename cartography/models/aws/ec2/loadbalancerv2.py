@@ -409,12 +409,9 @@ class ELBV2ListenerNodeProperties(CartographyNodeProperties):
         "AdvertiseTrustStoreCaNames",
         description="Whether the listener advertises certificate-authority names from its trust store.",
     )
-    # Request routing: an ALB listener evaluates its rules in priority order and
-    # forwards to the target group of the first rule whose path-pattern and
-    # host-header conditions match the request, falling back to the default rule.
-    # The lists below are aligned by index (priority order, default last) so a
-    # query can resolve the serving target group for a host+path without APOC,
-    # mirroring CloudFront cache-behavior routing on distributions.
+    # Lists follow listener priority order, with the default rule last. For
+    # a candidate with no definitive ARN, inspect its complete conditions
+    # and weighted targets before considering lower-priority rules.
     rule_path_patterns: PropertyRef = PropertyRef(
         "rule_path_patterns",
         description="Per-rule path-pattern conditions joined by '|', in priority order (default last). Empty entry means no path condition (matches any path).",
@@ -425,11 +422,18 @@ class ELBV2ListenerNodeProperties(CartographyNodeProperties):
     )
     rule_host_regexes: PropertyRef = PropertyRef(
         "rule_host_regexes",
-        description="Anchored lowercase regex of each rule's host-header conditions, aligned by index. Empty entry matches any host. Compare against toLower(hostname).",
+        description="Anchored case-insensitive regex of each rule's host-header conditions, aligned by index. Empty entry matches any host.",
     )
     rule_target_group_arns: PropertyRef = PropertyRef(
         "rule_target_group_arns",
-        description="Target group ARN each rule forwards to (first weighted target), aligned by index. Empty entry means the rule does not forward to a target group.",
+        description="Single eligible target for host/path-only rules, aligned by priority. Empty for ambiguous or non-forwarding rules.",
+    )
+    rule_conditions: PropertyRef = PropertyRef(
+        "rule_conditions", description="All conditions per priority as JSON arrays."
+    )
+    rule_forward_targets: PropertyRef = PropertyRef(
+        "rule_forward_targets",
+        description="Forwarding target groups and weights per priority as JSON arrays.",
     )
     rule_priorities: PropertyRef = PropertyRef(
         "rule_priorities",

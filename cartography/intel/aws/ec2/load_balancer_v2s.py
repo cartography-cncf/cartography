@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 from typing import Dict
@@ -202,18 +203,30 @@ def _rule_condition_regex_values(rule: Dict, field: str, config_key: str) -> Lis
     return values
 
 
+def _rule_forward_targets(rule: Dict) -> list[dict]:
+    for action in rule.get("Actions", []):
+        if action.get("Type") == "forward":
+            targets = action.get("ForwardConfig", {}).get("TargetGroups", [])
+            if targets:
+                return targets
+            if action.get("TargetGroupArn"):
+                return [{"TargetGroupArn": action["TargetGroupArn"], "Weight": 1}]
+    return []
+
+
 def _rule_forward_target_group_arn(rule: Dict) -> str:
-    """Return the target group ARN a rule forwards to (first weighted target)."""
-    for action in rule.get("Actions") or []:
-        if action.get("Type") != "forward":
-            continue
-        if action.get("TargetGroupArn"):
-            return action["TargetGroupArn"]
-        forward_config = action.get("ForwardConfig") or {}
-        targets = forward_config.get("TargetGroups") or []
-        if targets:
-            return targets[0].get("TargetGroupArn", "")
-    return ""
+    """A host/path-only lookup is definitive only for a single eligible target."""
+    if any(
+        c.get("Field") not in {"host-header", "path-pattern"}
+        for c in rule.get("Conditions", [])
+    ):
+        return ""
+    eligible = [
+        t["TargetGroupArn"]
+        for t in _rule_forward_targets(rule)
+        if t.get("Weight", 1) > 0
+    ]
+    return eligible[0] if len(eligible) == 1 else ""
 
 
 def _listener_rule_sort_key(rule: Dict) -> Tuple[int, int]:
@@ -265,6 +278,12 @@ def _transform_listener_rules(listener: Dict) -> Dict:
         "rule_path_regexes": path_regexes or None,
         "rule_host_regexes": host_regexes or None,
         "rule_target_group_arns": target_group_arns or None,
+        "rule_conditions": [json.dumps(rule.get("Conditions", [])) for rule in rules]
+        or None,
+        "rule_forward_targets": [
+            json.dumps(_rule_forward_targets(rule)) for rule in rules
+        ]
+        or None,
         "rule_priorities": priorities or None,
         "rule_is_default": is_default or None,
     }
@@ -329,6 +348,8 @@ def get_loadbalancer_v2_data(boto3_session: boto3.Session, region: str) -> List[
         )
         # Routing rules decide which target group serves a host+path.
         for listener in elbv2["Listeners"]:
+            if elbv2.get("Type") != "application":
+                continue
             listener["Rules"] = get_load_balancer_v2_listener_rules(
                 client,
                 listener["ListenerArn"],

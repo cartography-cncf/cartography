@@ -157,8 +157,8 @@ def test_listener_rule_routing_is_persisted(neo4j_session):
     assert lengths == {3}
 
 
-def test_listener_rule_host_regex_is_lowercased(neo4j_session):
-    """host-header values are lowercased so consumers can compare toLower(hostname)."""
+def test_listener_rule_host_regex_is_case_insensitive(neo4j_session):
+    """Host-header matching accepts either case."""
     _sync(neo4j_session)
     node = _read_listener(neo4j_session)
 
@@ -167,7 +167,8 @@ def test_listener_rule_host_regex_is_lowercased(neo4j_session):
 
     host_regex = node["host_regexes"][0]
     assert re.match(host_regex, "cdn.example.com")
-    assert not re.match(host_regex, "CDN.Example.COM")
+    assert re.match(host_regex, "CDN.Example.COM")
+    assert not re.match(host_regex, "cdn.other.example")
 
 
 def test_listener_without_rules_has_no_rule_properties(neo4j_session):

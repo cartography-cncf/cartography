@@ -5,6 +5,7 @@ group for a request host+path without APOC. These tests pin the alignment, the
 priority ordering (default last), and the condition-to-regex translation.
 """
 
+import json
 import re
 from unittest.mock import MagicMock
 
@@ -145,7 +146,7 @@ class TestRuleForwardTargetGroupArn:
     def test_reads_direct_target_group_arn(self):
         assert load_balancer_v2s._rule_forward_target_group_arn(_rule(1)) == TG_BLUE
 
-    def test_reads_first_weighted_target(self):
+    def test_weighted_and_conditional_target_resolution(self):
         rule = {
             "Actions": [
                 {
@@ -159,7 +160,20 @@ class TestRuleForwardTargetGroupArn:
                 }
             ]
         }
-        assert load_balancer_v2s._rule_forward_target_group_arn(rule) == TG_GREEN
+        assert load_balancer_v2s._rule_forward_target_group_arn(rule) == ""
+        targets = rule["Actions"][0]["ForwardConfig"]["TargetGroups"]
+        targets[0]["Weight"] = 0
+        assert load_balancer_v2s._rule_forward_target_group_arn(rule) == TG_BLUE
+        rule["Conditions"] = [
+            {
+                "Field": "http-request-method",
+                "HttpRequestMethodConfig": {"Values": ["POST"]},
+            }
+        ]
+        out = load_balancer_v2s._transform_listener_rules({"Rules": [rule]})
+        assert out["rule_target_group_arns"] == [""]
+        assert json.loads(out["rule_conditions"][0]) == rule["Conditions"]
+        assert json.loads(out["rule_forward_targets"][0]) == targets
 
     def test_ignores_non_forward_actions(self):
         rule = {
