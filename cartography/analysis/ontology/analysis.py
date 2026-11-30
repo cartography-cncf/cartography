@@ -306,8 +306,9 @@ DNS_RECORD_TARGETS = (
     DNSRecordTarget(
         "AWSCloudFrontDistribution",
         ("domain_name",),
-        _ROUTE53_EXCLUDED_FILTER,
-        _ROUTE53_CLEANUP_WHERE,
+        # Backfill cross-account records without refreshing Route53-owned edges.
+        match_filter="AND NOT dns:GCPRecordSet AND (NOT dns:AWSDNSRecord OR NOT EXISTS { MATCH (dns)-[:DNS_POINTS_TO]->(:AWSCloudFrontDistribution) })",
+        cleanup_where=_ROUTE53_CLEANUP_WHERE,
     ),
     DNSRecordTarget(
         "AWSEC2Instance",
