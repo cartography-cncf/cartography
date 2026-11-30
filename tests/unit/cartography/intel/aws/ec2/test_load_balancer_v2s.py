@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 import pytest
 from botocore.exceptions import ClientError
 from botocore.exceptions import ConnectTimeoutError
+from botocore.parsers import ResponseParserError
 
 from cartography.intel.aws.ec2 import load_balancer_v2s
 from tests.data.aws.ec2.load_balancer_v2s import REGION_ATTACHED_TG_ARN
@@ -352,3 +353,105 @@ def test_get_load_balancer_v2_target_groups_keeps_per_load_balancer_signature():
     assert client.target_group_filters == [REGION_SECOND_LB_ARN]
     assert [tg["TargetGroupArn"] for tg in target_groups] == [REGION_SHARED_TG_ARN]
     assert target_groups[0]["Targets"] == ["i-0000000000000000b"]
+
+
+def _session_with_target_group_error(error: Exception) -> MagicMock:
+    boto3_session = MagicMock()
+    paginator = boto3_session.client.return_value.get_paginator.return_value
+    paginator.paginate.side_effect = error
+    return boto3_session
+
+
+def test_get_region_target_groups_returns_fetch_failed_on_access_denied():
+    # aws_handle_regions turns AccessDenied into [], which reads as a region with
+    # no target groups. The getter returns FETCH_FAILED instead.
+    boto3_session = _session_with_target_group_error(
+        _make_client_error("AccessDenied", 403, "DescribeTargetGroups"),
+    )
+
+    result = load_balancer_v2s.get_load_balancer_v2_region_target_groups(
+        boto3_session,
+        "us-east-1",
+    )
+
+    assert result is load_balancer_v2s.FETCH_FAILED
+    with pytest.raises(TypeError):
+        list(result)
+
+
+def test_get_region_target_groups_raises_transient_region_failure_on_parser_error():
+    # aws_handle_regions retries a ResponseParserError and then re-raises it,
+    # which would abort the account sync instead of skipping the region.
+    boto3_session = _session_with_target_group_error(
+        ResponseParserError("Unable to parse response"),
+    )
+
+    with pytest.raises(load_balancer_v2s.ELBV2TransientRegionFailure):
+        load_balancer_v2s.get_load_balancer_v2_region_target_groups(
+            boto3_session,
+            "us-east-1",
+        )
+
+
+def test_sync_load_balancer_v2s_keeps_target_groups_when_listing_is_denied(mocker):
+    mocker.patch(
+        "cartography.intel.aws.ec2.load_balancer_v2s._migrate_legacy_loadbalancerv2_labels"
+    )
+    mocker.patch(
+        "cartography.intel.aws.ec2.load_balancer_v2s.get_load_balancer_v2_region_target_groups",
+        return_value=load_balancer_v2s.FETCH_FAILED,
+    )
+    get_data = mocker.patch(
+        "cartography.intel.aws.ec2.load_balancer_v2s.get_loadbalancer_v2_data",
+        return_value=[],
+    )
+    load = mocker.patch(
+        "cartography.intel.aws.ec2.load_balancer_v2s.load_load_balancer_v2s"
+    )
+    graph_job = mocker.patch("cartography.intel.aws.ec2.load_balancer_v2s.GraphJob")
+
+    load_balancer_v2s.sync_load_balancer_v2s(
+        MagicMock(),
+        MagicMock(),
+        ["us-east-1"],
+        "123456789012",
+        1,
+        {"AWS_ID": "123456789012", "UPDATE_TAG": 1},
+    )
+
+    # The load balancers still load, with no target groups.
+    assert get_data.call_args.kwargs["region_target_groups"] == []
+    load.assert_called_once()
+    assert load.call_args.args[5] == []
+    # Cleanup runs for load balancers and listeners only.
+    graph_job.from_matchlink.assert_not_called()
+    cleaned = {
+        type(call.args[0]).__name__
+        for call in graph_job.from_node_schema.call_args_list
+    }
+    assert cleaned == {"LoadBalancerV2Schema", "ELBV2ListenerSchema"}
+
+
+def test_sync_load_balancer_v2_expose_skips_cleanup_when_listing_is_denied(mocker):
+    mocker.patch(
+        "cartography.intel.aws.ec2.load_balancer_v2s.get_load_balancer_v2_region_target_groups",
+        return_value=load_balancer_v2s.FETCH_FAILED,
+    )
+    get_data = mocker.patch(
+        "cartography.intel.aws.ec2.load_balancer_v2s.get_loadbalancer_v2_data"
+    )
+    cleanup = mocker.patch(
+        "cartography.intel.aws.ec2.load_balancer_v2s.cleanup_load_balancer_v2_expose"
+    )
+
+    load_balancer_v2s.sync_load_balancer_v2_expose(
+        MagicMock(),
+        MagicMock(),
+        ["us-east-1"],
+        "123456789012",
+        1,
+        {"AWS_ID": "123456789012", "UPDATE_TAG": 1},
+    )
+
+    get_data.assert_not_called()
+    cleanup.assert_not_called()

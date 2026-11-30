@@ -2,6 +2,8 @@ from copy import deepcopy
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+from botocore.exceptions import ClientError
+
 import cartography.intel.aws.ec2.load_balancer_v2s
 from cartography.analysis.aws.analysis import AWS_LB_CONTAINER_EXPOSURE
 from cartography.analysis.aws.analysis import AWS_LB_NACL_DIRECT
@@ -525,10 +527,18 @@ def test_migrate_legacy_loadbalancerv2_labels_repairs_partial_state(
     assert other_migrated["has_semantic_label"] is False
 
 
-def _region_elbv2_session(target_groups=REGION_TARGET_GROUPS) -> MagicMock:
+def _region_elbv2_session(
+    target_groups=REGION_TARGET_GROUPS,
+    deny_target_groups=False,
+) -> MagicMock:
     """boto3 session whose ELBv2 client filters DescribeTargetGroups like AWS."""
 
     def _describe_target_groups(**kwargs):
+        if deny_target_groups:
+            raise ClientError(
+                {"Error": {"Code": "AccessDenied", "Message": "denied"}},
+                "DescribeTargetGroups",
+            )
         lb_arn = kwargs.get("LoadBalancerArn")
         groups = [
             tg
@@ -634,4 +644,63 @@ def test_sync_load_balancer_v2s_ingests_unattached_target_groups(neo4j_session):
     assert check_nodes(neo4j_session, "AWSELBV2TargetGroup", ["id"]) == {
         (REGION_ATTACHED_TG_ARN,),
         (REGION_SHARED_TG_ARN,),
+    }
+
+
+def test_sync_load_balancer_v2s_keeps_target_groups_when_listing_is_denied(
+    neo4j_session,
+):
+    """
+    A denied DescribeTargetGroups keeps the last-known-good target groups.
+    """
+    # Arrange - a complete first sync
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
+    sync_load_balancer_v2s(
+        neo4j_session,
+        _region_elbv2_session(),
+        [TEST_REGION],
+        TEST_ACCOUNT_ID,
+        TEST_UPDATE_TAG,
+        {"UPDATE_TAG": TEST_UPDATE_TAG, "AWS_ID": TEST_ACCOUNT_ID},
+    )
+
+    # Act - a later sync where the region denies DescribeTargetGroups
+    next_tag = TEST_UPDATE_TAG + 1
+    sync_load_balancer_v2s(
+        neo4j_session,
+        _region_elbv2_session(deny_target_groups=True),
+        [TEST_REGION],
+        TEST_ACCOUNT_ID,
+        next_tag,
+        {"UPDATE_TAG": next_tag, "AWS_ID": TEST_ACCOUNT_ID},
+    )
+
+    # Assert - the load balancers still sync
+    assert check_nodes(
+        neo4j_session,
+        "AWSLoadBalancerV2",
+        ["id", "lastupdated"],
+    ) == {
+        (REGION_LB_DNS_NAME, next_tag),
+        (REGION_SECOND_LB_DNS_NAME, next_tag),
+    }
+    # Assert - cleanup keeps every target group and its load balancer edges
+    assert check_nodes(neo4j_session, "AWSELBV2TargetGroup", ["id"]) == {
+        (REGION_ATTACHED_TG_ARN,),
+        (REGION_SHARED_TG_ARN,),
+        (REGION_UNATTACHED_TG_ARN,),
+    }
+    assert check_rels(
+        neo4j_session,
+        "AWSLoadBalancerV2",
+        "id",
+        "AWSELBV2TargetGroup",
+        "id",
+        "ELBV2_TARGET_GROUP",
+        rel_direction_right=True,
+    ) == {
+        (REGION_LB_DNS_NAME, REGION_ATTACHED_TG_ARN),
+        (REGION_LB_DNS_NAME, REGION_SHARED_TG_ARN),
+        (REGION_SECOND_LB_DNS_NAME, REGION_SHARED_TG_ARN),
     }

@@ -1,5 +1,6 @@
 import logging
 from typing import Dict
+from typing import Iterator
 from typing import List
 from typing import Tuple
 
@@ -10,6 +11,7 @@ from botocore.exceptions import ClientError
 from botocore.exceptions import ConnectTimeoutError
 from botocore.exceptions import EndpointConnectionError
 from botocore.exceptions import ReadTimeoutError
+from botocore.parsers import ResponseParserError
 
 from cartography.analysis.aws.analysis import AWS_LB_IP_TARGET_EXPOSURE
 from cartography.client.core.tx import load
@@ -30,6 +32,7 @@ from cartography.models.aws.ec2.loadbalancerv2 import (
     LoadBalancerV2ToLoadBalancerV2MatchLink,
 )
 from cartography.util import aws_handle_regions
+from cartography.util import is_aws_region_skippable_client_error
 from cartography.util import run_typed_analysis_job
 from cartography.util import timeit
 
@@ -44,7 +47,28 @@ TRANSIENT_REGION_EXCEPTIONS = (
     ConnectTimeoutError,
     EndpointConnectionError,
     ReadTimeoutError,
+    # aws_handle_regions retries a parser error and then re-raises it, which
+    # would abort the account sync instead of skipping the region.
+    ResponseParserError,
 )
+
+
+class _FetchFailed:
+    """Sentinel for a regional listing that AWS denied, as distinct from []."""
+
+    def __repr__(self) -> str:
+        return "FETCH_FAILED"
+
+    def __iter__(self) -> Iterator[Dict]:
+        # aws_handle_regions types its functions as returning an Iterable. Fail
+        # loudly if a caller iterates the sentinel as if it were an empty result.
+        raise TypeError("FETCH_FAILED is not a result. Check for it first.")
+
+
+# Returned by get_load_balancer_v2_region_target_groups when the region denies
+# DescribeTargetGroups. aws_handle_regions turns the same error into [], which
+# the sync cannot tell apart from a region with no target groups.
+FETCH_FAILED = _FetchFailed()
 
 RETRYABLE_ELBV2_ERROR_CODES = {
     "InternalError",
@@ -177,12 +201,13 @@ def _add_target_group_targets(
 def get_load_balancer_v2_region_target_groups(
     boto3_session: boto3.Session,
     region: str,
-) -> List[Dict]:
+) -> List[Dict] | _FetchFailed:
     """Return every target group in the region, with no targets attached.
 
     A transient endpoint failure raises ELBV2TransientRegionFailure, which
-    aws_handle_regions does not catch, so the sync skips cleanup. Only a region
-    that is disabled or denied returns [], as get_loadbalancer_v2_data does.
+    aws_handle_regions does not catch. A region that is disabled or that denies
+    DescribeTargetGroups returns FETCH_FAILED, not [], so the sync keeps the
+    last-known-good target groups instead of cleaning them up.
     """
     client = create_boto3_client(
         boto3_session,
@@ -190,7 +215,17 @@ def get_load_balancer_v2_region_target_groups(
         region_name=region,
         config=get_botocore_config(),
     )
-    return _describe_region_target_groups(client)
+    try:
+        return _describe_region_target_groups(client)
+    except ClientError as error:
+        if not is_aws_region_skippable_client_error(error):
+            raise
+        logger.warning(
+            "Cannot list ELBV2 target groups in region %s. Keeping the last-known-good target groups: %s",
+            region,
+            error,
+        )
+        return FETCH_FAILED
 
 
 @timeit
@@ -602,27 +637,39 @@ def load_load_balancer_v2_target_groups(
 def cleanup_load_balancer_v2s(
     neo4j_session: neo4j.Session,
     common_job_parameters: Dict,
+    target_groups_cleanup_safe: bool = True,
 ) -> None:
     """Delete elbv2's and dependent resources in the DB without the most recent
-    lastupdated tag. Cleans up non-IP MatchLinks, nodes, and listeners."""
-    # Cleanup non-IP target MatchLinks first (relationships must be cleaned before nodes)
-    for matchlink in [
-        LoadBalancerV2ToEC2InstanceMatchLink(),
-        LoadBalancerV2ToAWSLambdaMatchLink(),
-        LoadBalancerV2ToLoadBalancerV2MatchLink(),
-    ]:
-        GraphJob.from_matchlink(
-            matchlink,
-            "AWSAccount",
-            common_job_parameters["AWS_ID"],
-            common_job_parameters["UPDATE_TAG"],
-        ).run(neo4j_session)
+    lastupdated tag. Cleans up non-IP MatchLinks, nodes, and listeners.
 
-    # Cleanup AWSELBV2TargetGroup nodes before LoadBalancerV2 so ELBV2_TARGET_GROUP rels detach first
-    GraphJob.from_node_schema(
-        ELBV2TargetGroupSchema(),
-        common_job_parameters,
-    ).run(neo4j_session)
+    The sync passes target_groups_cleanup_safe=False when a region denied
+    DescribeTargetGroups. The target group nodes and the non-IP MatchLinks,
+    which come from target group targets, then keep their last-known-good state.
+    """
+    if target_groups_cleanup_safe:
+        # Cleanup non-IP target MatchLinks first (relationships must be cleaned before nodes)
+        for matchlink in [
+            LoadBalancerV2ToEC2InstanceMatchLink(),
+            LoadBalancerV2ToAWSLambdaMatchLink(),
+            LoadBalancerV2ToLoadBalancerV2MatchLink(),
+        ]:
+            GraphJob.from_matchlink(
+                matchlink,
+                "AWSAccount",
+                common_job_parameters["AWS_ID"],
+                common_job_parameters["UPDATE_TAG"],
+            ).run(neo4j_session)
+
+        # Cleanup AWSELBV2TargetGroup nodes before LoadBalancerV2 so ELBV2_TARGET_GROUP rels detach first
+        GraphJob.from_node_schema(
+            ELBV2TargetGroupSchema(),
+            common_job_parameters,
+        ).run(neo4j_session)
+    else:
+        logger.warning(
+            "Skipping ELBV2 target group cleanup for account %s because DescribeTargetGroups was denied in one or more regions. Preserving last-known-good target group state.",
+            common_job_parameters["AWS_ID"],
+        )
 
     # Cleanup LoadBalancerV2 nodes
     GraphJob.from_node_schema(
@@ -669,6 +716,7 @@ def sync_load_balancer_v2s(
         current_aws_account_id,
     )
     cleanup_safe = True
+    target_groups_cleanup_safe = True
 
     for region in regions:
         logger.info(
@@ -677,10 +725,17 @@ def sync_load_balancer_v2s(
             current_aws_account_id,
         )
         try:
-            region_target_groups = get_load_balancer_v2_region_target_groups(
+            fetched_target_groups = get_load_balancer_v2_region_target_groups(
                 boto3_session,
                 region,
             )
+            if isinstance(fetched_target_groups, _FetchFailed):
+                # Load the load balancers and listeners, but no target groups,
+                # and keep the target groups that the last sync loaded.
+                target_groups_cleanup_safe = False
+                region_target_groups: List[Dict] = []
+            else:
+                region_target_groups = fetched_target_groups
             data = get_loadbalancer_v2_data(
                 boto3_session,
                 region,
@@ -715,7 +770,11 @@ def sync_load_balancer_v2s(
             get_unattached_load_balancer_v2_target_groups(region_target_groups),
         )
     if cleanup_safe:
-        cleanup_load_balancer_v2s(neo4j_session, common_job_parameters)
+        cleanup_load_balancer_v2s(
+            neo4j_session,
+            common_job_parameters,
+            target_groups_cleanup_safe=target_groups_cleanup_safe,
+        )
     else:
         logger.warning(
             "Skipping ELBV2 cleanup for account %s because one or more regions had transient ELBV2 failures. Preserving last-known-good ELBV2 state.",
@@ -745,7 +804,20 @@ def sync_load_balancer_v2_expose(
             current_aws_account_id,
         )
         try:
-            data = get_loadbalancer_v2_data(boto3_session, region)
+            region_target_groups = get_load_balancer_v2_region_target_groups(
+                boto3_session,
+                region,
+            )
+            if isinstance(region_target_groups, _FetchFailed):
+                # IP targets come from target groups only, so the region has
+                # nothing to load, and its last-known-good edges must stay.
+                cleanup_safe = False
+                continue
+            data = get_loadbalancer_v2_data(
+                boto3_session,
+                region,
+                region_target_groups=region_target_groups,
+            )
         except ELBV2TransientRegionFailure as error:
             cleanup_safe = False
             logger.warning(
