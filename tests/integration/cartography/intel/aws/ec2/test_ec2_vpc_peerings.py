@@ -1,4 +1,6 @@
-from unittest.mock import patch
+from unittest.mock import MagicMock
+
+from botocore.exceptions import ClientError
 
 import cartography.intel.aws.ec2.vpc_peerings
 import tests.data.aws.ec2.vpc_peerings
@@ -524,14 +526,7 @@ def test_load_vpc_nodes_refreshes_the_tag_on_placeholders_it_keeps(neo4j_session
     assert record["lastupdated"] == TEST_UPDATE_TAG
 
 
-@patch.object(
-    cartography.intel.aws.ec2.vpc_peerings,
-    "get_vpc_peerings_data",
-    side_effect=cartography.intel.aws.ec2.vpc_peerings.VpcPeeringRegionSkipped(
-        "denied"
-    ),
-)
-def test_sync_skips_cleanup_when_a_region_cannot_be_read(_mock, neo4j_session):
+def test_sync_skips_cleanup_when_a_region_cannot_be_read(neo4j_session):
     """A region that denies access must not cost that region its placeholders.
 
     ``aws_handle_regions`` turns an access denial into an empty list, which is
@@ -556,9 +551,25 @@ def test_sync_skips_cleanup_when_a_region_cannot_be_read(_mock, neo4j_session):
         account_id=TEST_ACCOUNT_ID,
     )
 
+    session = MagicMock()
+    paginator = session.client.return_value.get_paginator.return_value
+    paginator.paginate.side_effect = [
+        ClientError(
+            {"Error": {"Code": "UnauthorizedOperation", "Message": "denied"}},
+            "DescribeVpcPeeringConnections",
+        ),
+        [
+            {"VpcPeeringConnections": []},
+            {
+                "VpcPeeringConnections": tests.data.aws.ec2.vpc_peerings.DESCRIBE_VPC_PEERINGS
+            },
+        ],
+    ]
+
+    # Act
     cartography.intel.aws.ec2.vpc_peerings.sync_vpc_peerings(
         neo4j_session,
-        object(),  # boto3 session is unused because the getter is patched
+        session,
         ["eu-north-1", "eu-west-1"],
         TEST_ACCOUNT_ID,
         TEST_UPDATE_TAG,
@@ -568,6 +579,12 @@ def test_sync_skips_cleanup_when_a_region_cannot_be_read(_mock, neo4j_session):
     remaining = {
         r["id"] for r in neo4j_session.run("MATCH (v:AWSVpc) RETURN v.id AS id")
     }
-    assert remaining == {
-        "vpc-in-unreadable-region"
-    }, "cleanup must be suppressed for the whole account, not just the region"
+    # Assert
+    assert "vpc-in-unreadable-region" in remaining
+    assert (
+        tests.data.aws.ec2.vpc_peerings.DESCRIBE_VPC_PEERINGS[0]["RequesterVpcInfo"][
+            "VpcId"
+        ]
+        in remaining
+    )
+    assert paginator.paginate.call_count == 2

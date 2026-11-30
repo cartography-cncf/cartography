@@ -75,6 +75,7 @@ def vpc_peerings_handle_regions(
 
 
 @timeit
+@vpc_peerings_handle_regions
 def get_vpc_peerings_data(
     boto3_session: boto3.session.Session,
     region: str,
@@ -85,7 +86,12 @@ def get_vpc_peerings_data(
         region_name=region,
         config=get_botocore_config(),
     )
-    return client.describe_vpc_peering_connections()["VpcPeeringConnections"]
+    paginator = client.get_paginator("describe_vpc_peering_connections")
+    return [
+        peering
+        for page in paginator.paginate()
+        for peering in page["VpcPeeringConnections"]
+    ]
 
 
 @timeit
