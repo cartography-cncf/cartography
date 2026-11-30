@@ -483,32 +483,47 @@ def _load_s3_policy_statements(
     )
 
 
+# Each query sets the update tag on the detail nodes of the given buckets and on
+# their relationships, so the cleanup of this sync does not delete them.
+_KEEP_S3_ACLS_QUERY = """
+MATCH (:AWSAccount {id: $AWS_ID})-[r1:RESOURCE]->(n:AWSS3Acl)
+      -[r2:APPLIES_TO]->(b:AWSS3Bucket)
+WHERE b.id IN $BUCKET_NAMES
+SET n.lastupdated = $UPDATE_TAG,
+    r1.lastupdated = $UPDATE_TAG,
+    r2.lastupdated = $UPDATE_TAG
+"""
+
+_KEEP_S3_POLICY_STATEMENTS_QUERY = """
+MATCH (:AWSAccount {id: $AWS_ID})-[r1:RESOURCE]->(n:AWSS3PolicyStatement)
+      <-[r2:POLICY_STATEMENT]-(b:AWSS3Bucket)
+WHERE b.id IN $BUCKET_NAMES
+SET n.lastupdated = $UPDATE_TAG,
+    r1.lastupdated = $UPDATE_TAG,
+    r2.lastupdated = $UPDATE_TAG
+"""
+
+
 @timeit
-def _keep_s3_policy_statements(
+def _keep_s3_bucket_details(
     neo4j_session: neo4j.Session,
+    keep_query: str,
     bucket_names: List[str],
     update_tag: int,
     aws_account_id: str,
 ) -> None:
     """
-    Keep the policy statements of buckets whose policy fetch failed in this sync.
+    Keep the ACL or policy statement nodes of buckets whose fetch failed in this sync.
 
-    A failed fetch keeps the last policy result on the bucket, so the statements of
-    that result must stay too. This sets the update tag on those statements and
-    their relationships, so the statement cleanup does not delete them.
+    A failed read keeps the last-known-good data. The ACL analysis reads the
+    `AWSS3Acl` nodes, and the policy statements belong to the policy result that
+    stays on the bucket, so the cleanup of this sync must not delete either.
     """
     if not bucket_names:
         return
     run_write_query(
         neo4j_session,
-        """
-        MATCH (:AWSAccount {id: $AWS_ID})-[r1:RESOURCE]->(s:AWSS3PolicyStatement)
-              <-[r2:POLICY_STATEMENT]-(b:AWSS3Bucket)
-        WHERE b.id IN $BUCKET_NAMES
-        SET s.lastupdated = $UPDATE_TAG,
-            r1.lastupdated = $UPDATE_TAG,
-            r2.lastupdated = $UPDATE_TAG
-        """,
+        keep_query,
         AWS_ID=aws_account_id,
         BUCKET_NAMES=bucket_names,
         UPDATE_TAG=update_tag,
@@ -538,6 +553,7 @@ def _merge_bucket_details(
         - logging_buckets: List of bucket dicts with logging properties
         - acls: List of parsed ACL dicts
         - statements: List of parsed policy statement dicts
+        - acl_failed_buckets: Names of buckets whose ACL fetch failed
         - policy_failed_buckets: Names of buckets whose policy fetch failed
     """
     # Create a dict for quick lookup by bucket name
@@ -559,6 +575,7 @@ def _merge_bucket_details(
     logging_buckets: List[Dict] = []
     acls: List[Dict] = []
     statements: List[Dict] = []
+    acl_failed_buckets: List[str] = []
     policy_failed_buckets: List[str] = []
 
     for (
@@ -580,6 +597,8 @@ def _merge_bucket_details(
             parsed_acls = parse_acl(acl, bucket_name, aws_account_id)
             if parsed_acls is not None:
                 acls.extend(parsed_acls)
+        else:
+            acl_failed_buckets.append(bucket_name)
 
         # Parse policy for anonymous access and policy statements (skip if fetch failed)
         if policy is not FETCH_FAILED:
@@ -713,6 +732,7 @@ def _merge_bucket_details(
         "logging_buckets": logging_buckets,
         "acls": acls,
         "statements": statements,
+        "acl_failed_buckets": acl_failed_buckets,
         "policy_failed_buckets": policy_failed_buckets,
     }
 
@@ -810,6 +830,15 @@ def load_s3_details(
             AWS_ID=aws_account_id,
         )
 
+    # A failed ACL fetch keeps the last ACL nodes, so the ACL analysis still
+    # counts their grants and the cleanup does not delete them.
+    _keep_s3_bucket_details(
+        neo4j_session,
+        _KEEP_S3_ACLS_QUERY,
+        merged_data["acl_failed_buckets"],
+        update_tag,
+        aws_account_id,
+    )
     # Load ACLs
     _load_s3_acls(neo4j_session, merged_data["acls"], aws_account_id, update_tag)
 
@@ -818,8 +847,9 @@ def load_s3_details(
         neo4j_session, merged_data["statements"], update_tag, aws_account_id
     )
     # A failed policy fetch keeps the last policy result, so keep its statements.
-    _keep_s3_policy_statements(
+    _keep_s3_bucket_details(
         neo4j_session,
+        _KEEP_S3_POLICY_STATEMENTS_QUERY,
         merged_data["policy_failed_buckets"],
         update_tag,
         aws_account_id,
