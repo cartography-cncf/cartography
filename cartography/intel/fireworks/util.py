@@ -5,7 +5,6 @@ import requests
 BASE_URL = "https://api.fireworks.ai/v1"
 # Connect and read timeouts of 60 seconds each; see https://requests.readthedocs.io/en/master/user/advanced/#timeouts
 TIMEOUT = (60, 60)
-# Fireworks AI coerces any larger page size to 200.
 PAGE_SIZE = 200
 
 
@@ -14,6 +13,8 @@ def paginated_get(
     url: str,
     items_key: str,
     params: dict[str, Any] | None = None,
+    *,
+    page_size: int | None = PAGE_SIZE,
 ) -> list[dict[str, Any]]:
     """Read every page of a Fireworks AI list endpoint.
 
@@ -24,7 +25,8 @@ def paginated_get(
     page_token: str | None = None
     seen_tokens: set[str] = set()
     while True:
-        query: dict[str, Any] = {"pageSize": PAGE_SIZE, **(params or {})}
+        query: dict[str, Any] = {"pageSize": page_size} if page_size is not None else {}
+        query.update(params or {})
         if page_token:
             query["pageToken"] = page_token
         response = api_session.get(url, params=query, timeout=TIMEOUT)

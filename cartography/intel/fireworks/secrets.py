@@ -47,10 +47,12 @@ def get(
     base_url: str,
     account_id: str,
 ) -> list[dict[str, Any]]:
+    """List secrets using the server's default page size; its maximum is undocumented."""
     return paginated_get(
         api_session,
         f"{base_url}/accounts/{account_id}/secrets",
         "secrets",
+        page_size=None,
     )
 
 

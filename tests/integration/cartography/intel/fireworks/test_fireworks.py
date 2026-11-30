@@ -1,8 +1,10 @@
 from contextlib import contextmanager
 from typing import Any
 from typing import Iterator
+from unittest.mock import MagicMock
 from unittest.mock import patch
 
+import pytest
 import requests
 
 import cartography.intel.fireworks
@@ -413,3 +415,54 @@ def test_sync_fireworks_keeps_keys_and_secrets_when_access_is_denied(neo4j_sessi
         "FireworksAccount",
         ["policy_settings_readable", "residency", "zdr_inference_enforced"],
     ) == {(False, None, None)}
+
+
+@pytest.mark.parametrize("status_code", [400, 403, 404, 500])
+def test_secrets_incomplete_pagination_preserves_inventory(neo4j_session, status_code):
+    # Arrange
+    _reset(neo4j_session)
+    with _fireworks_api():
+        cartography.intel.fireworks.start_fireworks_ingestion(
+            neo4j_session, _config(TEST_UPDATE_TAG)
+        )
+    first_page = MagicMock()
+    first_page.json.return_value = {
+        "secrets": tests.data.fireworks.secrets.FIREWORKS_SECRETS[:1],
+        "nextPageToken": "next",
+    }
+    failed_page = requests.Response()
+    failed_page.status_code = status_code
+    api_session = MagicMock()
+    api_session.get.side_effect = [first_page, failed_page]
+    parameters = {
+        "BASE_URL": "https://example/v1",
+        "ACCOUNT_ID": ACCOUNT_ID,
+        "UPDATE_TAG": TEST_UPDATE_TAG_2,
+    }
+
+    # Act
+    if status_code in (403, 404):
+        cartography.intel.fireworks.secrets.sync(neo4j_session, api_session, parameters)
+    else:
+        with pytest.raises(requests.HTTPError) as error:
+            cartography.intel.fireworks.secrets.sync(
+                neo4j_session, api_session, parameters
+            )
+        assert error.value.response.status_code == status_code
+
+    # Assert
+    assert check_nodes(neo4j_session, "FireworksSecret", ["id", "lastupdated"]) == {
+        (secret["name"], TEST_UPDATE_TAG)
+        for secret in tests.data.fireworks.secrets.FIREWORKS_SECRETS
+    }
+    assert check_rels(
+        neo4j_session,
+        "FireworksAccount",
+        "id",
+        "FireworksSecret",
+        "id",
+        "RESOURCE",
+    ) == {
+        (ACCOUNT_ID, secret["name"])
+        for secret in tests.data.fireworks.secrets.FIREWORKS_SECRETS
+    }
