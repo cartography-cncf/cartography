@@ -1,6 +1,18 @@
 from cartography.rules.data.rules.aws_admin_users_with_access_keys import (
     aws_admin_users_with_access_keys,
 )
+from cartography.rules.data.rules.aws_iam_credential_hygiene import (
+    aws_iam_server_certificate_expired,
+)
+from cartography.rules.data.rules.aws_iam_credential_hygiene import (
+    aws_iam_user_console_access_unused,
+)
+from cartography.rules.data.rules.aws_iam_credential_hygiene import (
+    aws_iam_user_long_lived_key_service_use,
+)
+from cartography.rules.data.rules.aws_iam_credential_hygiene import (
+    aws_iam_user_never_used_access_key,
+)
 from cartography.rules.data.rules.cis_4_0_gcp import (
     gcp_bigquery_datasets_publicly_accessible,
 )
@@ -403,6 +415,11 @@ from cartography.rules.data.rules.zoom_security_review import zoom_security_revi
 
 # Rule registry - all available rules
 RULES = {
+    # IAM credential hygiene
+    aws_iam_user_never_used_access_key.id: aws_iam_user_never_used_access_key,
+    aws_iam_user_long_lived_key_service_use.id: aws_iam_user_long_lived_key_service_use,
+    aws_iam_user_console_access_unused.id: aws_iam_user_console_access_unused,
+    aws_iam_server_certificate_expired.id: aws_iam_server_certificate_expired,
     zoom_security_review.id: zoom_security_review,
     # GitHub Rules
     github_secret_scanning_disabled.id: github_secret_scanning_disabled,
