@@ -91,6 +91,10 @@ _aws_apigateway_public_api_authorized_fact = Fact(
         WHERE api.endpoint_type IN ['EDGE', 'REGIONAL']
         MATCH (api)-[:RESOURCE]->(res:AWSAPIGatewayResource)-[:HAS_METHOD]->(m:AWSAPIGatewayMethod)
         WHERE m.authorization_type = 'NONE'
+          AND NOT (coalesce(m.httpmethod, '') = 'OPTIONS' AND EXISTS {
+            MATCH (res)-[:HAS_INTEGRATION]->(integration:AWSAPIGatewayIntegration {type: 'MOCK'})
+            WHERE integration.id = m.id
+          })
         RETURN DISTINCT a.id AS account_id, a.name AS account, api.id AS api_id,
                api.endpoint_type AS endpoint_type
 
@@ -100,6 +104,10 @@ _aws_apigateway_public_api_authorized_fact = Fact(
         WHERE api.endpoint_type IN ['EDGE', 'REGIONAL']
         MATCH (api)-[:RESOURCE]->(res:AWSAPIGatewayResource)-[:HAS_METHOD]->(m:AWSAPIGatewayMethod)
         WHERE m.authorization_type = 'NONE'
+          AND NOT (coalesce(m.httpmethod, '') = 'OPTIONS' AND EXISTS {
+            MATCH (res)-[:HAS_INTEGRATION]->(integration:AWSAPIGatewayIntegration {type: 'MOCK'})
+            WHERE integration.id = m.id
+          })
         RETURN DISTINCT a.id AS account_id, a.name AS account, api.id AS api_id,
                api.endpoint_type AS endpoint_type
 
