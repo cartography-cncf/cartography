@@ -141,7 +141,8 @@ _aws_elbv2_listener_secure_ssl_policy_fact = Fact(
         MATCH (a:AWSAccount)-[:RESOURCE]->(l:AWSELBV2Listener)
         WHERE l.protocol IN ['HTTPS', 'TLS']
           AND (l.ssl_policy IS NULL OR NOT (
-                l.ssl_policy STARTS WITH 'ELBSecurityPolicy-TLS13-'
+                l.ssl_policy STARTS WITH 'ELBSecurityPolicy-TLS13-1-2-'
+                OR l.ssl_policy STARTS WITH 'ELBSecurityPolicy-TLS13-1-3-'
                 OR l.ssl_policy STARTS WITH 'ELBSecurityPolicy-FS-1-2'
                 OR l.ssl_policy IN ['ELBSecurityPolicy-TLS-1-2-2017-01', 'ELBSecurityPolicy-TLS-1-2-Ext-2018-06']))
         OPTIONAL MATCH (lb:AWSLoadBalancerV2)-[:ELBV2_LISTENER]->(l)
@@ -154,14 +155,15 @@ _aws_elbv2_listener_secure_ssl_policy_fact = Fact(
         MATCH p=(a:AWSAccount)-[:RESOURCE]->(l:AWSELBV2Listener)
         WHERE l.protocol IN ['HTTPS', 'TLS']
           AND (l.ssl_policy IS NULL OR NOT (
-                l.ssl_policy STARTS WITH 'ELBSecurityPolicy-TLS13-'
+                l.ssl_policy STARTS WITH 'ELBSecurityPolicy-TLS13-1-2-'
+                OR l.ssl_policy STARTS WITH 'ELBSecurityPolicy-TLS13-1-3-'
                 OR l.ssl_policy STARTS WITH 'ELBSecurityPolicy-FS-1-2'
                 OR l.ssl_policy IN ['ELBSecurityPolicy-TLS-1-2-2017-01', 'ELBSecurityPolicy-TLS-1-2-Ext-2018-06']))
         OPTIONAL MATCH (lb:AWSLoadBalancerV2)-[:ELBV2_LISTENER]->(l)
         RETURN p
 
     """,
-    cypher_count_query="""        MATCH (l:AWSELBV2Listener)
+    cypher_count_query="""        MATCH (l:AWSELBV2Listener) WHERE l.protocol IN ['HTTPS', 'TLS']
     RETURN COUNT(l) AS count
     """,
     asset_label="AWSELBV2Listener",
@@ -180,7 +182,7 @@ _aws_elbv2_listener_secure_ssl_policy_fact = Fact(
 aws_elbv2_listener_secure_ssl_policy = Rule(
     id="aws_elbv2_listener_secure_ssl_policy",
     name="ELBv2 Listener Secure SSL Policy",
-    description="HTTPS/TLS listener whose ssl_policy is not a modern TLS 1.2/1.3-focused policy. The approved set is approximated by prefix: ELBSecurityPolicy-TLS13-* (incl. Res/Ext/FIPS/PQ variants), ELBSecurityPolicy-FS-1-2-*, plus ELBSecurityPolicy-TLS-1-2-2017-01 and ELBSecurityPolicy-TLS-1-2-Ext-2018-06; legacy defaults (2016-08, TLS-1-0/1-1 families) and missing policies fail. The exact approved list is not in the local sources, so the allowlist needs live validation. Count denominator: HTTPS/TLS listeners only.",
+    description="HTTPS/TLS listener whose ssl_policy is not a modern TLS 1.2/1.3-focused policy. The approved set is approximated by prefix: TLS13 families with an explicit 1-2 or 1-3 minimum (including Res/Ext/FIPS/PQ variants), ELBSecurityPolicy-FS-1-2-*, plus ELBSecurityPolicy-TLS-1-2-2017-01 and ELBSecurityPolicy-TLS-1-2-Ext-2018-06; legacy defaults (2016-08, TLS-1-0/1-1 families) and missing policies fail. The exact approved list is not in the local sources, so the allowlist needs live validation. Count denominator: HTTPS/TLS listeners only.",
     output_model=AwsElbv2ListenerSecureSslPolicyOutput,
     facts=(_aws_elbv2_listener_secure_ssl_policy_fact,),
     tags=("security", "elbv2", "encryption", "cspm"),
