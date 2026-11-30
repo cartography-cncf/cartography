@@ -7,11 +7,8 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
-from cartography.intel.openai.util import get_data_retention
 from cartography.intel.openai.util import org_scoped_user_id
 from cartography.intel.openai.util import paginated_get
-from cartography.models.openai.organization import OpenAIOrganizationDataRetentionSchema
-from cartography.models.openai.organization import OpenAIOrganizationSchema
 from cartography.models.openai.user import OpenAIUserSchema
 from cartography.util import timeit
 
@@ -33,16 +30,11 @@ def sync(
         ),
         ORG_ID,
     )
-    data_retention = get_organization_data_retention(
-        api_session,
-        common_job_parameters["BASE_URL"],
-    )
     load_users(
         neo4j_session,
         users,
         ORG_ID,
         common_job_parameters["UPDATE_TAG"],
-        data_retention=data_retention,
     )
     cleanup(neo4j_session, common_job_parameters)
 
@@ -65,38 +57,12 @@ def transform(users: List[Dict[str, Any]], org_id: str) -> List[Dict[str, Any]]:
 
 
 @timeit
-def get_organization_data_retention(
-    api_session: requests.Session,
-    base_url: str,
-) -> str | None:
-    return get_data_retention(
-        api_session,
-        f"{base_url}/organization/data_retention",
-        timeout=_TIMEOUT,
-    )
-
-
-@timeit
 def load_users(
     neo4j_session: neo4j.Session,
     data: List[Dict[str, Any]],
     ORG_ID: str,
     update_tag: int,
-    data_retention: str | None = None,
 ) -> None:
-    load(
-        neo4j_session,
-        OpenAIOrganizationSchema(),
-        [{"id": ORG_ID}],
-        lastupdated=update_tag,
-    )
-    if data_retention is not None:
-        load(
-            neo4j_session,
-            OpenAIOrganizationDataRetentionSchema(),
-            [{"id": ORG_ID, "data_retention": data_retention}],
-            lastupdated=update_tag,
-        )
     load(
         neo4j_session,
         OpenAIUserSchema(),

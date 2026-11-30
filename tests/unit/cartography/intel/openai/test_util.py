@@ -19,21 +19,20 @@ def _session(status_code: int, body: dict) -> MagicMock:
     return session
 
 
-def test_get_data_retention_returns_type():
+def test_get_data_retention_returns_settings():
     # Arrange
-    session = _session(
-        200, {"object": "organization.data_retention", "type": "zero_data_retention"}
-    )
+    settings = {"type": "zero_data_retention", "retention_guardrails": False}
+    session = _session(200, settings)
 
     # Act
     result = get_data_retention(session, URL, timeout=(1, 1))
 
     # Assert
-    assert result == "zero_data_retention"
+    assert result == settings
 
 
 @pytest.mark.parametrize("status_code", [403, 404])
-def test_get_data_retention_returns_none_when_unreadable(status_code):
+def test_get_data_retention_returns_empty_settings_when_unreadable(status_code):
     # Arrange
     session = _session(status_code, {})
 
@@ -41,7 +40,7 @@ def test_get_data_retention_returns_none_when_unreadable(status_code):
     result = get_data_retention(session, URL, timeout=(1, 1))
 
     # Assert
-    assert result is None
+    assert result == {}
 
 
 def test_get_data_retention_raises_on_server_error():

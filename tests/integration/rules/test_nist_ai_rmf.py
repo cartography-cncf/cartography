@@ -69,15 +69,15 @@ def _sync_openai(neo4j_session, update_tag, projects, admin_api_keys):
             return_value=tests.data.openai.users.OPENAI_USERS,
         ),
         patch.object(
-            cartography.intel.openai.users,
-            "get_organization_data_retention",
-            return_value=None,
+            cartography.intel.openai,
+            "get_data_retention",
+            return_value={},
         ),
         patch.object(cartography.intel.openai.projects, "get", return_value=projects),
         patch.object(
             cartography.intel.openai.projects,
             "get_project_data_retention",
-            return_value=None,
+            return_value={},
         ),
         patch.object(
             cartography.intel.openai.projects,

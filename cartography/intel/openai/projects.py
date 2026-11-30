@@ -10,7 +10,6 @@ from cartography.graph.job import GraphJob
 from cartography.intel.openai.util import get_data_retention
 from cartography.intel.openai.util import org_scoped_user_id
 from cartography.intel.openai.util import paginated_get
-from cartography.models.openai.project import OpenAIProjectDataRetentionSchema
 from cartography.models.openai.project import OpenAIProjectSchema
 from cartography.util import timeit
 
@@ -41,11 +40,13 @@ def sync(
             project["users"].append(user_id)
             if user["role"] == "owner":
                 project["admins"].append(user_id)
-        project["data_retention"] = get_project_data_retention(
+        retention = get_project_data_retention(
             api_session,
             common_job_parameters["BASE_URL"],
             project["id"],
         )
+        project["data_retention"] = retention.get("type")
+        project["retention_guardrails"] = retention.get("retention_guardrails")
     load_projects(neo4j_session, projects, ORG_ID, common_job_parameters["UPDATE_TAG"])
     cleanup(neo4j_session, common_job_parameters)
     return projects
@@ -83,7 +84,7 @@ def get_project_data_retention(
     api_session: requests.Session,
     base_url: str,
     project_id: str,
-) -> str | None:
+) -> dict[str, Any]:
     return get_data_retention(
         api_session,
         f"{base_url}/organization/projects/{project_id}/data_retention",
@@ -104,12 +105,6 @@ def load_projects(
         data,
         lastupdated=update_tag,
         ORG_ID=ORG_ID,
-    )
-    load(
-        neo4j_session,
-        OpenAIProjectDataRetentionSchema(),
-        (project for project in data if project.get("data_retention") is not None),
-        lastupdated=update_tag,
     )
 
 

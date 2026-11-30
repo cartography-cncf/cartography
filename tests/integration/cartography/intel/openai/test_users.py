@@ -4,6 +4,8 @@ import requests
 
 import cartography.intel.openai.users
 import tests.data.openai.users
+from cartography.client.core.tx import load
+from cartography.models.openai.organization import OpenAIOrganizationSchema
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
@@ -12,6 +14,12 @@ TEST_ORG_ID = "org-iwai3meew4phaeNgu8ae"
 
 
 def _ensure_local_neo4j_has_test_users(neo4j_session):
+    load(
+        neo4j_session,
+        OpenAIOrganizationSchema(),
+        [{"id": TEST_ORG_ID}],
+        lastupdated=TEST_UPDATE_TAG,
+    )
     cartography.intel.openai.users.load_users(
         neo4j_session,
         cartography.intel.openai.users.transform(
@@ -24,15 +32,10 @@ def _ensure_local_neo4j_has_test_users(neo4j_session):
 
 @patch.object(
     cartography.intel.openai.users,
-    "get_organization_data_retention",
-    return_value="zero_data_retention",
-)
-@patch.object(
-    cartography.intel.openai.users,
     "get",
     return_value=tests.data.openai.users.OPENAI_USERS,
 )
-def test_load_openai_users(mock_api, mock_data_retention, neo4j_session):
+def test_load_openai_users(mock_api, neo4j_session):
     """
     Ensure that users actually get loaded
     """
@@ -44,6 +47,13 @@ def test_load_openai_users(mock_api, mock_data_retention, neo4j_session):
         "ORG_ID": TEST_ORG_ID,
     }
 
+    load(
+        neo4j_session,
+        OpenAIOrganizationSchema(),
+        [{"id": TEST_ORG_ID}],
+        lastupdated=TEST_UPDATE_TAG,
+    )
+
     # Act
     cartography.intel.openai.users.sync(
         neo4j_session,
@@ -51,11 +61,6 @@ def test_load_openai_users(mock_api, mock_data_retention, neo4j_session):
         common_job_parameters,
         TEST_ORG_ID,
     )
-
-    # Assert Organization exists with its data retention control
-    assert check_nodes(
-        neo4j_session, "OpenAIOrganization", ["id", "data_retention"]
-    ) == {(TEST_ORG_ID, "zero_data_retention")}
 
     # Assert Users exist
     expected_nodes = {
@@ -100,15 +105,8 @@ def test_load_openai_users(mock_api, mock_data_retention, neo4j_session):
     )
 
 
-@patch.object(
-    cartography.intel.openai.users,
-    "get_organization_data_retention",
-    return_value="zero_data_retention",
-)
 @patch.object(cartography.intel.openai.users, "get")
-def test_each_organization_holds_its_own_user_node(
-    get_users, mock_data_retention, neo4j_session
-):
+def test_each_organization_holds_its_own_user_node(get_users, neo4j_session):
     # Arrange
     reader = {"id": "user-shared", "email": "shared@example.com", "role": "reader"}
     owner = {"id": "user-shared", "email": "shared@example.com", "role": "owner"}
@@ -117,6 +115,13 @@ def test_each_organization_holds_its_own_user_node(
         OPTIONAL MATCH (org:OpenAIOrganization)-[:RESOURCE]->(u)
         RETURN u.id, org.id, u.role ORDER BY u.id
     """
+
+    load(
+        neo4j_session,
+        OpenAIOrganizationSchema(),
+        [{"id": "org-a"}, {"id": "org-b"}],
+        lastupdated=1,
+    )
 
     def sync(org, users, tag):
         get_users.return_value = users

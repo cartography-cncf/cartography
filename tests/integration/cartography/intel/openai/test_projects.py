@@ -35,7 +35,7 @@ def _ensure_local_neo4j_has_test_projects(neo4j_session):
 @patch.object(
     cartography.intel.openai.projects,
     "get_project_data_retention",
-    return_value="organization_default",
+    return_value={"type": "organization_default"},
 )
 @patch.object(
     cartography.intel.openai.projects,
@@ -162,7 +162,7 @@ REMOVED_PROJECT_API_KEY = {
 @patch.object(
     cartography.intel.openai.projects,
     "get_project_data_retention",
-    return_value="organization_default",
+    return_value={"type": "organization_default"},
 )
 @patch.object(
     cartography.intel.openai.projects,
@@ -252,12 +252,12 @@ def test_project_cleanup_removes_keys_and_service_accounts_of_removed_project(
 @patch.object(
     cartography.intel.openai.projects,
     "get_project_data_retention",
-    return_value="organization_default",
+    return_value={"type": "organization_default"},
 )
 @patch.object(
-    cartography.intel.openai.users,
-    "get_organization_data_retention",
-    return_value="zero_data_retention",
+    cartography.intel.openai,
+    "get_data_retention",
+    return_value={"type": "zero_data_retention"},
 )
 @patch.object(
     cartography.intel.openai.apikeys,

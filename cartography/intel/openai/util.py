@@ -58,15 +58,15 @@ def get_data_retention(
     api_session: requests.Session,
     url: str,
     timeout: tuple[int, int],
-) -> str | None:
-    """Return the data retention type at `url`, or None if the key cannot read it."""
+) -> dict[str, Any]:
+    """Return the data retention settings, or an empty dict on HTTP 403 or 404."""
     req = api_session.get(url, timeout=timeout)
     if req.status_code in (403, 404):
         logger.warning(
-            "Cannot read OpenAI data retention from %s (HTTP %d); preserving the stored value.",
+            "Cannot read OpenAI data retention from %s (HTTP %d).",
             url,
             req.status_code,
         )
-        return None
+        return {}
     req.raise_for_status()
-    return req.json().get("type")
+    return req.json()
