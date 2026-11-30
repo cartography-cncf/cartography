@@ -1,6 +1,21 @@
 from cartography.rules.data.rules.aws_admin_users_with_access_keys import (
     aws_admin_users_with_access_keys,
 )
+from cartography.rules.data.rules.aws_iam_policy_grants import (
+    aws_iam_policy_cloudtrail_full_access,
+)
+from cartography.rules.data.rules.aws_iam_policy_grants import (
+    aws_iam_policy_kms_full_access,
+)
+from cartography.rules.data.rules.aws_iam_policy_grants import (
+    aws_iam_policy_marketplace_subscribe_wildcard,
+)
+from cartography.rules.data.rules.aws_iam_policy_grants import (
+    aws_iam_policy_role_assumption_privilege_escalation,
+)
+from cartography.rules.data.rules.aws_iam_policy_grants import (
+    aws_iam_unattached_admin_policy,
+)
 from cartography.rules.data.rules.cis_4_0_gcp import (
     gcp_bigquery_datasets_publicly_accessible,
 )
@@ -403,6 +418,12 @@ from cartography.rules.data.rules.zoom_security_review import zoom_security_revi
 
 # Rule registry - all available rules
 RULES = {
+    # IAM policy grants
+    aws_iam_policy_cloudtrail_full_access.id: aws_iam_policy_cloudtrail_full_access,
+    aws_iam_policy_kms_full_access.id: aws_iam_policy_kms_full_access,
+    aws_iam_policy_marketplace_subscribe_wildcard.id: aws_iam_policy_marketplace_subscribe_wildcard,
+    aws_iam_policy_role_assumption_privilege_escalation.id: aws_iam_policy_role_assumption_privilege_escalation,
+    aws_iam_unattached_admin_policy.id: aws_iam_unattached_admin_policy,
     zoom_security_review.id: zoom_security_review,
     # GitHub Rules
     github_secret_scanning_disabled.id: github_secret_scanning_disabled,
