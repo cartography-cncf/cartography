@@ -38,7 +38,6 @@ def transform(raw_data: dict[str, Any]) -> list[dict[str, Any]]:
         {
             "module_name": name,
             "is_configured": config.get("is_configured"),
-            "last_sync_status": config.get("last_sync_status"),
         }
         for name, config in raw_data.items()
     ]
