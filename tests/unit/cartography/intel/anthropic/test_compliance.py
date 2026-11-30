@@ -51,13 +51,71 @@ def test_transform_maps_known_settings_and_leaves_unreported_ones_null():
         "a",
         [
             {"name": "api_zero_data_retention_enabled", "value": False},
-            {"name": "hipaa_compliance_enabled", "value": True},
+            {"name": "chat_enabled", "value": True},
         ],
     )
 
     # Assert
-    assert organization == {
-        "id": "a",
-        "api_zero_data_retention_enabled": False,
-        "claude_code_zero_data_retention_enabled": None,
-    }
+    assert organization["api_zero_data_retention_enabled"] is False
+    assert organization["claude_code_zero_data_retention_enabled"] is None
+    assert organization["hipaa_compliance_enabled"] is None
+    assert organization["verified_domains"] is None
+    assert "chat_enabled" not in organization
+
+
+def test_transform_flattens_structured_settings():
+    # Act
+    organization = transform(
+        "a",
+        [
+            {
+                "name": "data_retention_periods",
+                "value": {
+                    "chats": {"type": "fixed", "duration": 6, "timescale": "month"},
+                    "files": {"type": "indefinite"},
+                },
+            },
+            {
+                "name": "verified_domains",
+                "value": [
+                    {
+                        "domain": "a.example",
+                        "sso_claude_ai_enforced": True,
+                        "sso_console_enforced": True,
+                    },
+                    {
+                        "domain": "b.example",
+                        "sso_claude_ai_enforced": False,
+                        "sso_console_enforced": True,
+                    },
+                ],
+            },
+            {
+                "name": "identity_providers",
+                "value": [
+                    {
+                        "id": "idp_1",
+                        "sso_enabled": True,
+                        "directory_sync_enabled": True,
+                    },
+                    {
+                        "id": "idp_2",
+                        "sso_enabled": False,
+                        "directory_sync_enabled": False,
+                    },
+                ],
+            },
+        ],
+    )
+
+    # Assert
+    assert organization["data_retention_periods"] == [
+        "chats:6 month",
+        "files:indefinite",
+    ]
+    assert organization["verified_domains"] == ["a.example", "b.example"]
+    assert organization["sso_claude_ai_enforced_domains"] == ["a.example"]
+    assert organization["sso_console_enforced_domains"] == ["a.example", "b.example"]
+    assert organization["identity_provider_ids"] == ["idp_1", "idp_2"]
+    assert organization["sso_identity_provider_ids"] == ["idp_1"]
+    assert organization["directory_sync_identity_provider_ids"] == ["idp_1"]

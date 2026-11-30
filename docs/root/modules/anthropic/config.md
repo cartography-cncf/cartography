@@ -67,10 +67,15 @@ token.
 
 A [Compliance Access Key](https://platform.claude.com/docs/en/manage-claude/compliance-api-access)
 lets Cartography read each organization's
-[effective settings](https://platform.claude.com/docs/en/api/http/compliance/organizations/settings/retrieve)
-and record whether zero data retention is in place for the Claude API and for
-Claude Code. Compliance Access Keys are available to organizations in a Claude
-Enterprise tenant.
+[effective settings](https://platform.claude.com/docs/en/api/compliance/organizations/settings/retrieve),
+such as zero data retention, HIPAA, CMEK, Access Transparency, single sign-on
+and its enforcement, the IP allowlist, session length, directory sync,
+retention periods, verified domains, and identity providers. Compliance Access
+Keys are available to organizations in a Claude Enterprise tenant.
+
+The API omits a setting that the organization's administrators can't change,
+so Cartography leaves that property null rather than false. Verified domains
+and identity providers are reported only to a key for the parent organization.
 
 1. In claude.ai, go to **Organization settings > API** and create a key with
    only the `read:compliance_org_data` scope. Don't add

@@ -108,5 +108,23 @@ def test_compliance_key_alone_syncs_organization_settings(
     assert check_nodes(
         neo4j_session,
         "AnthropicOrganization",
-        ["id", "api_zero_data_retention_enabled"],
-    ) == {(TEST_ORG_ID, True)}
+        [
+            "id",
+            "api_zero_data_retention_enabled",
+            "hipaa_compliance_enabled",
+            "cmek_enabled",
+            "sso_enabled",
+            "account_session_duration_seconds",
+            "sso_provisioning_mode",
+        ],
+    ) == {(TEST_ORG_ID, True, False, None, True, 86400, "scim_advanced")}
+    record = neo4j_session.run(
+        "MATCH (o:AnthropicOrganization {id: $id}) RETURN o",
+        id=TEST_ORG_ID,
+    ).single()["o"]
+    assert record["ip_allowlist_ip_ranges"] == ["203.0.113.0/24"]
+    assert record["data_retention_periods"] == ["all:30 day"]
+    assert record["verified_domains"] == ["springfield.example"]
+    assert record["sso_claude_ai_enforced_domains"] == ["springfield.example"]
+    assert record["sso_console_enforced_domains"] == []
+    assert record["sso_identity_provider_ids"] == ["idp_1"]
