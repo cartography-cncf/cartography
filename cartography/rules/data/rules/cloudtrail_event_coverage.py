@@ -12,15 +12,10 @@ rules cover:
   rules: per-account coverage. These are absence checks, so their main node is
   ``AWSAccount`` rather than the trail.
 
-Every property used here is already synced by the AWS intel module
-(``CloudTrailTrailNodeProperties`` and ``AWSAccount.inscope``); no new collector
-is required.
-
-Selector checks read ``event_selectors`` / ``advanced_event_selectors``, which
-are stored as JSON strings. They are matched with ``CONTAINS`` rather than
-parsed, so a selector array whose entries are individually narrower can still
-satisfy the check. ``IsLogging`` is not synced, so these rules evaluate every
-synced trail rather than only the actively logging ones.
+The collector derives management and S3 coverage from each event selector.
+Coverage becomes available when the trail is refreshed. Bedrock resource checks
+also inspect the serialized selectors. IsLogging is unavailable, so these checks
+describe configured events without verifying delivery.
 """
 
 from cartography.rules.spec.model import Fact
@@ -151,43 +146,27 @@ class CloudTrailAccountCoverageOutput(Finding):
     account: str | None = None
 
 
+def _missing_coverage(required: tuple[str, ...]) -> str:
+    # Old trail snapshots have no normalized selector evidence until refreshed.
+    return f"""
+    MATCH (a:AWSAccount {{inscope: true}})
+    WHERE NOT EXISTS {{
+        MATCH (a)-[:RESOURCE]->(t:AWSCloudTrailTrail)
+        WHERE t.selector_coverage IS NULL
+           OR all(kind IN {list(required)!r} WHERE kind IN t.selector_coverage)
+    }}
+    """
+
+
+_MANAGEMENT_GAP = _missing_coverage(("Management:ReadOnly", "Management:WriteOnly"))
+
+
 _aws_cloudtrail_mgmt_events_fact = Fact(
     id="aws_cloudtrail_mgmt_events_fact",
     name="No trail recording management read+write events",
-    description=(
-        "Accounts with no trail whose selectors record management events for both "
-        "read and write (ReadWriteType=All). Being an organization trail is not "
-        "sufficient: that sets the trail's scope, not which events it records, so an "
-        "organization trail limited to ReadOnly or WriteOnly does not cover this check. "
-        "A trail whose selectors set IncludeManagementEvents=false records no management "
-        "events at all and does not qualify either."
-    ),
-    cypher_query="""
-    MATCH (a:AWSAccount {inscope: true})
-    WHERE NOT EXISTS {
-            MATCH (a)-[:RESOURCE]->(t:AWSCloudTrailTrail)
-            WHERE (toString(t.event_selectors) CONTAINS '"ReadWriteType": "All"'
-                   OR toString(t.event_selectors) CONTAINS '"ReadWriteType":"All"'
-                   OR toString(t.advanced_event_selectors) CONTAINS '"ReadWriteType": "All"'
-                   OR toString(t.advanced_event_selectors) CONTAINS '"ReadWriteType":"All"')
-              AND NOT (toString(t.event_selectors) CONTAINS '"IncludeManagementEvents": false'
-                       OR toString(t.event_selectors) CONTAINS '"IncludeManagementEvents":false')
-        }
-    RETURN a.id AS account_id, a.name AS account
-    """,
-    cypher_visual_query="""
-    MATCH (a:AWSAccount {inscope: true})
-    WHERE NOT EXISTS {
-            MATCH (a)-[:RESOURCE]->(t:AWSCloudTrailTrail)
-            WHERE (toString(t.event_selectors) CONTAINS '"ReadWriteType": "All"'
-                   OR toString(t.event_selectors) CONTAINS '"ReadWriteType":"All"'
-                   OR toString(t.advanced_event_selectors) CONTAINS '"ReadWriteType": "All"'
-                   OR toString(t.advanced_event_selectors) CONTAINS '"ReadWriteType":"All"')
-              AND NOT (toString(t.event_selectors) CONTAINS '"IncludeManagementEvents": false'
-                       OR toString(t.event_selectors) CONTAINS '"IncludeManagementEvents":false')
-        }
-    RETURN a
-    """,
+    description="Accounts without a trail covering all management reads and writes.",
+    cypher_query=_MANAGEMENT_GAP + "RETURN a.id AS account_id, a.name AS account",
+    cypher_visual_query=_MANAGEMENT_GAP + "RETURN a",
     cypher_count_query="""
     MATCH (a:AWSAccount {inscope: true})
     RETURN COUNT(a) AS count
@@ -219,47 +198,14 @@ aws_cloudtrail_management_events_read_write = Rule(
 # S3 object-level data events. `arn:aws:s3:::` (all current and future buckets)
 # is what makes the check account-wide; naming specific buckets does not count,
 # because a bucket created later would not be covered.
-_S3_OBJECT_SELECTOR = """
-       (toString(t.event_selectors) CONTAINS 'AWS::S3::Object'
-        OR toString(t.advanced_event_selectors) CONTAINS 'AWS::S3::Object')
-       AND (toString(t.event_selectors) CONTAINS '"arn:aws:s3:::"'
-            OR toString(t.advanced_event_selectors) CONTAINS '"arn:aws:s3:::"')
-"""
-
-
-def _s3_data_event_fact(fact_id: str, read_write_types: tuple[str, ...]) -> Fact:
-    """Build an S3 data-event absence fact for the given ReadWriteType values."""
-    type_clause = " OR ".join(
-        f"""toString(t.event_selectors) CONTAINS '"ReadWriteType": "{t}"'
-        OR toString(t.event_selectors) CONTAINS '"ReadWriteType":"{t}"'
-        OR toString(t.advanced_event_selectors) CONTAINS '"ReadWriteType": "{t}"'
-        OR toString(t.advanced_event_selectors) CONTAINS '"ReadWriteType":"{t}"'"""
-        for t in read_write_types
-    )
+def _s3_data_event_fact(fact_id: str, mode: str) -> Fact:
+    gap = _missing_coverage((f"S3:{mode}",))
     return Fact(
         id=fact_id,
-        name=f"No trail recording S3 object data events ({'/'.join(read_write_types)})",
-        description=(
-            "Accounts with no trail whose selectors target AWS::S3::Object at "
-            f"ReadWriteType {' or '.join(read_write_types)} and cover all current and "
-            "future buckets."
-        ),
-        cypher_query=f"""
-    MATCH (a:AWSAccount {{inscope: true}})
-    OPTIONAL MATCH (a)-[:RESOURCE]->(t:AWSCloudTrailTrail)
-    WHERE ({_S3_OBJECT_SELECTOR.strip()})
-      AND ({type_clause})
-    WITH a, t
-    WHERE t IS NULL
-    RETURN a.id AS account_id, a.name AS account
-    """,
-        cypher_visual_query="""
-    MATCH (a:AWSAccount {inscope: true})
-    OPTIONAL MATCH p=(a)-[:RESOURCE]->(t:AWSCloudTrailTrail)
-    WITH a, t, p
-    WHERE t IS NULL
-    RETURN *
-    """,
+        name=f"No trail recording all S3 object data events ({mode})",
+        description=f"Accounts without account-wide {mode} coverage for S3 objects.",
+        cypher_query=gap + "RETURN a.id AS account_id, a.name AS account",
+        cypher_visual_query=gap + "RETURN a",
         cypher_count_query="""
     MATCH (a:AWSAccount {inscope: true})
     RETURN COUNT(a) AS count
@@ -282,7 +228,7 @@ aws_cloudtrail_s3_data_events_read = Rule(
         "named list."
     ),
     output_model=CloudTrailAccountCoverageOutput,
-    facts=(_s3_data_event_fact("aws_cloudtrail_s3_read_fact", ("ReadOnly", "All")),),
+    facts=(_s3_data_event_fact("aws_cloudtrail_s3_read_fact", "ReadOnly"),),
     tags=("aws", "cloudtrail", "logging", "s3"),
     version="0.1.0",
 )
@@ -298,7 +244,7 @@ aws_cloudtrail_s3_data_events_write = Rule(
         "a named list."
     ),
     output_model=CloudTrailAccountCoverageOutput,
-    facts=(_s3_data_event_fact("aws_cloudtrail_s3_write_fact", ("WriteOnly", "All")),),
+    facts=(_s3_data_event_fact("aws_cloudtrail_s3_write_fact", "WriteOnly"),),
     tags=("aws", "cloudtrail", "logging", "s3"),
     version="0.1.0",
 )
