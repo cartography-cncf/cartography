@@ -163,7 +163,7 @@ _aws_rds_cluster_critical_event_subscription_fact = Fact(
     cypher_query="""
         MATCH (a:AWSAccount {inscope:true})
         OPTIONAL MATCH (a)-[:RESOURCE]->(sub:AWSRDSEventSubscription)
-        WHERE sub.source_type = 'db-cluster'
+        WHERE (sub.source_type = 'db-cluster' OR (sub.source_type IS NULL AND size(coalesce(sub.source_ids, [])) = 0))
           AND coalesce(sub.enabled, false) = true
           AND sub.status = 'active'
           AND (sub.event_categories IS NULL
@@ -177,7 +177,7 @@ _aws_rds_cluster_critical_event_subscription_fact = Fact(
     cypher_visual_query="""
         MATCH (a:AWSAccount {inscope:true})
         OPTIONAL MATCH (a)-[:RESOURCE]->(sub:AWSRDSEventSubscription)
-        WHERE sub.source_type = 'db-cluster'
+        WHERE (sub.source_type = 'db-cluster' OR (sub.source_type IS NULL AND size(coalesce(sub.source_ids, [])) = 0))
           AND coalesce(sub.enabled, false) = true
           AND sub.status = 'active'
           AND (sub.event_categories IS NULL
@@ -222,7 +222,7 @@ _aws_rds_instance_critical_event_subscription_fact = Fact(
     cypher_query="""
         MATCH (a:AWSAccount {inscope:true})
         OPTIONAL MATCH (a)-[:RESOURCE]->(sub:AWSRDSEventSubscription)
-        WHERE sub.source_type = 'db-instance'
+        WHERE (sub.source_type = 'db-instance' OR (sub.source_type IS NULL AND size(coalesce(sub.source_ids, [])) = 0))
           AND coalesce(sub.enabled, false) = true
           AND sub.status = 'active'
           AND (sub.event_categories IS NULL
@@ -236,7 +236,7 @@ _aws_rds_instance_critical_event_subscription_fact = Fact(
     cypher_visual_query="""
         MATCH (a:AWSAccount {inscope:true})
         OPTIONAL MATCH (a)-[:RESOURCE]->(sub:AWSRDSEventSubscription)
-        WHERE sub.source_type = 'db-instance'
+        WHERE (sub.source_type = 'db-instance' OR (sub.source_type IS NULL AND size(coalesce(sub.source_ids, [])) = 0))
           AND coalesce(sub.enabled, false) = true
           AND sub.status = 'active'
           AND (sub.event_categories IS NULL
@@ -283,7 +283,7 @@ _aws_rds_instance_event_subscription_parameter_groups_fact = Fact(
         OPTIONAL MATCH (a)-[:RESOURCE]->(sub:AWSRDSEventSubscription)
         WHERE sub.enabled = true
           AND sub.status = 'active'
-          AND sub.source_type = 'db-parameter-group'
+          AND (sub.source_type = 'db-parameter-group' OR (sub.source_type IS NULL AND size(coalesce(sub.source_ids, [])) = 0))
           AND (sub.event_categories IS NULL
                OR size(sub.event_categories) = 0
                OR 'configuration change' IN sub.event_categories)
@@ -297,7 +297,7 @@ _aws_rds_instance_event_subscription_parameter_groups_fact = Fact(
         OPTIONAL MATCH (a)-[:RESOURCE]->(sub:AWSRDSEventSubscription)
         WHERE sub.enabled = true
           AND sub.status = 'active'
-          AND sub.source_type = 'db-parameter-group'
+          AND (sub.source_type = 'db-parameter-group' OR (sub.source_type IS NULL AND size(coalesce(sub.source_ids, [])) = 0))
           AND (sub.event_categories IS NULL
                OR size(sub.event_categories) = 0
                OR 'configuration change' IN sub.event_categories)
@@ -340,7 +340,7 @@ _aws_rds_instance_event_subscription_security_groups_fact = Fact(
     cypher_query="""
         MATCH (a:AWSAccount {inscope:true})
         OPTIONAL MATCH (a)-[:RESOURCE]->(sub:AWSRDSEventSubscription)
-        WHERE sub.source_type = 'db-security-group'
+        WHERE (sub.source_type = 'db-security-group' OR (sub.source_type IS NULL AND size(coalesce(sub.source_ids, [])) = 0))
           AND coalesce(sub.enabled, false) = true
           AND sub.status = 'active'
           AND (sub.event_categories IS NULL
@@ -354,7 +354,7 @@ _aws_rds_instance_event_subscription_security_groups_fact = Fact(
     cypher_visual_query="""
         MATCH (a:AWSAccount {inscope:true})
         OPTIONAL MATCH (a)-[:RESOURCE]->(sub:AWSRDSEventSubscription)
-        WHERE sub.source_type = 'db-security-group'
+        WHERE (sub.source_type = 'db-security-group' OR (sub.source_type IS NULL AND size(coalesce(sub.source_ids, [])) = 0))
           AND coalesce(sub.enabled, false) = true
           AND sub.status = 'active'
           AND (sub.event_categories IS NULL
