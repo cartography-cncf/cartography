@@ -69,6 +69,66 @@ cartography-rules run object_storage_public --output json
 ```
 
 
+## Load local rules at runtime
+
+For a scheduled run, put your trusted rule files in one directory and use
+the same command each time:
+
+```bash
+cartography-rules --rules-folder /rules run all --output json
+```
+
+Each invocation loads the built-in rules and all top-level `.py` files in
+the folder, in filename order. Adding, editing, or removing a file takes
+effect on the next invocation. Subdirectories are skipped. An empty folder
+runs just the built-ins.
+
+To load individual files, use the repeatable global `--rules-file` option.
+You can combine both options. Explicit files load first. Each file exports
+a nonempty list or tuple named `RULES` containing Cartography `Rule` objects.
+For example, save this AWS-only variant of the built-in MFA rule as
+`org_controls.py`:
+
+```python
+from dataclasses import replace
+
+from cartography.rules.data.rules import RULES as builtins
+from cartography.rules.spec.model import Module
+
+mfa = builtins["mfa-missing"]
+RULES = (
+    replace(
+        mfa,
+        id="org_aws_mfa",
+        name="Organization AWS MFA coverage",
+        facts=tuple(fact for fact in mfa.facts if fact.module == Module.AWS),
+    ),
+)
+```
+
+```bash
+cartography-rules --rules-file org_controls.py list org_aws_mfa
+cartography-rules --rules-file org_controls.py run org_aws_mfa --output json
+cartography-rules --rules-file org_controls.py --rules-file team_controls.py frameworks
+```
+
+The same file can define its own facts and finding models using the classes
+described in [Contributing New Rules](#contributing-new-rules). Each invocation
+reads the files again. Their rules participate in `run all` and framework
+filters. IDs must be unique across the built-ins and all supplied files.
+`all` is reserved. Shell completion suggests built-in IDs.
+
+Only load files you trust. Python executes their top-level code with the
+privileges of the CLI process. For a container, mount the file read-only and
+select the rules CLI as the entry point:
+
+```bash
+docker run --rm --entrypoint cartography-rules \
+  -v "$PWD/org_controls.py:/rules/org_controls.py:ro" \
+  "ghcr.io/cartography-cncf/cartography:$VERSION" \
+  --rules-file /rules/org_controls.py list org_aws_mfa
+```
+
 ## Architecture
 
 The rules system uses a simple two-level hierarchy:
