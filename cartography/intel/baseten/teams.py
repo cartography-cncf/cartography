@@ -13,10 +13,9 @@ from cartography.util import timeit
 @timeit
 def sync(
     neo4j_session: neo4j.Session,
-    api_session: requests.Session,
+    teams: list[dict[str, Any]],
     common_job_parameters: dict[str, Any],
-) -> list[dict[str, Any]]:
-    teams = get(api_session, common_job_parameters["BASE_URL"])
+) -> None:
     load_teams(
         neo4j_session,
         teams,
@@ -24,7 +23,6 @@ def sync(
         common_job_parameters["UPDATE_TAG"],
     )
     cleanup(neo4j_session, common_job_parameters)
-    return teams
 
 
 @timeit

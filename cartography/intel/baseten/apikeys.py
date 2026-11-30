@@ -14,11 +14,10 @@ from cartography.util import timeit
 @timeit
 def sync(
     neo4j_session: neo4j.Session,
-    api_session: requests.Session,
+    apikeys: list[dict[str, Any]],
     common_job_parameters: dict[str, Any],
     team_ids_by_name: dict[str, str],
 ) -> None:
-    apikeys = get(api_session, common_job_parameters["BASE_URL"])
     load_apikeys(
         neo4j_session,
         transform(apikeys, team_ids_by_name),

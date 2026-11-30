@@ -15,17 +15,11 @@ from cartography.util import timeit
 @timeit
 def sync(
     neo4j_session: neo4j.Session,
-    api_session: requests.Session,
+    models: list[dict[str, Any]],
+    deployments: list[dict[str, Any]],
     common_job_parameters: dict[str, Any],
     team_ids_by_name: dict[str, str],
 ) -> None:
-    base_url = common_job_parameters["BASE_URL"]
-    models = get(api_session, base_url)
-    deployments = get_deployments(
-        api_session,
-        base_url,
-        [model["id"] for model in models],
-    )
     load_models(
         neo4j_session,
         transform(models, team_ids_by_name),

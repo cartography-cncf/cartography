@@ -35,74 +35,88 @@ def start_baseten_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
         )
         return
 
-    api_session = requests.session()
     retry_policy = Retry(
         total=5,
         backoff_factor=1,
         status_forcelist=[429, 500, 502, 503, 504],
         allowed_methods=["GET"],
     )
-    api_session.mount("https://", HTTPAdapter(max_retries=retry_policy))
-    api_session.headers.update({"Authorization": f"Bearer {config.baseten_api_key}"})
+    # Complete every API read before any graph writes or cleanup.
+    with requests.session() as api_session:
+        api_session.mount("https://", HTTPAdapter(max_retries=retry_policy))
+        api_session.headers.update(
+            {"Authorization": f"Bearer {config.baseten_api_key}"}
+        )
+        organization = cartography.intel.baseten.organization.get(api_session, BASE_URL)
+        teams = cartography.intel.baseten.teams.get(api_session, BASE_URL)
+        users = cartography.intel.baseten.users.get(api_session, BASE_URL)
+        models = cartography.intel.baseten.models.get(api_session, BASE_URL)
+        deployments = cartography.intel.baseten.models.get_deployments(
+            api_session,
+            BASE_URL,
+            [model["id"] for model in models],
+        )
+        chains = cartography.intel.baseten.chains.get(api_session, BASE_URL)
+        secrets = cartography.intel.baseten.secrets.get(api_session, BASE_URL, teams)
+        apikeys = cartography.intel.baseten.apikeys.get(api_session, BASE_URL)
+        environment_groups = cartography.intel.baseten.environment_groups.get(
+            api_session,
+            BASE_URL,
+            [team["id"] for team in teams],
+        )
 
     common_job_parameters = {
         "UPDATE_TAG": config.update_tag,
-        "BASE_URL": BASE_URL,
+        "ORG_ID": organization["org_id"],
     }
-
-    organization = cartography.intel.baseten.organization.sync(
-        neo4j_session,
-        api_session,
-        common_job_parameters,
-    )
-    common_job_parameters["ORG_ID"] = organization["org_id"]
     logger.info(
         "Syncing Baseten organization %s (%s)",
         organization.get("name"),
         organization["org_id"],
     )
-
-    teams = cartography.intel.baseten.teams.sync(
+    team_ids_by_name = {team["name"]: team["id"] for team in teams}
+    cartography.intel.baseten.organization.sync(
         neo4j_session,
-        api_session,
+        organization,
         common_job_parameters,
     )
-    team_ids_by_name = {team["name"]: team["id"] for team in teams}
-
-    # Users and models are loaded before API keys and environment groups, which link
-    # to them.
+    cartography.intel.baseten.teams.sync(
+        neo4j_session,
+        teams,
+        common_job_parameters,
+    )
+    # Users and models precede the API keys and environment groups that link to them.
     cartography.intel.baseten.users.sync(
         neo4j_session,
-        api_session,
+        users,
         common_job_parameters,
     )
     cartography.intel.baseten.models.sync(
         neo4j_session,
-        api_session,
+        models,
+        deployments,
         common_job_parameters,
         team_ids_by_name,
     )
     cartography.intel.baseten.chains.sync(
         neo4j_session,
-        api_session,
+        chains,
         common_job_parameters,
         team_ids_by_name,
     )
     cartography.intel.baseten.secrets.sync(
         neo4j_session,
-        api_session,
+        secrets,
         common_job_parameters,
-        teams,
     )
     cartography.intel.baseten.apikeys.sync(
         neo4j_session,
-        api_session,
+        apikeys,
         common_job_parameters,
         team_ids_by_name,
     )
     cartography.intel.baseten.environment_groups.sync(
         neo4j_session,
-        api_session,
+        environment_groups,
         common_job_parameters,
-        teams,
     )

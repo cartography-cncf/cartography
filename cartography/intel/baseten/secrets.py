@@ -13,16 +13,12 @@ from cartography.util import timeit
 @timeit
 def sync(
     neo4j_session: neo4j.Session,
-    api_session: requests.Session,
+    secrets_by_team_id: dict[str, list[dict[str, Any]]],
     common_job_parameters: dict[str, Any],
-    teams: list[dict[str, Any]],
 ) -> None:
-    secrets = transform(
-        get(api_session, common_job_parameters["BASE_URL"], teams),
-    )
     load_secrets(
         neo4j_session,
-        secrets,
+        transform(secrets_by_team_id),
         common_job_parameters["ORG_ID"],
         common_job_parameters["UPDATE_TAG"],
     )

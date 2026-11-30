@@ -13,15 +13,9 @@ from cartography.util import timeit
 @timeit
 def sync(
     neo4j_session: neo4j.Session,
-    api_session: requests.Session,
+    groups: list[dict[str, Any]],
     common_job_parameters: dict[str, Any],
-    teams: list[dict[str, Any]],
 ) -> None:
-    groups = get(
-        api_session,
-        common_job_parameters["BASE_URL"],
-        [team["id"] for team in teams],
-    )
     load_environment_groups(
         neo4j_session,
         transform(groups),

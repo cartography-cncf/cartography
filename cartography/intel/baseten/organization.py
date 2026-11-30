@@ -12,18 +12,14 @@ from cartography.util import timeit
 @timeit
 def sync(
     neo4j_session: neo4j.Session,
-    api_session: requests.Session,
+    organization: dict[str, Any],
     common_job_parameters: dict[str, Any],
-) -> dict[str, Any]:
-    organization = transform(
-        get(api_session, common_job_parameters["BASE_URL"]),
-    )
+) -> None:
     load_organization(
         neo4j_session,
-        organization,
+        transform(organization),
         common_job_parameters["UPDATE_TAG"],
     )
-    return organization
 
 
 @timeit

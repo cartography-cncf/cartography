@@ -1,4 +1,8 @@
+from copy import deepcopy
 from unittest.mock import patch
+
+import pytest
+import requests
 
 import cartography.intel.baseten
 import cartography.intel.baseten.apikeys
@@ -40,7 +44,14 @@ ENVIRONMENT_GROUPS = [
 ]
 
 
-def _run_sync(neo4j_session, update_tag: int, api_keys: list[dict]) -> None:
+def _run_sync(
+    neo4j_session,
+    update_tag: int,
+    api_keys: list[dict],
+    *,
+    environment_groups: list[dict] = ENVIRONMENT_GROUPS,
+    environment_groups_error: Exception | None = None,
+) -> None:
     config = Config(
         neo4j_uri="bolt://localhost:7687",
         update_tag=update_tag,
@@ -74,7 +85,8 @@ def _run_sync(neo4j_session, update_tag: int, api_keys: list[dict]) -> None:
         patch.object(
             cartography.intel.baseten.environment_groups,
             "get",
-            return_value=ENVIRONMENT_GROUPS,
+            return_value=environment_groups,
+            side_effect=environment_groups_error,
         ),
     ):
         cartography.intel.baseten.start_baseten_ingestion(neo4j_session, config)
@@ -311,3 +323,114 @@ def test_sync_baseten_cleans_up_revoked_api_keys(neo4j_session):
         )
         == set()
     )
+
+
+@pytest.mark.parametrize(
+    "error", [requests.HTTPError("403 Forbidden"), requests.Timeout()]
+)
+def test_sync_baseten_preserves_graph_when_last_endpoint_fails(neo4j_session, error):
+    # Arrange
+    neo4j_session.run(
+        "MATCH (n) WHERE any(l IN labels(n) WHERE l STARTS WITH 'Baseten') DETACH DELETE n"
+    )
+    _run_sync(neo4j_session, TEST_UPDATE_TAG, API_KEYS)
+    nodes_query = """
+        MATCH (n) WHERE any(l IN labels(n) WHERE l STARTS WITH 'Baseten')
+        RETURN elementId(n), labels(n), properties(n) ORDER BY elementId(n)
+    """
+    rels_query = """
+        MATCH (n)-[r]->(m)
+        WHERE any(l IN labels(n) WHERE l STARTS WITH 'Baseten')
+        RETURN elementId(n), type(r), properties(r), elementId(m)
+        ORDER BY elementId(r)
+    """
+    nodes_before = neo4j_session.run(nodes_query).data()
+    rels_before = neo4j_session.run(rels_query).data()
+
+    # Act and assert
+    with pytest.raises(type(error)):
+        _run_sync(
+            neo4j_session,
+            TEST_UPDATE_TAG + 1,
+            API_KEYS[1:],
+            environment_groups_error=error,
+        )
+    assert neo4j_session.run(nodes_query).data() == nodes_before
+    assert neo4j_session.run(rels_query).data() == rels_before
+
+
+def test_sync_baseten_cleanup_preserves_other_organization(neo4j_session):
+    # Arrange
+    neo4j_session.run(
+        "MATCH (n) WHERE any(l IN labels(n) WHERE l STARTS WITH 'Baseten') DETACH DELETE n"
+    )
+    _run_sync(neo4j_session, TEST_UPDATE_TAG, API_KEYS)
+    cartography.intel.baseten.organization.load_organization(
+        neo4j_session, {"org_id": "other-org", "name": "Other"}, TEST_UPDATE_TAG
+    )
+    cartography.intel.baseten.apikeys.load_apikeys(
+        neo4j_session,
+        [{"prefix": "other-key", "type": "PERSONAL"}],
+        "other-org",
+        TEST_UPDATE_TAG,
+    )
+
+    # Act
+    _run_sync(neo4j_session, TEST_UPDATE_TAG + 1, API_KEYS[1:])
+
+    # Assert
+    assert check_nodes(neo4j_session, "BasetenApiKey", ["id", "lastupdated"]) == {
+        ("other-key", TEST_UPDATE_TAG),
+        ("efGH5678", TEST_UPDATE_TAG + 1),
+        ("ijKL9012", TEST_UPDATE_TAG + 1),
+    }
+    assert check_rels(
+        neo4j_session,
+        "BasetenOrganization",
+        "id",
+        "BasetenApiKey",
+        "id",
+        "RESOURCE",
+        rel_direction_right=True,
+    ) == {
+        ("other-org", "other-key"),
+        (TEST_ORG_ID, "efGH5678"),
+        (TEST_ORG_ID, "ijKL9012"),
+    }
+
+
+def test_sync_baseten_removes_revoked_environment_manager(neo4j_session):
+    # Arrange
+    neo4j_session.run(
+        "MATCH (n) WHERE any(l IN labels(n) WHERE l STARTS WITH 'Baseten') DETACH DELETE n"
+    )
+    _run_sync(neo4j_session, TEST_UPDATE_TAG, API_KEYS)
+    groups = deepcopy(ENVIRONMENT_GROUPS)
+    groups[0]["manage_access"]["users"] = []
+
+    # Act
+    _run_sync(neo4j_session, TEST_UPDATE_TAG + 1, API_KEYS, environment_groups=groups)
+
+    # Assert
+    assert (
+        check_rels(
+            neo4j_session,
+            "BasetenUser",
+            "id",
+            "BasetenEnvironmentGroup",
+            "id",
+            "CAN_MANAGE",
+            rel_direction_right=True,
+        )
+        == set()
+    )
+    assert check_nodes(neo4j_session, "BasetenUser", ["id"]) == {
+        ("user_homer01",),
+        ("user_marge01",),
+    }
+    assert check_nodes(
+        neo4j_session, "BasetenEnvironmentGroup", ["id", "is_restricted"]
+    ) == {
+        ("team_default01/production", True),
+        ("team_default01/staging", False),
+    }

@@ -13,10 +13,9 @@ from cartography.util import timeit
 @timeit
 def sync(
     neo4j_session: neo4j.Session,
-    api_session: requests.Session,
+    users: list[dict[str, Any]],
     common_job_parameters: dict[str, Any],
 ) -> None:
-    users = get(api_session, common_job_parameters["BASE_URL"])
     load_users(
         neo4j_session,
         users,
