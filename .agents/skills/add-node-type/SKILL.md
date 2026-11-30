@@ -13,6 +13,7 @@ Add a new `CartographyNodeSchema` (and its `CartographyNodeProperties`) to a Car
 2. **Only the standard schema fields are recognised.** Custom fields on `CartographyNodeSchema` / `CartographyRelSchema` subclasses are silently ignored — see "Standard fields" below.
 3. **`sub_resource_relationship` always points to a tenant-like node** (`AWSAccount`, `AzureSubscription`, `GCPProject`, `GitHubOrganization`, your `<Service>Tenant`).
 4. **`scoped_cleanup` defaults to `True`.** Override to `False` only for genuinely global data (CVE feeds, public threat intel, public DNS).
+5. **Node IDs are unique across every tenant in the graph.** If the provider reuses an ID across tenants, build the ID from the tenant ID and the provider ID, and keep tenant-specific values on that node. See "Tenancy and node identity" in `AGENTS.md`.
 
 ## Instructions
 
