@@ -156,15 +156,11 @@ class AwsVpcEndpointPolicyTrustedPrincipalsOutput(Finding):
 _aws_vpc_endpoint_policy_trusted_principals_fact = Fact(
     id="aws_vpc_endpoint_policy_trusted_principals_fact",
     name="VPC endpoint wildcard policy",
-    description="Non-requester-managed endpoints whose policy document contains a wildcard principal (approximate).",
+    description="Non-requester-managed endpoints with an Allow statement naming a wildcard AWS principal.",
     cypher_query="""
         MATCH (a:AWSAccount)-[:RESOURCE]->(e:AWSVpcEndpoint)
         WHERE coalesce(e.requester_managed, false) = false
-          AND e.policy_document IS NOT NULL
-          AND (e.policy_document CONTAINS '"Principal":"*"'
-            OR e.policy_document CONTAINS '"Principal": "*"'
-            OR e.policy_document CONTAINS '"AWS":"*"'
-            OR e.policy_document CONTAINS '"AWS": "*"')
+          AND e.allows_wildcard_principal = true
         RETURN a.id AS account_id, a.name AS account, e.id AS endpoint_id,
                e.vpc_endpoint_id AS vpc_endpoint_id, e.service_name AS service_name,
                e.vpc_id AS vpc_id, e.state AS state,
@@ -174,11 +170,7 @@ _aws_vpc_endpoint_policy_trusted_principals_fact = Fact(
     cypher_visual_query="""
         MATCH (a:AWSAccount)-[:RESOURCE]->(e:AWSVpcEndpoint)
         WHERE coalesce(e.requester_managed, false) = false
-          AND e.policy_document IS NOT NULL
-          AND (e.policy_document CONTAINS '"Principal":"*"'
-            OR e.policy_document CONTAINS '"Principal": "*"'
-            OR e.policy_document CONTAINS '"AWS":"*"'
-            OR e.policy_document CONTAINS '"AWS": "*"')
+          AND e.allows_wildcard_principal = true
         RETURN a.id AS account_id, a.name AS account, e.id AS endpoint_id,
                e.vpc_endpoint_id AS vpc_endpoint_id, e.service_name AS service_name,
                e.vpc_id AS vpc_id, e.state AS state,
@@ -186,6 +178,7 @@ _aws_vpc_endpoint_policy_trusted_principals_fact = Fact(
 
     """,
     cypher_count_query="""        MATCH (e:AWSVpcEndpoint)
+    WHERE coalesce(e.requester_managed, false) = false AND e.allows_wildcard_principal IS NOT NULL
     RETURN COUNT(e) AS count
     """,
     asset_label="AWSVpcEndpoint",
@@ -199,7 +192,7 @@ _aws_vpc_endpoint_policy_trusted_principals_fact = Fact(
 aws_vpc_endpoint_policy_trusted_principals = Rule(
     id="aws_vpc_endpoint_policy_trusted_principals",
     name="VPC Endpoint Policy Trusted Principals",
-    description="BEST-EFFORT (EXPERIMENTAL): VPC endpoint access policy contains a wildcard principal ('*' or AWS:'*'), allowing access from any account. policy_document is a raw JSON string, so this CONTAINS approximation cannot evaluate restrictive conditions, and untrusted non-wildcard account ARNs are not detected: the trusted-account allowlist is rule configuration that does not exist in the graph. Requester-managed endpoints (no editable policy) are excluded. Needs Python JSON parsing for full coverage.",
+    description="A non-requester-managed endpoint has an Allow statement naming a wildcard AWS principal. Review statement conditions to determine effective access.",
     output_model=AwsVpcEndpointPolicyTrustedPrincipalsOutput,
     facts=(_aws_vpc_endpoint_policy_trusted_principals_fact,),
     tags=("security", "vpc", "attack_surface", "cspm", "best-effort"),
