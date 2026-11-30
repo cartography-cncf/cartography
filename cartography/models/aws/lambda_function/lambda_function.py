@@ -131,14 +131,6 @@ class AWSLambdaNodeProperties(CartographyNodeProperties):
         "AnonymousActions",
         description="List of anonymous internet accessible actions that may be run on the function.",
     )
-    functionurl: PropertyRef = PropertyRef(
-        "functionurl",
-        description="The function URL endpoint, if a function URL is configured",
-    )
-    functionurlauthtype: PropertyRef = PropertyRef(
-        "functionurlauthtype",
-        description="The auth type of the function URL (AWS_IAM or NONE)",
-    )
     region: PropertyRef = PropertyRef(
         "Region",
         set_in_kwargs=True,
@@ -291,3 +283,36 @@ class AWSLambdaSchema(CartographyNodeSchema):
             AWSLambdaToGitHubContainerImageRel(),
         ],
     )
+
+
+@dataclass(frozen=True)
+class AWSLambdaUrlConfigProperties(CartographyNodeProperties):
+    id: PropertyRef = PropertyRef("FunctionArn")
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    functionurl: PropertyRef = PropertyRef(
+        "functionurl",
+        description="The function URL endpoint, if a function URL is configured",
+    )
+    functionurlauthtype: PropertyRef = PropertyRef(
+        "functionurlauthtype",
+        description="The auth type of the function URL (AWS_IAM or NONE)",
+    )
+    url_function_arns: PropertyRef = PropertyRef(
+        "url_function_arns",
+        description="Function or alias ARNs with configured URLs, aligned with urls and url_auth_types.",
+    )
+    urls: PropertyRef = PropertyRef(
+        "urls", description="Function URLs in url_function_arns order."
+    )
+    url_auth_types: PropertyRef = PropertyRef(
+        "url_auth_types", description="Authentication modes in url_function_arns order."
+    )
+
+
+@dataclass(frozen=True)
+class AWSLambdaUrlConfigSchema(CartographyNodeSchema):
+    """URL inventory for functions whose URL configurations could be read."""
+
+    label: str = "AWSLambda"
+    properties: AWSLambdaUrlConfigProperties = AWSLambdaUrlConfigProperties()
+    sub_resource_relationship: None = None

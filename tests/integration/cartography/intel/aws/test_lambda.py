@@ -882,3 +882,44 @@ def test_container_image_lambda_has_image_and_resolved_image(
         "id",
         "RESOLVED_IMAGE",
     ) == {(TEST_CONTAINER_LAMBDA_ARN, TEST_LAMBDA_IMAGE_DIGEST)}
+
+
+def test_function_url_enrichment_survives_denial_and_clears_after_removal(
+    neo4j_session,
+):
+    # Arrange
+    from cartography.intel.aws.lambda_function import load_lambda_functions
+
+    arn = "arn:aws:lambda:us-west-2:111111111111:function:url-test"
+    row = {"FunctionArn": arn, "FunctionName": "url-test"}
+    config = {
+        "FunctionArn": arn + ":live",
+        "FunctionUrl": "https://example.test/",
+        "AuthType": "NONE",
+    }
+
+    def load_row(data, tag):
+        load_lambda_functions(neo4j_session, [data], "us-west-2", "111111111111", tag)
+
+    def state():
+        return (
+            neo4j_session.run(
+                "MATCH (f:AWSLambda {id:$arn}) RETURN f.name, f.functionurl, f.url_function_arns, f.urls, f.url_auth_types",
+                arn=arn,
+            )
+            .single()
+            .values()
+        )
+
+    # Act and assert
+    load_row(dict(row, UrlConfigs=[config]), 1)
+    load_row(dict(row, FunctionName="refreshed"), 2)
+    assert state() == [
+        "refreshed",
+        None,
+        [arn + ":live"],
+        [config["FunctionUrl"]],
+        ["NONE"],
+    ]
+    load_row(dict(row, UrlConfigs=[]), 3)
+    assert state() == ["url-test", None, [], [], []]
