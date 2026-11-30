@@ -552,6 +552,9 @@ def _merge_bucket_details(
             parsed_policy = parse_policy(bucket_name, policy)
             policy_data = {
                 "Name": bucket_name,
+                "denies_insecure_transport": _denies_insecure_transport(
+                    policy, f"arn:{partition}:s3:::{bucket_name}"
+                ),
                 "anonymous_access": False,
                 "anonymous_actions": [],
             }
@@ -843,6 +846,38 @@ def parse_policy(bucket: str, policyDict: Optional[Dict]) -> Optional[Dict]:
         }
 
 
+def _denies_insecure_transport(policy: Optional[Dict], bucket_arn: str) -> bool:
+    if policy is None:
+        return False
+    statements = json.loads(policy["Policy"])["Statement"]
+    if isinstance(statements, dict):
+        statements = [statements]
+    resources = set()
+    for stmt in statements:
+        condition = stmt.get("Condition", {})
+        if set(condition) != {"Bool"}:
+            continue
+        booleans = {k.lower(): v for k, v in condition["Bool"].items()}
+        if set(booleans) != {"aws:securetransport"} or booleans[
+            "aws:securetransport"
+        ] not in ("false", False, ["false"]):
+            continue
+        principal = stmt.get("Principal")
+        if isinstance(principal, dict):
+            principal = principal.get("AWS")
+        if stmt.get("Effect") != "Deny" or not (
+            principal == "*" or isinstance(principal, list) and "*" in principal
+        ):
+            continue
+        actions = stmt.get("Action", [])
+        actions = [actions] if isinstance(actions, str) else actions
+        if not any(action.lower() in ("s3:*", "*") for action in actions):
+            continue
+        scope = stmt.get("Resource", [])
+        resources.update([scope] if isinstance(scope, str) else scope)
+    return "*" in resources or {bucket_arn, bucket_arn + "/*"} <= resources
+
+
 @timeit
 def parse_policy_statements(bucket: str, policyDict: Policy) -> List[Dict]:
     if policyDict is None:
@@ -851,7 +886,8 @@ def parse_policy_statements(bucket: str, policyDict: Policy) -> List[Dict]:
     policy = json.loads(policyDict["Policy"])
     statements = []
     stmt_index = 1
-    for s in policy["Statement"]:
+    raw = policy["Statement"]
+    for s in [raw] if isinstance(raw, dict) else raw:
         stmt = dict()
         stmt["bucket"] = bucket
         stmt["statement_id"] = bucket + "/policy_statement/" + str(stmt_index)

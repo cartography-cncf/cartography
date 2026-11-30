@@ -29,38 +29,33 @@ class AwsS3AccountPublicAccessBlockOutput(Finding):
     restrict_public_buckets: bool | None = None
 
 
+_ACCOUNT_BPA = """
+    MATCH (a:AWSAccount)-[:RESOURCE]->(pab:AWSS3AccountPublicAccessBlock)
+    WITH a, pab ORDER BY pab.lastupdated DESC, pab.region
+    WITH a, head(collect(pab)) AS latest
+"""
+_BPA_GAP = (
+    _ACCOUNT_BPA
+    + """
+    WHERE latest.ignore_public_acls = false OR latest.restrict_public_buckets = false
+"""
+)
+
+
 _aws_s3_account_public_access_block_fact = Fact(
     id="aws_s3_account_public_access_block_fact",
     name="S3 account BPA gaps",
     description="Account-level BPA nodes with ignore_public_acls or restrict_public_buckets not true.",
-    cypher_query="""
-
-        MATCH (a:AWSAccount)-[:RESOURCE]->(pab:AWSS3AccountPublicAccessBlock)
-        WHERE coalesce(pab.ignore_public_acls, false) = false
-           OR coalesce(pab.restrict_public_buckets, false) = false
-        RETURN a.id AS account_id, a.name AS account, pab.id AS pab_id,
-               pab.region AS region, pab.ignore_public_acls AS ignore_public_acls,
-               pab.restrict_public_buckets AS restrict_public_buckets
-
+    cypher_query=_BPA_GAP
+    + """
+        RETURN a.id AS account_id, a.name AS account, latest.id AS pab_id, latest.region AS region,
+               latest.ignore_public_acls AS ignore_public_acls, latest.restrict_public_buckets AS restrict_public_buckets
     """,
-    cypher_visual_query="""
-
-        MATCH (a:AWSAccount)-[:RESOURCE]->(pab:AWSS3AccountPublicAccessBlock)
-        WHERE coalesce(pab.ignore_public_acls, false) = false
-           OR coalesce(pab.restrict_public_buckets, false) = false
-        RETURN a.id AS account_id, a.name AS account, pab.id AS pab_id,
-               pab.region AS region, pab.ignore_public_acls AS ignore_public_acls,
-               pab.restrict_public_buckets AS restrict_public_buckets
-
-    """,
-    cypher_count_query="""
-    MATCH (pab:AWSS3AccountPublicAccessBlock)
-        RETURN COUNT(pab) AS count, COUNT(pab) AS total_assets,
-               COUNT(CASE WHEN coalesce(pab.ignore_public_acls, false) = false OR coalesce(pab.restrict_public_buckets, false) = false THEN 1 END) AS failing
-    """,
-    asset_label="AWSS3AccountPublicAccessBlock",
-    asset_id_field="pab_id",
-    identity_fields=("account_id", "region"),
+    cypher_visual_query=_BPA_GAP + "RETURN a, latest",
+    cypher_count_query=_ACCOUNT_BPA + "RETURN count(a) AS count",
+    asset_label="AWSAccount",
+    asset_id_field="account_id",
+    identity_fields=("account_id",),
     module=Module.AWS,
     maturity=Maturity.EXPERIMENTAL,
 )
@@ -69,7 +64,7 @@ _aws_s3_account_public_access_block_fact = Fact(
 aws_s3_account_public_access_block = Rule(
     id="aws_s3_account_public_access_block",
     name="S3 Account-Level Block Public Access",
-    description="Account-level Block Public Access does not ignore public ACLs or does not restrict public buckets (ignore_public_acls != true or restrict_public_buckets != true, null treated as not enforced). Settings are account-global in AWS but stored as one node per region with identical values, so a failing account yields one finding per region node.",
+    description="The most recent account-level Block Public Access observation disables IgnorePublicAcls or RestrictPublicBuckets, or confirms no configuration exists.",
     output_model=AwsS3AccountPublicAccessBlockOutput,
     facts=(_aws_s3_account_public_access_block_fact,),
     tags=("security", "s3", "attack_surface", "cspm"),

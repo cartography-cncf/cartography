@@ -345,16 +345,11 @@ class AwsS3BucketSecureTransportPolicyOutput(Finding):
 _aws_s3_bucket_secure_transport_policy_fact = Fact(
     id="aws_s3_bucket_secure_transport_policy_fact",
     name="S3 insecure transport not denied",
-    description="Buckets lacking a Deny statement whose condition string references aws:SecureTransport=false (approximate).",
+    description="Buckets lacking a Deny statement covering insecure access to the bucket and its objects.",
     cypher_query="""
 
         MATCH (a:AWSAccount)-[:RESOURCE]->(b:AWSS3Bucket)
-        WHERE NOT EXISTS {
-            MATCH (b)-[:POLICY_STATEMENT]-(stmt:AWSS3PolicyStatement)
-            WHERE stmt.effect = 'Deny'
-              AND toString(stmt.condition) CONTAINS 'aws:SecureTransport'
-              AND toString(stmt.condition) CONTAINS 'false'
-        }
+        WHERE b.denies_insecure_transport = false
         RETURN a.id AS account_id, a.name AS account, b.id AS bucket_id,
                b.name AS bucket_name
 
@@ -362,18 +357,13 @@ _aws_s3_bucket_secure_transport_policy_fact = Fact(
     cypher_visual_query="""
 
         MATCH (a:AWSAccount)-[:RESOURCE]->(b:AWSS3Bucket)
-        WHERE NOT EXISTS {
-            MATCH (b)-[:POLICY_STATEMENT]-(stmt:AWSS3PolicyStatement)
-            WHERE stmt.effect = 'Deny'
-              AND toString(stmt.condition) CONTAINS 'aws:SecureTransport'
-              AND toString(stmt.condition) CONTAINS 'false'
-        }
+        WHERE b.denies_insecure_transport = false
         RETURN a.id AS account_id, a.name AS account, b.id AS bucket_id,
                b.name AS bucket_name
 
     """,
     cypher_count_query="""
-    MATCH (b:AWSS3Bucket) RETURN COUNT(b) AS count
+    MATCH (b:AWSS3Bucket) WHERE b.denies_insecure_transport IS NOT NULL RETURN COUNT(b) AS count
     """,
     asset_label="AWSS3Bucket",
     asset_id_field="bucket_id",
@@ -386,7 +376,7 @@ _aws_s3_bucket_secure_transport_policy_fact = Fact(
 aws_s3_bucket_secure_transport_policy = Rule(
     id="aws_s3_bucket_secure_transport_policy",
     name="S3 Bucket Secure Transport Policy",
-    description="BEST-EFFORT (EXPERIMENTAL): S3 bucket has no policy, or no Deny statement whose serialized condition references aws:SecureTransport and false (i.e. requests over insecure transport are not explicitly denied). AWSS3PolicyStatement.condition is stored as a serialized expression, so this CONTAINS approximation cannot evaluate policy semantics (Bool operator, key/value pairing, statement scope) and may over- or under-flag; needs live-graph validation and Python JSON parsing for full coverage.",
+    description="An observed bucket policy lacks an explicit transport deny covering every principal, S3 action, and both bucket and object resources. Evaluates standard Bool conditions and literal resource ARNs or a global wildcard.",
     output_model=AwsS3BucketSecureTransportPolicyOutput,
     facts=(_aws_s3_bucket_secure_transport_policy_fact,),
     tags=("security", "s3", "encryption", "cspm", "best-effort"),
