@@ -8,7 +8,7 @@ This guide teaches you how to write intel modules for Cartography using the mode
 
 1. [Procedure Skills](#procedure-skills) - Auto-loaded skills under `.agents/skills/`
 2. [AI Assistant Quick Reference](#ai-assistant-quick-reference) - Key concepts and imports
-3. [Tenancy and node identity](#tenancy-and-node-identity) - Node IDs and values when a graph holds several tenants
+3. [Tenancy and node identity](#tenancy-and-node-identity) - Node IDs and values when a graph holds several tenants of one module
 4. [Git and Pull Request Guidelines](#git-and-pull-request-guidelines) - Commit signing and PR templates
 5. [Documentation Guidelines](#documentation-guidelines) - Writing style and module page layout
 6. [Quick Start](#quick-start-copy-an-existing-module) - Copy an existing module
@@ -102,11 +102,11 @@ PropertyRef("exposed_internet", set_by_analysis=True)  # Owned by an analysis jo
 
 ## Tenancy and node identity
 
-Design every node and relationship for a graph that holds several tenants, whether you add a module or change an existing one. A tenant is the scope that one sync covers, such as an AWS account, an OpenAI organization, or a GitLab top-level group. Users often load several tenants into one graph, and each tenant syncs on its own schedule with its own update tag.
+Design every node and relationship for a graph that holds several tenants of the same module, whether you add a module or change an existing one. A tenant is the scope that one sync covers, such as an AWS account, an OpenAI organization, or a GitLab top-level group. Users often sync several tenants of one module into the same graph, such as two OpenAI organizations or every account in an AWS organization, and each tenant syncs on its own schedule with its own update tag.
 
 Before you add or change a node type, answer these questions:
 
-1. Can the same provider ID appear in more than one tenant? User IDs are often global across organizations, and numeric IDs are often unique only within one instance of a self-hosted product.
+1. Can the same provider ID appear in more than one tenant of the module? User IDs are often global across organizations, and numeric IDs are often unique only within one instance of a self-hosted product.
 2. Does a value depend on the tenant? A user's role, join date, or membership state belongs to one organization.
 3. When one tenant stops returning an item, should the node disappear only from that tenant?
 
