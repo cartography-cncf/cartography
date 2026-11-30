@@ -23,6 +23,7 @@ def test_analysis_jobs_cypher_syntax(neo4j_session):
         "TENANT_ID": "my_tenant_id",
         "S1_ACCOUNT_ID": "my_s1_account_id",
         "owner_org_id": "my_owner_org_id",
+        "ORCA_ORGANIZATION_ID": "my_orca_organization_id",
         "WIZ_TENANT_ID": "my_wiz_tenant_id",
         "org_url": "my_org_url",
         "account_id": "my_account_id",
