@@ -819,10 +819,12 @@ def test_map_permissions(neo4j_session):
 
 
 def _assume_role_pairs(neo4j_session) -> set[tuple[str, str]]:
-    rows = neo4j_session.run("""
+    rows = neo4j_session.run(
+        """
         MATCH (src:AWSPrincipal)-[:STS_ASSUMEROLE_ALLOW]->(dst:AWSRole)
         RETURN src.arn AS src, dst.arn AS dst
-        """)
+        """
+    )
     return {(record["src"], record["dst"]) for record in rows}
 
 
