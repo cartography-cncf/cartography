@@ -294,19 +294,41 @@ def test_rejected_token_or_exhausted_rate_limit_fails_the_sync(
         )
 
 
+@pytest.mark.parametrize(  # type: ignore[misc]
+    "project_failure",
+    [
+        pytest.param(requests.exceptions.Timeout(), id="project timeout"),
+        pytest.param(
+            requests.exceptions.ChunkedEncodingError(), id="project truncated response"
+        ),
+    ],
+)
 @patch("cartography.intel.gitlab.users.get_commits")
 @patch("cartography.intel.gitlab.users.get_group_members")
 @patch("cartography.intel.gitlab.users.get_organization")
-def test_unreadable_subgroup_is_skipped(
-    get_org: Mock, get_members: Mock, get_commits: Mock, neo4j_session: neo4j.Session
+def test_unreadable_subgroup_or_project_is_skipped(
+    get_org: Mock,
+    get_members: Mock,
+    get_commits: Mock,
+    neo4j_session: neo4j.Session,
+    project_failure: requests.exceptions.RequestException,
 ) -> None:
-    # Arrange: top-level group 804 owns subgroup 814, which the token cannot read.
+    # Arrange: top-level group 804 owns subgroups 814 and 815 and projects 824 and 825.
+    # The token cannot read subgroup 814, and reading project 824 fails.
     neo4j_session.run(
-        "MERGE (:GitLabOrganization{id: 804, gitlab_url: $url})", url=TEST_GITLAB_URL
+        """
+        MERGE (org:GitLabOrganization{id: 804, gitlab_url: $url})
+        MERGE (org)-[:RESOURCE]->(:GitLabGroup{id: 815, gitlab_url: $url})
+        MERGE (org)-[:RESOURCE]->(:GitLabProject{id: 825, gitlab_url: $url})
+        """,
+        url=TEST_GITLAB_URL,
     )
     get_org.return_value = {"name": "example", "web_url": TEST_ORG_URL}
-    get_members.side_effect = [[MEMBER], _http_error(403)]
-    get_commits.return_value = []
+    get_members.side_effect = [[MEMBER], _http_error(403), [MEMBER]]
+    get_commits.side_effect = [
+        project_failure,
+        [{"author_name": "Member", "committed_date": "2025-01-01T00:00:00Z"}],
+    ]
 
     # Act
     sync_gitlab_users(
@@ -315,11 +337,14 @@ def test_unreadable_subgroup_is_skipped(
         "fake",
         TEST_UPDATE_TAG,
         {"ORGANIZATION_ID": 804, "UPDATE_TAG": TEST_UPDATE_TAG},
-        [{"id": 814}],
-        [],
+        [{"id": 814}, {"id": 815}],
+        [{"id": 824}, {"id": 825}],
     )
 
-    # Assert: the top-level group's members still load.
+    # Assert: the sync goes on to the readable subgroup and project.
     assert neo4j_session.run(
-        "MATCH (:GitLabOrganization{id: 804})-[:RESOURCE]->(u:GitLabUser) RETURN u.id"
-    ).value() == [806]
+        "MATCH (:GitLabUser{id: 806})-[:MEMBER_OF]->(g:GitLabGroup) RETURN g.id"
+    ).value() == [815]
+    assert neo4j_session.run(
+        "MATCH (:GitLabUser{id: 806})-[:COMMITTED_TO]->(p:GitLabProject) RETURN p.id"
+    ).value() == [825]

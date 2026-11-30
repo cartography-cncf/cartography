@@ -429,7 +429,11 @@ def sync_gitlab_users(
             if members:
                 group_members_by_group[group_id] = members
                 logger.debug(f"Fetched {len(members)} members for group {group_id}")
-        except (requests.exceptions.HTTPError, requests.exceptions.Timeout) as e:
+        except (
+            requests.exceptions.HTTPError,
+            requests.exceptions.Timeout,
+            requests.exceptions.ChunkedEncodingError,
+        ) as e:
             if _fails_every_request(e):
                 raise
             logger.warning(
@@ -496,7 +500,11 @@ def sync_gitlab_users(
             if commits:
                 commits_by_project[project_id] = commits
                 logger.debug(f"Fetched {len(commits)} commits for project {project_id}")
-        except (requests.exceptions.HTTPError, requests.exceptions.Timeout) as e:
+        except (
+            requests.exceptions.HTTPError,
+            requests.exceptions.Timeout,
+            requests.exceptions.ChunkedEncodingError,
+        ) as e:
             if _fails_every_request(e):
                 raise
             logger.warning(
