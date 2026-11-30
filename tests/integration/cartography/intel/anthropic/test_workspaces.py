@@ -67,6 +67,34 @@ def test_load_anthropic_workspaces(mock_api, mock_api_members, neo4j_session):
         check_nodes(neo4j_session, "AnthropicWorkspace", ["id", "name"])
         == expected_nodes
     )
+    assert check_nodes(
+        neo4j_session,
+        "AnthropicWorkspace",
+        [
+            "id",
+            "workspace_geo",
+            "default_inference_geo",
+            "external_key_id",
+            "human_review",
+            "safeguards_storage",
+            "safeguards_external_storage_id",
+            "transcripts_storage",
+        ],
+    ) == {
+        (
+            "wrkspc_01JwQvzr7rXLA5AGx3HKfFUJ",
+            "us",
+            "us",
+            "ekey_01SDCCSbTxrXDpWc1phhtcfK",
+            "disabled",
+            "external",
+            "estrg_01SDCCSbTxrXDpWc1phhtcfK",
+            "internal",
+        ),
+    }
+    assert neo4j_session.run(
+        "MATCH (w:AnthropicWorkspace) RETURN w.allowed_inference_geos AS geos",
+    ).single()["geos"] == ["us"]
 
     # Assert workspaces are linked to the correct org
     expected_rels = {

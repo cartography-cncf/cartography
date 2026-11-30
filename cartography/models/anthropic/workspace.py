@@ -30,6 +30,66 @@ class AnthropicWorkspaceNodeProperties(CartographyNodeProperties):
         "display_color",
         description="Hex color representing the workspace in the Anthropic Console.",
     )
+    workspace_geo: PropertyRef = PropertyRef(
+        "workspace_geo",
+        description="Geographic region where the workspace stores data, such as `us`.",
+    )
+    default_inference_geo: PropertyRef = PropertyRef(
+        "default_inference_geo",
+        description="Inference geo used when a request names none: `global` or `us`.",
+    )
+    allowed_inference_geos: PropertyRef = PropertyRef(
+        "allowed_inference_geos",
+        description=(
+            'Inference geos requests may use, such as `["us"]`. '
+            '`["unrestricted"]` allows every geo.'
+        ),
+    )
+    external_key_id: PropertyRef = PropertyRef(
+        "external_key_id",
+        description=(
+            "ID of the customer-managed encryption key (CMEK) that encrypts the "
+            "workspace's stored data. Null when the workspace has no CMEK."
+        ),
+    )
+    user_profile_id: PropertyRef = PropertyRef(
+        "user_profile_id",
+        description=(
+            "ID of the user profile every inference request through the workspace "
+            "must name. Null when the workspace has none."
+        ),
+    )
+    human_review: PropertyRef = PropertyRef(
+        "human_review",
+        description=(
+            "Enterprise Frontier Safeguards (EFS) human review setting: `enabled` "
+            "or `disabled`. Null when the organization isn't enabled for EFS."
+        ),
+    )
+    safeguards_storage: PropertyRef = PropertyRef(
+        "safeguards_storage",
+        description=(
+            "Where the data Anthropic's safeguards retain for the workspace goes: "
+            "`external` (customer-owned External Storage) or `internal`. Null when "
+            "the organization isn't enabled for EFS."
+        ),
+    )
+    safeguards_external_storage_id: PropertyRef = PropertyRef(
+        "safeguards_external_storage_id",
+        description="External Storage ID that receives the workspace's safeguards data.",
+    )
+    transcripts_storage: PropertyRef = PropertyRef(
+        "transcripts_storage",
+        description=(
+            "Where copies of the workspace's transcripts and safety cases go: "
+            "`external` (customer-owned External Storage) or `internal` (no copies). "
+            "Null when the organization isn't enabled for EFS."
+        ),
+    )
+    transcripts_external_storage_id: PropertyRef = PropertyRef(
+        "transcripts_external_storage_id",
+        description="External Storage ID that receives the workspace's transcript copies.",
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
 

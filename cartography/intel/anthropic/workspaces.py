@@ -15,6 +15,9 @@ from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
 
+# Workspaces return inference_data_privacy only when this beta is requested.
+EFS_BETA = "efs-2026-10-01"
+
 
 @timeit
 def sync(
@@ -35,6 +38,7 @@ def sync(
         )
         return []
     common_job_parameters["ORG_ID"] = org_id
+    workspaces = transform(workspaces)
     for workspace in workspaces:
         workspace["users"] = []
         workspace["admins"] = []
@@ -59,8 +63,39 @@ def get(
     base_url: str,
 ) -> Tuple[str, list[dict[str, Any]]]:
     return paginated_get(
-        api_session, f"{base_url}/organizations/workspaces", timeout=TIMEOUT
+        api_session,
+        f"{base_url}/organizations/workspaces",
+        timeout=TIMEOUT,
+        headers={"anthropic-beta": EFS_BETA},
     )
+
+
+def transform(workspaces: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    result = []
+    for workspace in workspaces:
+        residency = workspace.get("data_residency") or {}
+        allowed_geos = residency.get("allowed_inference_geos")
+        privacy = workspace.get("inference_data_privacy") or {}
+        safeguards = privacy.get("safeguards_storage") or {}
+        transcripts = privacy.get("transcripts_storage") or {}
+        result.append(
+            {
+                **workspace,
+                "workspace_geo": residency.get("workspace_geo"),
+                "default_inference_geo": residency.get("default_inference_geo"),
+                "allowed_inference_geos": (
+                    [allowed_geos] if isinstance(allowed_geos, str) else allowed_geos
+                ),
+                "human_review": (privacy.get("human_review") or {}).get("type"),
+                "safeguards_storage": safeguards.get("type"),
+                "safeguards_external_storage_id": safeguards.get("external_storage_id"),
+                "transcripts_storage": transcripts.get("type"),
+                "transcripts_external_storage_id": transcripts.get(
+                    "external_storage_id"
+                ),
+            }
+        )
+    return result
 
 
 @timeit
