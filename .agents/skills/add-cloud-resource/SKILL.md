@@ -128,3 +128,4 @@ See the `troubleshooting` skill for PropertyRef / GraphJob errors.
 ## References (load on demand)
 
 - [`references/provider-wiring.md`](references/provider-wiring.md) — AWS / GCP / Azure / Microsoft / Kubernetes registry, order, and cleanup details with file paths.
+- [`references/tdd.md`](references/tdd.md) — Short TDD: problem, child vs sibling, tenant-loop diagrams, failure modes.
