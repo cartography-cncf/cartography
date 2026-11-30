@@ -272,11 +272,17 @@ be removed in v1.0.0.
 
 `(:CVE)-[:AFFECTS]->(asset)` means a scanner found the vulnerability on that asset:
 an `Image`, `ComputeInstance`, `Function`, `Device`, `FilesystemSnapshot`, or
-`PackageVersion`. To find every scanner's CVEs on an image in one hop:
+`PackageVersion`. A scanner that reports the image links the CVE to the image. A
+scanner that reports a package version links the CVE to the package version, which
+reaches the image through `DEPLOYED`. To find the CVEs on an image from both kinds
+of scanner:
 
 ```cypher
 MATCH (cve:CVE)-[:AFFECTS]->(:Image {_ont_digest: $digest})
-RETURN DISTINCT cve._ont_cve_id
+RETURN cve._ont_cve_id
+UNION
+MATCH (cve:CVE)-[:AFFECTS]->(:PackageVersion)-[:DEPLOYED]->(:Image {_ont_digest: $digest})
+RETURN cve._ont_cve_id
 ```
 
 Some scanners label each per-asset finding `:CVE`, so the finding carries the edge
