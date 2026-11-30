@@ -298,6 +298,15 @@ MATCH (cve:CVE)<-[:HAS_VULNERABILITY]-(finding)-[:AFFECTS]->(:Image {_ont_digest
 RETURN cve._ont_cve_id, finding
 ```
 
+When you add a scanner, link the CVE to the software artifact that the scanner
+names: an `Image`, a `FilesystemSnapshot`, or a `PackageVersion`. Running assets
+already reach their artifact. Containers and functions reach theirs through
+`RESOLVED_IMAGE`, instances through `SCANNED_AS`, and devices through
+`(:PackageVersion)-[:DEPLOYED]->(:Device)`. So one edge on an image covers every
+container that runs it. Link the CVE to a `ComputeInstance`, `Function`, or
+`Device` only when the scanner names no artifact. For example, an agentless VM
+scan or an endpoint agent reports the host itself.
+
 AWS Inspector's per-instance finding sets don't get these edges, because one edge
 per instance and CVE is the duplication that finding sets remove. Read an
 instance's Inspector CVEs through its finding set. GitHub Dependabot alerts name a
