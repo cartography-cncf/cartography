@@ -67,6 +67,7 @@ aws_ec2_instance_detailed_monitoring = Rule(
 
 
 class AwsEc2InstanceInternalPortsExposedOutput(Finding):
+    source_cidr: str | None = None
     instance_id: str | None = None
     port: str | None = None
     service: str | None = None
@@ -86,9 +87,13 @@ _aws_ec2_instance_internal_ports_exposed_fact = Fact(
     WHERE ip.range IN ['0.0.0.0/0', '::/0']
       AND coalesce(rule.protocol, '') IN ['tcp', '-1', 'all']
       AND NOT coalesce(ec2.state, 'running') IN ['terminated', 'shutting-down']
-      AND ec2.publicipaddress IS NOT NULL
+      AND ((ip.range = '0.0.0.0/0' AND ec2.publicipaddress IS NOT NULL)
+           OR (ip.range = '::/0' AND (ec2.ipv6address IS NOT NULL OR EXISTS {
+             MATCH (ec2)-[:NETWORK_INTERFACE]->(eni:AWSNetworkInterface)-[:MEMBER_OF_EC2_SECURITY_GROUP]->(sg)
+             WHERE size(coalesce(eni.ipv6_addresses, [])) > 0
+           })))
     UNWIND [{port: 20, service: 'FTP'}, {port: 21, service: 'FTP'}, {port: 23, service: 'Telnet'}, {port: 88, service: 'Kerberos'}, {port: 139, service: 'CIFS/SMB'}, {port: 161, service: 'SNMP'}, {port: 162, service: 'SNMP'}, {port: 389, service: 'LDAP'}, {port: 445, service: 'CIFS/SMB'}, {port: 464, service: 'Kerberos'}, {port: 636, service: 'LDAP'}, {port: 749, service: 'Kerberos'}, {port: 750, service: 'Kerberos'}, {port: 873, service: 'rsync'}, {port: 1433, service: 'SQL Server'}, {port: 1434, service: 'SQL Server'}, {port: 1521, service: 'Oracle'}, {port: 2049, service: 'NFS'}, {port: 2181, service: 'ZooKeeper'}, {port: 2375, service: 'Docker API'}, {port: 2376, service: 'Docker API'}, {port: 2379, service: 'etcd'}, {port: 2380, service: 'etcd'}, {port: 2483, service: 'Oracle'}, {port: 2484, service: 'Oracle'}, {port: 3306, service: 'MySQL'}, {port: 5432, service: 'PostgreSQL'}, {port: 5601, service: 'Kibana'}, {port: 5672, service: 'RabbitMQ'}, {port: 5900, service: 'VNC'}, {port: 6379, service: 'Redis'}, {port: 7000, service: 'Cassandra'}, {port: 7001, service: 'Cassandra'}, {port: 7199, service: 'Cassandra'}, {port: 9042, service: 'Cassandra'}, {port: 9092, service: 'Kafka'}, {port: 9160, service: 'Cassandra'}, {port: 9200, service: 'Elasticsearch'}, {port: 9300, service: 'Elasticsearch'}, {port: 11211, service: 'Memcached'}, {port: 15672, service: 'RabbitMQ management'}, {port: 27017, service: 'MongoDB'}, {port: 27018, service: 'MongoDB'}, {port: 27019, service: 'MongoDB'}, {port: 33060, service: 'MySQL X protocol'}] AS entry
-    WITH a, ec2, sg, rule, entry
+    WITH a, ec2, sg, rule, ip, entry
     WHERE rule.fromport IS NULL
        OR (
          coalesce(rule.fromport, 0) <= entry.port
@@ -101,7 +106,11 @@ _aws_ec2_instance_internal_ports_exposed_fact = Fact(
         entry.port AS port,
         entry.service AS service,
         sg.groupid AS security_group,
-        ec2.publicipaddress AS public_ip
+        ip.range AS source_cidr,
+        CASE WHEN ip.range = '::/0' THEN coalesce(ec2.ipv6address, head([
+            (ec2)-[:NETWORK_INTERFACE]->(nic:AWSNetworkInterface)-[:MEMBER_OF_EC2_SECURITY_GROUP]->(sg)
+            WHERE size(coalesce(nic.ipv6_addresses, [])) > 0 | head(nic.ipv6_addresses)
+        ])) ELSE ec2.publicipaddress END AS public_ip
     ORDER BY account, instance_id, port, security_group
     """,
     cypher_visual_query="""
@@ -110,7 +119,11 @@ _aws_ec2_instance_internal_ports_exposed_fact = Fact(
     WHERE ip.range IN ['0.0.0.0/0', '::/0']
       AND coalesce(rule.protocol, '') IN ['tcp', '-1', 'all']
       AND NOT coalesce(ec2.state, 'running') IN ['terminated', 'shutting-down']
-      AND ec2.publicipaddress IS NOT NULL
+      AND ((ip.range = '0.0.0.0/0' AND ec2.publicipaddress IS NOT NULL)
+           OR (ip.range = '::/0' AND (ec2.ipv6address IS NOT NULL OR EXISTS {
+             MATCH (ec2)-[:NETWORK_INTERFACE]->(eni:AWSNetworkInterface)-[:MEMBER_OF_EC2_SECURITY_GROUP]->(sg)
+             WHERE size(coalesce(eni.ipv6_addresses, [])) > 0
+           })))
       AND (
         rule.fromport IS NULL
         OR ANY(entry IN [{port: 20, service: 'FTP'}, {port: 21, service: 'FTP'}, {port: 23, service: 'Telnet'}, {port: 88, service: 'Kerberos'}, {port: 139, service: 'CIFS/SMB'}, {port: 161, service: 'SNMP'}, {port: 162, service: 'SNMP'}, {port: 389, service: 'LDAP'}, {port: 445, service: 'CIFS/SMB'}, {port: 464, service: 'Kerberos'}, {port: 636, service: 'LDAP'}, {port: 749, service: 'Kerberos'}, {port: 750, service: 'Kerberos'}, {port: 873, service: 'rsync'}, {port: 1433, service: 'SQL Server'}, {port: 1434, service: 'SQL Server'}, {port: 1521, service: 'Oracle'}, {port: 2049, service: 'NFS'}, {port: 2181, service: 'ZooKeeper'}, {port: 2375, service: 'Docker API'}, {port: 2376, service: 'Docker API'}, {port: 2379, service: 'etcd'}, {port: 2380, service: 'etcd'}, {port: 2483, service: 'Oracle'}, {port: 2484, service: 'Oracle'}, {port: 3306, service: 'MySQL'}, {port: 5432, service: 'PostgreSQL'}, {port: 5601, service: 'Kibana'}, {port: 5672, service: 'RabbitMQ'}, {port: 5900, service: 'VNC'}, {port: 6379, service: 'Redis'}, {port: 7000, service: 'Cassandra'}, {port: 7001, service: 'Cassandra'}, {port: 7199, service: 'Cassandra'}, {port: 9042, service: 'Cassandra'}, {port: 9092, service: 'Kafka'}, {port: 9160, service: 'Cassandra'}, {port: 9200, service: 'Elasticsearch'}, {port: 9300, service: 'Elasticsearch'}, {port: 11211, service: 'Memcached'}, {port: 15672, service: 'RabbitMQ management'}, {port: 27017, service: 'MongoDB'}, {port: 27018, service: 'MongoDB'}, {port: 27019, service: 'MongoDB'}, {port: 33060, service: 'MySQL X protocol'}]
@@ -126,7 +139,7 @@ _aws_ec2_instance_internal_ports_exposed_fact = Fact(
     """,
     asset_label="AWSEC2Instance",
     asset_id_field="instance_id",
-    identity_fields=("instance_id", "port", "security_group"),
+    identity_fields=("instance_id", "port", "security_group", "source_cidr"),
     module=Module.AWS,
     maturity=Maturity.EXPERIMENTAL,
 )

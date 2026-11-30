@@ -89,8 +89,8 @@ _aws_ec2_networkacl_ingress_any_port_fact = Fact(
         WHERE r.egress = false
           AND r.ruleaction = 'allow'
           AND (r.cidrblock = '0.0.0.0/0' OR r.ipv6cidrblock = '::/0')
-          AND (r.protocol = '-1' OR r.fromport IS NULL
-               OR (coalesce(r.fromport, 0) <= 0 AND coalesce(r.toport, 65535) >= 65535))
+          AND (toString(r.protocol) = '-1' OR (toString(r.protocol) IN ['6', '17']
+               AND coalesce(r.fromport, 0) = 0 AND coalesce(r.toport, 65535) = 65535))
         RETURN DISTINCT a.id AS account_id, a.name AS account,
                acl.network_acl_id AS network_acl_id, acl.is_default AS is_default,
                r.rulenumber AS rule_number
@@ -101,8 +101,8 @@ _aws_ec2_networkacl_ingress_any_port_fact = Fact(
         WHERE r.egress = false
           AND r.ruleaction = 'allow'
           AND (r.cidrblock = '0.0.0.0/0' OR r.ipv6cidrblock = '::/0')
-          AND (r.protocol = '-1' OR r.fromport IS NULL
-               OR (coalesce(r.fromport, 0) <= 0 AND coalesce(r.toport, 65535) >= 65535))
+          AND (toString(r.protocol) = '-1' OR (toString(r.protocol) IN ['6', '17']
+               AND coalesce(r.fromport, 0) = 0 AND coalesce(r.toport, 65535) = 65535))
         RETURN DISTINCT a.id AS account_id, a.name AS account,
                acl.network_acl_id AS network_acl_id, acl.is_default AS is_default,
                r.rulenumber AS rule_number
@@ -337,18 +337,20 @@ _aws_ec2_securitygroup_all_ports_open_fact = Fact(
         MATCH (a:AWSAccount)-[:RESOURCE]->(sg:AWSEC2SecurityGroup)<-[:MEMBER_OF_EC2_SECURITY_GROUP]-(rule:AWSIpPermissionInbound)<-[:MEMBER_OF_IP_RULE]-(ip:AWSIpRange)
 
         MATCH (sg)<-[:MEMBER_OF_EC2_SECURITY_GROUP]-(pub)
-        WHERE (pub:AWSEC2Instance AND pub.publicipaddress IS NOT NULL
+        WHERE (pub:AWSEC2Instance AND ((NOT ip.range CONTAINS ':' AND pub.publicipaddress IS NOT NULL)
+               OR (ip.range CONTAINS ':' AND pub.ipv6address IS NOT NULL))
                AND NOT coalesce(pub.state, 'running') IN ['terminated', 'shutting-down'])
            OR (pub:AWSRDSInstance AND pub.publicly_accessible = true)
            OR (pub:AWSRedshiftCluster AND pub.publicly_accessible = true)
-           OR (pub:AWSNetworkInterface AND pub.public_ip IS NOT NULL)
+           OR (pub:AWSNetworkInterface AND ((NOT ip.range CONTAINS ':' AND pub.public_ip IS NOT NULL)
+               OR (ip.range CONTAINS ':' AND size(coalesce(pub.ipv6_addresses, [])) > 0)))
            OR (pub:AWSLoadBalancerV2 AND pub.scheme = 'internet-facing')
            OR (pub:AWSLoadBalancer AND pub.scheme = 'internet-facing')
 
         WITH a, sg, rule, ip
         WHERE ip.range IN ['0.0.0.0/0', '::/0']
-          AND (rule.protocol = '-1' OR rule.fromport IS NULL
-               OR (coalesce(rule.fromport, 0) <= 0 AND coalesce(rule.toport, 65535) >= 65535))
+          AND (rule.protocol = '-1' OR (rule.protocol IN ['tcp', 'udp', '6', '17']
+               AND coalesce(rule.fromport, 0) = 0 AND coalesce(rule.toport, 65535) = 65535))
         RETURN DISTINCT a.id AS account_id, a.name AS account,
                sg.groupid AS group_id, sg.name AS group_name
 
@@ -357,18 +359,20 @@ _aws_ec2_securitygroup_all_ports_open_fact = Fact(
         MATCH (a:AWSAccount)-[:RESOURCE]->(sg:AWSEC2SecurityGroup)<-[:MEMBER_OF_EC2_SECURITY_GROUP]-(rule:AWSIpPermissionInbound)<-[:MEMBER_OF_IP_RULE]-(ip:AWSIpRange)
 
         MATCH (sg)<-[:MEMBER_OF_EC2_SECURITY_GROUP]-(pub)
-        WHERE (pub:AWSEC2Instance AND pub.publicipaddress IS NOT NULL
+        WHERE (pub:AWSEC2Instance AND ((NOT ip.range CONTAINS ':' AND pub.publicipaddress IS NOT NULL)
+               OR (ip.range CONTAINS ':' AND pub.ipv6address IS NOT NULL))
                AND NOT coalesce(pub.state, 'running') IN ['terminated', 'shutting-down'])
            OR (pub:AWSRDSInstance AND pub.publicly_accessible = true)
            OR (pub:AWSRedshiftCluster AND pub.publicly_accessible = true)
-           OR (pub:AWSNetworkInterface AND pub.public_ip IS NOT NULL)
+           OR (pub:AWSNetworkInterface AND ((NOT ip.range CONTAINS ':' AND pub.public_ip IS NOT NULL)
+               OR (ip.range CONTAINS ':' AND size(coalesce(pub.ipv6_addresses, [])) > 0)))
            OR (pub:AWSLoadBalancerV2 AND pub.scheme = 'internet-facing')
            OR (pub:AWSLoadBalancer AND pub.scheme = 'internet-facing')
 
         WITH a, sg, rule, ip
         WHERE ip.range IN ['0.0.0.0/0', '::/0']
-          AND (rule.protocol = '-1' OR rule.fromport IS NULL
-               OR (coalesce(rule.fromport, 0) <= 0 AND coalesce(rule.toport, 65535) >= 65535))
+          AND (rule.protocol = '-1' OR (rule.protocol IN ['tcp', 'udp', '6', '17']
+               AND coalesce(rule.fromport, 0) = 0 AND coalesce(rule.toport, 65535) = 65535))
         RETURN DISTINCT a.id AS account_id, a.name AS account,
                sg.groupid AS group_id, sg.name AS group_name
 
@@ -411,11 +415,13 @@ _aws_ec2_securitygroup_any_port_open_fact = Fact(
         MATCH (rule)<-[:MEMBER_OF_IP_RULE]-(ip:AWSIpRange)
 
         MATCH (sg)<-[:MEMBER_OF_EC2_SECURITY_GROUP]-(pub)
-        WHERE (pub:AWSEC2Instance AND pub.publicipaddress IS NOT NULL
+        WHERE (pub:AWSEC2Instance AND ((NOT ip.range CONTAINS ':' AND pub.publicipaddress IS NOT NULL)
+               OR (ip.range CONTAINS ':' AND pub.ipv6address IS NOT NULL))
                AND NOT coalesce(pub.state, 'running') IN ['terminated', 'shutting-down'])
            OR (pub:AWSRDSInstance AND pub.publicly_accessible = true)
            OR (pub:AWSRedshiftCluster AND pub.publicly_accessible = true)
-           OR (pub:AWSNetworkInterface AND pub.public_ip IS NOT NULL)
+           OR (pub:AWSNetworkInterface AND ((NOT ip.range CONTAINS ':' AND pub.public_ip IS NOT NULL)
+               OR (ip.range CONTAINS ':' AND size(coalesce(pub.ipv6_addresses, [])) > 0)))
            OR (pub:AWSLoadBalancerV2 AND pub.scheme = 'internet-facing')
            OR (pub:AWSLoadBalancer AND pub.scheme = 'internet-facing')
 
@@ -430,11 +436,13 @@ _aws_ec2_securitygroup_any_port_open_fact = Fact(
         MATCH (rule)<-[:MEMBER_OF_IP_RULE]-(ip:AWSIpRange)
 
         MATCH (sg)<-[:MEMBER_OF_EC2_SECURITY_GROUP]-(pub)
-        WHERE (pub:AWSEC2Instance AND pub.publicipaddress IS NOT NULL
+        WHERE (pub:AWSEC2Instance AND ((NOT ip.range CONTAINS ':' AND pub.publicipaddress IS NOT NULL)
+               OR (ip.range CONTAINS ':' AND pub.ipv6address IS NOT NULL))
                AND NOT coalesce(pub.state, 'running') IN ['terminated', 'shutting-down'])
            OR (pub:AWSRDSInstance AND pub.publicly_accessible = true)
            OR (pub:AWSRedshiftCluster AND pub.publicly_accessible = true)
-           OR (pub:AWSNetworkInterface AND pub.public_ip IS NOT NULL)
+           OR (pub:AWSNetworkInterface AND ((NOT ip.range CONTAINS ':' AND pub.public_ip IS NOT NULL)
+               OR (ip.range CONTAINS ':' AND size(coalesce(pub.ipv6_addresses, [])) > 0)))
            OR (pub:AWSLoadBalancerV2 AND pub.scheme = 'internet-facing')
            OR (pub:AWSLoadBalancer AND pub.scheme = 'internet-facing')
 
@@ -1650,11 +1658,13 @@ _aws_ec2_securitygroup_wide_public_cidrs_fact = Fact(
         MATCH (rule)<-[:MEMBER_OF_IP_RULE]-(ip:AWSIpRange)
 
         MATCH (sg)<-[:MEMBER_OF_EC2_SECURITY_GROUP]-(pub)
-        WHERE (pub:AWSEC2Instance AND pub.publicipaddress IS NOT NULL
+        WHERE (pub:AWSEC2Instance AND ((NOT ip.range CONTAINS ':' AND pub.publicipaddress IS NOT NULL)
+               OR (ip.range CONTAINS ':' AND pub.ipv6address IS NOT NULL))
                AND NOT coalesce(pub.state, 'running') IN ['terminated', 'shutting-down'])
            OR (pub:AWSRDSInstance AND pub.publicly_accessible = true)
            OR (pub:AWSRedshiftCluster AND pub.publicly_accessible = true)
-           OR (pub:AWSNetworkInterface AND pub.public_ip IS NOT NULL)
+           OR (pub:AWSNetworkInterface AND ((NOT ip.range CONTAINS ':' AND pub.public_ip IS NOT NULL)
+               OR (ip.range CONTAINS ':' AND size(coalesce(pub.ipv6_addresses, [])) > 0)))
            OR (pub:AWSLoadBalancerV2 AND pub.scheme = 'internet-facing')
            OR (pub:AWSLoadBalancer AND pub.scheme = 'internet-facing')
 
@@ -1677,11 +1687,13 @@ _aws_ec2_securitygroup_wide_public_cidrs_fact = Fact(
         MATCH (rule)<-[:MEMBER_OF_IP_RULE]-(ip:AWSIpRange)
 
         MATCH (sg)<-[:MEMBER_OF_EC2_SECURITY_GROUP]-(pub)
-        WHERE (pub:AWSEC2Instance AND pub.publicipaddress IS NOT NULL
+        WHERE (pub:AWSEC2Instance AND ((NOT ip.range CONTAINS ':' AND pub.publicipaddress IS NOT NULL)
+               OR (ip.range CONTAINS ':' AND pub.ipv6address IS NOT NULL))
                AND NOT coalesce(pub.state, 'running') IN ['terminated', 'shutting-down'])
            OR (pub:AWSRDSInstance AND pub.publicly_accessible = true)
            OR (pub:AWSRedshiftCluster AND pub.publicly_accessible = true)
-           OR (pub:AWSNetworkInterface AND pub.public_ip IS NOT NULL)
+           OR (pub:AWSNetworkInterface AND ((NOT ip.range CONTAINS ':' AND pub.public_ip IS NOT NULL)
+               OR (ip.range CONTAINS ':' AND size(coalesce(pub.ipv6_addresses, [])) > 0)))
            OR (pub:AWSLoadBalancerV2 AND pub.scheme = 'internet-facing')
            OR (pub:AWSLoadBalancer AND pub.scheme = 'internet-facing')
 
