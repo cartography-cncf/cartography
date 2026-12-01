@@ -420,6 +420,7 @@ def test_build_data_model_exposes_ontology_catalog_metadata():
     assert ("FilesystemSnapshot", "SNAPSHOT_OF", "BlockStorage") in constraints
     assert ("PackageVersion", "DEPLOYED", "FilesystemSnapshot") in constraints
     assert ("CVE", "AFFECTS", "PackageVersion") in constraints
+    assert ("CVE", "AFFECTS", "Device") in constraints
     assert ("LoadBalancer", "EXPOSE", "ComputeInstance") in constraints
 
 

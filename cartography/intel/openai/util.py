@@ -1,7 +1,13 @@
+import logging
 from typing import Any
 from typing import Generator
 
 import requests
+
+logger = logging.getLogger(__name__)
+
+# Connect and read timeouts, in seconds.
+REQUEST_TIMEOUT = (60, 60)
 
 
 def org_scoped_user_id(org_id: str, user_id: str) -> str:
@@ -49,3 +55,21 @@ def paginated_get(
             timeout=timeout,
             after=result.get("last_id"),
         )
+
+
+def get_data_retention(
+    api_session: requests.Session,
+    url: str,
+    timeout: tuple[int, int],
+) -> dict[str, Any]:
+    """Return the data retention settings, or an empty dict on HTTP 403 or 404."""
+    req = api_session.get(url, timeout=timeout)
+    if req.status_code in (403, 404):
+        logger.warning(
+            "Cannot read OpenAI data retention from %s (HTTP %d).",
+            url,
+            req.status_code,
+        )
+        return {}
+    req.raise_for_status()
+    return req.json()

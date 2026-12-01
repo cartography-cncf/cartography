@@ -102,6 +102,7 @@ ONTOLOGY_REL_CONSTRAINTS: tuple[RelConstraint, ...] = (
     RelConstraint(src="CVE", dst="Image", label="AFFECTS"),
     RelConstraint(src="CVE", dst="ComputeInstance", label="AFFECTS"),
     RelConstraint(src="CVE", dst="Function", label="AFFECTS"),
+    RelConstraint(src="CVE", dst="Device", label="AFFECTS"),
     RelConstraint(src="PackageVersion", dst="FilesystemSnapshot", label="DEPLOYED"),
     # A source snapshot identifies the repository whose exact revision it represents.
     RelConstraint(src="FilesystemSnapshot", dst="CodeRepository", label="SNAPSHOT_OF"),
