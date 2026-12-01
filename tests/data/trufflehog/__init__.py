@@ -1,6 +1,11 @@
-IMAGE_DIGEST = "sha256:" + "a" * 64
-OTHER_IMAGE_DIGEST = "sha256:" + "b" * 64
-LAYER_DIGEST = "sha256:" + "c" * 64
+from tests.data.aws.ecr import MANIFEST_LIST_AMD64_DIGEST
+from tests.data.aws.ecr import MANIFEST_LIST_ARM64_DIGEST
+from tests.data.aws.ecr import MANIFEST_LIST_DIGEST
+
+# The platform images and the manifest list of the multi-arch ECR fixture.
+IMAGE_DIGEST = MANIFEST_LIST_AMD64_DIGEST
+OTHER_IMAGE_DIGEST = MANIFEST_LIST_ARM64_DIGEST
+LAYER_DIGEST = "sha256:" + "e" * 64
 AWS_ACCESS_KEY_ID = "AKIAEXAMPLEEXAMPLE01"
 AWS_SECRET_ACCESS_KEY = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 GITHUB_TOKEN = "ghp_EXAMPLEexampleEXAMPLEexampleEXAMPLE0"
@@ -88,4 +93,9 @@ OTHER_IMAGE_RESULT = {
     "SourceMetadata": _docker_metadata(OTHER_IMAGE_DIGEST, "/srv/config.yaml"),
     "DecoderName": "PLAIN",
     "Raw": GITHUB_TOKEN[:-1] + "1",
+}
+
+MANIFEST_LIST_RESULT = {
+    **AWS_RESULT,
+    "SourceMetadata": _docker_metadata(MANIFEST_LIST_DIGEST, "/etc/app.conf"),
 }
