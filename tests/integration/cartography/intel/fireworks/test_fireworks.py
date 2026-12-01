@@ -1,17 +1,14 @@
+import io
+import json
 from contextlib import contextmanager
 from typing import Any
 from typing import Iterator
 from unittest.mock import patch
 
+import pytest
 import requests
 
 import cartography.intel.fireworks
-import cartography.intel.fireworks.account
-import cartography.intel.fireworks.apikeys
-import cartography.intel.fireworks.datasets
-import cartography.intel.fireworks.deployments
-import cartography.intel.fireworks.models
-import cartography.intel.fireworks.users
 import tests.data.fireworks.account
 import tests.data.fireworks.apikeys
 import tests.data.fireworks.datasets
@@ -36,62 +33,46 @@ def _config(update_tag: int) -> Config:
     )
 
 
-def _http_error(status_code: int) -> requests.HTTPError:
-    response = requests.Response()
-    response.status_code = status_code
-    return requests.HTTPError(response=response)
-
-
 @contextmanager
-def _fireworks_api(**overrides: Any) -> Iterator[None]:
-    """Patch every Fireworks AI API read, the module's only external boundary."""
-    responses: dict[tuple[Any, str], Any] = {
-        (cartography.intel.fireworks.account, "get"): {
-            "return_value": tests.data.fireworks.account.FIREWORKS_ACCOUNT,
+def _fireworks_api(
+    overrides: dict[str, dict[str, Any] | int] | None = None,
+) -> Iterator[None]:
+    account_url = f"https://api.fireworks.ai/v1/accounts/{ACCOUNT_ID}"
+    models = tests.data.fireworks.models.FIREWORKS_MODELS
+    responses: dict[str, dict[str, Any] | int] = {
+        "": tests.data.fireworks.account.FIREWORKS_ACCOUNT,
+        "/policySettings": tests.data.fireworks.account.FIREWORKS_POLICY_SETTINGS,
+        "/users?pageSize=200": {"users": tests.data.fireworks.users.FIREWORKS_USERS},
+        "/users/-/apiKeys?pageSize=200": {
+            "apiKeys": tests.data.fireworks.apikeys.FIREWORKS_API_KEYS,
         },
-        (cartography.intel.fireworks.account, "get_policy_settings"): {
-            "return_value": (
-                tests.data.fireworks.account.FIREWORKS_POLICY_SETTINGS,
-                True,
-            ),
+        "/models?pageSize=200": {"models": models[:1], "nextPageToken": "next-model"},
+        "/models?pageSize=200&pageToken=next-model": {"models": models[1:]},
+        "/deployments?pageSize=200": {
+            "deployments": tests.data.fireworks.deployments.FIREWORKS_DEPLOYMENTS,
         },
-        (cartography.intel.fireworks.users, "get"): {
-            "return_value": tests.data.fireworks.users.FIREWORKS_USERS,
+        "/datasets?pageSize=200": {
+            "datasets": tests.data.fireworks.datasets.FIREWORKS_DATASETS,
         },
-        (cartography.intel.fireworks.apikeys, "get"): {
-            "return_value": tests.data.fireworks.apikeys.FIREWORKS_API_KEYS,
-        },
-        (cartography.intel.fireworks.models, "get"): {
-            "return_value": tests.data.fireworks.models.FIREWORKS_MODELS,
-        },
-        (cartography.intel.fireworks.deployments, "get"): {
-            "return_value": tests.data.fireworks.deployments.FIREWORKS_DEPLOYMENTS,
-        },
-        (cartography.intel.fireworks.datasets, "get"): {
-            "return_value": tests.data.fireworks.datasets.FIREWORKS_DATASETS,
-        },
+        **(overrides or {}),
     }
-    for key, value in overrides.items():
-        module_name, attr = key.split("__")
-        module = getattr(cartography.intel.fireworks, module_name)
-        responses[(module, attr)] = value
-    patchers = [
-        patch.object(module, attr, **kwargs)
-        for (module, attr), kwargs in responses.items()
-    ]
-    patchers.append(
-        patch(
-            "requests.sessions.Session.get",
-            side_effect=AssertionError("Unexpected Fireworks AI API request"),
-        ),
-    )
-    for patcher in patchers:
-        patcher.start()
-    try:
+
+    def send(request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:
+        url = request.url
+        assert request.method == "GET" and url and url.startswith(account_url)
+        endpoint = url.removeprefix(account_url)
+        assert endpoint in responses, f"Unexpected Fireworks AI request: {url}"
+        payload = responses.pop(endpoint)
+        response = requests.Response()
+        response.url = url
+        response.request = request
+        response.status_code = payload if isinstance(payload, int) else 200
+        response.raw = io.BytesIO(json.dumps(payload).encode())
+        return response
+
+    with patch.object(requests.Session, "send", side_effect=send):
         yield
-    finally:
-        for patcher in patchers:
-            patcher.stop()
+    assert not responses, f"Missing Fireworks AI requests: {sorted(responses)}"
 
 
 def _reset(neo4j_session) -> None:
@@ -304,10 +285,14 @@ def test_sync_fireworks_removes_stale_resources(neo4j_session):
 
     # Act
     with _fireworks_api(
-        users__get={"return_value": remaining_users},
-        apikeys__get={"return_value": remaining_keys},
-        deployments__get={
-            "return_value": tests.data.fireworks.deployments.FIREWORKS_DEPLOYMENTS[:1],
+        {
+            "/users?pageSize=200": {"users": remaining_users},
+            "/users/-/apiKeys?pageSize=200": {"apiKeys": remaining_keys},
+            "/deployments?pageSize=200": {
+                "deployments": tests.data.fireworks.deployments.FIREWORKS_DEPLOYMENTS[
+                    :1
+                ],
+            },
         },
     ):
         cartography.intel.fireworks.start_fireworks_ingestion(
@@ -326,8 +311,14 @@ def test_sync_fireworks_removes_stale_resources(neo4j_session):
     }
 
 
-def test_sync_fireworks_keeps_keys_when_access_is_denied(
+@pytest.mark.parametrize(
+    ("status_code", "expected_policy"),
+    [(403, (False, None, None, None)), (404, (True, None, False, True))],
+)
+def test_sync_fireworks_handles_unavailable_resources(
     neo4j_session,
+    status_code,
+    expected_policy,
 ):
     # Arrange
     _reset(neo4j_session)
@@ -339,8 +330,10 @@ def test_sync_fireworks_keeps_keys_when_access_is_denied(
 
     # Act
     with _fireworks_api(
-        apikeys__get={"side_effect": _http_error(403)},
-        account__get_policy_settings={"return_value": ({}, False)},
+        {
+            "/users/-/apiKeys?pageSize=200": status_code,
+            "/policySettings": status_code,
+        },
     ):
         cartography.intel.fireworks.start_fireworks_ingestion(
             neo4j_session,
@@ -353,9 +346,13 @@ def test_sync_fireworks_keeps_keys_when_access_is_denied(
         ("key_homer_default", TEST_UPDATE_TAG),
         ("key_ci_bot", TEST_UPDATE_TAG),
     }
-    # Unreadable policy settings clear the policy properties rather than keep stale ones
     assert check_nodes(
         neo4j_session,
         "FireworksAccount",
-        ["policy_settings_readable", "residency", "zdr_inference_enforced"],
-    ) == {(False, None, None)}
+        [
+            "policy_settings_readable",
+            "residency",
+            "zdr_inference_enforced",
+            "default_allow_serverless",
+        ],
+    ) == {expected_policy}
