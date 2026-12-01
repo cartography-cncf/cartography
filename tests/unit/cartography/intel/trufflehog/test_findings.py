@@ -5,10 +5,12 @@ OTHER_TOKEN = "ghp_OTHERotherOTHERotherOTHERotherOTHER1"
 
 
 def test_finding_id_does_not_change_with_the_secret_value():
-    original = transform_findings([GITHUB_RESULT], "report.json")
-    rotated = transform_findings([{**GITHUB_RESULT, "Raw": OTHER_TOKEN}], "report.json")
+    (original,) = transform_findings([GITHUB_RESULT], "report.json")
+    (rotated,) = transform_findings(
+        [{**GITHUB_RESULT, "Raw": OTHER_TOKEN}], "report.json"
+    )
 
-    assert original[0]["id"] == rotated[0]["id"]
+    assert original["id"] == rotated["id"]
 
 
 def test_secrets_sharing_every_displayed_field_stay_separate_findings():

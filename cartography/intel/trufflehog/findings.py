@@ -1,6 +1,9 @@
 import hashlib
+import io
 import json
 import logging
+from collections.abc import Iterable
+from collections.abc import Iterator
 from typing import Any
 
 import neo4j
@@ -19,24 +22,26 @@ _EXTRA_DATA_FIELDS = ("account", "arn", "resource_type", "rotation_guide")
 _CLEANUP_BATCH_SIZE = 1000
 
 
-def parse_report(text: str, source: str) -> list[dict[str, Any]]:
-    """Parse a report written by `trufflehog --json`: one result object per line."""
-    results: list[dict[str, Any]] = []
-    for line_number, line in enumerate(text.splitlines(), start=1):
+class TruffleHogReportError(ValueError):
+    pass
+
+
+def iter_report_results(text: str, source: str) -> Iterator[dict[str, Any]]:
+    """Yield the results of a report written by `trufflehog --json`, one per line."""
+    for line_number, line in enumerate(io.StringIO(text), start=1):
         if not line.strip():
             continue
         try:
             result = json.loads(line)
         except json.JSONDecodeError as exc:
-            raise ValueError(
+            raise TruffleHogReportError(
                 f"Line {line_number} of {source} is not valid JSON",
             ) from exc
         if not isinstance(result, dict) or "DetectorName" not in result:
-            raise ValueError(
+            raise TruffleHogReportError(
                 f"Line {line_number} of {source} is not a TruffleHog result",
             )
-        results.append(result)
-    return results
+        yield result
 
 
 def _finding_id(location: tuple[str, ...], occurrence: int) -> str:
@@ -45,10 +50,9 @@ def _finding_id(location: tuple[str, ...], occurrence: int) -> str:
 
 
 def transform_findings(
-    results: list[dict[str, Any]],
+    results: Iterable[dict[str, Any]],
     source: str,
-) -> list[dict[str, Any]]:
-    findings: list[dict[str, Any]] = []
+) -> Iterator[dict[str, Any]]:
     # The ID takes nothing from the secret itself, which would let a graph
     # reader confirm a guessed low-entropy password. Secrets that share every
     # displayed field are told apart by their order in the report instead; if
@@ -81,39 +85,36 @@ def transform_findings(
         occurrence = occurrences.get(location, 0)
         occurrences[location] = occurrence + 1
 
-        findings.append(
-            {
-                "id": _finding_id(location, occurrence),
-                "title": f"{detector_name} credential",
-                "detector_name": detector_name,
-                "detector_type": result.get("DetectorType"),
-                "detector_description": result.get("DetectorDescription"),
-                "decoder_name": decoder_name or None,
-                "verified": bool(result.get("Verified")),
-                "verification_error": result.get("VerificationError") or None,
-                "redacted": redacted,
-                "file_path": file_path or None,
-                "layer_digest": layer_digest or None,
-                "image_digest": image_digest,
-                "image": docker.get("image") or None,
-                "aws_access_key_id": redacted if detector_name == "AWS" else None,
-                "is_canary": extra_data.get("is_canary") == "true",
-                **{field: extra_data.get(field) for field in _EXTRA_DATA_FIELDS},
-            },
-        )
+        yield {
+            "id": _finding_id(location, occurrence),
+            "title": f"{detector_name} credential",
+            "detector_name": detector_name,
+            "detector_type": result.get("DetectorType"),
+            "detector_description": result.get("DetectorDescription"),
+            "decoder_name": decoder_name or None,
+            "verified": bool(result.get("Verified")),
+            "verification_error": result.get("VerificationError") or None,
+            "redacted": redacted,
+            "file_path": file_path or None,
+            "layer_digest": layer_digest or None,
+            "image_digest": image_digest,
+            "image": docker.get("image") or None,
+            "aws_access_key_id": redacted if detector_name == "AWS" else None,
+            "is_canary": extra_data.get("is_canary") == "true",
+            **{field: extra_data.get(field) for field in _EXTRA_DATA_FIELDS},
+        }
     if skipped:
         logger.warning(
             "Skipped %d TruffleHog result(s) in %s that were not from an image scanned by digest",
             skipped,
             source,
         )
-    return findings
 
 
 @timeit
 def load_findings(
     neo4j_session: neo4j.Session,
-    findings: list[dict[str, Any]],
+    findings: Iterable[dict[str, Any]],
     update_tag: int,
 ) -> None:
     load(

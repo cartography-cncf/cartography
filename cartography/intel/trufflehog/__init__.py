@@ -1,4 +1,6 @@
 import logging
+from collections.abc import Iterator
+from typing import Any
 
 import neo4j
 
@@ -12,9 +14,10 @@ from cartography.intel.common.report_reader_builder import (
 )
 from cartography.intel.common.report_source import parse_report_source
 from cartography.intel.trufflehog.findings import cleanup
+from cartography.intel.trufflehog.findings import iter_report_results
 from cartography.intel.trufflehog.findings import load_findings
-from cartography.intel.trufflehog.findings import parse_report
 from cartography.intel.trufflehog.findings import transform_findings
+from cartography.intel.trufflehog.findings import TruffleHogReportError
 from cartography.stats import get_stats_client
 from cartography.util import timeit
 
@@ -22,6 +25,15 @@ logger = logging.getLogger(__name__)
 stat_handler = get_stats_client(__name__)
 
 _REPORT_SUFFIXES = (".json", ".jsonl")
+
+
+def _noting_digests(
+    findings: Iterator[dict[str, Any]],
+    digests: set[str],
+) -> Iterator[dict[str, Any]]:
+    for finding in findings:
+        digests.add(finding["image_digest"])
+        yield finding
 
 
 @timeit
@@ -45,14 +57,20 @@ def sync_trufflehog_from_report_reader(
 
     reported_digests: set[str] = set()
     for ref in refs:
+        report_digests: set[str] = set()
         try:
-            results = parse_report(read_text_report(reader, ref), ref.uri)
-        except (ObjectStoreError, ValueError) as exc:
+            results = iter_report_results(read_text_report(reader, ref), ref.uri)
+            load_findings(
+                neo4j_session,
+                _noting_digests(transform_findings(results, ref.uri), report_digests),
+                update_tag,
+            )
+        except (ObjectStoreError, TruffleHogReportError) as exc:
+            # Findings loaded before the bad line stay; the image is left out of
+            # cleanup, so the findings of earlier runs stay too.
             logger.error("Failed to read TruffleHog report %s: %s", ref.uri, exc)
             continue
-        findings = transform_findings(results, ref.uri)
-        load_findings(neo4j_session, findings, update_tag)
-        reported_digests.update(finding["image_digest"] for finding in findings)
+        reported_digests |= report_digests
         stat_handler.incr("trufflehog_reports_processed")
 
     cleanup(neo4j_session, reported_digests, update_tag)

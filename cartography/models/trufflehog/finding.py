@@ -155,10 +155,11 @@ class TruffleHogFindingToAccessKeyRelProperties(CartographyRelProperties):
 
 
 @dataclass(frozen=True)
-# (:TruffleHogFinding)-[:EXPOSES]->(:AWSAccountAccessKey)
+# (:TruffleHogFinding)-[:AFFECTS]->(:AWSAccountAccessKey)
 class TruffleHogFindingToAccessKeyRel(CartographyRelSchema):
     """
-    Links an AWS finding to the IAM access key it exposes.
+    Links an AWS finding to the IAM access key it leaks, which is the asset the
+    finding affects.
 
     The match uses the access key ID alone, so it holds whether or not
     TruffleHog verified the key, and it resolves only when the AWS module has
@@ -170,7 +171,7 @@ class TruffleHogFindingToAccessKeyRel(CartographyRelSchema):
         {"accesskeyid": PropertyRef("aws_access_key_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
-    rel_label: str = "EXPOSES"
+    rel_label: str = "AFFECTS"
     properties: TruffleHogFindingToAccessKeyRelProperties = (
         TruffleHogFindingToAccessKeyRelProperties()
     )

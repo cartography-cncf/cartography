@@ -125,8 +125,16 @@ def test_sync_links_findings_to_images_and_access_keys(neo4j_session, tmp_path):
         "file_path",
         "AWSAccountAccessKey",
         "accesskeyid",
-        "EXPOSES",
+        "AFFECTS",
     ) == {("/app/.env", AWS_ACCESS_KEY_ID)}
+    assert check_nodes(
+        neo4j_session,
+        "SecurityIssue",
+        ["_ont_source", "_ont_title", "_ont_type"],
+    ) == {
+        ("trufflehog", "AWS credential", "AWS"),
+        ("trufflehog", "Github credential", "Github"),
+    }
 
 
 def test_sync_never_stores_raw_secrets(neo4j_session, tmp_path):
