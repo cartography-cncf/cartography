@@ -249,35 +249,6 @@ def test_sync_baseten(neo4j_session):
     }
 
 
-def test_sync_baseten_cleans_up_revoked_api_keys(neo4j_session):
-    # Arrange
-    neo4j_session.run(
-        "MATCH (n) WHERE any(l IN labels(n) WHERE l STARTS WITH 'Baseten') DETACH DELETE n"
-    )
-    _run_sync(neo4j_session, TEST_UPDATE_TAG, API_KEYS)
-
-    # Act
-    _run_sync(neo4j_session, TEST_UPDATE_TAG + 1, API_KEYS[1:])
-
-    # Assert
-    assert check_nodes(neo4j_session, "BasetenApiKey", ["id", "lastupdated"]) == {
-        ("efGH5678", TEST_UPDATE_TAG + 1),
-        ("ijKL9012", TEST_UPDATE_TAG + 1),
-    }
-    assert (
-        check_rels(
-            neo4j_session,
-            "BasetenApiKey",
-            "id",
-            "BasetenUser",
-            "id",
-            "OWNED_BY",
-            rel_direction_right=True,
-        )
-        == set()
-    )
-
-
 @pytest.mark.parametrize(
     "error", [requests.HTTPError("403 Forbidden"), requests.Timeout()]
 )
@@ -312,7 +283,7 @@ def test_sync_baseten_preserves_graph_when_last_endpoint_fails(neo4j_session, er
     assert neo4j_session.run(rels_query).data() == rels_before
 
 
-def test_sync_baseten_cleanup_preserves_other_organization(neo4j_session):
+def test_sync_baseten_cleans_up_revoked_api_keys_in_one_organization(neo4j_session):
     # Arrange
     neo4j_session.run(
         "MATCH (n) WHERE any(l IN labels(n) WHERE l STARTS WITH 'Baseten') DETACH DELETE n"
@@ -350,6 +321,18 @@ def test_sync_baseten_cleanup_preserves_other_organization(neo4j_session):
         (TEST_ORG_ID, "efGH5678"),
         (TEST_ORG_ID, "ijKL9012"),
     }
+    assert (
+        check_rels(
+            neo4j_session,
+            "BasetenApiKey",
+            "id",
+            "BasetenUser",
+            "id",
+            "OWNED_BY",
+            rel_direction_right=True,
+        )
+        == set()
+    )
 
 
 def test_sync_baseten_removes_revoked_environment_manager(neo4j_session):
