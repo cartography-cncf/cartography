@@ -429,6 +429,24 @@ sentinelone_mapping = OntologyMapping(
     ],
 )
 
+snyk_mapping = OntologyMapping(
+    module_name="snyk",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="SnykOrg",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name",
+                    node_field="name",
+                    required=True,
+                ),
+                # status: Not available
+                # domain: The organization slug is not a DNS domain.
+            ],
+        ),
+    ],
+)
+
 # SnipeIT: No field to map in SnipeITTenant (minimal properties)
 
 
@@ -1003,6 +1021,7 @@ TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "openai": openai_mapping,
     "scaleway": scaleway_mapping,
     "sentry": sentry_mapping,
+    "snyk": snyk_mapping,
     "pylon": pylon_mapping,
     "sentinelone": sentinelone_mapping,
     "jumpcloud": jumpcloud_mapping,

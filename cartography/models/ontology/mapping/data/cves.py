@@ -1,3 +1,4 @@
+from cartography.models.ontology.mapping.data.snyk import SNYK_SEVERITY
 from cartography.models.ontology.mapping.specs import OntologyFieldMapping
 from cartography.models.ontology.mapping.specs import OntologyMapping
 from cartography.models.ontology.mapping.specs import OntologyNodeMapping
@@ -547,6 +548,35 @@ sweet_mapping = OntologyMapping(
     ],
 )
 
+# SnykIssue carries :CVE only when it names a CVE. Advisory-only issues stay
+# on the SecurityIssue mapping.
+snyk_mapping = OntologyMapping(
+    module_name="snyk",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="SnykIssue",
+            fields=[
+                OntologyFieldMapping(ontology_field="cve_id", node_field="cve_id"),
+                OntologyFieldMapping(
+                    ontology_field="description",
+                    node_field="description",
+                    indexed=False,
+                ),
+                OntologyFieldMapping(
+                    ontology_field="base_score",
+                    node_field="cvss_score",
+                ),
+                OntologyFieldMapping(
+                    ontology_field="base_severity",
+                    node_field="severity",
+                    special_handling="mapping",
+                    extra={"map": SNYK_SEVERITY},
+                ),
+            ],
+        ),
+    ],
+)
+
 CVES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "cve": cve_mapping,
     "trivy": trivy_mapping,
@@ -556,6 +586,7 @@ CVES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "sentinelone": sentinelone_mapping,
     "tenable": tenable_mapping,
     "semgrep": semgrep_mapping,
+    "snyk": snyk_mapping,
     "aws": aws_inspector_mapping,
     "wiz": wiz_mapping,
     "orca": orca_mapping,
