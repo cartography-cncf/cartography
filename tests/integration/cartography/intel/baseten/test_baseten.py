@@ -29,6 +29,7 @@ TEST_ORG_ID = "org_springfield01"
 TEAMS = tests.data.baseten.teams.BASETEN_TEAMS["teams"]
 MODELS = tests.data.baseten.models.BASETEN_MODELS["models"]
 API_KEYS = tests.data.baseten.apikeys.BASETEN_API_KEYS["keys"]
+SECRETS_BY_TEAM = tests.data.baseten.secrets.BASETEN_SECRETS_BY_TEAM
 ENVIRONMENT_GROUPS = [
     group
     for body in tests.data.baseten.environment_groups.BASETEN_ENVIRONMENT_GROUPS_BY_TEAM.values()
@@ -42,6 +43,8 @@ def _run_sync(
     api_keys: list[dict],
     *,
     teams: list[dict] = TEAMS,
+    models: list[dict] = MODELS,
+    secrets_by_team: dict[str, list[dict]] = SECRETS_BY_TEAM,
     environment_groups: list[dict] = ENVIRONMENT_GROUPS,
     environment_groups_error: Exception | None = None,
 ) -> None:
@@ -62,11 +65,11 @@ def _run_sync(
             "get",
             return_value=tests.data.baseten.users.BASETEN_USERS,
         ),
-        patch.object(cartography.intel.baseten.models, "get", return_value=MODELS),
+        patch.object(cartography.intel.baseten.models, "get", return_value=models),
         patch.object(
             cartography.intel.baseten.secrets,
             "get",
-            return_value=tests.data.baseten.secrets.BASETEN_SECRETS_BY_TEAM,
+            return_value=secrets_by_team,
         ),
         patch.object(cartography.intel.baseten.apikeys, "get", return_value=api_keys),
         patch.object(
@@ -380,8 +383,34 @@ def test_sync_baseten_defers_team_cleanup_until_children_succeed(neo4j_session):
     neo4j_session.run(
         "MATCH (n) WHERE any(l IN labels(n) WHERE l STARTS WITH 'Baseten') DETACH DELETE n"
     )
-    _run_sync(neo4j_session, TEST_UPDATE_TAG, API_KEYS)
-    remaining_teams = [team for team in TEAMS if team["id"] == "team_default01"]
+    default_team = "team_default01"
+    research_team = "team_research01"
+    research_group = {
+        "name": "experiments",
+        "team_id": research_team,
+        "manage_access": {"is_restricted": False, "users": []},
+    }
+    _run_sync(
+        neo4j_session,
+        TEST_UPDATE_TAG,
+        API_KEYS,
+        environment_groups=[*ENVIRONMENT_GROUPS, research_group],
+    )
+    remaining_teams = [team for team in TEAMS if team["id"] == default_team]
+    team_resources = (
+        ("BasetenModel", {"model_llama01"}, "model_whisper01"),
+        ("BasetenSecret", {"secret_hf01"}, "secret_wandb01"),
+        ("BasetenApiKey", {"efGH5678"}, "ijKL9012"),
+        (
+            "BasetenEnvironmentGroup",
+            {"team_default01/production", "team_default01/staging"},
+            "team_research01/experiments",
+        ),
+    )
+    for label, _, removed_id in team_resources:
+        assert (research_team, removed_id) in check_rels(
+            neo4j_session, "BasetenTeam", "id", label, "id", "RESOURCE"
+        )
 
     # Act and assert
     with pytest.raises(KeyError, match="team_id"):
@@ -400,9 +429,21 @@ def test_sync_baseten_defers_team_cleanup_until_children_succeed(neo4j_session):
     }
 
     # Act
-    _run_sync(neo4j_session, TEST_UPDATE_TAG + 2, API_KEYS, teams=remaining_teams)
+    _run_sync(
+        neo4j_session,
+        TEST_UPDATE_TAG + 2,
+        [key for key in API_KEYS if key["team_name"] != "Research"],
+        teams=remaining_teams,
+        models=[model for model in MODELS if model["team_name"] != "Research"],
+        secrets_by_team={default_team: SECRETS_BY_TEAM[default_team]},
+    )
 
     # Assert
     assert check_nodes(neo4j_session, "BasetenTeam", ["id", "lastupdated"]) == {
         ("team_default01", TEST_UPDATE_TAG + 2),
     }
+    for label, retained_ids, removed_id in team_resources:
+        assert (removed_id,) not in check_nodes(neo4j_session, label, ["id"])
+        assert check_rels(
+            neo4j_session, "BasetenTeam", "id", label, "id", "RESOURCE"
+        ) == {(default_team, node_id) for node_id in retained_ids}
