@@ -332,6 +332,8 @@ class GraphJob:
         parameters: Dict[str, Any],
         iterationsize: int = 10000,
         cascade_delete: bool = False,
+        *,
+        scoped_cleanup_filter: str | None = None,
     ) -> "GraphJob":
         """
         Create a cleanup job from a CartographyNodeSchema.
@@ -357,6 +359,9 @@ class GraphJob:
             cascade_delete (bool): If True, also delete all child nodes that have a
                 relationship to stale nodes matching node_schema.sub_resource_relationship.rel_label.
                 Defaults to False to preserve existing behavior.
+            scoped_cleanup_filter: Optional trusted Cypher predicate on the matched
+                node `n`. Only matching nodes and their relationships are eligible for
+                cleanup. Pass predicate parameter values through `parameters`.
 
         Returns:
             GraphJob: A new GraphJob instance configured for cleanup operations.
@@ -365,7 +370,11 @@ class GraphJob:
             ValueError: If the provided parameters don't match the expected
                 parameters for the cleanup queries.
         """
-        queries: List[str] = build_cleanup_queries(node_schema, cascade_delete)
+        queries: List[str] = build_cleanup_queries(
+            node_schema,
+            cascade_delete,
+            scoped_cleanup_filter=scoped_cleanup_filter,
+        )
 
         expected_param_keys: Set[str] = get_parameters(queries)
         actual_param_keys: Set[str] = set(parameters.keys())

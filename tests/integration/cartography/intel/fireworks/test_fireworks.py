@@ -418,6 +418,9 @@ def test_sync_fireworks_retains_key_owners_until_keys_are_read(
         assert check_rels(
             neo4j_session, "FireworksApiKey", "id", owner_label, "user_id", "OWNED_BY"
         ) == {(key_id, owner_id)}
+        assert check_rels(
+            neo4j_session, "FireworksAccount", "id", owner_label, "user_id", "RESOURCE"
+        ) == {(ACCOUNT_ID, owner_id)}
 
     # Act
     with _fireworks_api({users_endpoint: {}, key_endpoint: {}}):

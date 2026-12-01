@@ -33,7 +33,10 @@ def _delete_in_batches(variable: str, delete_statement: str) -> str:
 
 
 def build_cleanup_queries(
-    node_schema: CartographyNodeSchema, cascade_delete: bool = False
+    node_schema: CartographyNodeSchema,
+    cascade_delete: bool = False,
+    *,
+    scoped_cleanup_filter: str | None = None,
 ) -> List[str]:
     """
     Generate Neo4j queries to clean up stale nodes and relationships.
@@ -48,6 +51,8 @@ def build_cleanup_queries(
         cascade_delete (bool): If True, also delete all child nodes that have a
             relationship to stale nodes matching node_schema.sub_resource_relationship.rel_label.
             Defaults to False to preserve existing behavior. Only valid when scoped_cleanup=True.
+        scoped_cleanup_filter: Optional Cypher predicate on the matched node `n`
+            for cleanup scoped by a sub-resource relationship.
 
     Returns:
         List[str]: A list of Neo4j queries to clean up stale nodes and relationships.
@@ -80,6 +85,13 @@ def build_cleanup_queries(
             "Unscoped cleanups delete all stale nodes globally and typically don't have a parent-child ownership model.",
         )
 
+    if scoped_cleanup_filter and not (
+        node_schema.scoped_cleanup and node_schema.sub_resource_relationship
+    ):
+        raise ValueError(
+            "scoped_cleanup_filter requires a scoped sub-resource relationship.",
+        )
+
     # If the node has no relationships, do not delete the node. Leave this behind for the user to manage.
     # Oftentimes these are SyncMetadata nodes.
     if (
@@ -95,6 +107,7 @@ def build_cleanup_queries(
             node_schema,
             node_schema.sub_resource_relationship,
             cascade_delete,
+            scoped_cleanup_filter=scoped_cleanup_filter,
         )
 
     # Case 2: The node has a sub resource but scoped cleanup is false => this does not make sense
@@ -130,7 +143,10 @@ def build_cleanup_queries(
             if node_schema.scoped_cleanup:
                 # [0] is the delete node query, [1] is the delete relationship query. We only want the latter.
                 _, rel_query = _build_cleanup_node_and_rel_queries(
-                    node_schema, rel, cascade_delete
+                    node_schema,
+                    rel,
+                    cascade_delete,
+                    scoped_cleanup_filter=scoped_cleanup_filter,
                 )
                 queries.append(rel_query)
             else:
@@ -266,6 +282,8 @@ def _build_cleanup_node_and_rel_queries(
     node_schema: CartographyNodeSchema,
     selected_relationship: CartographyRelSchema,
     cascade_delete: bool = False,
+    *,
+    scoped_cleanup_filter: str | None = None,
 ) -> List[str]:
     """
     Generate cleanup queries for both nodes and relationships.
@@ -331,6 +349,7 @@ def _build_cleanup_node_and_rel_queries(
         )
 
     # The cleanup node query must always be before the cleanup rel query
+    scope_filter = f" AND ({scoped_cleanup_filter})" if scoped_cleanup_filter else ""
     if cascade_delete:
         # When cascade_delete is enabled, also delete stale children that have relationships from stale nodes
         # matching the sub_resource_relationship rel_label. We check child.lastupdated to avoid deleting children
@@ -353,14 +372,14 @@ def _build_cleanup_node_and_rel_queries(
             DETACH DELETE n"""
         delete_action_clauses = [
             f"""
-        WHERE n.lastupdated <> $UPDATE_TAG
+        WHERE n.lastupdated <> $UPDATE_TAG{scope_filter}
         {_delete_in_batches('n', cascade_delete_statement)}
         """,
         ]
     else:
         delete_action_clauses = [
             f"""
-        WHERE n.lastupdated <> $UPDATE_TAG
+        WHERE n.lastupdated <> $UPDATE_TAG{scope_filter}
         {_delete_in_batches('n', 'DETACH DELETE n')}
         """,
         ]
@@ -371,14 +390,14 @@ def _build_cleanup_node_and_rel_queries(
         )
         delete_action_clauses.append(
             f"""
-            WHERE s.lastupdated <> $UPDATE_TAG
+            WHERE s.lastupdated <> $UPDATE_TAG{scope_filter}
             {_delete_in_batches('s', 'DELETE s')}
             """,
         )
     else:
         delete_action_clauses.append(
             f"""
-            WHERE r.lastupdated <> $UPDATE_TAG
+            WHERE r.lastupdated <> $UPDATE_TAG{scope_filter}
             {_delete_in_batches('r', 'DELETE r')}
             """,
         )

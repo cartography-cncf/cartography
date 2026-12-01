@@ -6,7 +6,6 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
-from cartography.graph.statement import GraphStatement
 from cartography.intel.fireworks.util import paginated_get
 from cartography.intel.fireworks.util import resource_id
 from cartography.models.fireworks.serviceaccount import FireworksServiceAccountSchema
@@ -106,30 +105,15 @@ def cleanup(
     *,
     preserve_key_owners: bool,
 ) -> None:
+    scoped_cleanup_filter = None
     if preserve_key_owners:
-        # Deleting an owner would detach edges from the retained key inventory.
-        GraphStatement(
-            """
-            MATCH (account:FireworksAccount {id: $ACCOUNT_ID})-[:RESOURCE]->(owner)
-            WHERE (owner:FireworksUser OR owner:FireworksServiceAccount)
-                AND owner.lastupdated <> $UPDATE_TAG
-                AND NOT EXISTS {
-                    MATCH (account)-[:RESOURCE]->(:FireworksApiKey)-[:OWNED_BY]->(owner)
-                }
-            WITH owner LIMIT $SCAN_LIMIT_SIZE
-            CALL (owner) {
-                DETACH DELETE owner
-            } IN TRANSACTIONS OF $LIMIT_SIZE ROWS
-            """,
-            parameters=common_job_parameters,
-            iterationsize=10000,
-            batched_transactions=True,
+        scoped_cleanup_filter = """
+            NOT EXISTS {
+                MATCH (:FireworksAccount {id: $ACCOUNT_ID})
+                    -[:RESOURCE]->(:FireworksApiKey)-[:OWNED_BY]->(n)
+            }
+        """
+    for schema in (FireworksUserSchema(), FireworksServiceAccountSchema()):
+        GraphJob.from_node_schema(
+            schema, common_job_parameters, scoped_cleanup_filter=scoped_cleanup_filter
         ).run(neo4j_session)
-        return
-    GraphJob.from_node_schema(FireworksUserSchema(), common_job_parameters).run(
-        neo4j_session,
-    )
-    GraphJob.from_node_schema(
-        FireworksServiceAccountSchema(),
-        common_job_parameters,
-    ).run(neo4j_session)
