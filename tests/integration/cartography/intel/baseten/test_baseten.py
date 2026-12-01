@@ -47,11 +47,13 @@ def _run_sync(
     secrets_by_team: dict[str, list[dict]] = SECRETS_BY_TEAM,
     environment_groups: list[dict] = ENVIRONMENT_GROUPS,
     environment_groups_error: Exception | None = None,
+    enable_cleanup: bool = True,
 ) -> None:
     config = Config(
         neo4j_uri="bolt://localhost:7687",
         update_tag=update_tag,
         baseten_api_key="test-key",
+        baseten_enable_cleanup=enable_cleanup,
     )
     with (
         patch.object(
@@ -361,6 +363,39 @@ def test_sync_baseten_cleans_up_revoked_api_keys_in_one_organization(neo4j_sessi
         )
         == set()
     )
+
+
+def test_sync_baseten_preserves_unseen_inventory_without_cleanup(neo4j_session):
+    # Arrange
+    neo4j_session.run(
+        "MATCH (n) WHERE any(l IN labels(n) WHERE l STARTS WITH 'Baseten') DETACH DELETE n"
+    )
+    _run_sync(neo4j_session, TEST_UPDATE_TAG, API_KEYS)
+
+    # Act
+    _run_sync(
+        neo4j_session,
+        TEST_UPDATE_TAG + 1,
+        API_KEYS[1:],
+        models=MODELS[:1],
+        enable_cleanup=False,
+    )
+
+    # Assert
+    assert check_nodes(neo4j_session, "BasetenApiKey", ["prefix", "lastupdated"]) == {
+        ("abCD1234", TEST_UPDATE_TAG),
+        ("efGH5678", TEST_UPDATE_TAG + 1),
+        ("ijKL9012", TEST_UPDATE_TAG + 1),
+    }
+    assert check_rels(
+        neo4j_session, "BasetenApiKey", "prefix", "BasetenUser", "id", "OWNED_BY"
+    ) == {("abCD1234", "user_homer01")}
+    assert check_rels(
+        neo4j_session, "BasetenTeam", "id", "BasetenModel", "id", "RESOURCE"
+    ) == {
+        ("team_default01", "model_llama01"),
+        ("team_research01", "model_whisper01"),
+    }
 
 
 def test_sync_baseten_removes_revoked_environment_manager(neo4j_session):

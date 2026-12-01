@@ -437,6 +437,8 @@ class Config:
     :param pylon_base_url: Pylon API base URL. Defaults to the region in the token prefix. Optional.
     :type baseten_api_key: str
     :param baseten_api_key: Baseten API key used to read the Management API. Optional.
+    :type baseten_enable_cleanup: bool
+    :param baseten_enable_cleanup: Delete stale resources after an organization-wide Baseten sync.
     :type socketdev_token: str
     :param socketdev_token: Socket.dev API token. Optional.
     :type airbyte_client_id: str
@@ -951,6 +953,7 @@ class Config:
         pylon_api_token: str | None = None,
         pylon_base_url: str | None = None,
         baseten_api_key: str | None = None,
+        baseten_enable_cleanup: bool = False,
         onepassword_source: str | None = None,
         sentra_api_key: str | None = None,
         sentra_api_url: str | None = None,
@@ -1172,6 +1175,7 @@ class Config:
         self.pylon_api_token = pylon_api_token
         self.pylon_base_url = pylon_base_url
         self.baseten_api_key = baseten_api_key
+        self.baseten_enable_cleanup = baseten_enable_cleanup
         self.subimage_client_id = subimage_client_id
         self.subimage_client_secret = subimage_client_secret
         self.subimage_tenant_url = subimage_tenant_url

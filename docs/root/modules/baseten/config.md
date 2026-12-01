@@ -18,9 +18,10 @@ key that can see the whole organization:
 - An API key management key (`WORKSPACE_MANAGE_API_KEYS`) can only list teams, models, and
   API keys. Cartography can't sync the rest of the organization with it.
 
-Keep organization Admin access when rotating the key. Cartography trusts successful
-list responses for cleanup. A key that loses visibility can return a successful
-response with fewer resources, causing cleanup to remove resources that still exist.
+Baseten can return successful list responses with only the resources the key can see.
+By default, Cartography loads the available inventory and retains previously synced
+nodes and relationships. Enable cleanup only for syncs with full organization
+visibility, and keep organization Admin access when rotating the key.
 
 Baseten requires personal API keys to expire within 90 days, or sooner if your organization
 sets a shorter limit, and revokes personal keys that go unused for 30 days. Rotate the key
@@ -59,6 +60,7 @@ Baseten prefix.
 | Option | Description |
 | --- | --- |
 | `--baseten-api-key-env-var` | Name of the environment variable that holds the Baseten API key. |
+| `--baseten-enable-cleanup` | Remove stale nodes and relationships after a successful sync. Use only with a personal organization Admin key that can see the full organization. |
 
 ## Run Cartography
 

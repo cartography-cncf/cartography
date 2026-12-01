@@ -66,5 +66,6 @@ class BasetenSeed(Seed):
                 neo4j_uri="bolt://localhost:7687",
                 update_tag=self.update_tag,
                 baseten_api_key="demo",
+                baseten_enable_cleanup=True,
             ),
         )

@@ -62,10 +62,6 @@ def start_baseten_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
     team_ids_by_name = {team["name"]: team["id"] for team in teams}
     models = cartography.intel.baseten.models.transform(models, team_ids_by_name)
     org_id = organization["org_id"]
-    common_job_parameters = {
-        "UPDATE_TAG": config.update_tag,
-        "ORG_ID": org_id,
-    }
     logger.info(
         "Syncing Baseten organization %s (%s)",
         organization.get("name"),
@@ -83,10 +79,11 @@ def start_baseten_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
         config.update_tag,
     )
     # Users and models precede the API keys and environment groups that link to them.
-    cartography.intel.baseten.users.sync(
+    cartography.intel.baseten.users.load_users(
         neo4j_session,
         users,
-        common_job_parameters,
+        org_id,
+        config.update_tag,
     )
     cartography.intel.baseten.models.load_models(
         neo4j_session,
@@ -94,22 +91,35 @@ def start_baseten_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
         org_id,
         config.update_tag,
     )
-    cartography.intel.baseten.models.cleanup(neo4j_session, common_job_parameters)
-    cartography.intel.baseten.secrets.sync(
+    cartography.intel.baseten.secrets.load_secrets(
         neo4j_session,
-        secrets,
-        common_job_parameters,
+        cartography.intel.baseten.secrets.transform(secrets),
+        org_id,
+        config.update_tag,
     )
-    cartography.intel.baseten.apikeys.sync(
+    cartography.intel.baseten.apikeys.load_apikeys(
         neo4j_session,
-        apikeys,
-        common_job_parameters,
-        team_ids_by_name,
-        models,
+        cartography.intel.baseten.apikeys.transform(apikeys, team_ids_by_name, models),
+        org_id,
+        config.update_tag,
     )
-    cartography.intel.baseten.environment_groups.sync(
+    cartography.intel.baseten.environment_groups.load_environment_groups(
         neo4j_session,
-        environment_groups,
-        common_job_parameters,
+        cartography.intel.baseten.environment_groups.transform(environment_groups),
+        org_id,
+        config.update_tag,
     )
-    cartography.intel.baseten.teams.cleanup(neo4j_session, common_job_parameters)
+
+    if config.baseten_enable_cleanup:
+        common_job_parameters = {"UPDATE_TAG": config.update_tag, "ORG_ID": org_id}
+        for resource in (
+            cartography.intel.baseten.users,
+            cartography.intel.baseten.models,
+            cartography.intel.baseten.secrets,
+            cartography.intel.baseten.apikeys,
+            cartography.intel.baseten.environment_groups,
+            cartography.intel.baseten.teams,
+        ):
+            resource.cleanup(neo4j_session, common_job_parameters)
+    else:
+        logger.info("Baseten stale-data cleanup is disabled")
