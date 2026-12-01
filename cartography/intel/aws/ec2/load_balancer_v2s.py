@@ -11,6 +11,7 @@ from botocore.exceptions import ClientError
 from botocore.exceptions import ConnectTimeoutError
 from botocore.exceptions import EndpointConnectionError
 from botocore.exceptions import ReadTimeoutError
+from botocore.exceptions import SSLError
 from botocore.parsers import ResponseParserError
 
 from cartography.analysis.aws.analysis import AWS_LB_IP_TARGET_EXPOSURE
@@ -43,6 +44,26 @@ class ELBV2TransientRegionFailure(Exception):
     pass
 
 
+class ELBV2CredentialFailure(Exception):
+    """The credentials could not sign the request, in every region."""
+
+
+# aws_handle_regions treats these codes as a regional denial, but they mean the
+# credentials are invalid or expired. That affects the whole account, so the sync
+# must fail rather than skip the region.
+CREDENTIAL_FAILURE_ERROR_CODES = frozenset(
+    {
+        "AuthFailure",
+        "ExpiredToken",
+        "ExpiredTokenException",
+        "InvalidClientTokenId",
+        "RequestExpired",
+        "SignatureDoesNotMatch",
+        "UnrecognizedClientException",
+    },
+)
+
+
 TRANSIENT_REGION_EXCEPTIONS = (
     ConnectTimeoutError,
     EndpointConnectionError,
@@ -50,6 +71,8 @@ TRANSIENT_REGION_EXCEPTIONS = (
     # aws_handle_regions retries a parser error and then re-raises it, which
     # would abort the account sync instead of skipping the region.
     ResponseParserError,
+    # aws_handle_regions turns a TLS failure into [], which reads as an empty region.
+    SSLError,
 )
 
 
@@ -207,7 +230,8 @@ def get_load_balancer_v2_region_target_groups(
     A transient endpoint failure raises ELBV2TransientRegionFailure, which
     aws_handle_regions does not catch. A region that is disabled or that denies
     DescribeTargetGroups returns FETCH_FAILED, not [], so the sync keeps the
-    last-known-good target groups instead of cleaning them up.
+    last-known-good target groups instead of cleaning them up. Invalid or expired
+    credentials raise ELBV2CredentialFailure, which fails the sync.
     """
     client = create_boto3_client(
         boto3_session,
@@ -218,6 +242,13 @@ def get_load_balancer_v2_region_target_groups(
     try:
         return _describe_region_target_groups(client)
     except ClientError as error:
+        error_code = error.response.get("Error", {}).get("Code")
+        if error_code in CREDENTIAL_FAILURE_ERROR_CODES:
+            # Raised as a non-ClientError so that aws_handle_regions does not
+            # turn it into [].
+            raise ELBV2CredentialFailure(
+                f"Cannot sign ELBV2 requests in region {region}: {error_code}",
+            ) from error
         if not is_aws_region_skippable_client_error(error):
             raise
         logger.warning(

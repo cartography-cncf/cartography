@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 import pytest
 from botocore.exceptions import ClientError
 from botocore.exceptions import ConnectTimeoutError
+from botocore.exceptions import SSLError
 from botocore.parsers import ResponseParserError
 
 from cartography.intel.aws.ec2 import load_balancer_v2s
@@ -387,6 +388,41 @@ def test_get_region_target_groups_raises_transient_region_failure_on_parser_erro
     )
 
     with pytest.raises(load_balancer_v2s.ELBV2TransientRegionFailure):
+        load_balancer_v2s.get_load_balancer_v2_region_target_groups(
+            boto3_session,
+            "us-east-1",
+        )
+
+
+def test_get_region_target_groups_raises_transient_region_failure_on_ssl_error():
+    # aws_handle_regions turns an SSLError into [], which reads as a region with no
+    # target groups.
+    boto3_session = _session_with_target_group_error(
+        SSLError(
+            endpoint_url="https://elasticloadbalancing.us-east-1.amazonaws.com/",
+            error="handshake failed",
+        ),
+    )
+
+    with pytest.raises(load_balancer_v2s.ELBV2TransientRegionFailure):
+        load_balancer_v2s.get_load_balancer_v2_region_target_groups(
+            boto3_session,
+            "us-east-1",
+        )
+
+
+@pytest.mark.parametrize(
+    "error_code",
+    ["AuthFailure", "InvalidClientTokenId", "UnrecognizedClientException"],
+)
+def test_get_region_target_groups_raises_on_credential_failure(error_code):
+    # These codes are in the shared regional skip list, but they affect every
+    # region. Returning FETCH_FAILED or [] would hide an invalid credential.
+    boto3_session = _session_with_target_group_error(
+        _make_client_error(error_code, 403, "DescribeTargetGroups"),
+    )
+
+    with pytest.raises(load_balancer_v2s.ELBV2CredentialFailure):
         load_balancer_v2s.get_load_balancer_v2_region_target_groups(
             boto3_session,
             "us-east-1",
