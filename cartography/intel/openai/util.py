@@ -6,6 +6,9 @@ import requests
 
 logger = logging.getLogger(__name__)
 
+# Connect and read timeouts, in seconds.
+REQUEST_TIMEOUT = (60, 60)
+
 
 def org_scoped_user_id(org_id: str, user_id: str) -> str:
     # OpenAI user IDs are global, but a user's role and join time belong to one organization,

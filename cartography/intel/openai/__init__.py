@@ -13,12 +13,12 @@ import cartography.intel.openai.users
 from cartography.client.core.tx import load
 from cartography.config import Config
 from cartography.intel.openai.util import get_data_retention
+from cartography.intel.openai.util import REQUEST_TIMEOUT
 from cartography.models.openai.organization import OpenAIOrganizationSchema
 from cartography.util import run_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
-_TIMEOUT = (60, 60)
 
 
 @timeit
@@ -32,7 +32,7 @@ def sync_organization(
     retention = get_data_retention(
         api_session,
         f"{base_url}/organization/data_retention",
-        timeout=_TIMEOUT,
+        timeout=REQUEST_TIMEOUT,
     )
     load(
         neo4j_session,

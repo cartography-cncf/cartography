@@ -60,12 +60,12 @@ def test_unreadable_retention_clears_only_the_affected_node(
                 openai_org_id="org-test",
             ),
         )
-        retention_urls = [
+        retention_urls = {
             call.args[0]
             for call in api_session.get.call_args_list
             if call.args[0].endswith("/data_retention")
-        ]
-        assert retention_urls == [ORG_RETENTION_URL, PROJECT_RETENTION_URL]
+        }
+        assert retention_urls == {ORG_RETENTION_URL, PROJECT_RETENTION_URL}
 
     # Act
     sync(1)

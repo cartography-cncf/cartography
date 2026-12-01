@@ -10,11 +10,9 @@ from cartography.graph.job import GraphJob
 from cartography.intel.openai.util import get_data_retention
 from cartography.intel.openai.util import org_scoped_user_id
 from cartography.intel.openai.util import paginated_get
+from cartography.intel.openai.util import REQUEST_TIMEOUT
 from cartography.models.openai.project import OpenAIProjectSchema
 from cartography.util import timeit
-
-# Connect and read timeouts of 60 seconds each; see https://requests.readthedocs.io/en/master/user/advanced/#timeouts
-_TIMEOUT = (60, 60)
 
 
 @timeit
@@ -59,7 +57,7 @@ def get(
 ) -> List[Dict[str, Any]]:
     return list(
         paginated_get(
-            api_session, f"{base_url}/organization/projects", timeout=_TIMEOUT
+            api_session, f"{base_url}/organization/projects", timeout=REQUEST_TIMEOUT
         )
     )
 
@@ -74,7 +72,7 @@ def get_project_users(
         paginated_get(
             api_session,
             f"{base_url}/organization/projects/{project_id}/users",
-            timeout=_TIMEOUT,
+            timeout=REQUEST_TIMEOUT,
         )
     )
 
@@ -88,7 +86,7 @@ def get_project_data_retention(
     return get_data_retention(
         api_session,
         f"{base_url}/organization/projects/{project_id}/data_retention",
-        timeout=_TIMEOUT,
+        timeout=REQUEST_TIMEOUT,
     )
 
 
