@@ -666,13 +666,11 @@ class CVEFindingSource(NamedTuple):
     asset_labels: tuple[str, ...]
 
 
-# These scanners keep one :CVE node per vulnerability and record what each
-# detection affects on the finding that points to it with HAS_VULNERABILITY. The
-# ontology declares (:CVE)-[:AFFECTS]->(asset), so each job gives the :CVE node one
-# AFFECTS edge per asset or package version that its findings name. A reader then
-# finds every scanner's CVEs on an asset in one hop. Inspector's per-instance
-# finding sets are not expanded: an edge per instance and CVE is the product that
-# those sets exist to avoid.
+# These scanners keep one :CVE node per vulnerability, and only their findings name
+# the affected asset. Readers match the (:CVE)-[:AFFECTS]->(asset) edge that the
+# ontology declares, so these jobs derive it from the findings. Inspector's
+# per-instance finding sets aren't expanded, because one edge per instance and CVE
+# would recreate the duplication that the sets remove.
 CVE_FINDING_SOURCES: tuple[CVEFindingSource, ...] = (
     CVEFindingSource(
         "AWSInspectorVulnerability",

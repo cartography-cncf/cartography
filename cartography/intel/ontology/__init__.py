@@ -84,9 +84,8 @@ def run(neo4j_session: neo4j.Session, config: Config) -> None:
         config.update_tag,
         common_job_parameters,
     )
-    # Give each per-vulnerability :CVE node the AFFECTS edges that its findings name.
-    # Runs after the devices and packages syncs, whose jobs link findings to :Device
-    # and :PackageVersion.
+    # Runs after the devices and packages syncs, because these jobs read the :Device
+    # and :PackageVersion edges that those syncs derive for findings.
     for job in CVE_AFFECTS_LINKING_JOBS:
         run_typed_analysis_job(job, neo4j_session, common_job_parameters)
     run_typed_analysis_job(

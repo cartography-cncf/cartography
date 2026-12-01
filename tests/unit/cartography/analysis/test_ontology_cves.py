@@ -15,8 +15,7 @@ CVE_ASSET_LABELS = frozenset(
 )
 
 
-def _outward_rels_by_finding() -> dict[str, list]:
-    """Map each node label to the outward relationships its schemas declare."""
+def _outward_rels_by_label() -> dict[str, list]:
     rels: dict[str, list] = {}
     for _module_name, element in load_models(cartography.models):
         if is_node_schema(element) and isinstance(getattr(element, "label", None), str):
@@ -47,7 +46,7 @@ def _assets_affected_by_finding() -> dict[str, set[str]]:
     """
     labels = _labels_by_node()
     assets: dict[str, set[str]] = {}
-    for finding, rels in _outward_rels_by_finding().items():
+    for finding, rels in _outward_rels_by_label().items():
         for rel in rels:
             if rel.rel_label == "AFFECTS":
                 target_labels = labels.get(
@@ -72,10 +71,9 @@ def _assets_affected_by_finding() -> dict[str, set[str]]:
 
 
 def test_every_asset_a_cve_finding_affects_is_linked_to_the_cve():
-    # When a scanner moves :CVE from its finding onto a per-vulnerability node, the
-    # finding keeps the asset. Without a CVE_FINDING_SOURCES entry the scanner's
-    # (:CVE)-[:AFFECTS]->(asset) edge disappears, and every reader of it loses that
-    # scanner's CVEs.
+    # A scanner that moves :CVE onto a per-vulnerability node keeps the asset on its
+    # finding. Without a CVE_FINDING_SOURCES entry, the scanner has no
+    # (:CVE)-[:AFFECTS]->(asset) edge, and readers of that edge lose its CVEs.
     labels = _labels_by_node()
     assets = _assets_affected_by_finding()
     covered = {
@@ -85,7 +83,7 @@ def test_every_asset_a_cve_finding_affects_is_linked_to_the_cve():
     }
     uncovered = {
         (rel.target_node_label, finding, asset)
-        for finding, rels in _outward_rels_by_finding().items()
+        for finding, rels in _outward_rels_by_label().items()
         for rel in rels
         if rel.rel_label == "HAS_VULNERABILITY"
         and "CVE" in labels.get(rel.target_node_label, set())
@@ -96,7 +94,7 @@ def test_every_asset_a_cve_finding_affects_is_linked_to_the_cve():
 
 
 def test_every_cve_finding_source_names_a_vulnerability_link_that_exists():
-    rels = _outward_rels_by_finding()
+    rels = _outward_rels_by_label()
     links = {
         (rel.target_node_label, finding)
         for finding, finding_rels in rels.items()
