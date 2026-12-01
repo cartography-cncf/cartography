@@ -1,14 +1,10 @@
 from dataclasses import dataclass
 
+from cartography.models.baseten.relationships import BasetenOrganizationResourceRel
 from cartography.models.core.common import PropertyRef
 from cartography.models.core.nodes import CartographyNodeProperties
 from cartography.models.core.nodes import CartographyNodeSchema
 from cartography.models.core.nodes import ExtraNodeLabels
-from cartography.models.core.relationships import CartographyRelProperties
-from cartography.models.core.relationships import CartographyRelSchema
-from cartography.models.core.relationships import LinkDirection
-from cartography.models.core.relationships import make_target_node_matcher
-from cartography.models.core.relationships import TargetNodeMatcher
 from cartography.models.ontology.labels import USER_ACCOUNT
 
 
@@ -29,27 +25,6 @@ class BasetenUserNodeProperties(CartographyNodeProperties):
 
 
 @dataclass(frozen=True)
-class BasetenUserToOrganizationRelProperties(CartographyRelProperties):
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
-# (:BasetenOrganization)-[:RESOURCE]->(:BasetenUser)
-class BasetenUserToOrganizationRel(CartographyRelSchema):
-    """The organization contains the user."""
-
-    target_node_label: str = "BasetenOrganization"
-    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("ORG_ID", set_in_kwargs=True)},
-    )
-    direction: LinkDirection = LinkDirection.INWARD
-    rel_label: str = "RESOURCE"
-    properties: BasetenUserToOrganizationRelProperties = (
-        BasetenUserToOrganizationRelProperties()
-    )
-
-
-@dataclass(frozen=True)
 class BasetenUserSchema(CartographyNodeSchema):
     """
     A member of a Baseten organization.
@@ -62,6 +37,6 @@ class BasetenUserSchema(CartographyNodeSchema):
     label: str = "BasetenUser"
     properties: BasetenUserNodeProperties = BasetenUserNodeProperties()
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([USER_ACCOUNT])
-    sub_resource_relationship: BasetenUserToOrganizationRel = (
-        BasetenUserToOrganizationRel()
+    sub_resource_relationship: BasetenOrganizationResourceRel = (
+        BasetenOrganizationResourceRel()
     )

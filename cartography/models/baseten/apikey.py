@@ -1,10 +1,12 @@
 from dataclasses import dataclass
 
+from cartography.models.baseten.relationships import BasetenOrganizationResourceRel
+from cartography.models.baseten.relationships import BasetenRelProperties
+from cartography.models.baseten.relationships import BasetenTeamResourceRel
 from cartography.models.core.common import PropertyRef
 from cartography.models.core.nodes import CartographyNodeProperties
 from cartography.models.core.nodes import CartographyNodeSchema
 from cartography.models.core.nodes import ExtraNodeLabels
-from cartography.models.core.relationships import CartographyRelProperties
 from cartography.models.core.relationships import CartographyRelSchema
 from cartography.models.core.relationships import LinkDirection
 from cartography.models.core.relationships import make_target_node_matcher
@@ -75,51 +77,6 @@ class BasetenApiKeyNodeProperties(CartographyNodeProperties):
 
 
 @dataclass(frozen=True)
-class BasetenApiKeyToOrganizationRelProperties(CartographyRelProperties):
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
-# (:BasetenOrganization)-[:RESOURCE]->(:BasetenApiKey)
-class BasetenApiKeyToOrganizationRel(CartographyRelSchema):
-    """The organization contains the API key."""
-
-    target_node_label: str = "BasetenOrganization"
-    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("ORG_ID", set_in_kwargs=True)},
-    )
-    direction: LinkDirection = LinkDirection.INWARD
-    rel_label: str = "RESOURCE"
-    properties: BasetenApiKeyToOrganizationRelProperties = (
-        BasetenApiKeyToOrganizationRelProperties()
-    )
-
-
-@dataclass(frozen=True)
-class BasetenApiKeyToTeamRelProperties(CartographyRelProperties):
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
-# (:BasetenTeam)-[:RESOURCE]->(:BasetenApiKey)
-class BasetenApiKeyToTeamRel(CartographyRelSchema):
-    """The team owns the team API key."""
-
-    target_node_label: str = "BasetenTeam"
-    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("team_id")},
-    )
-    direction: LinkDirection = LinkDirection.INWARD
-    rel_label: str = "RESOURCE"
-    properties: BasetenApiKeyToTeamRelProperties = BasetenApiKeyToTeamRelProperties()
-
-
-@dataclass(frozen=True)
-class BasetenApiKeyToUserRelProperties(CartographyRelProperties):
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
 # (:BasetenApiKey)-[:OWNED_BY]->(:BasetenUser)
 class BasetenApiKeyToUserRel(CartographyRelSchema):
     """A personal API key is owned by a user and carries that user's permissions."""
@@ -130,12 +87,7 @@ class BasetenApiKeyToUserRel(CartographyRelSchema):
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "OWNED_BY"
-    properties: BasetenApiKeyToUserRelProperties = BasetenApiKeyToUserRelProperties()
-
-
-@dataclass(frozen=True)
-class BasetenApiKeyToModelRelProperties(CartographyRelProperties):
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    properties: BasetenRelProperties = BasetenRelProperties()
 
 
 @dataclass(frozen=True)
@@ -149,7 +101,7 @@ class BasetenApiKeyToModelRel(CartographyRelSchema):
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "SCOPED_TO"
-    properties: BasetenApiKeyToModelRelProperties = BasetenApiKeyToModelRelProperties()
+    properties: BasetenRelProperties = BasetenRelProperties()
 
 
 @dataclass(frozen=True)
@@ -167,12 +119,12 @@ class BasetenApiKeySchema(CartographyNodeSchema):
     label: str = "BasetenApiKey"
     properties: BasetenApiKeyNodeProperties = BasetenApiKeyNodeProperties()
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([API_KEY])
-    sub_resource_relationship: BasetenApiKeyToOrganizationRel = (
-        BasetenApiKeyToOrganizationRel()
+    sub_resource_relationship: BasetenOrganizationResourceRel = (
+        BasetenOrganizationResourceRel()
     )
     other_relationships: OtherRelationships = OtherRelationships(
         [
-            BasetenApiKeyToTeamRel(),
+            BasetenTeamResourceRel(),
             BasetenApiKeyToUserRel(),
             BasetenApiKeyToModelRel(),
         ],

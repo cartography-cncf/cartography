@@ -5,7 +5,6 @@ import requests
 
 import cartography.intel.baseten.apikeys
 import cartography.intel.baseten.environment_groups
-import cartography.intel.baseten.models
 import cartography.intel.baseten.organization
 import cartography.intel.baseten.secrets
 from cartography.config import Config
@@ -13,7 +12,6 @@ from cartography.intel.baseten import start_baseten_ingestion
 from cartography.intel.baseten.util import paginated_get
 from tests.data.baseten.apikeys import BASETEN_API_KEYS
 from tests.data.baseten.environment_groups import BASETEN_ENVIRONMENT_GROUPS_BY_TEAM
-from tests.data.baseten.models import BASETEN_DEPLOYMENTS
 from tests.data.baseten.organization import BASETEN_ORGANIZATION
 
 BASE_URL = "https://api.baseten.co"
@@ -102,30 +100,6 @@ def test_secrets_get_and_transform_attach_team_id():
     ]
 
 
-def test_get_deployments_reads_each_model():
-    # Arrange
-    session = _session(
-        {
-            (f"{BASE_URL}/v1/models/{model_id}/deployments", None): body
-            for model_id, body in BASETEN_DEPLOYMENTS.items()
-        },
-    )
-
-    # Act
-    deployments = cartography.intel.baseten.models.get_deployments(
-        session,
-        BASE_URL,
-        list(BASETEN_DEPLOYMENTS),
-    )
-
-    # Assert
-    assert {deployment["id"] for deployment in deployments} == {
-        "dep_llama_v2",
-        "dep_llama_v1",
-        "dep_whisper_v1",
-    }
-
-
 def test_transform_organization_omits_external_id():
     # Act
     organization = cartography.intel.baseten.organization.transform(
@@ -162,19 +136,6 @@ def test_transform_apikeys_resolves_team_and_owner():
     assert by_prefix["efGH5678"]["team_id"] == "team_default01"
     # A team the API key can't see stays unlinked rather than guessed.
     assert by_prefix["ijKL9012"]["team_id"] is None
-
-
-def test_transform_deployments_flattens_settings():
-    # Act
-    deployments = cartography.intel.baseten.models.transform_deployments(
-        BASETEN_DEPLOYMENTS["model_llama01"]["deployments"],
-    )
-
-    # Assert
-    assert deployments[0]["min_replica"] == 1
-    assert deployments[0]["region"] == "us-west"
-    assert deployments[1]["min_replica"] is None
-    assert deployments[1]["region"] is None
 
 
 def test_start_baseten_ingestion_skips_without_api_key():

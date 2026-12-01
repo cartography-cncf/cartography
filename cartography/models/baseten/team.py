@@ -1,14 +1,10 @@
 from dataclasses import dataclass
 
+from cartography.models.baseten.relationships import BasetenOrganizationResourceRel
 from cartography.models.core.common import PropertyRef
 from cartography.models.core.nodes import CartographyNodeProperties
 from cartography.models.core.nodes import CartographyNodeSchema
 from cartography.models.core.nodes import ExtraNodeLabels
-from cartography.models.core.relationships import CartographyRelProperties
-from cartography.models.core.relationships import CartographyRelSchema
-from cartography.models.core.relationships import LinkDirection
-from cartography.models.core.relationships import make_target_node_matcher
-from cartography.models.core.relationships import TargetNodeMatcher
 from cartography.models.ontology.labels import TENANT
 
 
@@ -32,27 +28,6 @@ class BasetenTeamNodeProperties(CartographyNodeProperties):
 
 
 @dataclass(frozen=True)
-class BasetenTeamToOrganizationRelProperties(CartographyRelProperties):
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
-# (:BasetenOrganization)-[:RESOURCE]->(:BasetenTeam)
-class BasetenTeamToOrganizationRel(CartographyRelSchema):
-    """The organization contains the team."""
-
-    target_node_label: str = "BasetenOrganization"
-    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("ORG_ID", set_in_kwargs=True)},
-    )
-    direction: LinkDirection = LinkDirection.INWARD
-    rel_label: str = "RESOURCE"
-    properties: BasetenTeamToOrganizationRelProperties = (
-        BasetenTeamToOrganizationRelProperties()
-    )
-
-
-@dataclass(frozen=True)
 class BasetenTeamSchema(CartographyNodeSchema):
     """
     A team in a Baseten organization.
@@ -65,6 +40,6 @@ class BasetenTeamSchema(CartographyNodeSchema):
     label: str = "BasetenTeam"
     properties: BasetenTeamNodeProperties = BasetenTeamNodeProperties()
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([TENANT])
-    sub_resource_relationship: BasetenTeamToOrganizationRel = (
-        BasetenTeamToOrganizationRel()
+    sub_resource_relationship: BasetenOrganizationResourceRel = (
+        BasetenOrganizationResourceRel()
     )

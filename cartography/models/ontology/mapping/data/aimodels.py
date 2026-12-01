@@ -172,7 +172,7 @@ baseten_mapping = OntologyMapping(
                     special_handling="static_value",
                     extra={"value": "baseten"},
                 ),
-                # status: deployment status lives on BasetenDeployment, not the model.
+                # The model endpoint does not report deployment status.
                 # Model type is not mapped: Baseten does not say whether a model is a
                 # foundation, custom, or fine-tuned model.
             ],

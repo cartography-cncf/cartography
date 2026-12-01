@@ -6,7 +6,6 @@ from requests.adapters import HTTPAdapter
 from urllib3 import Retry
 
 import cartography.intel.baseten.apikeys
-import cartography.intel.baseten.chains
 import cartography.intel.baseten.environment_groups
 import cartography.intel.baseten.models
 import cartography.intel.baseten.organization
@@ -51,12 +50,6 @@ def start_baseten_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
         teams = cartography.intel.baseten.teams.get(api_session, BASE_URL)
         users = cartography.intel.baseten.users.get(api_session, BASE_URL)
         models = cartography.intel.baseten.models.get(api_session, BASE_URL)
-        deployments = cartography.intel.baseten.models.get_deployments(
-            api_session,
-            BASE_URL,
-            [model["id"] for model in models],
-        )
-        chains = cartography.intel.baseten.chains.get(api_session, BASE_URL)
         secrets = cartography.intel.baseten.secrets.get(api_session, BASE_URL, teams)
         apikeys = cartography.intel.baseten.apikeys.get(api_session, BASE_URL)
         environment_groups = cartography.intel.baseten.environment_groups.get(
@@ -94,13 +87,6 @@ def start_baseten_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
     cartography.intel.baseten.models.sync(
         neo4j_session,
         models,
-        deployments,
-        common_job_parameters,
-        team_ids_by_name,
-    )
-    cartography.intel.baseten.chains.sync(
-        neo4j_session,
-        chains,
         common_job_parameters,
         team_ids_by_name,
     )

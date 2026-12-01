@@ -1,15 +1,12 @@
 from dataclasses import dataclass
 
+from cartography.models.baseten.relationships import BasetenOrganizationResourceRel
+from cartography.models.baseten.relationships import BasetenTeamResourceRel
 from cartography.models.core.common import PropertyRef
 from cartography.models.core.nodes import CartographyNodeProperties
 from cartography.models.core.nodes import CartographyNodeSchema
 from cartography.models.core.nodes import ExtraNodeLabels
-from cartography.models.core.relationships import CartographyRelProperties
-from cartography.models.core.relationships import CartographyRelSchema
-from cartography.models.core.relationships import LinkDirection
-from cartography.models.core.relationships import make_target_node_matcher
 from cartography.models.core.relationships import OtherRelationships
-from cartography.models.core.relationships import TargetNodeMatcher
 from cartography.models.ontology.labels import AI_MODEL
 
 
@@ -49,46 +46,6 @@ class BasetenModelNodeProperties(CartographyNodeProperties):
 
 
 @dataclass(frozen=True)
-class BasetenModelToOrganizationRelProperties(CartographyRelProperties):
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
-# (:BasetenOrganization)-[:RESOURCE]->(:BasetenModel)
-class BasetenModelToOrganizationRel(CartographyRelSchema):
-    """The organization contains the model."""
-
-    target_node_label: str = "BasetenOrganization"
-    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("ORG_ID", set_in_kwargs=True)},
-    )
-    direction: LinkDirection = LinkDirection.INWARD
-    rel_label: str = "RESOURCE"
-    properties: BasetenModelToOrganizationRelProperties = (
-        BasetenModelToOrganizationRelProperties()
-    )
-
-
-@dataclass(frozen=True)
-class BasetenModelToTeamRelProperties(CartographyRelProperties):
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
-# (:BasetenTeam)-[:RESOURCE]->(:BasetenModel)
-class BasetenModelToTeamRel(CartographyRelSchema):
-    """The team owns the model."""
-
-    target_node_label: str = "BasetenTeam"
-    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("team_id")},
-    )
-    direction: LinkDirection = LinkDirection.INWARD
-    rel_label: str = "RESOURCE"
-    properties: BasetenModelToTeamRelProperties = BasetenModelToTeamRelProperties()
-
-
-@dataclass(frozen=True)
 class BasetenModelSchema(CartographyNodeSchema):
     """
     A model deployed on Baseten Dedicated Inference.
@@ -101,9 +58,9 @@ class BasetenModelSchema(CartographyNodeSchema):
     label: str = "BasetenModel"
     properties: BasetenModelNodeProperties = BasetenModelNodeProperties()
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([AI_MODEL])
-    sub_resource_relationship: BasetenModelToOrganizationRel = (
-        BasetenModelToOrganizationRel()
+    sub_resource_relationship: BasetenOrganizationResourceRel = (
+        BasetenOrganizationResourceRel()
     )
     other_relationships: OtherRelationships = OtherRelationships(
-        [BasetenModelToTeamRel()],
+        [BasetenTeamResourceRel()],
     )

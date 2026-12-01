@@ -35,13 +35,12 @@ Cartography calls these endpoints:
 | `GET /v1/organizations/me` | `BasetenOrganization` | Any API key. |
 | `GET /v1/teams` | `BasetenTeam` | Teams the key's owner can access. Organization Admins see every team. |
 | `GET /v1/users` | `BasetenUser` | Not documented. Use an organization Admin's key. |
-| `GET /v1/models`, `GET /v1/models/{model_id}/deployments` | `BasetenModel`, `BasetenDeployment` | Viewer role or higher in the model's team. |
-| `GET /v1/chains` | `BasetenChain` | Viewer role or higher in the Chain's team. |
+| `GET /v1/models` | `BasetenModel` | Viewer role or higher in the model's team. |
 | `GET /v1/teams/{team_id}/secrets` | `BasetenSecret` (metadata only) | Viewer role or higher in the team. |
 | `GET /v1/api_keys` | `BasetenApiKey` (metadata only) | Organization Admins see every key. Team Admins see their teams' keys. Other users see their own keys. |
 | `GET /v1/teams/{team_id}/environment_groups` | `BasetenEnvironmentGroup` | Not documented. Use an organization Admin's key. |
 
-Cartography fetches every endpoint, including all pages and per-team and per-model
+Cartography fetches every endpoint, including all pages and per-team
 responses, before writing to Neo4j. If an API request fails, for example with
 `403 Forbidden` or a timeout, the Baseten sync stops and leaves the previous sync's
 nodes and relationships unchanged. Once loading starts, database writes and cleanup
