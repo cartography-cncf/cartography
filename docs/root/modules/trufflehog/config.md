@@ -6,11 +6,12 @@ reads pre-generated TruffleHog reports and does not run the TruffleHog binary.
 
 ## Prerequisites
 
-Run a module that creates the scanned images before TruffleHog. Findings attach
-to ontology `Image` nodes by manifest digest, which the AWS ECR, Google Artifact
-Registry, and GitLab Container Registry modules create.
+Run the module for the registry that holds the scanned images before
+TruffleHog. Findings attach to ontology `Image` nodes by manifest digest. The
+[ontology schema](../ontology/schema.md) lists every node type that carries the
+`Image` label.
 
-To link AWS findings to the IAM access key they expose, also run the AWS module
+To link AWS findings to the IAM access key they leak, also run the AWS module
 for the account that owns the key.
 
 ## Configure Cartography
