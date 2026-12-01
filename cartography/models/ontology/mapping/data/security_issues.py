@@ -1,3 +1,4 @@
+from cartography.models.ontology.mapping.data.snyk import SNYK_SEVERITY
 from cartography.models.ontology.mapping.specs import OntologyFieldMapping
 from cartography.models.ontology.mapping.specs import OntologyMapping
 from cartography.models.ontology.mapping.specs import OntologyNodeMapping
@@ -65,6 +66,14 @@ _SEMGREP_SECRETS_STATUS = {
     "OPEN": "open",
     "FIXED": "fixed",
     "IGNORED": "ignored",
+}
+
+# Snyk issue status. Ignored issues keep their Snyk status and record `ignored`
+# on the node.
+_SNYK_STATUS = {
+    "open": "open",
+    "ignored": "ignored",
+    "resolved": "fixed",
 }
 
 # Socket.dev alert status
@@ -648,12 +657,45 @@ sweet_mapping = OntologyMapping(
     ],
 )
 
+snyk_mapping = OntologyMapping(
+    module_name="snyk",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="SnykIssue",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="title",
+                    node_field="title",
+                    required=True,
+                ),
+                OntologyFieldMapping(
+                    ontology_field="severity",
+                    node_field="severity",
+                    special_handling="mapping",
+                    extra={"map": SNYK_SEVERITY},
+                ),
+                OntologyFieldMapping(
+                    ontology_field="status",
+                    node_field="status",
+                    special_handling="mapping",
+                    extra={"map": _SNYK_STATUS},
+                ),
+                OntologyFieldMapping(
+                    ontology_field="first_seen",
+                    node_field="created_at",
+                ),
+            ],
+        ),
+    ],
+)
+
 SECURITY_ISSUES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "bbot": bbot_mapping,
     "huntress": huntress_mapping,
     "microsoft": microsoft_mapping,
     "aws": aws_mapping,
     "semgrep": semgrep_mapping,
+    "snyk": snyk_mapping,
     "socketdev": socketdev_mapping,
     "wiz": wiz_mapping,
     "orca": orca_mapping,

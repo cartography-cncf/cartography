@@ -1,0 +1,6 @@
+# Snyk
+
+```{toctree}
+config
+schema
+```
