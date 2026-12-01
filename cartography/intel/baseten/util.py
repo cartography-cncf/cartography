@@ -33,9 +33,16 @@ def paginated_get(
     seen_cursors: set[str] = set()
     while True:
         body = get_json(api_session, url, params=params)
-        results.extend(body["items"])
-        pagination = body.get("pagination") or {}
-        if not pagination.get("has_more"):
+        items = body.get("items")
+        pagination = body.get("pagination")
+        if (
+            not isinstance(items, list)
+            or not isinstance(pagination, dict)
+            or not isinstance(pagination.get("has_more"), bool)
+        ):
+            raise ValueError("Baseten returned an invalid paginated response")
+        results.extend(items)
+        if not pagination["has_more"]:
             return results
         cursor = pagination.get("cursor")
         if not isinstance(cursor, str) or not cursor.strip():

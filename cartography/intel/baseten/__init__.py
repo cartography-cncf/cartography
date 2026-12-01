@@ -46,6 +46,9 @@ def start_baseten_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
         api_session.headers.update(
             {"Authorization": f"Bearer {config.baseten_api_key}"}
         )
+        cartography.intel.baseten.users.require_organization_admin(
+            api_session, BASE_URL
+        )
         organization = cartography.intel.baseten.organization.get(api_session, BASE_URL)
         teams = cartography.intel.baseten.teams.get(api_session, BASE_URL)
         users = cartography.intel.baseten.users.get(api_session, BASE_URL)

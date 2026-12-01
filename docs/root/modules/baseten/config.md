@@ -10,7 +10,7 @@ organization ID.
 Baseten filters several Management API responses by the role of the key's owner, so use a
 key that can see the whole organization:
 
-- **Recommended:** a personal API key that belongs to an organization **Admin**. It's the
+- **Required:** a personal API key that belongs to an organization **Admin**. It's the
   only key type that can read the organization's members, every team, every team API key,
   and every member's personal API keys.
 - A team API key with **Full access to all team models** reads only its own team's models,
@@ -32,6 +32,7 @@ Cartography calls these endpoints:
 
 | Endpoint | Ingests | Who can read it |
 | --- | --- | --- |
+| `GET /v1/users/me/access` | Checks the caller's organization Admin membership before inventory reads. | Users and service accounts with access to their own roles. |
 | `GET /v1/organizations/me` | `BasetenOrganization` | Any API key. |
 | `GET /v1/teams` | `BasetenTeam` | Teams the key's owner can access. Organization Admins see every team. |
 | `GET /v1/users` | `BasetenUser` | Not documented. Use an organization Admin's key. |
@@ -45,6 +46,10 @@ responses, before writing to Neo4j. If an API request fails, for example with
 `403 Forbidden` or a timeout, the Baseten sync stops and leaves the previous sync's
 nodes and relationships unchanged. Once loading starts, database writes and cleanup
 commit in separate transactions; a database failure can leave partial updates.
+
+`BasetenApiKey.id` combines the organization ID and key prefix as
+`<organization_id>/<prefix>`. Use `BasetenApiKey.prefix` to query the original
+Baseten prefix.
 
 ## Configure Cartography
 

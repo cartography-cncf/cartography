@@ -84,7 +84,7 @@ def load_apikeys(
     load(
         neo4j_session,
         BasetenApiKeySchema(),
-        data,
+        ({**key, "id": f"{org_id}/{key['prefix']}"} for key in data),
         lastupdated=update_tag,
         ORG_ID=org_id,
     )

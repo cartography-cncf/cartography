@@ -54,6 +54,7 @@ def _run_sync(
         baseten_api_key="test-key",
     )
     with (
+        patch.object(cartography.intel.baseten.users, "require_organization_admin"),
         patch.object(
             cartography.intel.baseten.organization,
             "get",
@@ -128,9 +129,9 @@ def test_sync_baseten(neo4j_session):
         "BasetenApiKey",
         ["id", "type", "owner_email"],
     ) == {
-        ("abCD1234", "PERSONAL", "hjsimpson@simpson.corp"),
-        ("efGH5678", "WORKSPACE_INVOKE", None),
-        ("ijKL9012", "WORKSPACE_MANAGE_ALL", None),
+        (f"{TEST_ORG_ID}/abCD1234", "PERSONAL", "hjsimpson@simpson.corp"),
+        (f"{TEST_ORG_ID}/efGH5678", "WORKSPACE_INVOKE", None),
+        (f"{TEST_ORG_ID}/ijKL9012", "WORKSPACE_MANAGE_ALL", None),
     }
     assert check_nodes(
         neo4j_session,
@@ -147,7 +148,14 @@ def test_sync_baseten(neo4j_session):
         ("BasetenUser", {"user_homer01", "user_marge01"}),
         ("BasetenModel", {"model_llama01", "model_whisper01"}),
         ("BasetenSecret", {"secret_hf01", "secret_wandb01"}),
-        ("BasetenApiKey", {"abCD1234", "efGH5678", "ijKL9012"}),
+        (
+            "BasetenApiKey",
+            {
+                f"{TEST_ORG_ID}/abCD1234",
+                f"{TEST_ORG_ID}/efGH5678",
+                f"{TEST_ORG_ID}/ijKL9012",
+            },
+        ),
         (
             "BasetenEnvironmentGroup",
             {"team_default01/production", "team_default01/staging"},
@@ -197,8 +205,8 @@ def test_sync_baseten(neo4j_session):
         "RESOURCE",
         rel_direction_right=True,
     ) == {
-        ("team_default01", "efGH5678"),
-        ("team_research01", "ijKL9012"),
+        ("team_default01", f"{TEST_ORG_ID}/efGH5678"),
+        ("team_research01", f"{TEST_ORG_ID}/ijKL9012"),
     }
     assert check_rels(
         neo4j_session,
@@ -221,7 +229,7 @@ def test_sync_baseten(neo4j_session):
         "id",
         "OWNED_BY",
         rel_direction_right=True,
-    ) == {("abCD1234", "user_homer01")}
+    ) == {(f"{TEST_ORG_ID}/abCD1234", "user_homer01")}
     assert check_rels(
         neo4j_session,
         "BasetenApiKey",
@@ -230,7 +238,10 @@ def test_sync_baseten(neo4j_session):
         "id",
         "SCOPED_TO",
         rel_direction_right=True,
-    ) == {("efGH5678", "model_llama01"), ("ijKL9012", "model_whisper01")}
+    ) == {
+        (f"{TEST_ORG_ID}/efGH5678", "model_llama01"),
+        (f"{TEST_ORG_ID}/ijKL9012", "model_whisper01"),
+    }
     assert check_rels(
         neo4j_session,
         "BasetenUser",
@@ -249,9 +260,9 @@ def test_sync_baseten(neo4j_session):
     assert check_nodes(
         neo4j_session, "BasetenApiKey", ["id", "_ont_name", "model_ids"]
     ) == {
-        ("abCD1234", "homer-laptop", None),
-        ("efGH5678", "production-inference", None),
-        ("ijKL9012", "ijKL9012", None),
+        (f"{TEST_ORG_ID}/abCD1234", "homer-laptop", None),
+        (f"{TEST_ORG_ID}/efGH5678", "production-inference", None),
+        (f"{TEST_ORG_ID}/ijKL9012", "ijKL9012", None),
     }
 
 
@@ -300,19 +311,26 @@ def test_sync_baseten_cleans_up_revoked_api_keys_in_one_organization(neo4j_sessi
     )
     cartography.intel.baseten.apikeys.load_apikeys(
         neo4j_session,
-        [{"prefix": "other-key", "type": "PERSONAL"}],
+        [{"prefix": "abCD1234", "type": "PERSONAL", "name": "Other key"}],
         "other-org",
-        TEST_UPDATE_TAG,
+        TEST_UPDATE_TAG + 1,
     )
 
     # Act
-    _run_sync(neo4j_session, TEST_UPDATE_TAG + 1, API_KEYS[1:])
+    _run_sync(neo4j_session, TEST_UPDATE_TAG + 2, API_KEYS[1:])
 
     # Assert
-    assert check_nodes(neo4j_session, "BasetenApiKey", ["id", "lastupdated"]) == {
-        ("other-key", TEST_UPDATE_TAG),
-        ("efGH5678", TEST_UPDATE_TAG + 1),
-        ("ijKL9012", TEST_UPDATE_TAG + 1),
+    assert check_nodes(
+        neo4j_session, "BasetenApiKey", ["id", "prefix", "name", "lastupdated"]
+    ) == {
+        ("other-org/abCD1234", "abCD1234", "Other key", TEST_UPDATE_TAG + 1),
+        (
+            f"{TEST_ORG_ID}/efGH5678",
+            "efGH5678",
+            "production-inference",
+            TEST_UPDATE_TAG + 2,
+        ),
+        (f"{TEST_ORG_ID}/ijKL9012", "ijKL9012", None, TEST_UPDATE_TAG + 2),
     }
     assert check_rels(
         neo4j_session,
@@ -323,9 +341,9 @@ def test_sync_baseten_cleans_up_revoked_api_keys_in_one_organization(neo4j_sessi
         "RESOURCE",
         rel_direction_right=True,
     ) == {
-        ("other-org", "other-key"),
-        (TEST_ORG_ID, "efGH5678"),
-        (TEST_ORG_ID, "ijKL9012"),
+        ("other-org", "other-org/abCD1234"),
+        (TEST_ORG_ID, f"{TEST_ORG_ID}/efGH5678"),
+        (TEST_ORG_ID, f"{TEST_ORG_ID}/ijKL9012"),
     }
     assert (
         check_rels(
@@ -400,7 +418,7 @@ def test_sync_baseten_defers_team_cleanup_until_children_succeed(neo4j_session):
     team_resources = (
         ("BasetenModel", {"model_llama01"}, "model_whisper01"),
         ("BasetenSecret", {"secret_hf01"}, "secret_wandb01"),
-        ("BasetenApiKey", {"efGH5678"}, "ijKL9012"),
+        ("BasetenApiKey", {f"{TEST_ORG_ID}/efGH5678"}, f"{TEST_ORG_ID}/ijKL9012"),
         (
             "BasetenEnvironmentGroup",
             {"team_default01/production", "team_default01/staging"},

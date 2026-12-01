@@ -18,11 +18,8 @@ from cartography.models.ontology.labels import API_KEY
 @dataclass(frozen=True)
 class BasetenApiKeyNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
-        "prefix",
-        description=(
-            "API key prefix. Baseten identifies keys by prefix, for example when "
-            "revoking one."
-        ),
+        "id",
+        description="Organization ID and API key prefix, joined with a slash.",
     )
     prefix: PropertyRef = PropertyRef(
         "prefix",

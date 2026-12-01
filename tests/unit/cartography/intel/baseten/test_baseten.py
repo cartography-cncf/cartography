@@ -1,6 +1,7 @@
 from typing import Any
 from unittest.mock import call
 from unittest.mock import MagicMock
+from unittest.mock import patch
 
 import pytest
 import requests
@@ -10,6 +11,7 @@ import cartography.intel.baseten.environment_groups
 import cartography.intel.baseten.models
 import cartography.intel.baseten.organization
 import cartography.intel.baseten.secrets
+import cartography.intel.baseten.users
 from cartography.config import Config
 from cartography.intel.baseten import start_baseten_ingestion
 from cartography.intel.baseten.util import paginated_get
@@ -58,6 +60,28 @@ def test_paginated_get_follows_cursor():
     assert result == [{"user_id": "u1"}, {"user_id": "u2"}]
 
 
+@pytest.mark.parametrize("pagination", [None, {}, {"has_more": "false"}])
+def test_paginated_get_rejects_partial_page_without_valid_pagination(pagination):
+    # Arrange
+    url = f"{BASE_URL}/v1/users"
+    second_page = {"items": [{"user_id": "u2"}]}
+    if pagination is not None:
+        second_page["pagination"] = pagination
+    session = _session(
+        {
+            (url, None): {
+                "items": [{"user_id": "u1"}],
+                "pagination": {"has_more": True, "cursor": "c1"},
+            },
+            (url, "c1"): second_page,
+        },
+    )
+
+    # Act and assert
+    with pytest.raises(ValueError, match="invalid paginated response"):
+        paginated_get(session, url)
+
+
 @pytest.mark.parametrize(
     "pagination", [{"has_more": True}, {"has_more": True, "cursor": ""}]
 )
@@ -98,10 +122,23 @@ def test_paginated_get_rejects_cursor_cycles():
 
 def test_environment_groups_get_reads_each_team():
     # Arrange
+    default_url = f"{BASE_URL}/v1/teams/team_default01/environment_groups"
+    research_url = f"{BASE_URL}/v1/teams/team_research01/environment_groups"
+    default, research = (
+        BASETEN_ENVIRONMENT_GROUPS_BY_TEAM[team_id]
+        for team_id in ("team_default01", "team_research01")
+    )
     session = _session(
         {
-            (f"{BASE_URL}/v1/teams/{team_id}/environment_groups", None): body
-            for team_id, body in BASETEN_ENVIRONMENT_GROUPS_BY_TEAM.items()
+            (default_url, None): {
+                "items": default["items"][:1],
+                "pagination": {"has_more": True, "cursor": "next-page"},
+            },
+            (default_url, "next-page"): {
+                "items": default["items"][1:],
+                "pagination": default["pagination"],
+            },
+            (research_url, None): research,
         },
     )
 
@@ -115,12 +152,9 @@ def test_environment_groups_get_reads_each_team():
     # Assert
     assert [group["name"] for group in groups] == ["production", "staging"]
     assert session.get.call_args_list == [
-        call(
-            f"{BASE_URL}/v1/teams/{team_id}/environment_groups",
-            params={},
-            timeout=TIMEOUT,
-        )
-        for team_id in ("team_default01", "team_research01")
+        call(default_url, params={}, timeout=TIMEOUT),
+        call(default_url, params={"cursor": "next-page"}, timeout=TIMEOUT),
+        call(research_url, params={}, timeout=TIMEOUT),
     ]
 
 
@@ -246,3 +280,60 @@ def test_start_baseten_ingestion_skips_without_api_key():
 
     # Assert
     neo4j_session.run.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("subject_type", "granted_via", "team_id", "role", "allowed"),
+    [
+        ("USER", "MEMBERSHIP", None, "Admin", True),
+        ("USER", "MEMBERSHIP", "team_a", "Admin", False),
+        ("USER", "MEMBERSHIP", None, "Member", False),
+        ("USER", "ASSIGNMENT", None, "Admin", False),
+        ("SERVICE_ACCOUNT", "MEMBERSHIP", None, "Admin", False),
+    ],
+)
+def test_require_organization_admin(subject_type, granted_via, team_id, role, allowed):
+    # Arrange
+    url = f"{BASE_URL}/v1/users/me/access"
+    session = _session(
+        {
+            (url, None): {
+                "subject_type": subject_type,
+                "assignments": [
+                    {"granted_via": granted_via, "team_id": team_id, "role_name": role},
+                ],
+            },
+        },
+    )
+
+    # Act and assert
+    if allowed:
+        cartography.intel.baseten.users.require_organization_admin(session, BASE_URL)
+    else:
+        with pytest.raises(PermissionError, match="organization Admin"):
+            cartography.intel.baseten.users.require_organization_admin(
+                session, BASE_URL
+            )
+
+
+def test_start_baseten_ingestion_stops_on_limited_access():
+    # Arrange
+    url = f"{BASE_URL}/v1/users/me/access"
+    session = _session({(url, None): {"subject_type": "USER", "assignments": []}})
+    session.__enter__.return_value = session
+    session.headers = {}
+    neo4j_session = MagicMock()
+    config = Config(
+        neo4j_uri="bolt://localhost:7687", update_tag=1, baseten_api_key="test-key"
+    )
+
+    # Act
+    with (
+        patch("cartography.intel.baseten.requests.session", return_value=session),
+        pytest.raises(PermissionError, match="organization Admin"),
+    ):
+        start_baseten_ingestion(neo4j_session, config)
+
+    # Assert
+    session.get.assert_called_once_with(url, params=None, timeout=TIMEOUT)
+    assert neo4j_session.mock_calls == []

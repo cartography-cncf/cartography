@@ -20,6 +20,7 @@ from demo.seeds.base import Seed
 
 
 class BasetenSeed(Seed):
+    @patch.object(cartography.intel.baseten.users, "require_organization_admin")
     @patch.object(
         cartography.intel.baseten.environment_groups,
         "get",
