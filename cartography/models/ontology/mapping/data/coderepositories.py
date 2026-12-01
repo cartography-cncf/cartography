@@ -76,7 +76,36 @@ gitlab_mapping = OntologyMapping(
     ],
 )
 
+# NOTE: Bitbucket exposes neither an archived flag nor (in this module) fork data.
+bitbucket_mapping = OntologyMapping(
+    module_name="bitbucket",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="BitbucketRepository",
+            fields=[
+                OntologyFieldMapping(ontology_field="name", node_field="name"),
+                OntologyFieldMapping(ontology_field="fullname", node_field="full_name"),
+                OntologyFieldMapping(
+                    ontology_field="description",
+                    node_field="description",
+                    indexed=False,
+                ),
+                OntologyFieldMapping(ontology_field="url", node_field="link_html"),
+                OntologyFieldMapping(
+                    ontology_field="default_branch", node_field="mainbranch_name"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="public",
+                    node_field="is_private",
+                    special_handling="invert_boolean",
+                ),
+            ],
+        ),
+    ],
+)
+
 CODEREPOSITORIES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "github": github_mapping,
     "gitlab": gitlab_mapping,
+    "bitbucket": bitbucket_mapping,
 }

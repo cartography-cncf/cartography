@@ -280,6 +280,23 @@ github_mapping = OntologyMapping(
     ],
 )
 
+# Bitbucket
+bitbucket_mapping = OntologyMapping(
+    module_name="bitbucket",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="BitbucketWorkspace",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # status: Not available
+                # domain: Not available
+            ],
+        ),
+    ],
+)
+
 # Google Workspace
 googleworkspace_mapping = OntologyMapping(
     module_name="googleworkspace",
@@ -995,6 +1012,7 @@ TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "microsoft": entra_mapping,
     "gcp": gcp_mapping,
     "github": github_mapping,
+    "bitbucket": bitbucket_mapping,
     "googleworkspace": googleworkspace_mapping,
     "keycloak": keycloak_mapping,
     "salesforce": salesforce_mapping,

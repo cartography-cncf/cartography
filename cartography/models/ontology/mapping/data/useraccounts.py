@@ -291,6 +291,22 @@ gitlab_mapping = OntologyMapping(
         ),
     ],
 )
+# Bitbucket Cloud does not return user emails, so these users cannot create User nodes.
+bitbucket_mapping = OntologyMapping(
+    module_name="bitbucket",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="BitbucketUser",
+            eligible_for_source=False,
+            fields=[
+                OntologyFieldMapping(ontology_field="username", node_field="nickname"),
+                OntologyFieldMapping(
+                    ontology_field="fullname", node_field="display_name"
+                ),
+            ],
+        ),
+    ],
+)
 keycloak_mapping = OntologyMapping(
     module_name="keycloak",
     nodes=[
@@ -995,6 +1011,7 @@ USERACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "duo": duo_mapping,
     "github": github_mapping,
     "gitlab": gitlab_mapping,
+    "bitbucket": bitbucket_mapping,
     "keycloak": keycloak_mapping,
     "salesforce": salesforce_mapping,
     "oci": oci_mapping,

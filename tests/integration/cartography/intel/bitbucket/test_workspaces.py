@@ -31,6 +31,11 @@ def test_sync_workspaces_fetches_configured_slugs_directly(mock_get, neo4j_sessi
     assert check_nodes(neo4j_session, "BitbucketWorkspace", ["id", "slug"]) == {
         ("workspace-uuid-1", "my-workspace"),
     }
+    assert check_nodes(
+        neo4j_session, "BitbucketWorkspace", ["id", "_ont_name", "_ont_source"]
+    ) == {
+        ("workspace-uuid-1", "My Workspace", "bitbucket"),
+    }
 
     tenant_labels = neo4j_session.run(
         "MATCH (w:BitbucketWorkspace:Tenant) RETURN count(w) AS c",
