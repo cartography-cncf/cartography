@@ -952,8 +952,6 @@ class Config:
         anthropic_workspace_id: str | None = None,
         pylon_api_token: str | None = None,
         pylon_base_url: str | None = None,
-        baseten_api_key: str | None = None,
-        baseten_enable_cleanup: bool = False,
         onepassword_source: str | None = None,
         sentra_api_key: str | None = None,
         sentra_api_url: str | None = None,
@@ -971,6 +969,8 @@ class Config:
         neon_api_key: str | None = None,
         neon_org_ids: str | None = None,
         neon_base_url: str | None = None,
+        baseten_api_key: str | None = None,
+        baseten_enable_cleanup: bool = False,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user

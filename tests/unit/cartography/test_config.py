@@ -31,6 +31,17 @@ def test_bbot_source_preserves_config_positional_compatibility() -> None:
     assert parameters.index("bbot_source") > parameters.index("netlify_base_url")
 
 
+def test_baseten_config_is_appended_for_positional_compatibility() -> None:
+    # Act
+    parameters = list(inspect.signature(Config).parameters)
+
+    # Assert
+    assert parameters.index("baseten_api_key") > parameters.index("neon_base_url")
+    assert parameters.index("baseten_enable_cleanup") > parameters.index(
+        "neon_base_url",
+    )
+
+
 def test_orca_config_is_appended_for_positional_compatibility() -> None:
     # Act
     parameters = list(inspect.signature(Config.__init__).parameters)
