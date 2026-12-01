@@ -6,7 +6,8 @@ from typing import Any
 import neo4j
 
 from cartography.client.core.tx import load
-from cartography.client.core.tx import run_write_query
+from cartography.graph.job import GraphJob
+from cartography.graph.statement import GraphStatement
 from cartography.models.trufflehog.finding import TruffleHogFindingSchema
 from cartography.util import timeit
 
@@ -15,6 +16,7 @@ logger = logging.getLogger(__name__)
 # ExtraData is free-form per detector, so only keys known to hold display-safe
 # metadata are kept. Anything else could carry part of the credential.
 _EXTRA_DATA_FIELDS = ("account", "arn", "resource_type", "rotation_guide")
+_CLEANUP_BATCH_SIZE = 1000
 
 
 def parse_report(text: str, source: str) -> list[dict[str, Any]]:
@@ -37,17 +39,8 @@ def parse_report(text: str, source: str) -> list[dict[str, Any]]:
     return results
 
 
-def _finding_id(
-    image_digest: str,
-    layer_digest: str,
-    file_path: str,
-    detector_name: str,
-    decoder_name: str,
-    secret: str,
-) -> str:
-    material = "\x1f".join(
-        (image_digest, layer_digest, file_path, detector_name, decoder_name, secret),
-    )
+def _finding_id(location: tuple[str, ...], occurrence: int) -> str:
+    material = "\x1f".join((*location, str(occurrence)))
     return hashlib.sha256(material.encode()).hexdigest()
 
 
@@ -56,6 +49,11 @@ def transform_findings(
     source: str,
 ) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
+    # The ID takes nothing from the secret itself, which would let a graph
+    # reader confirm a guessed low-entropy password. Secrets that share every
+    # displayed field are told apart by their order in the report instead; if
+    # that order changes between runs, the twins only trade IDs.
+    occurrences: dict[tuple[str, ...], int] = {}
     skipped = 0
     for result in results:
         docker = (result.get("SourceMetadata") or {}).get("Data", {}).get("Docker")
@@ -72,20 +70,20 @@ def transform_findings(
         layer_digest = docker.get("layer") or ""
         redacted = result.get("Redacted") or None
         extra_data = result.get("ExtraData") or {}
-        # RawV2 holds the full multi-part credential, so it separates two
-        # secrets that share an identifier. The raw value only feeds the hash.
-        secret = result.get("RawV2") or result.get("Raw") or redacted or ""
+        location = (
+            image_digest,
+            layer_digest,
+            file_path,
+            detector_name,
+            decoder_name,
+            redacted or "",
+        )
+        occurrence = occurrences.get(location, 0)
+        occurrences[location] = occurrence + 1
 
         findings.append(
             {
-                "id": _finding_id(
-                    image_digest,
-                    layer_digest,
-                    file_path,
-                    detector_name,
-                    decoder_name,
-                    secret,
-                ),
+                "id": _finding_id(location, occurrence),
                 "title": f"{detector_name} credential",
                 "detector_name": detector_name,
                 "detector_type": result.get("DetectorType"),
@@ -136,31 +134,40 @@ def cleanup(
     Delete stale TruffleHog findings for the images reported in this run, and
     findings whose image has left the graph.
 
-    TruffleHogFinding has no sub-resource to scope a generated cleanup job to,
-    and an unscoped `GraphJob.from_node_schema()` would delete the findings of
-    every image that went unreported, including one whose scan failed. Scoping
-    on the reported image digests keeps a failed scan from erasing that image's
-    findings, following `cleanup_zizmor_findings`. An empty report names no
-    digest, so its image's findings stay until the image leaves the graph.
+    `GraphJob.from_node_schema()` can scope cleanup only to a sub-resource, and
+    TruffleHogFinding has none, so its cleanup would delete the findings of
+    every image that went unreported, including one whose scan failed. These
+    statements scope to the reported image digests instead, following
+    `cleanup_zizmor_findings`. An empty report names no digest, so its image's
+    findings stay until the image leaves the graph.
     """
-    run_write_query(
-        neo4j_session,
-        """
-        UNWIND $IMAGE_DIGESTS AS digest
-        MATCH (n:TruffleHogFinding {image_digest: digest})
-        WHERE n.lastupdated <> $UPDATE_TAG
-        DETACH DELETE n
-        """,
-        IMAGE_DIGESTS=sorted(image_digests),
-        UPDATE_TAG=update_tag,
-    )
-    run_write_query(
-        neo4j_session,
-        """
-        MATCH (n:TruffleHogFinding)
-        WHERE n.lastupdated <> $UPDATE_TAG
-          AND NOT (n)-[:AFFECTS]->(:Image)
-        DETACH DELETE n
-        """,
-        UPDATE_TAG=update_tag,
-    )
+    GraphJob(
+        "Cleanup TruffleHog findings",
+        [
+            GraphStatement(
+                """
+                UNWIND $IMAGE_DIGESTS AS digest
+                MATCH (n:TruffleHogFinding {image_digest: digest})
+                WHERE n.lastupdated <> $UPDATE_TAG
+                WITH n LIMIT $LIMIT_SIZE
+                DETACH DELETE n
+                """,
+                {"IMAGE_DIGESTS": sorted(image_digests), "UPDATE_TAG": update_tag},
+                iterative=True,
+                iterationsize=_CLEANUP_BATCH_SIZE,
+            ),
+            GraphStatement(
+                """
+                MATCH (n:TruffleHogFinding)
+                WHERE n.lastupdated <> $UPDATE_TAG
+                  AND NOT (n)-[:AFFECTS]->(:Image)
+                WITH n LIMIT $LIMIT_SIZE
+                DETACH DELETE n
+                """,
+                {"UPDATE_TAG": update_tag},
+                iterative=True,
+                iterationsize=_CLEANUP_BATCH_SIZE,
+            ),
+        ],
+        "trufflehog_cleanup",
+    ).run(neo4j_session)

@@ -60,18 +60,20 @@ Each report holds the output of `trufflehog --json`: one result object per line.
 Cartography ingests only results from the `docker` source. An empty report is
 valid and means TruffleHog found no secrets in that image.
 
-Cartography never stores the `Raw`, `RawV2`, `SecretParts`, or
-`StructuredData` fields. It uses a hash of `RawV2`, or of `Raw` when `RawV2` is
-empty, to tell apart secrets that share a file. You can replace those fields
-with a hash of their value before writing a report, so the report holds no
-secret either.
+Cartography ignores the `Raw`, `RawV2`, `SecretParts`, and `StructuredData`
+fields: it neither stores them nor derives anything from them. You can drop
+those fields before writing a report, so the report holds no secret either.
 
 ## Troubleshooting
 
-A finding stays in the graph after a run that had no report for its image, for
-example because that image's scan failed or its report could not be parsed.
-Cartography removes an image's stale findings only when a report for that image
-is read, and removes the rest once their image leaves the graph.
+Cartography removes an image's stale findings only when a report it reads holds
+at least one result for that image's digest. When it reads at least one report,
+it also removes findings whose image has left the graph. A run that finds no
+reports at all changes nothing.
+
+A finding stays in the graph after a run that had no such result for its image,
+for example because that image's scan failed, its report could not be parsed,
+or it was scanned by tag.
 
 An empty report names no image, so the findings from an earlier report for that
 image stay until the image leaves the graph. A rebuilt image has a new digest,

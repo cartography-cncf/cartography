@@ -20,7 +20,8 @@ class TruffleHogFindingNodeProperties(CartographyNodeProperties):
         description=(
             "Synthetic finding identifier. TruffleHog does not emit a stable "
             "finding ID, so this is a hash of the image digest, layer, file, "
-            "detector, decoder, and secret."
+            "detector, decoder, redacted identifier, and the finding's position "
+            "among results that share all of those. No secret value is part of it."
         ),
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
