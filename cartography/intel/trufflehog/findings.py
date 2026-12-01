@@ -10,7 +10,6 @@ import neo4j
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
-from cartography.graph.statement import GraphStatement
 from cartography.models.trufflehog.finding import TruffleHogFindingSchema
 from cartography.util import timeit
 
@@ -19,7 +18,6 @@ logger = logging.getLogger(__name__)
 # ExtraData is free-form per detector, so only keys known to hold display-safe
 # metadata are kept. Anything else could carry part of the credential.
 _EXTRA_DATA_FIELDS = ("account", "arn", "resource_type", "rotation_guide")
-_CLEANUP_BATCH_SIZE = 1000
 
 
 class TruffleHogReportError(ValueError):
@@ -128,47 +126,8 @@ def load_findings(
 @timeit
 def cleanup(
     neo4j_session: neo4j.Session,
-    image_digests: set[str],
-    update_tag: int,
+    common_job_parameters: dict[str, Any],
 ) -> None:
-    """
-    Delete stale TruffleHog findings for the images reported in this run, and
-    findings whose image has left the graph.
-
-    `GraphJob.from_node_schema()` can scope cleanup only to a sub-resource, and
-    TruffleHogFinding has none, so its cleanup would delete the findings of
-    every image that went unreported, including one whose scan failed. These
-    statements scope to the reported image digests instead, following
-    `cleanup_zizmor_findings`. An empty report names no digest, so its image's
-    findings stay until the image leaves the graph.
-    """
-    GraphJob(
-        "Cleanup TruffleHog findings",
-        [
-            GraphStatement(
-                """
-                UNWIND $IMAGE_DIGESTS AS digest
-                MATCH (n:TruffleHogFinding {image_digest: digest})
-                WHERE n.lastupdated <> $UPDATE_TAG
-                WITH n LIMIT $LIMIT_SIZE
-                DETACH DELETE n
-                """,
-                {"IMAGE_DIGESTS": sorted(image_digests), "UPDATE_TAG": update_tag},
-                iterative=True,
-                iterationsize=_CLEANUP_BATCH_SIZE,
-            ),
-            GraphStatement(
-                """
-                MATCH (n:TruffleHogFinding)
-                WHERE n.lastupdated <> $UPDATE_TAG
-                  AND NOT (n)-[:AFFECTS]->(:Image)
-                WITH n LIMIT $LIMIT_SIZE
-                DETACH DELETE n
-                """,
-                {"UPDATE_TAG": update_tag},
-                iterative=True,
-                iterationsize=_CLEANUP_BATCH_SIZE,
-            ),
-        ],
-        "trufflehog_cleanup",
-    ).run(neo4j_session)
+    GraphJob.from_node_schema(TruffleHogFindingSchema(), common_job_parameters).run(
+        neo4j_session,
+    )

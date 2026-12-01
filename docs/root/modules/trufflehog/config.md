@@ -66,15 +66,8 @@ those fields before writing a report, so the report holds no secret either.
 
 ## Troubleshooting
 
-Cartography removes an image's stale findings only when a report it reads holds
-at least one result for that image's digest. When it reads at least one report,
-it also removes findings whose image has left the graph. A run that finds no
-reports at all changes nothing.
-
-A finding stays in the graph after a run that had no such result for its image,
-for example because that image's scan failed, its report could not be parsed,
-or it was scanned by tag.
-
-An empty report names no image, so the findings from an earlier report for that
-image stay until the image leaves the graph. A rebuilt image has a new digest,
-so its findings start fresh.
+Cartography removes every finding that no report in the run mentions. Pass a
+report for each image whose findings should stay, including an empty report for
+an image with no secrets. If a report cannot be read or parsed, Cartography
+skips that cleanup for the run, so the findings from earlier runs stay in the
+graph until every report reads cleanly.
