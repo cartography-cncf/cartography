@@ -86,6 +86,7 @@ PANEL_DOCKER_SCOUT = "Docker Scout Options"
 PANEL_TRIVY = "Trivy Options"
 PANEL_SYFT = "Syft Options"
 PANEL_AIBOM = "AIBOM Options"
+PANEL_TRUFFLEHOG = "TruffleHog Options"
 PANEL_ZIZMOR = "Zizmor Options"
 PANEL_ONEPASSWORD = "1Password Options"
 PANEL_UBUNTU = "Ubuntu Security Options"
@@ -168,6 +169,7 @@ MODULE_PANELS = {
     "trivy": PANEL_TRIVY,
     "syft": PANEL_SYFT,
     "aibom": PANEL_AIBOM,
+    "trufflehog": PANEL_TRUFFLEHOG,
     "zizmor": PANEL_ZIZMOR,
     "onepassword": PANEL_ONEPASSWORD,
     "ubuntu": PANEL_UBUNTU,
@@ -2597,6 +2599,18 @@ class CLI:
                 ),
             ] = None,
             # =================================================================
+            # TruffleHog Options
+            # =================================================================
+            trufflehog_source: Annotated[
+                str | None,
+                typer.Option(
+                    "--trufflehog-source",
+                    help="TruffleHog image scan results source. Accepts a local path, s3://bucket/prefix, gs://bucket/prefix, or azblob://account/container/prefix.",
+                    rich_help_panel=PANEL_TRUFFLEHOG,
+                    hidden=PANEL_TRUFFLEHOG not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
             # Zizmor Options
             # =================================================================
             zizmor_source: Annotated[
@@ -4683,6 +4697,7 @@ class CLI:
                 aibom_results_dir=aibom_results_dir,
                 aibom_s3_bucket=aibom_s3_bucket,
                 aibom_s3_prefix=aibom_s3_prefix,
+                trufflehog_source=trufflehog_source,
                 zizmor_source=zizmor_source,
                 onepassword_source=onepassword_source,
                 sweet_api_key=sweet_api_key,

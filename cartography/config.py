@@ -628,6 +628,10 @@ class Config:
     :type bbot_source: str
     :param bbot_source: Report source locator for BBOT JSON event streams. Accepts local paths,
         s3://bucket/prefix, gs://bucket/prefix, or azblob://account/container/prefix. Optional.
+    :type trufflehog_source: str
+    :param trufflehog_source: Report source locator for TruffleHog image scan results.
+        Accepts local paths, s3://bucket/prefix, gs://bucket/prefix, or
+        azblob://account/container/prefix. Optional.
     :type zizmor_source: str
     :param zizmor_source: Report source locator for the Zizmor repository mapping file.
         Accepts a local file, s3://bucket/key, gs://bucket/object, or
@@ -965,6 +969,7 @@ class Config:
         neon_api_key: str | None = None,
         neon_org_ids: str | None = None,
         neon_base_url: str | None = None,
+        trufflehog_source: str | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1294,6 +1299,7 @@ class Config:
         self.aibom_results_dir = aibom_results_dir
         self.aibom_s3_bucket = aibom_s3_bucket
         self.aibom_s3_prefix = aibom_s3_prefix
+        self.trufflehog_source = trufflehog_source
         self.zizmor_source = zizmor_source
         self.onepassword_source = onepassword_source
         self.sweet_api_key = sweet_api_key
