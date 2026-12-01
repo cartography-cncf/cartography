@@ -184,7 +184,7 @@ class TruffleHogFindingSchema(CartographyNodeSchema):
     credential baked into several images yields one finding per image.
     TruffleHog reports are ingested from files rather than by running the
     binary, so there is no tenant-like node to scope cleanup to. Stale findings
-    are removed across the graph, and only when every report was read.
+    are removed per reported image, and once their image leaves the graph.
     """
 
     label: str = "TruffleHogFinding"

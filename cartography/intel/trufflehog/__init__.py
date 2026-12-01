@@ -1,5 +1,4 @@
 import logging
-from typing import Any
 
 import neo4j
 
@@ -30,7 +29,6 @@ def sync_trufflehog_from_report_reader(
     neo4j_session: neo4j.Session,
     reader: ReportReader,
     update_tag: int,
-    common_job_parameters: dict[str, Any],
 ) -> None:
     logger.info("Using TruffleHog results from %s", reader.source_uri)
 
@@ -45,31 +43,19 @@ def sync_trufflehog_from_report_reader(
         )
         return
 
-    unread_reports = 0
+    reported_digests: set[str] = set()
     for ref in refs:
         try:
             results = parse_report(read_text_report(reader, ref), ref.uri)
         except (ObjectStoreError, ValueError) as exc:
             logger.error("Failed to read TruffleHog report %s: %s", ref.uri, exc)
-            unread_reports += 1
             continue
-        load_findings(
-            neo4j_session,
-            transform_findings(results, ref.uri),
-            update_tag,
-        )
+        findings = transform_findings(results, ref.uri)
+        load_findings(neo4j_session, findings, update_tag)
+        reported_digests.update(finding["image_digest"] for finding in findings)
         stat_handler.incr("trufflehog_reports_processed")
 
-    # Cleanup is unscoped, so a report that could not be read would otherwise
-    # delete the findings of its image from a previous run.
-    if unread_reports:
-        logger.warning(
-            "Skipping TruffleHog cleanup because %d report(s) could not be read.",
-            unread_reports,
-        )
-        return
-
-    cleanup(neo4j_session, common_job_parameters)
+    cleanup(neo4j_session, reported_digests, update_tag)
 
 
 @timeit
@@ -81,13 +67,5 @@ def start_trufflehog_ingestion(neo4j_session: neo4j.Session, config: Config) -> 
         return
 
     source = parse_report_source(config.trufflehog_source)
-    common_job_parameters = {
-        "UPDATE_TAG": config.update_tag,
-    }
     with build_report_reader_for_source(source, config=config) as reader:
-        sync_trufflehog_from_report_reader(
-            neo4j_session,
-            reader,
-            config.update_tag,
-            common_job_parameters,
-        )
+        sync_trufflehog_from_report_reader(neo4j_session, reader, config.update_tag)

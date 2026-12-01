@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from cartography.intel.common.object_store import LocalReportReader
 from cartography.intel.trufflehog import sync_trufflehog_from_report_reader
 from tests.data.trufflehog import AWS_ACCESS_KEY_ID
@@ -50,7 +52,6 @@ def _sync(neo4j_session, directory: Path, update_tag: int) -> None:
         neo4j_session,
         LocalReportReader(str(directory)),
         update_tag,
-        {"UPDATE_TAG": update_tag},
     )
 
 
@@ -157,6 +158,37 @@ def test_cleanup_removes_findings_no_longer_reported(neo4j_session, tmp_path):
     assert check_nodes(neo4j_session, "TruffleHogFinding", ["detector_name"]) == {
         ("AWS",),
     }
+
+
+@pytest.mark.parametrize(
+    ("removed_images", "expected"),
+    [
+        ([], {("AWS", IMAGE_DIGEST), ("Github", OTHER_IMAGE_DIGEST)}),
+        ([OTHER_IMAGE_DIGEST], {("AWS", IMAGE_DIGEST)}),
+    ],
+    ids=["scan-failed", "image-removed"],
+)
+def test_cleanup_keeps_findings_of_unreported_images_still_in_graph(
+    neo4j_session, tmp_path, removed_images, expected
+):
+    _seed_graph(neo4j_session)
+    _write_report(tmp_path, "api.json", [AWS_RESULT])
+    _write_report(tmp_path, "worker.json", [OTHER_IMAGE_RESULT])
+    _sync(neo4j_session, tmp_path, TEST_UPDATE_TAG)
+
+    (tmp_path / "worker.json").unlink()
+    neo4j_session.run(
+        "MATCH (i:Image) WHERE i._ont_digest IN $digests DETACH DELETE i",
+        digests=removed_images,
+    )
+    _sync(neo4j_session, tmp_path, TEST_UPDATE_TAG_2)
+
+    assert (
+        check_nodes(
+            neo4j_session, "TruffleHogFinding", ["detector_name", "image_digest"]
+        )
+        == expected
+    )
 
 
 def test_unreadable_report_keeps_previous_findings(neo4j_session, tmp_path):

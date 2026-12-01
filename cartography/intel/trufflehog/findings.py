@@ -6,7 +6,7 @@ from typing import Any
 import neo4j
 
 from cartography.client.core.tx import load
-from cartography.graph.job import GraphJob
+from cartography.client.core.tx import run_write_query
 from cartography.models.trufflehog.finding import TruffleHogFindingSchema
 from cartography.util import timeit
 
@@ -129,8 +129,38 @@ def load_findings(
 @timeit
 def cleanup(
     neo4j_session: neo4j.Session,
-    common_job_parameters: dict[str, Any],
+    image_digests: set[str],
+    update_tag: int,
 ) -> None:
-    GraphJob.from_node_schema(TruffleHogFindingSchema(), common_job_parameters).run(
+    """
+    Delete stale TruffleHog findings for the images reported in this run, and
+    findings whose image has left the graph.
+
+    TruffleHogFinding has no sub-resource to scope a generated cleanup job to,
+    and an unscoped `GraphJob.from_node_schema()` would delete the findings of
+    every image that went unreported, including one whose scan failed. Scoping
+    on the reported image digests keeps a failed scan from erasing that image's
+    findings, following `cleanup_zizmor_findings`. An empty report names no
+    digest, so its image's findings stay until the image leaves the graph.
+    """
+    run_write_query(
         neo4j_session,
+        """
+        UNWIND $IMAGE_DIGESTS AS digest
+        MATCH (n:TruffleHogFinding {image_digest: digest})
+        WHERE n.lastupdated <> $UPDATE_TAG
+        DETACH DELETE n
+        """,
+        IMAGE_DIGESTS=sorted(image_digests),
+        UPDATE_TAG=update_tag,
+    )
+    run_write_query(
+        neo4j_session,
+        """
+        MATCH (n:TruffleHogFinding)
+        WHERE n.lastupdated <> $UPDATE_TAG
+          AND NOT (n)-[:AFFECTS]->(:Image)
+        DETACH DELETE n
+        """,
+        UPDATE_TAG=update_tag,
     )
