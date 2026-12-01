@@ -7,11 +7,11 @@ with an API key and the account ID.
 ## Authentication
 
 Fireworks AI API keys belong to a user or a service account, and a key can do
-whatever its owner's role allows. Use a dedicated service account so that audit
-logs separate Cartography from people:
+whatever its owner's role allows. Have a Fireworks account admin create a
+dedicated service account with the `inference-user` role and issue its API key:
 
 ```bash
-firectl user create --user-id cartography --service-account --role admin
+firectl user create --user-id cartography --service-account --role inference-user
 firectl api-key create --service-account cartography
 ```
 
@@ -35,9 +35,9 @@ deployments, datasets, and policy settings.
 
 ## Optional permissions
 
-Listing API keys for every user requires an admin role. When the API key cannot
-read them, Cartography logs a warning, skips them, and keeps what an earlier sync
-stored.
+The Cartography service account needs the `admin` role only if you want to
+inventory API keys for every user. If the key lacks access, Cartography logs a
+warning, skips API key inventory, and keeps the results of earlier syncs.
 
 | Resource | Endpoint | Requirement |
 | --- | --- | --- |

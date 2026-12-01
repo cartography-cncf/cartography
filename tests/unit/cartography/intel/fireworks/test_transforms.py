@@ -1,3 +1,5 @@
+import json
+
 import cartography.intel.fireworks.account
 import cartography.intel.fireworks.deployments
 import tests.data.fireworks.account
@@ -31,8 +33,8 @@ def test_account_zdr_scopes_inherit_the_default_unless_overridden():
         ACCOUNT,
         {
             "zeroDataRetention": {
-                "defaultEnforced": False,
-                "inference": {"enforcement": "ENFORCED"},
+                "defaultEnforced": True,
+                "inference": {"enforcement": "NOT_ENFORCED"},
                 "training": {"enforcement": "ENFORCEMENT_UNSPECIFIED"},
             },
         },
@@ -41,10 +43,11 @@ def test_account_zdr_scopes_inherit_the_default_unless_overridden():
     )
 
     # Assert
-    assert result["zdr_inference_enforcement"] == "ENFORCED"
-    assert result["zdr_inference_enforced"] is True
+    assert result["zdr_default_enforced"] is True
+    assert result["zdr_inference_enforcement"] == "NOT_ENFORCED"
+    assert result["zdr_inference_enforced"] is False
     assert result["zdr_training_enforcement"] is None
-    assert result["zdr_training_enforced"] is False
+    assert result["zdr_training_enforced"] is True
 
 
 def test_account_with_unreadable_policy_settings_has_no_policy_properties():
@@ -66,6 +69,7 @@ def test_deployment_transform_drops_direct_route_api_keys():
     )
 
     # Assert
+    assert results
+    assert "fw_direct_route_secret_value" not in json.dumps(results)
     for result in results:
-        assert "fw_direct_route_secret_value" not in result.values()
         assert not any("api_key" in key for key in result)

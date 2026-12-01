@@ -54,6 +54,7 @@ class FireworksDatasetNodeProperties(CartographyNodeProperties):
     )
     encryption_state: PropertyRef = PropertyRef(
         "encryption_state",
+        extra_index=True,
         description="Encryption at rest: `ENCRYPTION_STATE_PLAINTEXT` or `ENCRYPTION_STATE_CMEK`.",
     )
     create_time: PropertyRef = PropertyRef(
