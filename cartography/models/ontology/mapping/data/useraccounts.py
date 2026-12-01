@@ -299,6 +299,7 @@ bitbucket_mapping = OntologyMapping(
             node_label="BitbucketUser",
             eligible_for_source=False,
             fields=[
+                # Bitbucket has no username field. Nickname is for display and is not unique.
                 OntologyFieldMapping(ontology_field="username", node_field="nickname"),
                 OntologyFieldMapping(
                     ontology_field="fullname", node_field="display_name"
