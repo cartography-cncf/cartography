@@ -54,7 +54,11 @@ def _run_sync(
         baseten_api_key="test-key",
     )
     with (
-        patch.object(cartography.intel.baseten.users, "require_organization_admin"),
+        patch.object(
+            requests.Session,
+            "get",
+            side_effect=AssertionError("Unexpected Baseten API request"),
+        ),
         patch.object(
             cartography.intel.baseten.organization,
             "get",

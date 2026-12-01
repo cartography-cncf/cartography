@@ -1,7 +1,6 @@
 from typing import Any
 from unittest.mock import call
 from unittest.mock import MagicMock
-from unittest.mock import patch
 
 import pytest
 import requests
@@ -11,7 +10,6 @@ import cartography.intel.baseten.environment_groups
 import cartography.intel.baseten.models
 import cartography.intel.baseten.organization
 import cartography.intel.baseten.secrets
-import cartography.intel.baseten.users
 from cartography.config import Config
 from cartography.intel.baseten import start_baseten_ingestion
 from cartography.intel.baseten.util import paginated_get
@@ -280,60 +278,3 @@ def test_start_baseten_ingestion_skips_without_api_key():
 
     # Assert
     neo4j_session.run.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    ("subject_type", "granted_via", "team_id", "role", "allowed"),
-    [
-        ("USER", "MEMBERSHIP", None, "Admin", True),
-        ("USER", "MEMBERSHIP", "team_a", "Admin", False),
-        ("USER", "MEMBERSHIP", None, "Member", False),
-        ("USER", "ASSIGNMENT", None, "Admin", False),
-        ("SERVICE_ACCOUNT", "MEMBERSHIP", None, "Admin", False),
-    ],
-)
-def test_require_organization_admin(subject_type, granted_via, team_id, role, allowed):
-    # Arrange
-    url = f"{BASE_URL}/v1/users/me/access"
-    session = _session(
-        {
-            (url, None): {
-                "subject_type": subject_type,
-                "assignments": [
-                    {"granted_via": granted_via, "team_id": team_id, "role_name": role},
-                ],
-            },
-        },
-    )
-
-    # Act and assert
-    if allowed:
-        cartography.intel.baseten.users.require_organization_admin(session, BASE_URL)
-    else:
-        with pytest.raises(PermissionError, match="organization Admin"):
-            cartography.intel.baseten.users.require_organization_admin(
-                session, BASE_URL
-            )
-
-
-def test_start_baseten_ingestion_stops_on_limited_access():
-    # Arrange
-    url = f"{BASE_URL}/v1/users/me/access"
-    session = _session({(url, None): {"subject_type": "USER", "assignments": []}})
-    session.__enter__.return_value = session
-    session.headers = {}
-    neo4j_session = MagicMock()
-    config = Config(
-        neo4j_uri="bolt://localhost:7687", update_tag=1, baseten_api_key="test-key"
-    )
-
-    # Act
-    with (
-        patch("cartography.intel.baseten.requests.session", return_value=session),
-        pytest.raises(PermissionError, match="organization Admin"),
-    ):
-        start_baseten_ingestion(neo4j_session, config)
-
-    # Assert
-    session.get.assert_called_once_with(url, params=None, timeout=TIMEOUT)
-    assert neo4j_session.mock_calls == []

@@ -18,6 +18,10 @@ key that can see the whole organization:
 - An API key management key (`WORKSPACE_MANAGE_API_KEYS`) can only list teams, models, and
   API keys. Cartography can't sync the rest of the organization with it.
 
+Keep organization Admin access when rotating the key. Cartography trusts successful
+list responses for cleanup. A key that loses visibility can return a successful
+response with fewer resources, causing cleanup to remove resources that still exist.
+
 Baseten requires personal API keys to expire within 90 days, or sooner if your organization
 sets a shorter limit, and revokes personal keys that go unused for 30 days. Rotate the key
 before it expires. A daily sync keeps it from being revoked for inactivity.
@@ -32,7 +36,6 @@ Cartography calls these endpoints:
 
 | Endpoint | Ingests | Who can read it |
 | --- | --- | --- |
-| `GET /v1/users/me/access` | Checks the caller's organization Admin membership before inventory reads. | Users and service accounts with access to their own roles. |
 | `GET /v1/organizations/me` | `BasetenOrganization` | Any API key. |
 | `GET /v1/teams` | `BasetenTeam` | Teams the key's owner can access. Organization Admins see every team. |
 | `GET /v1/users` | `BasetenUser` | Not documented. Use an organization Admin's key. |
