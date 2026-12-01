@@ -41,8 +41,9 @@ Cartography logs a warning, skips it, and keeps what an earlier sync stored.
 | Resource | Endpoint | Requirement |
 | --- | --- | --- |
 | API keys for every user | `GET /v1/accounts/{account_id}/users/-/apiKeys` | The key's owner must have the `admin` role. |
-| Secrets | `GET /v1/accounts/{account_id}/secrets` | The Fireworks AI documentation doesn't say which role is needed. |
 | SSO identity providers | `GET /v1/accounts/{account_id}/identityProviders` | Custom SSO needs an Enterprise account. The Fireworks AI documentation doesn't say which role can read it. |
+
+The Fireworks AI secrets API is deprecated and is not queried by this module.
 
 Fireworks AI API keys have no read-only scope, so an `admin` key can also
 change the account. Store it as you would any other admin credential.

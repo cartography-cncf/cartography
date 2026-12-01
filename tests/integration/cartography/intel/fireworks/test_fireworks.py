@@ -1,10 +1,8 @@
 from contextlib import contextmanager
 from typing import Any
 from typing import Iterator
-from unittest.mock import MagicMock
 from unittest.mock import patch
 
-import pytest
 import requests
 
 import cartography.intel.fireworks
@@ -14,7 +12,6 @@ import cartography.intel.fireworks.datasets
 import cartography.intel.fireworks.deployments
 import cartography.intel.fireworks.identityproviders
 import cartography.intel.fireworks.models
-import cartography.intel.fireworks.secrets
 import cartography.intel.fireworks.users
 import tests.data.fireworks.account
 import tests.data.fireworks.apikeys
@@ -22,7 +19,6 @@ import tests.data.fireworks.datasets
 import tests.data.fireworks.deployments
 import tests.data.fireworks.identityproviders
 import tests.data.fireworks.models
-import tests.data.fireworks.secrets
 import tests.data.fireworks.users
 from cartography.config import Config
 from tests.integration.util import check_nodes
@@ -31,7 +27,6 @@ from tests.integration.util import check_rels
 TEST_UPDATE_TAG = 123456789
 TEST_UPDATE_TAG_2 = 123456790
 ACCOUNT_ID = tests.data.fireworks.account.FIREWORKS_ACCOUNT_ID
-PREFIX = f"accounts/{ACCOUNT_ID}"
 
 
 def _config(update_tag: int) -> Config:
@@ -68,9 +63,6 @@ def _fireworks_api(**overrides: Any) -> Iterator[None]:
         (cartography.intel.fireworks.apikeys, "get"): {
             "return_value": tests.data.fireworks.apikeys.FIREWORKS_API_KEYS,
         },
-        (cartography.intel.fireworks.secrets, "get"): {
-            "return_value": tests.data.fireworks.secrets.FIREWORKS_SECRETS,
-        },
         (cartography.intel.fireworks.identityproviders, "get"): {
             "return_value": tests.data.fireworks.identityproviders.FIREWORKS_IDENTITY_PROVIDERS,
         },
@@ -92,6 +84,12 @@ def _fireworks_api(**overrides: Any) -> Iterator[None]:
         patch.object(module, attr, **kwargs)
         for (module, attr), kwargs in responses.items()
     ]
+    patchers.append(
+        patch(
+            "requests.sessions.Session.get",
+            side_effect=AssertionError("Unexpected Fireworks AI API request"),
+        ),
+    )
     for patcher in patchers:
         patcher.start()
     try:
@@ -223,16 +221,6 @@ def test_sync_fireworks_ingests_account_resources(neo4j_session):
         (ACCOUNT_ID, "key_ci_bot"),
     }
 
-    # Assert secrets carry names only
-    assert check_nodes(neo4j_session, "FireworksSecret", ["id", "key_name"]) == {
-        (f"{PREFIX}/secrets/wolfram-alpha", "WOLFRAM_ALPHA_API_KEY"),
-        (f"{PREFIX}/secrets/hf-token", "HF_TOKEN"),
-    }
-    secret_keys = neo4j_session.run(
-        "MATCH (s:FireworksSecret) RETURN collect(keys(s)) AS keys",
-    ).single()["keys"]
-    assert all("value" not in keys for keys in secret_keys)
-
     # Assert identity providers never store the client secret or metadata XML
     assert check_nodes(
         neo4j_session,
@@ -361,7 +349,6 @@ def test_sync_fireworks_removes_stale_resources(neo4j_session):
         deployments__get={
             "return_value": tests.data.fireworks.deployments.FIREWORKS_DEPLOYMENTS[:1],
         },
-        secrets__get={"return_value": []},
     ):
         cartography.intel.fireworks.start_fireworks_ingestion(
             neo4j_session,
@@ -377,10 +364,11 @@ def test_sync_fireworks_removes_stale_resources(neo4j_session):
     assert check_nodes(neo4j_session, "FireworksDeployment", ["deployment_id"]) == {
         ("donut-prod",),
     }
-    assert check_nodes(neo4j_session, "FireworksSecret", ["id"]) == set()
 
 
-def test_sync_fireworks_keeps_keys_and_secrets_when_access_is_denied(neo4j_session):
+def test_sync_fireworks_keeps_keys_and_identity_providers_when_access_is_denied(
+    neo4j_session,
+):
     # Arrange
     _reset(neo4j_session)
     with _fireworks_api():
@@ -392,7 +380,6 @@ def test_sync_fireworks_keeps_keys_and_secrets_when_access_is_denied(neo4j_sessi
     # Act
     with _fireworks_api(
         apikeys__get={"side_effect": _http_error(403)},
-        secrets__get={"side_effect": _http_error(403)},
         identityproviders__get={"side_effect": _http_error(403)},
         account__get_policy_settings={"return_value": ({}, False)},
     ):
@@ -407,7 +394,6 @@ def test_sync_fireworks_keeps_keys_and_secrets_when_access_is_denied(neo4j_sessi
         ("key_homer_default", TEST_UPDATE_TAG),
         ("key_ci_bot", TEST_UPDATE_TAG),
     }
-    assert len(check_nodes(neo4j_session, "FireworksSecret", ["id"])) == 2
     assert len(check_nodes(neo4j_session, "FireworksIdentityProvider", ["id"])) == 2
     # Unreadable policy settings clear the policy properties rather than keep stale ones
     assert check_nodes(
@@ -415,54 +401,3 @@ def test_sync_fireworks_keeps_keys_and_secrets_when_access_is_denied(neo4j_sessi
         "FireworksAccount",
         ["policy_settings_readable", "residency", "zdr_inference_enforced"],
     ) == {(False, None, None)}
-
-
-@pytest.mark.parametrize("status_code", [400, 403, 404, 500])
-def test_secrets_incomplete_pagination_preserves_inventory(neo4j_session, status_code):
-    # Arrange
-    _reset(neo4j_session)
-    with _fireworks_api():
-        cartography.intel.fireworks.start_fireworks_ingestion(
-            neo4j_session, _config(TEST_UPDATE_TAG)
-        )
-    first_page = MagicMock()
-    first_page.json.return_value = {
-        "secrets": tests.data.fireworks.secrets.FIREWORKS_SECRETS[:1],
-        "nextPageToken": "next",
-    }
-    failed_page = requests.Response()
-    failed_page.status_code = status_code
-    api_session = MagicMock()
-    api_session.get.side_effect = [first_page, failed_page]
-    parameters = {
-        "BASE_URL": "https://example/v1",
-        "ACCOUNT_ID": ACCOUNT_ID,
-        "UPDATE_TAG": TEST_UPDATE_TAG_2,
-    }
-
-    # Act
-    if status_code in (403, 404):
-        cartography.intel.fireworks.secrets.sync(neo4j_session, api_session, parameters)
-    else:
-        with pytest.raises(requests.HTTPError) as error:
-            cartography.intel.fireworks.secrets.sync(
-                neo4j_session, api_session, parameters
-            )
-        assert error.value.response.status_code == status_code
-
-    # Assert
-    assert check_nodes(neo4j_session, "FireworksSecret", ["id", "lastupdated"]) == {
-        (secret["name"], TEST_UPDATE_TAG)
-        for secret in tests.data.fireworks.secrets.FIREWORKS_SECRETS
-    }
-    assert check_rels(
-        neo4j_session,
-        "FireworksAccount",
-        "id",
-        "FireworksSecret",
-        "id",
-        "RESOURCE",
-    ) == {
-        (ACCOUNT_ID, secret["name"])
-        for secret in tests.data.fireworks.secrets.FIREWORKS_SECRETS
-    }
