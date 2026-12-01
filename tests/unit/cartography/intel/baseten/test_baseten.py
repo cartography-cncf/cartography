@@ -1,15 +1,19 @@
 from typing import Any
+from unittest.mock import call
 from unittest.mock import MagicMock
 
+import pytest
 import requests
 
 import cartography.intel.baseten.apikeys
 import cartography.intel.baseten.environment_groups
+import cartography.intel.baseten.models
 import cartography.intel.baseten.organization
 import cartography.intel.baseten.secrets
 from cartography.config import Config
 from cartography.intel.baseten import start_baseten_ingestion
 from cartography.intel.baseten.util import paginated_get
+from cartography.intel.baseten.util import TIMEOUT
 from tests.data.baseten.apikeys import BASETEN_API_KEYS
 from tests.data.baseten.environment_groups import BASETEN_ENVIRONMENT_GROUPS_BY_TEAM
 from tests.data.baseten.organization import BASETEN_ORGANIZATION
@@ -54,6 +58,44 @@ def test_paginated_get_follows_cursor():
     assert result == [{"user_id": "u1"}, {"user_id": "u2"}]
 
 
+@pytest.mark.parametrize(
+    "pagination", [{"has_more": True}, {"has_more": True, "cursor": ""}]
+)
+def test_paginated_get_rejects_missing_cursor(pagination):
+    # Arrange
+    url = f"{BASE_URL}/v1/users"
+    session = _session({(url, None): {"items": [], "pagination": pagination}})
+
+    # Act and assert
+    with pytest.raises(ValueError, match="without a valid cursor"):
+        paginated_get(session, url)
+
+
+def test_paginated_get_rejects_cursor_cycles():
+    # Arrange
+    url = f"{BASE_URL}/v1/users"
+    session = _session(
+        {
+            (url, current): {
+                "items": [],
+                "pagination": {"has_more": True, "cursor": next_cursor},
+            }
+            for current, next_cursor in [(None, "c1"), ("c1", "c2"), ("c2", "c1")]
+        },
+    )
+    # Bound the requests so a regression fails instead of hanging the test.
+    session.get.side_effect = iter(
+        [
+            session.get.side_effect(url, {"cursor": cursor})
+            for cursor in (None, "c1", "c2")
+        ],
+    )
+
+    # Act and assert
+    with pytest.raises(ValueError, match="repeated cursor"):
+        paginated_get(session, url)
+
+
 def test_environment_groups_get_reads_each_team():
     # Arrange
     session = _session(
@@ -72,6 +114,14 @@ def test_environment_groups_get_reads_each_team():
 
     # Assert
     assert [group["name"] for group in groups] == ["production", "staging"]
+    assert session.get.call_args_list == [
+        call(
+            f"{BASE_URL}/v1/teams/{team_id}/environment_groups",
+            params={},
+            timeout=TIMEOUT,
+        )
+        for team_id in ("team_default01", "team_research01")
+    ]
 
 
 def test_secrets_get_and_transform_attach_team_id():
@@ -81,7 +131,9 @@ def test_secrets_get_and_transform_attach_team_id():
             (f"{BASE_URL}/v1/teams/team_a/secrets", None): {
                 "secrets": [{"id": "s1", "name": "one", "team_name": "A"}],
             },
-            (f"{BASE_URL}/v1/teams/team_b/secrets", None): {"secrets": []},
+            (f"{BASE_URL}/v1/teams/team_b/secrets", None): {
+                "secrets": [{"id": "s2", "name": "two", "team_name": "B"}],
+            },
         },
     )
 
@@ -97,6 +149,7 @@ def test_secrets_get_and_transform_attach_team_id():
     # Assert
     assert secrets == [
         {"id": "s1", "name": "one", "team_name": "A", "team_id": "team_a"},
+        {"id": "s2", "name": "two", "team_name": "B", "team_id": "team_b"},
     ]
 
 
@@ -122,11 +175,26 @@ def test_transform_organization_without_aws_assume_role():
     assert organization["aws_assume_role_baseten_role_arn"] is None
 
 
+@pytest.mark.parametrize("record", [{}, {"org_id": ""}, {"org_id": 123}])
+def test_transform_organization_rejects_invalid_id(record):
+    # Act and assert
+    with pytest.raises(ValueError, match="non-empty org_id"):
+        cartography.intel.baseten.organization.transform(record)
+
+
+@pytest.mark.parametrize("record", [{}, {"id": ""}, {"id": 123}])
+def test_transform_models_rejects_invalid_id(record):
+    # Act and assert
+    with pytest.raises(ValueError, match="non-empty id"):
+        cartography.intel.baseten.models.transform([record], {})
+
+
 def test_transform_apikeys_resolves_team_and_owner():
     # Act
     apikeys = cartography.intel.baseten.apikeys.transform(
         BASETEN_API_KEYS["keys"],
         {"Default": "team_default01"},
+        [],
     )
 
     # Assert
@@ -136,6 +204,36 @@ def test_transform_apikeys_resolves_team_and_owner():
     assert by_prefix["efGH5678"]["team_id"] == "team_default01"
     # A team the API key can't see stays unlinked rather than guessed.
     assert by_prefix["ijKL9012"]["team_id"] is None
+
+
+@pytest.mark.parametrize(
+    ("key_type", "model_ids", "expected"),
+    [
+        ("WORKSPACE_MANAGE_ALL", None, ["m1", "m2"]),
+        ("WORKSPACE_INVOKE", None, ["m1", "m2"]),
+        ("WORKSPACE_EXPORT_METRICS", None, ["m1", "m2"]),
+        ("WORKSPACE_INVOKE", ["m2"], ["m2"]),
+        ("WORKSPACE_INVOKE", [], []),
+        ("WORKSPACE_MANAGE_API_KEYS", None, None),
+    ],
+)
+def test_transform_apikeys_model_scope(key_type, model_ids, expected):
+    # Arrange
+    keys = [
+        {"prefix": "test", "type": key_type, "team_name": "A", "model_ids": model_ids}
+    ]
+    models = [
+        {"id": "m1", "team_id": "team_a"},
+        {"id": "m2", "team_id": "team_a"},
+        {"id": "m3", "team_id": "team_b"},
+        {"id": "m4", "team_id": None},
+    ]
+
+    # Act
+    result = cartography.intel.baseten.apikeys.transform(keys, {"A": "team_a"}, models)
+
+    # Assert
+    assert result[0]["model_ids"] == expected
 
 
 def test_start_baseten_ingestion_skips_without_api_key():

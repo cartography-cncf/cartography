@@ -10,27 +10,17 @@ from cartography.util import timeit
 
 
 @timeit
-def sync(
-    neo4j_session: neo4j.Session,
-    organization: dict[str, Any],
-    common_job_parameters: dict[str, Any],
-) -> None:
-    load_organization(
-        neo4j_session,
-        transform(organization),
-        common_job_parameters["UPDATE_TAG"],
-    )
-
-
-@timeit
 def get(api_session: requests.Session, base_url: str) -> dict[str, Any]:
     return get_json(api_session, f"{base_url}/v1/organizations/me")
 
 
 def transform(organization: dict[str, Any]) -> dict[str, Any]:
+    org_id = organization.get("org_id")
+    if not isinstance(org_id, str) or not org_id.strip():
+        raise ValueError("Baseten organization must have a non-empty org_id")
     aws_assume_role = organization.get("aws_assume_role")
     return {
-        "org_id": organization["org_id"],
+        "org_id": org_id,
         "name": organization.get("name"),
         "created_at": organization.get("created_at"),
         "allow_personal_api_keys": organization.get("allow_personal_api_keys"),

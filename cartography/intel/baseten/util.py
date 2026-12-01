@@ -30,13 +30,21 @@ def paginated_get(
     """
     results: list[dict[str, Any]] = []
     params: dict[str, Any] = {}
+    seen_cursors: set[str] = set()
     while True:
         body = get_json(api_session, url, params=params)
         results.extend(body["items"])
         pagination = body.get("pagination") or {}
-        cursor = pagination.get("cursor")
-        if not pagination.get("has_more") or not cursor:
+        if not pagination.get("has_more"):
             return results
+        cursor = pagination.get("cursor")
+        if not isinstance(cursor, str) or not cursor.strip():
+            raise ValueError(
+                "Baseten pagination reported more results without a valid cursor"
+            )
+        if cursor in seen_cursors:
+            raise ValueError("Baseten pagination returned a repeated cursor")
+        seen_cursors.add(cursor)
         params = {"cursor": cursor}
 
 

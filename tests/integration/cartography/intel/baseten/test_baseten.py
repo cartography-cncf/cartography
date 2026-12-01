@@ -41,6 +41,7 @@ def _run_sync(
     update_tag: int,
     api_keys: list[dict],
     *,
+    teams: list[dict] = TEAMS,
     environment_groups: list[dict] = ENVIRONMENT_GROUPS,
     environment_groups_error: Exception | None = None,
 ) -> None:
@@ -55,7 +56,7 @@ def _run_sync(
             "get",
             return_value=tests.data.baseten.organization.BASETEN_ORGANIZATION,
         ),
-        patch.object(cartography.intel.baseten.teams, "get", return_value=TEAMS),
+        patch.object(cartography.intel.baseten.teams, "get", return_value=teams),
         patch.object(
             cartography.intel.baseten.users,
             "get",
@@ -226,7 +227,7 @@ def test_sync_baseten(neo4j_session):
         "id",
         "SCOPED_TO",
         rel_direction_right=True,
-    ) == {("efGH5678", "model_llama01")}
+    ) == {("efGH5678", "model_llama01"), ("ijKL9012", "model_whisper01")}
     assert check_rels(
         neo4j_session,
         "BasetenUser",
@@ -242,10 +243,12 @@ def test_sync_baseten(neo4j_session):
         ("user_homer01", "hjsimpson@simpson.corp"),
         ("user_marge01", "mbsimpson@simpson.corp"),
     }
-    assert check_nodes(neo4j_session, "BasetenApiKey", ["id", "_ont_name"]) == {
-        ("abCD1234", "homer-laptop"),
-        ("efGH5678", "production-inference"),
-        ("ijKL9012", "ijKL9012"),
+    assert check_nodes(
+        neo4j_session, "BasetenApiKey", ["id", "_ont_name", "model_ids"]
+    ) == {
+        ("abCD1234", "homer-laptop", None),
+        ("efGH5678", "production-inference", None),
+        ("ijKL9012", "ijKL9012", None),
     }
 
 
@@ -369,4 +372,37 @@ def test_sync_baseten_removes_revoked_environment_manager(neo4j_session):
     ) == {
         ("team_default01/production", True),
         ("team_default01/staging", False),
+    }
+
+
+def test_sync_baseten_defers_team_cleanup_until_children_succeed(neo4j_session):
+    # Arrange
+    neo4j_session.run(
+        "MATCH (n) WHERE any(l IN labels(n) WHERE l STARTS WITH 'Baseten') DETACH DELETE n"
+    )
+    _run_sync(neo4j_session, TEST_UPDATE_TAG, API_KEYS)
+    remaining_teams = [team for team in TEAMS if team["id"] == "team_default01"]
+
+    # Act and assert
+    with pytest.raises(KeyError, match="team_id"):
+        _run_sync(
+            neo4j_session,
+            TEST_UPDATE_TAG + 1,
+            API_KEYS,
+            teams=remaining_teams,
+            environment_groups=[{}],
+        )
+
+    # Assert
+    assert check_nodes(neo4j_session, "BasetenTeam", ["id", "lastupdated"]) == {
+        ("team_default01", TEST_UPDATE_TAG + 1),
+        ("team_research01", TEST_UPDATE_TAG),
+    }
+
+    # Act
+    _run_sync(neo4j_session, TEST_UPDATE_TAG + 2, API_KEYS, teams=remaining_teams)
+
+    # Assert
+    assert check_nodes(neo4j_session, "BasetenTeam", ["id", "lastupdated"]) == {
+        ("team_default01", TEST_UPDATE_TAG + 2),
     }

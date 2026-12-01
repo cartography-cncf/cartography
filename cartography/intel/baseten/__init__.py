@@ -58,25 +58,29 @@ def start_baseten_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
             [team["id"] for team in teams],
         )
 
+    organization = cartography.intel.baseten.organization.transform(organization)
+    team_ids_by_name = {team["name"]: team["id"] for team in teams}
+    models = cartography.intel.baseten.models.transform(models, team_ids_by_name)
+    org_id = organization["org_id"]
     common_job_parameters = {
         "UPDATE_TAG": config.update_tag,
-        "ORG_ID": organization["org_id"],
+        "ORG_ID": org_id,
     }
     logger.info(
         "Syncing Baseten organization %s (%s)",
         organization.get("name"),
-        organization["org_id"],
+        org_id,
     )
-    team_ids_by_name = {team["name"]: team["id"] for team in teams}
-    cartography.intel.baseten.organization.sync(
+    cartography.intel.baseten.organization.load_organization(
         neo4j_session,
         organization,
-        common_job_parameters,
+        config.update_tag,
     )
-    cartography.intel.baseten.teams.sync(
+    cartography.intel.baseten.teams.load_teams(
         neo4j_session,
         teams,
-        common_job_parameters,
+        org_id,
+        config.update_tag,
     )
     # Users and models precede the API keys and environment groups that link to them.
     cartography.intel.baseten.users.sync(
@@ -84,12 +88,13 @@ def start_baseten_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
         users,
         common_job_parameters,
     )
-    cartography.intel.baseten.models.sync(
+    cartography.intel.baseten.models.load_models(
         neo4j_session,
         models,
-        common_job_parameters,
-        team_ids_by_name,
+        org_id,
+        config.update_tag,
     )
+    cartography.intel.baseten.models.cleanup(neo4j_session, common_job_parameters)
     cartography.intel.baseten.secrets.sync(
         neo4j_session,
         secrets,
@@ -100,9 +105,11 @@ def start_baseten_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
         apikeys,
         common_job_parameters,
         team_ids_by_name,
+        models,
     )
     cartography.intel.baseten.environment_groups.sync(
         neo4j_session,
         environment_groups,
         common_job_parameters,
     )
+    cartography.intel.baseten.teams.cleanup(neo4j_session, common_job_parameters)

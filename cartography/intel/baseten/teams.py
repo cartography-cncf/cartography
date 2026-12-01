@@ -11,21 +11,6 @@ from cartography.util import timeit
 
 
 @timeit
-def sync(
-    neo4j_session: neo4j.Session,
-    teams: list[dict[str, Any]],
-    common_job_parameters: dict[str, Any],
-) -> None:
-    load_teams(
-        neo4j_session,
-        teams,
-        common_job_parameters["ORG_ID"],
-        common_job_parameters["UPDATE_TAG"],
-    )
-    cleanup(neo4j_session, common_job_parameters)
-
-
-@timeit
 def get(api_session: requests.Session, base_url: str) -> list[dict[str, Any]]:
     return get_json(api_session, f"{base_url}/v1/teams")["teams"]
 

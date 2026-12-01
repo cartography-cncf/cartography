@@ -41,14 +41,6 @@ class BasetenApiKeyNodeProperties(CartographyNodeProperties):
         "team_name",
         description="Name of the team that a team API key belongs to.",
     )
-    model_ids: PropertyRef = PropertyRef(
-        "model_ids",
-        description=(
-            "IDs of the models that a `WORKSPACE_INVOKE` or "
-            "`WORKSPACE_EXPORT_METRICS` key is scoped to. Null when the key covers "
-            "every model in its team."
-        ),
-    )
     created_at: PropertyRef = PropertyRef(
         "created_at",
         description="ISO 8601 timestamp when the key was created.",
@@ -93,7 +85,7 @@ class BasetenApiKeyToUserRel(CartographyRelSchema):
 @dataclass(frozen=True)
 # (:BasetenApiKey)-[:SCOPED_TO]->(:BasetenModel)
 class BasetenApiKeyToModelRel(CartographyRelSchema):
-    """A model-scoped team API key can invoke the model or export its metrics."""
+    """A team API key includes the model in its scope. See the key type for permissions."""
 
     target_node_label: str = "BasetenModel"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
