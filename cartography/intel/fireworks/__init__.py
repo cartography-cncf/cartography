@@ -9,7 +9,6 @@ import cartography.intel.fireworks.account
 import cartography.intel.fireworks.apikeys
 import cartography.intel.fireworks.datasets
 import cartography.intel.fireworks.deployments
-import cartography.intel.fireworks.identityproviders
 import cartography.intel.fireworks.models
 import cartography.intel.fireworks.users
 from cartography.config import Config
@@ -64,11 +63,6 @@ def start_fireworks_ingestion(neo4j_session: neo4j.Session, config: Config) -> N
         common_job_parameters,
     )
     cartography.intel.fireworks.apikeys.sync(
-        neo4j_session,
-        api_session,
-        common_job_parameters,
-    )
-    cartography.intel.fireworks.identityproviders.sync(
         neo4j_session,
         api_session,
         common_job_parameters,

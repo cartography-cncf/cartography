@@ -35,13 +35,17 @@ deployments, datasets, and policy settings.
 
 ## Optional permissions
 
-These resources need more than the lowest role. When the API key can't read one,
-Cartography logs a warning, skips it, and keeps what an earlier sync stored.
+Listing API keys for every user requires an admin role. When the API key cannot
+read them, Cartography logs a warning, skips them, and keeps what an earlier sync
+stored.
 
 | Resource | Endpoint | Requirement |
 | --- | --- | --- |
 | API keys for every user | `GET /v1/accounts/{account_id}/users/-/apiKeys` | The key's owner must have the `admin` role. |
-| SSO identity providers | `GET /v1/accounts/{account_id}/identityProviders` | Custom SSO needs an Enterprise account. The Fireworks AI documentation doesn't say which role can read it. |
+
+SSO identity provider ingestion is deferred because Fireworks AI does not allow
+`ListIdentityProviders` with API keys; it requires sign-in through `firectl` or
+the Fireworks console. This module does not query that endpoint.
 
 The Fireworks AI secrets API is deprecated and is not queried by this module.
 

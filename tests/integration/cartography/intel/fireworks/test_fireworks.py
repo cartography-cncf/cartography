@@ -10,14 +10,12 @@ import cartography.intel.fireworks.account
 import cartography.intel.fireworks.apikeys
 import cartography.intel.fireworks.datasets
 import cartography.intel.fireworks.deployments
-import cartography.intel.fireworks.identityproviders
 import cartography.intel.fireworks.models
 import cartography.intel.fireworks.users
 import tests.data.fireworks.account
 import tests.data.fireworks.apikeys
 import tests.data.fireworks.datasets
 import tests.data.fireworks.deployments
-import tests.data.fireworks.identityproviders
 import tests.data.fireworks.models
 import tests.data.fireworks.users
 from cartography.config import Config
@@ -62,9 +60,6 @@ def _fireworks_api(**overrides: Any) -> Iterator[None]:
         },
         (cartography.intel.fireworks.apikeys, "get"): {
             "return_value": tests.data.fireworks.apikeys.FIREWORKS_API_KEYS,
-        },
-        (cartography.intel.fireworks.identityproviders, "get"): {
-            "return_value": tests.data.fireworks.identityproviders.FIREWORKS_IDENTITY_PROVIDERS,
         },
         (cartography.intel.fireworks.models, "get"): {
             "return_value": tests.data.fireworks.models.FIREWORKS_MODELS,
@@ -221,41 +216,6 @@ def test_sync_fireworks_ingests_account_resources(neo4j_session):
         (ACCOUNT_ID, "key_ci_bot"),
     }
 
-    # Assert identity providers never store the client secret or metadata XML
-    assert check_nodes(
-        neo4j_session,
-        "FireworksIdentityProvider",
-        ["display_name", "protocol", "issuer", "enforce_sso", "jit_default_role"],
-    ) == {
-        (
-            "Okta",
-            "SAML",
-            "https://springfield.okta.example/app/metadata",
-            True,
-            None,
-        ),
-        (
-            "Google Workspace",
-            "OIDC",
-            "https://accounts.google.com",
-            False,
-            "inference-user",
-        ),
-    }
-    provider_keys = neo4j_session.run(
-        "MATCH (p:FireworksIdentityProvider) "
-        "UNWIND keys(p) AS key RETURN collect(DISTINCT key) AS keys",
-    ).single()["keys"]
-    assert not {"client_secret", "metadata_xml"} & set(provider_keys)
-    assert check_rels(
-        neo4j_session,
-        "FireworksAccount",
-        "id",
-        "FireworksIdentityProvider",
-        "display_name",
-        "RESOURCE",
-    ) == {(ACCOUNT_ID, "Okta"), (ACCOUNT_ID, "Google Workspace")}
-
     # Assert models and the deployment that serves an account-owned model
     assert check_nodes(
         neo4j_session,
@@ -366,7 +326,7 @@ def test_sync_fireworks_removes_stale_resources(neo4j_session):
     }
 
 
-def test_sync_fireworks_keeps_keys_and_identity_providers_when_access_is_denied(
+def test_sync_fireworks_keeps_keys_when_access_is_denied(
     neo4j_session,
 ):
     # Arrange
@@ -380,7 +340,6 @@ def test_sync_fireworks_keeps_keys_and_identity_providers_when_access_is_denied(
     # Act
     with _fireworks_api(
         apikeys__get={"side_effect": _http_error(403)},
-        identityproviders__get={"side_effect": _http_error(403)},
         account__get_policy_settings={"return_value": ({}, False)},
     ):
         cartography.intel.fireworks.start_fireworks_ingestion(
@@ -394,7 +353,6 @@ def test_sync_fireworks_keeps_keys_and_identity_providers_when_access_is_denied(
         ("key_homer_default", TEST_UPDATE_TAG),
         ("key_ci_bot", TEST_UPDATE_TAG),
     }
-    assert len(check_nodes(neo4j_session, "FireworksIdentityProvider", ["id"])) == 2
     # Unreadable policy settings clear the policy properties rather than keep stale ones
     assert check_nodes(
         neo4j_session,

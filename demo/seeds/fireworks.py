@@ -5,14 +5,12 @@ import cartography.intel.fireworks.account
 import cartography.intel.fireworks.apikeys
 import cartography.intel.fireworks.datasets
 import cartography.intel.fireworks.deployments
-import cartography.intel.fireworks.identityproviders
 import cartography.intel.fireworks.models
 import cartography.intel.fireworks.users
 import tests.data.fireworks.account
 import tests.data.fireworks.apikeys
 import tests.data.fireworks.datasets
 import tests.data.fireworks.deployments
-import tests.data.fireworks.identityproviders
 import tests.data.fireworks.models
 import tests.data.fireworks.users
 from cartography.intel.fireworks.util import BASE_URL
@@ -43,11 +41,6 @@ class FireworksSeed(Seed):
         return_value=tests.data.fireworks.apikeys.FIREWORKS_API_KEYS,
     )
     @patch.object(
-        cartography.intel.fireworks.identityproviders,
-        "get",
-        return_value=tests.data.fireworks.identityproviders.FIREWORKS_IDENTITY_PROVIDERS,
-    )
-    @patch.object(
         cartography.intel.fireworks.models,
         "get",
         return_value=tests.data.fireworks.models.FIREWORKS_MODELS,
@@ -73,7 +66,6 @@ class FireworksSeed(Seed):
             cartography.intel.fireworks.account,
             cartography.intel.fireworks.users,
             cartography.intel.fireworks.apikeys,
-            cartography.intel.fireworks.identityproviders,
             cartography.intel.fireworks.models,
             cartography.intel.fireworks.deployments,
             cartography.intel.fireworks.datasets,

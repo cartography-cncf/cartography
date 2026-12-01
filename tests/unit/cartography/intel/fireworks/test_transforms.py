@@ -1,9 +1,7 @@
 import cartography.intel.fireworks.account
 import cartography.intel.fireworks.deployments
-import cartography.intel.fireworks.identityproviders
 import tests.data.fireworks.account
 import tests.data.fireworks.deployments
-import tests.data.fireworks.identityproviders
 
 ACCOUNT = tests.data.fireworks.account.FIREWORKS_ACCOUNT
 ACCOUNT_ID = tests.data.fireworks.account.FIREWORKS_ACCOUNT_ID
@@ -71,16 +69,3 @@ def test_deployment_transform_drops_direct_route_api_keys():
     for result in results:
         assert "fw_direct_route_secret_value" not in result.values()
         assert not any("api_key" in key for key in result)
-
-
-def test_identity_provider_transform_drops_secrets():
-    # Act
-    results = cartography.intel.fireworks.identityproviders.transform(
-        tests.data.fireworks.identityproviders.FIREWORKS_IDENTITY_PROVIDERS,
-    )
-
-    # Assert
-    serialized = repr(results)
-    assert "oidc-client-secret-value" not in serialized
-    assert "EntityDescriptor" not in serialized
-    assert {result["protocol"] for result in results} == {"SAML", "OIDC"}
