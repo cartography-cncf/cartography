@@ -159,95 +159,6 @@ REMOVED_PROJECT_API_KEY = {
 }
 
 
-@patch.object(
-    cartography.intel.openai.projects,
-    "get_project_data_retention",
-    return_value={"type": "organization_default"},
-)
-@patch.object(
-    cartography.intel.openai.projects,
-    "get_project_users",
-    return_value=tests.data.openai.projects.OPENAI_PROJECTS_MEMBERS,
-)
-@patch.object(
-    cartography.intel.openai.projects,
-    "get",
-    return_value=tests.data.openai.projects.OPENAI_PROJECTS,
-)
-def test_project_cleanup_removes_keys_and_service_accounts_of_removed_project(
-    mock_api,
-    mock_api_members,
-    mock_data_retention,
-    neo4j_session,
-):
-    """
-    Ensure a project the API no longer returns takes its API keys and service
-    accounts with it, and that a project the API still returns keeps its own.
-    Key and service account cleanups are scoped to a project and never run
-    again for a project that is gone.
-    """
-    # Arrange: two projects from an earlier sync, each with a service account
-    # and API keys.
-    kept_project_id = tests.data.openai.projects.OPENAI_PROJECTS[0]["id"]
-    _ensure_local_neo4j_has_test_users(neo4j_session)
-    cartography.intel.openai.projects.load_projects(
-        neo4j_session,
-        [*tests.data.openai.projects.OPENAI_PROJECTS, REMOVED_PROJECT],
-        TEST_ORG_ID,
-        TEST_UPDATE_TAG,
-    )
-    cartography.intel.openai.serviceaccounts.load_serviceaccounts(
-        neo4j_session,
-        tests.data.openai.serviceaccounts.OPENAI_SERVICEACCOUNTS,
-        kept_project_id,
-        TEST_UPDATE_TAG,
-    )
-    cartography.intel.openai.apikeys.load_apikeys(
-        neo4j_session,
-        cartography.intel.openai.apikeys.transform(
-            tests.data.openai.apikeys.OPENAI_APIKEYS, TEST_ORG_ID
-        ),
-        kept_project_id,
-        TEST_UPDATE_TAG,
-    )
-    cartography.intel.openai.serviceaccounts.load_serviceaccounts(
-        neo4j_session,
-        [REMOVED_PROJECT_SERVICE_ACCOUNT],
-        REMOVED_PROJECT["id"],
-        TEST_UPDATE_TAG,
-    )
-    cartography.intel.openai.apikeys.load_apikeys(
-        neo4j_session,
-        [REMOVED_PROJECT_API_KEY],
-        REMOVED_PROJECT["id"],
-        TEST_UPDATE_TAG,
-    )
-
-    # Act: the next sync finds only one of the two projects
-    cartography.intel.openai.projects.sync(
-        neo4j_session,
-        requests.Session(),
-        {
-            "UPDATE_TAG": TEST_UPDATE_TAG + 1,
-            "BASE_URL": "https://api.openai.con/v1",
-            "ORG_ID": TEST_ORG_ID,
-        },
-        ORG_ID=TEST_ORG_ID,
-    )
-
-    # Assert
-    assert check_nodes(neo4j_session, "OpenAIProject", ["id"]) == {
-        ("proj_Eicie2Iid8ii4aiNg8va",),
-    }
-    assert check_nodes(neo4j_session, "OpenAIApiKey", ["id"]) == {
-        ("key_Eek1lae1au5Iepi2eeza",),
-        ("key_iegheiWieG2jupheeYin",),
-    }
-    assert check_nodes(neo4j_session, "OpenAIServiceAccount", ["id"]) == {
-        ("user-ohp0mahG0Aw5eevu6ain",),
-    }
-
-
 @patch.object(cartography.intel.openai.adminapikeys, "get", return_value=[])
 @patch.object(
     cartography.intel.openai.projects,
@@ -284,7 +195,7 @@ def test_project_cleanup_removes_keys_and_service_accounts_of_removed_project(
     "get",
     return_value=tests.data.openai.users.OPENAI_USERS,
 )
-def test_sync_sweeps_keys_and_service_accounts_orphaned_by_older_versions(
+def test_project_resource_cleanup(
     mock_users,
     mock_projects,
     mock_project_users,
@@ -295,12 +206,69 @@ def test_sync_sweeps_keys_and_service_accounts_orphaned_by_older_versions(
     mock_adminapikeys,
     neo4j_session,
 ):
-    """
-    Ensure a sync removes the API keys and service accounts that older versions
-    left without a project, and keeps the ones that belong to a live project.
-    """
-    # Arrange: a key and a service account whose project was removed by an
-    # older version, which did not cascade the removal to them.
+    """Clean up removed-project resources and legacy orphans."""
+    # Arrange
+    neo4j_session.run("MATCH (n) DETACH DELETE n").consume()
+    kept_project_id = tests.data.openai.projects.OPENAI_PROJECTS[0]["id"]
+    _ensure_local_neo4j_has_test_users(neo4j_session)
+    cartography.intel.openai.projects.load_projects(
+        neo4j_session,
+        [*tests.data.openai.projects.OPENAI_PROJECTS, REMOVED_PROJECT],
+        TEST_ORG_ID,
+        TEST_UPDATE_TAG,
+    )
+    cartography.intel.openai.serviceaccounts.load_serviceaccounts(
+        neo4j_session,
+        tests.data.openai.serviceaccounts.OPENAI_SERVICEACCOUNTS,
+        kept_project_id,
+        TEST_UPDATE_TAG,
+    )
+    cartography.intel.openai.apikeys.load_apikeys(
+        neo4j_session,
+        cartography.intel.openai.apikeys.transform(
+            tests.data.openai.apikeys.OPENAI_APIKEYS, TEST_ORG_ID
+        ),
+        kept_project_id,
+        TEST_UPDATE_TAG,
+    )
+    cartography.intel.openai.serviceaccounts.load_serviceaccounts(
+        neo4j_session,
+        [REMOVED_PROJECT_SERVICE_ACCOUNT],
+        REMOVED_PROJECT["id"],
+        TEST_UPDATE_TAG,
+    )
+    cartography.intel.openai.apikeys.load_apikeys(
+        neo4j_session,
+        [REMOVED_PROJECT_API_KEY],
+        REMOVED_PROJECT["id"],
+        TEST_UPDATE_TAG,
+    )
+
+    # Act
+    cartography.intel.openai.projects.sync(
+        neo4j_session,
+        requests.Session(),
+        {
+            "UPDATE_TAG": TEST_UPDATE_TAG + 1,
+            "BASE_URL": "https://api.openai.con/v1",
+            "ORG_ID": TEST_ORG_ID,
+        },
+        ORG_ID=TEST_ORG_ID,
+    )
+
+    # Assert the project cleanup cascades before the legacy sweep runs.
+    assert check_nodes(neo4j_session, "OpenAIProject", ["id"]) == {
+        ("proj_Eicie2Iid8ii4aiNg8va",),
+    }
+    assert check_nodes(neo4j_session, "OpenAIApiKey", ["id"]) == {
+        ("key_Eek1lae1au5Iepi2eeza",),
+        ("key_iegheiWieG2jupheeYin",),
+    }
+    assert check_nodes(neo4j_session, "OpenAIServiceAccount", ["id"]) == {
+        ("user-ohp0mahG0Aw5eevu6ain",),
+    }
+
+    # Arrange legacy resources left orphaned by older versions.
     neo4j_session.run(
         """
         MERGE (k:OpenAIApiKey:APIKey {id: 'key_orphan'})
@@ -316,7 +284,7 @@ def test_sync_sweeps_keys_and_service_accounts_orphaned_by_older_versions(
         neo4j_session,
         Config(
             neo4j_uri="bolt://unused",
-            update_tag=TEST_UPDATE_TAG,
+            update_tag=TEST_UPDATE_TAG + 2,
             openai_apikey="test-key",
             openai_org_id=TEST_ORG_ID,
         ),
