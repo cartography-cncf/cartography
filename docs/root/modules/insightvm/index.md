@@ -1,0 +1,6 @@
+# InsightVM
+
+```{toctree}
+config
+schema
+```

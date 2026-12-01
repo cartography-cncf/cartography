@@ -837,6 +837,11 @@ class Config:
         tenable_access_key=None,
         tenable_secret_key=None,
         tenable_findings_lookback_days=180,
+        insightvm_url=None,
+        insightvm_tenant_id=None,
+        insightvm_username=None,
+        insightvm_password=None,
+        insightvm_verify_tls=True,
         spacelift_api_endpoint=None,
         spacelift_api_token=None,
         spacelift_api_key_id=None,
@@ -1248,6 +1253,11 @@ class Config:
         self.tenable_access_key = tenable_access_key
         self.tenable_secret_key = tenable_secret_key
         self.tenable_findings_lookback_days = tenable_findings_lookback_days
+        self.insightvm_url = insightvm_url
+        self.insightvm_tenant_id = insightvm_tenant_id
+        self.insightvm_username = insightvm_username
+        self.insightvm_password = insightvm_password
+        self.insightvm_verify_tls = insightvm_verify_tls
         self.spacelift_api_endpoint = spacelift_api_endpoint
         self.spacelift_api_token = spacelift_api_token
         self.spacelift_api_key_id = spacelift_api_key_id
