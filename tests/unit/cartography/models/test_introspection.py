@@ -408,7 +408,7 @@ def test_build_data_model_exposes_ontology_catalog_metadata():
         )
         for constraint in model.ontology_relationship_constraints
     }
-    assert len(constraints) == 60
+    assert len(constraints) == 61
     assert ("ComputePod", "USES_SECRET", "Secret") in constraints
     assert ("SecurityIssue", "AFFECTS", "ObjectStorage") in constraints
     assert ("SecurityIssue", "AFFECTS", "APIKey") in constraints
