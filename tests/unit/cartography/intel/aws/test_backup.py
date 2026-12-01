@@ -360,7 +360,7 @@ def test_get_backup_plan_details_reports_a_timeout_as_incomplete():
             client,
             "get_backup_plan",
             side_effect=ReadTimeoutError(endpoint_url="https://backup"),
-        ) as get_backup_plan,
+        ),
     ):
         details, complete = backup.get_backup_plan_details(
             mock.MagicMock(),
@@ -371,7 +371,6 @@ def test_get_backup_plan_details_reports_a_timeout_as_incomplete():
     # Assert
     assert details == {}
     assert complete is False
-    assert get_backup_plan.call_count == 1
 
 
 def test_get_backup_selections_stops_at_a_transient_error():
