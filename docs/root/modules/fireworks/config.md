@@ -37,7 +37,8 @@ deployments, datasets, and policy settings.
 
 The Cartography service account needs the `admin` role only if you want to
 inventory API keys for every user. If the key lacks access, Cartography logs a
-warning, skips API key inventory, and keeps the results of earlier syncs.
+warning and keeps the previous API key inventory and ownership links. Stale
+owners with retained keys stay in the graph until a complete key sync.
 
 | Resource | Endpoint | Requirement |
 | --- | --- | --- |

@@ -22,7 +22,8 @@ def sync(
     neo4j_session: neo4j.Session,
     api_session: requests.Session,
     common_job_parameters: dict[str, Any],
-) -> None:
+) -> bool:
+    """Return whether the account-wide key inventory was refreshed."""
     account_id = common_job_parameters["ACCOUNT_ID"]
     try:
         raw_keys = get(api_session, common_job_parameters["BASE_URL"], account_id)
@@ -34,13 +35,14 @@ def sync(
             "owned by an admin user or service account. Skipping API keys.",
             account_id,
         )
-        return
+        return False
     keys = transform(raw_keys)
     logger.info(
         "Loading %d Fireworks AI API keys for account %s", len(keys), account_id
     )
     load_apikeys(neo4j_session, keys, account_id, common_job_parameters["UPDATE_TAG"])
     cleanup(neo4j_session, common_job_parameters)
+    return True
 
 
 @timeit

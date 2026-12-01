@@ -62,11 +62,19 @@ def start_fireworks_ingestion(neo4j_session: neo4j.Session, config: Config) -> N
         api_session,
         common_job_parameters,
     )
-    cartography.intel.fireworks.apikeys.sync(
-        neo4j_session,
-        api_session,
-        common_job_parameters,
-    )
+    keys_complete = False
+    try:
+        keys_complete = cartography.intel.fireworks.apikeys.sync(
+            neo4j_session,
+            api_session,
+            common_job_parameters,
+        )
+    finally:
+        cartography.intel.fireworks.users.cleanup(
+            neo4j_session,
+            common_job_parameters,
+            preserve_key_owners=not keys_complete,
+        )
     # Deployments link to the models they serve, so models load first.
     cartography.intel.fireworks.models.sync(
         neo4j_session,

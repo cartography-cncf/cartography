@@ -1,6 +1,7 @@
 import io
 import json
 from contextlib import contextmanager
+from contextlib import nullcontext
 from typing import Any
 from typing import Iterator
 from unittest.mock import patch
@@ -22,6 +23,7 @@ from tests.integration.util import check_rels
 TEST_UPDATE_TAG = 123456789
 TEST_UPDATE_TAG_2 = 123456790
 ACCOUNT_ID = tests.data.fireworks.account.FIREWORKS_ACCOUNT_ID
+_ApiResponse = dict[str, Any] | int | requests.RequestException
 
 
 def _config(update_tag: int) -> Config:
@@ -35,11 +37,11 @@ def _config(update_tag: int) -> Config:
 
 @contextmanager
 def _fireworks_api(
-    overrides: dict[str, dict[str, Any] | int] | None = None,
+    overrides: dict[str, _ApiResponse] | None = None,
 ) -> Iterator[None]:
     account_url = f"https://api.fireworks.ai/v1/accounts/{ACCOUNT_ID}"
     models = tests.data.fireworks.models.FIREWORKS_MODELS
-    responses: dict[str, dict[str, Any] | int] = {
+    responses: dict[str, _ApiResponse] = {
         "": tests.data.fireworks.account.FIREWORKS_ACCOUNT,
         "/policySettings": tests.data.fireworks.account.FIREWORKS_POLICY_SETTINGS,
         "/users?pageSize=200": {"users": tests.data.fireworks.users.FIREWORKS_USERS},
@@ -63,6 +65,8 @@ def _fireworks_api(
         endpoint = url.removeprefix(account_url)
         assert endpoint in responses, f"Unexpected Fireworks AI request: {url}"
         payload = responses.pop(endpoint)
+        if isinstance(payload, requests.RequestException):
+            raise payload
         response = requests.Response()
         response.url = url
         response.request = request
@@ -356,3 +360,71 @@ def test_sync_fireworks_handles_unavailable_resources(
             "default_allow_serverless",
         ],
     ) == {expected_policy}
+
+
+@pytest.mark.parametrize(
+    ("failure", "second_page"),
+    [
+        (403, False),
+        (404, False),
+        pytest.param(requests.Timeout(), False, id="timeout"),
+        pytest.param(requests.Timeout(), True, id="second-page-timeout"),
+    ],
+)
+def test_sync_fireworks_retains_key_owners_until_keys_are_read(
+    neo4j_session, failure, second_page
+):
+    # Arrange
+    _reset(neo4j_session)
+    keys = [
+        key
+        for key in tests.data.fireworks.apikeys.FIREWORKS_API_KEYS
+        if key["keyId"] != "key_burns_admin"
+    ]
+    key_endpoint = "/users/-/apiKeys?pageSize=200"
+    users_endpoint = "/users?pageSize=200"
+    with _fireworks_api({key_endpoint: {"apiKeys": keys}}):
+        cartography.intel.fireworks.start_fireworks_ingestion(
+            neo4j_session, _config(TEST_UPDATE_TAG)
+        )
+    overrides: dict[str, _ApiResponse] = {users_endpoint: {}, key_endpoint: failure}
+    if second_page:
+        overrides[key_endpoint] = {"apiKeys": keys[:1], "nextPageToken": "next-key"}
+        overrides[f"{key_endpoint}&pageToken=next-key"] = failure
+    expectation = (
+        pytest.raises(requests.Timeout)
+        if isinstance(failure, requests.Timeout)
+        else nullcontext()
+    )
+
+    # Act
+    with expectation, _fireworks_api(overrides):
+        cartography.intel.fireworks.start_fireworks_ingestion(
+            neo4j_session, _config(TEST_UPDATE_TAG_2)
+        )
+
+    # Assert
+    assert check_nodes(neo4j_session, "FireworksUser", ["user_id", "lastupdated"]) == {
+        ("hsimpson", TEST_UPDATE_TAG),
+    }
+    assert check_nodes(neo4j_session, "FireworksApiKey", ["id", "lastupdated"]) == {
+        ("key_homer_default", TEST_UPDATE_TAG),
+        ("key_ci_bot", TEST_UPDATE_TAG),
+    }
+    for owner_label, key_id, owner_id in (
+        ("FireworksUser", "key_homer_default", "hsimpson"),
+        ("FireworksServiceAccount", "key_ci_bot", "ci-bot"),
+    ):
+        assert check_rels(
+            neo4j_session, "FireworksApiKey", "id", owner_label, "user_id", "OWNED_BY"
+        ) == {(key_id, owner_id)}
+
+    # Act
+    with _fireworks_api({users_endpoint: {}, key_endpoint: {}}):
+        cartography.intel.fireworks.start_fireworks_ingestion(
+            neo4j_session, _config(TEST_UPDATE_TAG_2 + 1)
+        )
+
+    # Assert
+    for label in ("FireworksApiKey", "FireworksUser", "FireworksServiceAccount"):
+        assert check_nodes(neo4j_session, label, ["id"]) == set()
