@@ -936,6 +936,23 @@ neon_mapping = OntologyMapping(
 )
 
 
+pylon_mapping = OntologyMapping(
+    module_name="pylon",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="PylonOrganization",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # status: Not available
+                # domain: Not available; the API doesn't expose sign-in domains.
+            ],
+        ),
+    ],
+)
+
+
 datadog_mapping = OntologyMapping(
     module_name="datadog",
     nodes=[
@@ -952,6 +969,7 @@ datadog_mapping = OntologyMapping(
         ),
     ],
 )
+
 
 TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "datadog": datadog_mapping,
@@ -1004,6 +1022,7 @@ TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "openai": openai_mapping,
     "scaleway": scaleway_mapping,
     "sentry": sentry_mapping,
+    "pylon": pylon_mapping,
     "sentinelone": sentinelone_mapping,
     "jumpcloud": jumpcloud_mapping,
     "miradore": miradore_mapping,

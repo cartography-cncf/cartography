@@ -431,6 +431,10 @@ class Config:
     :param anthropic_service_account_id: Anthropic service account ID (svac_...). Optional.
     :type anthropic_workspace_id: string
     :param anthropic_workspace_id: Anthropic workspace ID, needed when the federation rule covers several workspaces. Optional.
+    :type pylon_api_token: string
+    :param pylon_api_token: Pylon API token. Optional.
+    :type pylon_base_url: string
+    :param pylon_base_url: Pylon API base URL. Defaults to the region in the token prefix. Optional.
     :type socketdev_token: str
     :param socketdev_token: Socket.dev API token. Optional.
     :type airbyte_client_id: str
@@ -648,6 +652,9 @@ class Config:
     :type sweet_api_url: str
     :param sweet_api_url: Sweet Security API origin. Defaults to
         https://eapi.sweet.security. Optional.
+    :type sweet_min_score: float
+    :param sweet_min_score: Lowest Sweet score, from 0 to 10, of the vulnerabilities to
+        sync. Defaults to syncing every active vulnerability. Optional.
     :type zoom_account_id: str
     :param zoom_account_id: Zoom account ID for server-to-server OAuth. Optional.
     :type zoom_client_id: str
@@ -948,6 +955,8 @@ class Config:
         anthropic_organization_id: str | None = None,
         anthropic_service_account_id: str | None = None,
         anthropic_workspace_id: str | None = None,
+        pylon_api_token: str | None = None,
+        pylon_base_url: str | None = None,
         onepassword_source: str | None = None,
         sentra_api_key: str | None = None,
         sentra_api_url: str | None = None,
@@ -955,6 +964,7 @@ class Config:
         sweet_api_secret: str | None = None,
         sweet_tenant_id: str | None = None,
         sweet_api_url: str | None = None,
+        sweet_min_score: float | None = None,
         bitbucket_workspaces: str | None = None,
         bitbucket_auth_method: str | None = None,
         bitbucket_token: str | None = None,
@@ -1165,6 +1175,8 @@ class Config:
         self.anthropic_organization_id = anthropic_organization_id
         self.anthropic_service_account_id = anthropic_service_account_id
         self.anthropic_workspace_id = anthropic_workspace_id
+        self.pylon_api_token = pylon_api_token
+        self.pylon_base_url = pylon_base_url
         self.subimage_client_id = subimage_client_id
         self.subimage_client_secret = subimage_client_secret
         self.subimage_tenant_url = subimage_tenant_url
@@ -1300,6 +1312,7 @@ class Config:
         self.sweet_api_secret = sweet_api_secret
         self.sweet_tenant_id = sweet_tenant_id
         self.sweet_api_url = sweet_api_url
+        self.sweet_min_score = sweet_min_score
         self.ubuntu_security_enabled = ubuntu_security_enabled
         self.ubuntu_security_api_url = ubuntu_security_api_url
         self.zoom_account_id = zoom_account_id

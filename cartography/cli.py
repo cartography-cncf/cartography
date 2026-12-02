@@ -77,6 +77,7 @@ PANEL_CLOUDFLARE = "Cloudflare Options"
 PANEL_TAILSCALE = "Tailscale Options"
 PANEL_OPENAI = "OpenAI Options"
 PANEL_ANTHROPIC = "Anthropic Options"
+PANEL_PYLON = "Pylon Options"
 PANEL_AIRBYTE = "Airbyte Options"
 PANEL_LANGSMITH = "LangSmith Options"
 PANEL_DATADOG = "Datadog Options"
@@ -159,6 +160,7 @@ MODULE_PANELS = {
     "tailscale": PANEL_TAILSCALE,
     "openai": PANEL_OPENAI,
     "anthropic": PANEL_ANTHROPIC,
+    "pylon": PANEL_PYLON,
     "airbyte": PANEL_AIRBYTE,
     "langsmith": PANEL_LANGSMITH,
     "datadog": PANEL_DATADOG,
@@ -2053,6 +2055,31 @@ class CLI:
                 ),
             ] = None,
             # =================================================================
+            # Pylon Options
+            # =================================================================
+            pylon_api_token_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--pylon-api-token-env-var",
+                    help="Environment variable name containing a Pylon API token.",
+                    rich_help_panel=PANEL_PYLON,
+                    hidden=PANEL_PYLON not in visible_panels,
+                ),
+            ] = None,
+            pylon_base_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--pylon-base-url",
+                    help=(
+                        "Pylon API base URL. Defaults to the region in the token "
+                        "prefix: https://api.eu.usepylon.com for pylon_api_eu_ "
+                        "tokens, https://api.usepylon.com otherwise."
+                    ),
+                    rich_help_panel=PANEL_PYLON,
+                    hidden=PANEL_PYLON not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
             # Sentry Options
             # =================================================================
             sentry_token_env_var: Annotated[
@@ -2966,6 +2993,20 @@ class CLI:
                         "Sweet Security API origin. Defaults to "
                         "https://eapi.sweet.security."
                     ),
+                    rich_help_panel=PANEL_SWEET,
+                    hidden=PANEL_SWEET not in visible_panels,
+                ),
+            ] = None,
+            sweet_min_score: Annotated[
+                float | None,
+                typer.Option(
+                    "--sweet-min-score",
+                    help=(
+                        "Lowest Sweet score, from 0 to 10, of the vulnerabilities to "
+                        "sync. Defaults to syncing every active vulnerability."
+                    ),
+                    min=0,
+                    max=10,
                     rich_help_panel=PANEL_SWEET,
                     hidden=PANEL_SWEET not in visible_panels,
                 ),
@@ -4070,6 +4111,15 @@ class CLI:
                 )
                 anthropic_apikey = os.environ.get(anthropic_apikey_env_var)
 
+            # Read Pylon API token
+            pylon_api_token = None
+            if pylon_api_token_env_var:
+                logger.debug(
+                    "Reading Pylon API token from environment variable %s",
+                    pylon_api_token_env_var,
+                )
+                pylon_api_token = os.environ.get(pylon_api_token_env_var)
+
             # Read Sentry token
             sentry_token = None
             if sentry_token_env_var:
@@ -4633,6 +4683,8 @@ class CLI:
                 anthropic_organization_id=anthropic_organization_id,
                 anthropic_service_account_id=anthropic_service_account_id,
                 anthropic_workspace_id=anthropic_workspace_id,
+                pylon_api_token=pylon_api_token,
+                pylon_base_url=pylon_base_url,
                 sentry_token=sentry_token,
                 sentry_org=sentry_org,
                 sentry_host=sentry_host,
@@ -4699,6 +4751,7 @@ class CLI:
                 sweet_api_secret=sweet_api_secret,
                 sweet_tenant_id=sweet_tenant_id,
                 sweet_api_url=sweet_api_url,
+                sweet_min_score=sweet_min_score,
                 ontology_users_source=ontology_users_source,
                 ontology_devices_source=ontology_devices_source,
                 scaleway_access_key=scaleway_access_key,

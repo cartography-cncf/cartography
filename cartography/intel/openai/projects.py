@@ -7,12 +7,12 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.openai.util import get_data_retention
+from cartography.intel.openai.util import org_scoped_user_id
 from cartography.intel.openai.util import paginated_get
+from cartography.intel.openai.util import REQUEST_TIMEOUT
 from cartography.models.openai.project import OpenAIProjectSchema
 from cartography.util import timeit
-
-# Connect and read timeouts of 60 seconds each; see https://requests.readthedocs.io/en/master/user/advanced/#timeouts
-_TIMEOUT = (60, 60)
 
 
 @timeit
@@ -34,9 +34,17 @@ def sync(
             common_job_parameters["BASE_URL"],
             project["id"],
         ):
-            project["users"].append(user["id"])
+            user_id = org_scoped_user_id(ORG_ID, user["id"])
+            project["users"].append(user_id)
             if user["role"] == "owner":
-                project["admins"].append(user["id"])
+                project["admins"].append(user_id)
+        retention = get_project_data_retention(
+            api_session,
+            common_job_parameters["BASE_URL"],
+            project["id"],
+        )
+        project["data_retention"] = retention.get("type")
+        project["retention_guardrails"] = retention.get("retention_guardrails")
     load_projects(neo4j_session, projects, ORG_ID, common_job_parameters["UPDATE_TAG"])
     cleanup(neo4j_session, common_job_parameters)
     return projects
@@ -49,7 +57,7 @@ def get(
 ) -> List[Dict[str, Any]]:
     return list(
         paginated_get(
-            api_session, f"{base_url}/organization/projects", timeout=_TIMEOUT
+            api_session, f"{base_url}/organization/projects", timeout=REQUEST_TIMEOUT
         )
     )
 
@@ -64,8 +72,21 @@ def get_project_users(
         paginated_get(
             api_session,
             f"{base_url}/organization/projects/{project_id}/users",
-            timeout=_TIMEOUT,
+            timeout=REQUEST_TIMEOUT,
         )
+    )
+
+
+@timeit
+def get_project_data_retention(
+    api_session: requests.Session,
+    base_url: str,
+    project_id: str,
+) -> dict[str, Any]:
+    return get_data_retention(
+        api_session,
+        f"{base_url}/organization/projects/{project_id}/data_retention",
+        timeout=REQUEST_TIMEOUT,
     )
 
 

@@ -316,10 +316,24 @@ _TRANSIENT_ERROR_RETRIES = 3
 _TRANSIENT_ERROR_BACKOFF_SECONDS = 1.0
 
 
-def _is_transient_error(error: Any) -> bool:
+def _is_transient_sdk_error(error: Any) -> bool:
     if isinstance(error, TimeoutError):
         return True
     return isinstance(error, (HTTPError, OktaAPIError)) and (error.status or 0) >= 500
+
+
+# The SDK gives up on a request that has spent its whole requestTimeout, such as
+# while waiting out 429s, with a bare Exception that carries only this message.
+# Retrying it would wait out the same budget again, so only callers that skip use it.
+_OKTA_SDK_REQUEST_TIMEOUT_MESSAGE = "Request Timeout exceeded."
+
+
+def is_transient_error(error: OktaApiError) -> bool:
+    """Return True when Okta timed out, rate limited past the timeout, or answered with a 5xx."""
+    return (
+        _is_transient_sdk_error(error.error)
+        or str(error.error) == _OKTA_SDK_REQUEST_TIMEOUT_MESSAGE
+    )
 
 
 async def _call_retrying_transient_errors(
@@ -330,7 +344,7 @@ async def _call_retrying_transient_errors(
     for attempt in range(_TRANSIENT_ERROR_RETRIES):
         result = await api_method(**kwargs)
         error = result[2]
-        if not _is_transient_error(error):
+        if not _is_transient_sdk_error(error):
             return result
         delay = _TRANSIENT_ERROR_BACKOFF_SECONDS * 2**attempt
         logger.warning(

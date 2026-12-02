@@ -36,6 +36,23 @@ class OpenAIProjectNodeProperties(CartographyNodeProperties):
         "status",
         description="Project status: active or archived.",
     )
+    data_retention: PropertyRef = PropertyRef(
+        "data_retention",
+        description=(
+            "Project data retention control: `organization_default` (inherits "
+            "the organization's `data_retention`), `none`, `zero_data_retention`, "
+            "`modified_abuse_monitoring`, `enhanced_zero_data_retention`, or "
+            "`enhanced_modified_abuse_monitoring`. Null if the API returns no setting "
+            "or responds with HTTP 403 or 404."
+        ),
+    )
+    retention_guardrails: PropertyRef = PropertyRef(
+        "retention_guardrails",
+        description=(
+            "Whether retention guardrails are enabled for the project. "
+            "Null if the API omits the field or responds with HTTP 403 or 404."
+        ),
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
 
