@@ -9,35 +9,12 @@ from cartography.graph.job import GraphJob
 from cartography.intel.datadog.util import DatadogIncompleteListError
 from cartography.intel.datadog.util import paginated_get
 from cartography.intel.datadog.util import relationship_ids
+from cartography.intel.datadog.util import scoped_id
 from cartography.models.datadog.serviceaccount import DatadogServiceAccountSchema
 from cartography.models.datadog.user import DatadogUserSchema
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
-
-
-@timeit
-def sync(
-    neo4j_session: neo4j.Session,
-    api_session: requests.Session,
-    base_url: str,
-    common_job_parameters: dict[str, Any],
-) -> None:
-    raw_users = get(api_session, base_url)
-    users, service_accounts = transform(raw_users)
-    load_users(
-        neo4j_session,
-        users,
-        common_job_parameters["ORG_ID"],
-        common_job_parameters["UPDATE_TAG"],
-    )
-    load_service_accounts(
-        neo4j_session,
-        service_accounts,
-        common_job_parameters["ORG_ID"],
-        common_job_parameters["UPDATE_TAG"],
-    )
-    cleanup(neo4j_session, common_job_parameters)
 
 
 @timeit
@@ -83,6 +60,15 @@ def transform(
     return users, service_accounts
 
 
+def _scope_identity(identity: dict[str, Any], org_id: str) -> dict[str, Any]:
+    return dict(
+        identity,
+        id=scoped_id(org_id, identity["id"]),
+        provider_id=identity["id"],
+        role_node_ids=[scoped_id(org_id, role_id) for role_id in identity["role_ids"]],
+    )
+
+
 @timeit
 def load_users(
     neo4j_session: neo4j.Session,
@@ -94,7 +80,7 @@ def load_users(
     load(
         neo4j_session,
         DatadogUserSchema(),
-        data,
+        (_scope_identity(identity, org_id) for identity in data),
         lastupdated=update_tag,
         ORG_ID=org_id,
     )
@@ -115,7 +101,7 @@ def load_service_accounts(
     load(
         neo4j_session,
         DatadogServiceAccountSchema(),
-        data,
+        (_scope_identity(identity, org_id) for identity in data),
         lastupdated=update_tag,
         ORG_ID=org_id,
     )

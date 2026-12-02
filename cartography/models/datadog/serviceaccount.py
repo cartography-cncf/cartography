@@ -17,7 +17,12 @@ from cartography.models.ontology.labels import SERVICE_ACCOUNT
 class DatadogServiceAccountNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
-        description="Datadog user ID of the service account.",
+        description="Organization-scoped service account ID.",
+    )
+    provider_id: PropertyRef = PropertyRef(
+        "provider_id",
+        extra_index=True,
+        description="Opaque service account ID returned by Datadog.",
     )
     name: PropertyRef = PropertyRef("name", description="Service account name.")
     email: PropertyRef = PropertyRef(
@@ -80,7 +85,7 @@ class DatadogServiceAccountToRoleRel(CartographyRelSchema):
 
     target_node_label: str = "DatadogRole"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("role_ids", one_to_many=True)},
+        {"id": PropertyRef("role_node_ids", one_to_many=True)},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "HAS_ROLE"

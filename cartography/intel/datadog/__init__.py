@@ -2,10 +2,10 @@ import logging
 
 import neo4j
 
-import cartography.intel.datadog.organization
-import cartography.intel.datadog.roles
-import cartography.intel.datadog.users
 from cartography.config import Config
+from cartography.intel.datadog import organization
+from cartography.intel.datadog import roles
+from cartography.intel.datadog import users
 from cartography.intel.datadog.util import build_base_url
 from cartography.intel.datadog.util import build_session
 from cartography.util import timeit
@@ -20,9 +20,7 @@ def start_datadog_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
     access governance data: users, service accounts, roles, role memberships,
     and role permissions. Otherwise warn and exit.
 
-    Each node type is cleaned up only after Cartography reads its complete
-    listing. A denied, failed, throttled, or inconsistent read raises before
-    cleanup, so existing nodes stay in the graph.
+    Read all required endpoints before writing or cleaning up this organization.
 
     :param neo4j_session: Neo4J session for database interface
     :param config: A cartography.config object
@@ -37,28 +35,19 @@ def start_datadog_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
 
     base_url = build_base_url(config.datadog_site)
     api_session = build_session(config.datadog_api_key, config.datadog_app_key)
-    common_job_parameters = {
-        "UPDATE_TAG": config.update_tag,
-    }
+    tenant = organization.transform(organization.get(api_session, base_url), base_url)
+    role_data = roles.transform(
+        roles.get(api_session, base_url),
+        roles.get_permissions(api_session, base_url),
+    )
+    user_data, service_accounts = users.transform(users.get(api_session, base_url))
 
-    org_id = cartography.intel.datadog.organization.sync(
-        neo4j_session,
-        api_session,
-        base_url,
-        common_job_parameters,
-    )
-    common_job_parameters["ORG_ID"] = org_id
-
-    # Roles load before users so that HAS_ROLE edges find their targets.
-    cartography.intel.datadog.roles.sync(
-        neo4j_session,
-        api_session,
-        base_url,
-        common_job_parameters,
-    )
-    cartography.intel.datadog.users.sync(
-        neo4j_session,
-        api_session,
-        base_url,
-        common_job_parameters,
-    )
+    org_id = tenant["id"]
+    update_tag = config.update_tag
+    common_job_parameters = {"ORG_ID": org_id, "UPDATE_TAG": update_tag}
+    organization.load_organization(neo4j_session, tenant, update_tag)
+    roles.load_roles(neo4j_session, role_data, org_id, update_tag)
+    users.load_users(neo4j_session, user_data, org_id, update_tag)
+    users.load_service_accounts(neo4j_session, service_accounts, org_id, update_tag)
+    roles.cleanup(neo4j_session, common_job_parameters)
+    users.cleanup(neo4j_session, common_job_parameters)

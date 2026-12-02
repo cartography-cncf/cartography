@@ -252,7 +252,7 @@ def _response(url: str, status_code: int, body: Any) -> requests.Response:
 class FakeDatadogAPI:
     """An in-memory stand-in for a Datadog API session.
 
-    Pass `failures` to answer `(path, page_number)` with an HTTP status code
+    Pass `failures` to answer `(path, page_number)` with an HTTP status code or raise a request error
     (use page number 0 for unpaginated paths), `total_overrides` to report a
     wrong `meta.page.total_filtered_count`, `omit_totals` to drop `meta`, and
     `duplicate_pages` to repeat the previous page's first item on a page.
@@ -264,7 +264,7 @@ class FakeDatadogAPI:
         self,
         paginated: dict[str, list[dict[str, Any]]] | None = None,
         objects: dict[str, Any] | None = None,
-        failures: dict[tuple[str, int], int] | None = None,
+        failures: dict[tuple[str, int], int | requests.RequestException] | None = None,
         total_overrides: dict[str, int] | None = None,
         omit_totals: set[str] | None = None,
         duplicate_pages: set[tuple[str, int]] | None = None,
@@ -291,6 +291,8 @@ class FakeDatadogAPI:
         path = url[len(self.base_url) :]
         page_number = int(params.get("page[number]", 0))
         status = self.failures.get((path, page_number))
+        if isinstance(status, requests.RequestException):
+            raise status
         if status is not None:
             return _response(url, status, {"errors": ["synthetic failure"]})
         if path in self.objects:

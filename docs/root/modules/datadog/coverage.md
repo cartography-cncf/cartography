@@ -10,9 +10,9 @@ doesn't cover.
 | Node or relationship | Fields |
 | --- | --- |
 | `DatadogOrganization` | ID, name, public ID, API base URL |
-| `DatadogUser` | Opaque Datadog user ID, status, disabled, created and modified times |
-| `DatadogServiceAccount` | ID, name, email, status, disabled, created and modified times |
-| `DatadogRole` | ID, name, created and modified times, user count, permission names, inherited managed roles |
+| `DatadogUser` | Scoped graph ID, opaque Datadog user ID, status, disabled, created and modified times |
+| `DatadogServiceAccount` | Scoped graph ID, Datadog service account ID, name, email, status, disabled, created and modified times |
+| `DatadogRole` | Scoped graph ID, Datadog role ID, name, created and modified times, user count, permission names, inherited managed roles |
 | `HAS_ROLE` | Role memberships of users and service accounts |
 
 Transforms copy an explicit list of fields, so other attributes in Datadog's
@@ -29,23 +29,28 @@ responses never reach the graph. In particular, Cartography doesn't collect:
 
 ## Sync safety
 
-Cartography deletes stale Datadog nodes only after it reads a complete listing
-of that node type:
+Cartography reads and transforms all four required endpoints before writing
+or cleaning up the organization. A denied or failed read, including a request
+timeout, leaves that organization's existing nodes and relationships intact.
+This is a guarantee about provider reads, not a rollback of graph writes.
 
-- **Complete listings only**: Each list endpoint is read 100 items per page.
-  Every page must report the same total in `meta.page`, no item may appear on
-  two pages, and the item count must match the total. Otherwise, Cartography
-  retries the whole listing up to three times and then raises
-  `DatadogIncompleteListError` before it loads or cleans up anything of that
-  type.
-- **Denied and failed reads stop cleanup**: `401` and `403` responses, other
-  HTTP errors, exhausted `429` or `5xx` retries, and timeouts propagate, so
-  the cleanup for that type and every later type never runs.
-- **Empty listings fail**: The credential's own account and the managed roles
-  always exist, so an empty user or role listing raises instead of deleting
-  every user or role.
-- **Organization scope**: Cleanup only touches nodes attached to the
-  organization that the credential belongs to.
+- **Roles and users**: Cartography reads up to 100 items per request. If Datadog
+  reports a total, it must stay consistent across pages and match the item count.
+  Without a total, a short page ends the listing. Duplicate IDs, inconsistent
+  totals, or exceeding the page limit cause the listing to be retried and then
+  rejected if the problem persists.
+- **Non-empty listings**: Cartography assumes a configured organization has at
+  least one role and at least one identity. An empty roles or users response
+  raises `DatadogIncompleteListError` instead of deleting all roles or identities.
+  The module doesn't require any particular built-in role to exist.
+- **Permissions**: Datadog documents [List permissions](https://docs.datadoghq.com/api/latest/roles/list-permissions/)
+  as a single, unpaginated `data` array. Its only query option is `include_scopes`,
+  which Cartography leaves at the default `false` to request role-assignable
+  permissions only. Cartography uses that array to resolve permission names and
+  keeps the original ID when a permission isn't listed.
+- **Organization scope**: Roles, users, and service accounts use graph IDs of
+  the form `<org_id>/<provider_id>` and store the original opaque ID separately
+  as `provider_id`. Membership matching and cleanup stay within the organization.
 - **Read-only client**: The HTTP session refuses every method except `GET`.
 
 ## Coverage gaps

@@ -24,6 +24,7 @@ DATADOG_LABELS = [
 
 USER_PROPERTIES = {
     "id",
+    "provider_id",
     "status",
     "disabled",
     "created_at",
@@ -72,14 +73,22 @@ def _snapshot(neo4j_session) -> dict[str, set]:
     snapshot: dict[str, set] = {
         label: {
             record["id"]
-            for record in neo4j_session.run(f"MATCH (n:{label}) RETURN n.id AS id")
+            for record in neo4j_session.run(
+                f"MATCH (n:{label}) RETURN coalesce(n.provider_id, n.id) AS id"
+            )
         }
         for label in DATADOG_LABELS
     }
     snapshot["HAS_ROLE"] = {
         (record["a"], record["r"])
         for record in neo4j_session.run(
-            "MATCH (a)-[:HAS_ROLE]->(r:DatadogRole) RETURN a.id AS a, r.id AS r",
+            "MATCH (a)-[:HAS_ROLE]->(r:DatadogRole) RETURN a.provider_id AS a, r.provider_id AS r",
+        )
+    }
+    snapshot["RESOURCE"] = {
+        (record["org"], record["id"])
+        for record in neo4j_session.run(
+            "MATCH (o:DatadogOrganization)-[:RESOURCE]->(n) RETURN o.id AS org, n.id AS id",
         )
     }
     return snapshot
@@ -107,14 +116,14 @@ def test_sync_datadog(neo4j_session):
     ) == {
         (fixtures.ORG_ID, "Example Corp", "abc123def", "https://api.datadoghq.com"),
     }
-    assert check_nodes(neo4j_session, "DatadogRole", ["id", "name"]) == {
+    assert check_nodes(neo4j_session, "DatadogRole", ["provider_id", "name"]) == {
         (fixtures.ADMIN_ROLE_ID, "Datadog Admin Role"),
         (fixtures.STANDARD_ROLE_ID, "Datadog Standard Role"),
         (fixtures.READ_ONLY_ROLE_ID, "Datadog Read Only Role"),
         (fixtures.AUDITOR_ROLE_ID, "Access auditor"),
     }
     auditor = neo4j_session.run(
-        "MATCH (r:DatadogRole {id: $id}) RETURN r.permissions AS p",
+        "MATCH (r:DatadogRole {provider_id: $id}) RETURN r.permissions AS p",
         id=fixtures.AUDITOR_ROLE_ID,
     ).single()["p"]
     assert auditor == [
@@ -131,7 +140,7 @@ def test_sync_datadog(neo4j_session):
         for row in check_nodes(
             neo4j_session,
             "DatadogUser",
-            ["id", "status", "disabled"],
+            ["provider_id", "status", "disabled"],
         )
         if not row[0].startswith("user-gen-")
     }
@@ -143,7 +152,7 @@ def test_sync_datadog(neo4j_session):
     assert check_nodes(
         neo4j_session,
         "DatadogServiceAccount",
-        ["id", "name", "email", "disabled"],
+        ["provider_id", "name", "email", "disabled"],
     ) == {
         (fixtures.CI_SA_ID, "ci-deployer", "ci-deployer@example.com", False),
         (
@@ -163,9 +172,9 @@ def test_sync_datadog(neo4j_session):
         for row in check_rels(
             neo4j_session,
             "DatadogUser",
-            "id",
+            "provider_id",
             "DatadogRole",
-            "id",
+            "provider_id",
             "HAS_ROLE",
         )
         if not row[0].startswith("user-gen-")
@@ -177,8 +186,8 @@ def test_sync_datadog(neo4j_session):
     }
     generated_memberships = neo4j_session.run(
         """
-        MATCH (u:DatadogUser)-[:HAS_ROLE]->(:DatadogRole {id: $role})
-        WHERE u.id STARTS WITH 'user-gen-'
+        MATCH (u:DatadogUser)-[:HAS_ROLE]->(:DatadogRole {provider_id: $role})
+        WHERE u.provider_id STARTS WITH 'user-gen-'
         RETURN count(u) AS c
         """,
         role=fixtures.READ_ONLY_ROLE_ID,
@@ -187,9 +196,9 @@ def test_sync_datadog(neo4j_session):
     assert check_rels(
         neo4j_session,
         "DatadogServiceAccount",
-        "id",
+        "provider_id",
         "DatadogRole",
-        "id",
+        "provider_id",
         "HAS_ROLE",
     ) == {
         (fixtures.CI_SA_ID, fixtures.STANDARD_ROLE_ID),
@@ -266,9 +275,9 @@ def test_sync_datadog_stores_no_human_email(neo4j_session):
     assert check_rels(
         neo4j_session,
         "DatadogUser",
-        "id",
+        "provider_id",
         "DatadogRole",
-        "id",
+        "provider_id",
         "HAS_ROLE",
     ) >= {
         (fixtures.ALICE_ID, fixtures.ADMIN_ROLE_ID),
@@ -279,6 +288,115 @@ def test_sync_datadog_stores_no_human_email(neo4j_session):
         ("ci-deployer@example.com",),
         ("security@example.com",),
     }
+
+
+def _org_graph(neo4j_session, org_id):
+    return neo4j_session.run(
+        """
+        MATCH (o:DatadogOrganization {id: $org_id})-[resource:RESOURCE]->(n)
+        OPTIONAL MATCH (n)-[membership:HAS_ROLE]->(r:DatadogRole)
+        RETURN properties(o) AS org, properties(n) AS node,
+               properties(resource) AS resource, properties(membership) AS membership,
+               r.id AS role_id
+        ORDER BY n.id, role_id
+        """,
+        org_id=org_id,
+    ).data()
+
+
+def _memberships(rows):
+    return {
+        (row["node"]["provider_id"], row["role_id"])
+        for row in rows
+        if row["membership"]
+    }
+
+
+def test_successful_org_rescan_does_not_prune_org_with_mid_listing_timeout(
+    neo4j_session,
+):
+    # Arrange
+    _reset(neo4j_session)
+    _run(neo4j_session, fixtures.other_org_api(), TEST_UPDATE_TAG)
+    _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
+    failed_org_before = _org_graph(neo4j_session, fixtures.ORG_ID)
+    paginated = _paginated_without("/api/v2/users", fixtures.BOB_ID)
+    paginated["/api/v2/roles"] = [
+        role
+        for role in paginated["/api/v2/roles"]
+        if role["id"] != fixtures.AUDITOR_ROLE_ID
+    ]
+    failing_api = FakeDatadogAPI(
+        paginated=paginated,
+        failures={("/api/v2/users", 1): requests.ReadTimeout("synthetic timeout")},
+    )
+    successful_api = fixtures.other_org_api()
+    successful_api.paginated["/api/v2/users"][0]["relationships"]["roles"]["data"] = []
+
+    # Act
+    _run(neo4j_session, successful_api, SECOND_UPDATE_TAG)
+    with pytest.raises(requests.ReadTimeout, match="synthetic timeout"):
+        _run(neo4j_session, failing_api, SECOND_UPDATE_TAG)
+
+    # Assert
+    assert any(row["membership"] for row in failed_org_before)
+    assert _org_graph(neo4j_session, fixtures.ORG_ID) == failed_org_before
+    successful_org = _org_graph(neo4j_session, fixtures.OTHER_ORG_ID)
+    assert len(successful_org) == 2
+    assert all(
+        row["resource"]["lastupdated"] == SECOND_UPDATE_TAG for row in successful_org
+    )
+    assert all(row["membership"] is None for row in successful_org)
+    assert [
+        params["page[number]"]
+        for _, url, params in failing_api.requests
+        if url.endswith("/api/v2/users")
+    ] == [0, 1]
+
+
+def test_role_id_collisions_and_revocations_are_org_scoped(neo4j_session):
+    # Arrange
+    _reset(neo4j_session)
+    _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
+    other = fixtures.other_org_api()
+    other.paginated = copy.deepcopy(fixtures.PAGINATED_PATHS)
+    other.paginated["/api/v2/roles"][0]["attributes"]["name"] = "Other admin role"
+
+    # Act
+    _run(neo4j_session, other, SECOND_UPDATE_TAG)
+
+    # Assert
+    org_a = _org_graph(neo4j_session, fixtures.ORG_ID)
+    org_b = _org_graph(neo4j_session, fixtures.OTHER_ORG_ID)
+
+    for org_id, rows in [(fixtures.ORG_ID, org_a), (fixtures.OTHER_ORG_ID, org_b)]:
+        edges = _memberships(rows)
+        assert (fixtures.ALICE_ID, f"{org_id}/{fixtures.ADMIN_ROLE_ID}") in edges
+        assert (fixtures.CI_SA_ID, f"{org_id}/{fixtures.STANDARD_ROLE_ID}") in edges
+        assert all(role_id.startswith(f"{org_id}/") for _, role_id in edges)
+    assert any(row["node"].get("name") == "Other admin role" for row in org_b)
+    assert not any(row["node"].get("name") == "Other admin role" for row in org_a)
+
+    # Arrange
+    paginated = _paginated_without("/api/v2/users", fixtures.BOB_ID)
+    for user in paginated["/api/v2/users"]:
+        if user["id"] in {fixtures.ALICE_ID, fixtures.CI_SA_ID}:
+            user["relationships"]["roles"]["data"] = []
+
+    # Act
+    _run(neo4j_session, FakeDatadogAPI(paginated=paginated), SECOND_UPDATE_TAG + 1)
+
+    # Assert
+    rescanned = _org_graph(neo4j_session, fixtures.ORG_ID)
+    assert {row["node"]["provider_id"] for row in rescanned} == {
+        row["node"]["provider_id"] for row in org_a
+    } - {fixtures.BOB_ID}
+    assert _memberships(rescanned) == {
+        edge
+        for edge in _memberships(org_a)
+        if edge[0] not in {fixtures.ALICE_ID, fixtures.CI_SA_ID, fixtures.BOB_ID}
+    }
+    assert _org_graph(neo4j_session, fixtures.OTHER_ORG_ID) == org_b
 
 
 def test_complete_resync_removes_stale_nodes(neo4j_session):
@@ -321,6 +439,15 @@ def test_complete_resync_removes_stale_nodes(neo4j_session):
 @pytest.mark.parametrize(
     "fake_api",
     [
+        pytest.param(
+            FakeDatadogAPI(
+                paginated=_paginated_without("/api/v2/users", fixtures.BOB_ID),
+                failures={
+                    ("/api/v2/users", 1): requests.ReadTimeout("synthetic timeout")
+                },
+            ),
+            id="users-timeout-mid-listing",
+        ),
         pytest.param(
             FakeDatadogAPI(
                 paginated=_paginated_without("/api/v2/users", fixtures.BOB_ID),
@@ -378,7 +505,9 @@ def test_denied_failed_or_partial_user_listing_keeps_graph(neo4j_session, fake_a
     before = _snapshot(neo4j_session)
 
     # Act and assert
-    with pytest.raises((requests.HTTPError, DatadogIncompleteListError)):
+    with pytest.raises(
+        (requests.HTTPError, requests.ReadTimeout, DatadogIncompleteListError)
+    ):
         _run(neo4j_session, fake_api, SECOND_UPDATE_TAG)
 
     # Assert
@@ -455,7 +584,7 @@ def test_cleanup_is_scoped_to_the_organization(neo4j_session):
         "DatadogOrganization",
         "id",
         "DatadogUser",
-        "id",
+        "provider_id",
         "RESOURCE",
     ) >= {(fixtures.OTHER_ORG_ID, "user-other-0001")}
     other_org_users = neo4j_session.run(

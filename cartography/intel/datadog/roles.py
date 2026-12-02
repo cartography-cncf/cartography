@@ -10,6 +10,7 @@ from cartography.intel.datadog.util import DatadogIncompleteListError
 from cartography.intel.datadog.util import get_object
 from cartography.intel.datadog.util import paginated_get
 from cartography.intel.datadog.util import relationship_ids
+from cartography.intel.datadog.util import scoped_id
 from cartography.models.datadog.role import DatadogRoleSchema
 from cartography.util import timeit
 
@@ -17,29 +18,8 @@ logger = logging.getLogger(__name__)
 
 
 @timeit
-def sync(
-    neo4j_session: neo4j.Session,
-    api_session: requests.Session,
-    base_url: str,
-    common_job_parameters: dict[str, Any],
-) -> None:
-    raw_roles = get(api_session, base_url)
-    raw_permissions = get_permissions(api_session, base_url)
-    roles = transform(raw_roles, raw_permissions)
-    load_roles(
-        neo4j_session,
-        roles,
-        common_job_parameters["ORG_ID"],
-        common_job_parameters["UPDATE_TAG"],
-    )
-    cleanup(neo4j_session, common_job_parameters)
-
-
-@timeit
 def get(api_session: requests.Session, base_url: str) -> list[dict[str, Any]]:
     roles = paginated_get(api_session, base_url, "/api/v2/roles")
-    # Every organization has the managed Admin, Standard, and Read Only roles,
-    # so an empty listing means the read failed, not that roles were deleted.
     if not roles:
         raise DatadogIncompleteListError("Datadog returned no roles.")
     return roles
@@ -102,7 +82,10 @@ def load_roles(
     load(
         neo4j_session,
         DatadogRoleSchema(),
-        data,
+        (
+            dict(role, id=scoped_id(org_id, role["id"]), provider_id=role["id"])
+            for role in data
+        ),
         lastupdated=update_tag,
         ORG_ID=org_id,
     )

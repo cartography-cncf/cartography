@@ -152,10 +152,10 @@ def paginated_get(
 
     Datadog pages with `page[size]` and `page[number]` and reports the total in
     `meta.page`. Cartography only returns a listing that it can prove complete:
-    every page must report the same total, no item may appear twice, and the
-    number of items must match the total. Otherwise, the listing is retried and
-    then raises `DatadogIncompleteListError`, so a sync never cleans up nodes
-    from a partial listing. HTTP errors propagate unchanged.
+    any reported total must be consistent and match the number of unique items.
+    Without a total, a short page ends the listing. Inconsistent listings are
+    retried and then raise `DatadogIncompleteListError`. HTTP errors propagate
+    unchanged.
     """
     url = f"{base_url}{path}"
     for attempt in range(1, LIST_ATTEMPTS + 1):
@@ -171,6 +171,10 @@ def paginated_get(
                 LIST_ATTEMPTS,
             )
     raise AssertionError("unreachable")
+
+
+def scoped_id(org_id: str, provider_id: str) -> str:
+    return f"{org_id}/{provider_id}"
 
 
 def relationship_id(item: dict[str, Any], name: str) -> str | None:

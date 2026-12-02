@@ -14,7 +14,12 @@ from cartography.models.ontology.labels import PERMISSION_ROLE
 
 @dataclass(frozen=True)
 class DatadogRoleNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="Datadog role ID.")
+    id: PropertyRef = PropertyRef("id", description="Organization-scoped role ID.")
+    provider_id: PropertyRef = PropertyRef(
+        "provider_id",
+        extra_index=True,
+        description="Opaque role ID returned by Datadog.",
+    )
     name: PropertyRef = PropertyRef(
         "name",
         extra_index=True,

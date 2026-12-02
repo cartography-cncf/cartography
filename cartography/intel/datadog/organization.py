@@ -14,23 +14,6 @@ logger = logging.getLogger(__name__)
 
 
 @timeit
-def sync(
-    neo4j_session: neo4j.Session,
-    api_session: requests.Session,
-    base_url: str,
-    common_job_parameters: dict[str, Any],
-) -> str:
-    current_user = get(api_session, base_url)
-    organization = transform(current_user, base_url)
-    load_organization(
-        neo4j_session,
-        organization,
-        common_job_parameters["UPDATE_TAG"],
-    )
-    return organization["id"]
-
-
-@timeit
 def get(api_session: requests.Session, base_url: str) -> dict[str, Any]:
     return get_object(api_session, base_url, "/api/v2/current_user")
 

@@ -49,8 +49,8 @@ Cartography calls these endpoints:
 | `GET /api/v2/users` | `DatadogUser`, `DatadogServiceAccount`, `HAS_ROLE` | `user_access_read` |
 
 Every endpoint is required. If Datadog denies or fails a read, Cartography
-stops the Datadog sync before it loads or cleans up that data, so existing
-nodes stay in the graph.
+stops that organization’s sync before writing nodes or relationships. See
+[Sync safety](coverage.md#sync-safety) for the listing requirements.
 
 ## Configure Cartography
 

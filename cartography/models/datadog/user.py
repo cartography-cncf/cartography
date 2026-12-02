@@ -13,9 +13,11 @@ from cartography.models.core.relationships import TargetNodeMatcher
 
 @dataclass(frozen=True)
 class DatadogUserNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef(
-        "id",
-        description="Opaque Datadog user ID, the only identifier stored for a person.",
+    id: PropertyRef = PropertyRef("id", description="Organization-scoped user ID.")
+    provider_id: PropertyRef = PropertyRef(
+        "provider_id",
+        extra_index=True,
+        description="Opaque user ID returned by Datadog.",
     )
     status: PropertyRef = PropertyRef(
         "status",
@@ -69,7 +71,7 @@ class DatadogUserToRoleRel(CartographyRelSchema):
 
     target_node_label: str = "DatadogRole"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("role_ids", one_to_many=True)},
+        {"id": PropertyRef("role_node_ids", one_to_many=True)},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "HAS_ROLE"
