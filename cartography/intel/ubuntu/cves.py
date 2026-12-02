@@ -391,7 +391,7 @@ def _fetch_cves(
             found_old = False
             for cve in cves:
                 cve_updated = cve.get("updated_at")
-                if cve_updated is None or cve_updated <= since:
+                if cve_updated is None or cve_updated < since:
                     found_old = True
                     break
                 page.append(cve)
