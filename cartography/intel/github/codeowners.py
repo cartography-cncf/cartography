@@ -560,9 +560,10 @@ def sync(
     dependency_manifests_cleanup_safe: bool = True,
     github_users: list[dict[str, Any]] | None = None,
     github_teams: list[dict[str, Any]] | None = None,
+    org_url: str | None = None,
 ) -> None:
     update_tag = common_job_parameters["UPDATE_TAG"]
-    owner_org_id = github_org_url(github_url, organization)
+    owner_org_id = org_url or github_org_url(github_url, organization)
     repos = transform_repositories_for_codeowners(repositories, owner_org_id)
     logger.info(
         "Syncing GitHub CODEOWNERS for %d repositories in org %s.",

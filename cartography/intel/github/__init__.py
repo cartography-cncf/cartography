@@ -27,7 +27,6 @@ import cartography.intel.supply_chain
 from cartography.client.core.tx import read_list_of_values_tx
 from cartography.config import Config
 from cartography.intel.github.app_auth import make_credential
-from cartography.intel.github.util import github_org_url
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -215,6 +214,7 @@ def start_github_ingestion(
             org_name,
             org_data,
         )
+        org_url = org_data["url"]
         github_users = cartography.intel.github.users.sync(
             neo4j_session,
             common_job_parameters,
@@ -242,6 +242,7 @@ def start_github_ingestion(
             token,
             api_url,
             org_name,
+            org_url=org_url,
         )
         cartography.intel.github.app_installations.sync(
             neo4j_session,
@@ -249,6 +250,7 @@ def start_github_ingestion(
             token,
             api_url,
             org_name,
+            org_url=org_url,
         )
         cartography.intel.github.webhooks.sync(
             neo4j_session,
@@ -258,6 +260,7 @@ def start_github_ingestion(
             org_name,
             repo_sync_result.repos,
             repos_complete=repo_sync_result.repos_complete,
+            org_url=org_url,
         )
         cartography.intel.github.dependabot_alerts.sync(
             neo4j_session,
@@ -265,6 +268,7 @@ def start_github_ingestion(
             token,
             api_url,
             org_name,
+            org_url=org_url,
         )
         github_teams = cartography.intel.github.teams.sync_github_teams(
             neo4j_session,
@@ -284,6 +288,7 @@ def start_github_ingestion(
             dependency_manifests_cleanup_safe=repo_sync_result.manifests_cleanup_safe,
             github_users=github_users,
             github_teams=github_teams,
+            org_url=org_url,
         )
 
         # Sync GitHub Actions (workflows, secrets, variables, environments)
@@ -293,13 +298,12 @@ def start_github_ingestion(
             token,
             api_url,
             org_name,
+            org_url=org_url,
         )
 
         # Sync commit relationships for the configured lookback period
         # Get repo names from the graph instead of making another API call
-        repo_names = _get_repos_from_graph(
-            neo4j_session, github_org_url(api_url, org_name)
-        )
+        repo_names = _get_repos_from_graph(neo4j_session, org_url)
 
         cartography.intel.github.commits.sync_github_commits(
             neo4j_session,
@@ -309,6 +313,7 @@ def start_github_ingestion(
             repo_names,
             common_job_parameters["UPDATE_TAG"],
             config.github_commit_lookback_days,
+            org_url=org_url,
         )
 
         repos_json = cartography.intel.github.repos.get(
