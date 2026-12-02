@@ -4,6 +4,7 @@ import pytest
 import requests
 
 import cartography.intel.anthropic.apikeys
+import cartography.intel.anthropic.users
 import cartography.intel.anthropic.workspaces
 import tests.data.anthropic.apikeys
 import tests.data.anthropic.workspaces
@@ -221,3 +222,454 @@ def test_sync_raises_when_the_credential_is_rejected(status_code, url, neo4j_ses
         cartography.intel.anthropic.workspaces.sync(
             neo4j_session, requests.Session(), dict(COMMON_JOB_PARAMETERS)
         )
+
+
+ORG_A_ID = "org-a-0000-0000-0000-000000000001"
+ORG_B_ID = "org-b-0000-0000-0000-000000000002"
+
+
+def _make_user(user_id: str, email: str) -> dict:
+    return {
+        "id": user_id,
+        "type": "user",
+        "email": email,
+        "name": email.split("@")[0],
+        "role": "developer",
+        "added_at": "2024-10-30T23:58:27.427722Z",
+    }
+
+
+def _make_workspace(workspace_id: str, name: str, **extra) -> dict:
+    return {
+        "id": workspace_id,
+        "type": "workspace",
+        "name": name,
+        "created_at": "2024-10-30T23:58:27.427722Z",
+        "archived_at": None,
+        "display_color": "#6C5BB9",
+        **extra,
+    }
+
+
+def _seed_two_orgs(neo4j_session) -> None:
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    cartography.intel.anthropic.users.load_users(
+        neo4j_session,
+        [
+            _make_user("user_a1", "a1@orga.example"),
+            _make_user("user_a2", "a2@orga.example"),
+        ],
+        ORG_A_ID,
+        TEST_UPDATE_TAG,
+    )
+    cartography.intel.anthropic.users.load_users(
+        neo4j_session,
+        [
+            _make_user("user_b1", "b1@orgb.example"),
+            _make_user("user_b2", "b2@orgb.example"),
+        ],
+        ORG_B_ID,
+        TEST_UPDATE_TAG,
+    )
+
+    org_a_workspaces = [_make_workspace("wrkspc_a1", "Org A Primary")]
+    org_b_workspaces = [
+        _make_workspace("wrkspc_b1", "Org B Primary"),
+        _make_workspace("wrkspc_b2", "Org B Stale"),
+    ]
+    members_by_workspace = {
+        "wrkspc_a1": [
+            {
+                "type": "workspace_member",
+                "user_id": "user_a1",
+                "workspace_id": "wrkspc_a1",
+                "workspace_role": "workspace_admin",
+            },
+            {
+                "type": "workspace_member",
+                "user_id": "user_a2",
+                "workspace_id": "wrkspc_a1",
+                "workspace_role": "workspace_user",
+            },
+        ],
+        "wrkspc_b1": [
+            {
+                "type": "workspace_member",
+                "user_id": "user_b1",
+                "workspace_id": "wrkspc_b1",
+                "workspace_role": "workspace_admin",
+            },
+            {
+                "type": "workspace_member",
+                "user_id": "user_b2",
+                "workspace_id": "wrkspc_b1",
+                "workspace_role": "workspace_user",
+            },
+        ],
+        "wrkspc_b2": [
+            {
+                "type": "workspace_member",
+                "user_id": "user_b2",
+                "workspace_id": "wrkspc_b2",
+                "workspace_role": "workspace_user",
+            },
+        ],
+    }
+
+    for org_id, workspaces in [
+        (ORG_A_ID, org_a_workspaces),
+        (ORG_B_ID, org_b_workspaces),
+    ]:
+        with (
+            patch.object(
+                cartography.intel.anthropic.workspaces,
+                "get",
+                return_value=(org_id, workspaces),
+            ),
+            patch.object(
+                cartography.intel.anthropic.workspaces,
+                "get_workspace_users",
+                side_effect=lambda _session, _base, ws_id: members_by_workspace[ws_id],
+            ),
+        ):
+            cartography.intel.anthropic.workspaces.sync(
+                neo4j_session,
+                requests.Session(),
+                {
+                    "UPDATE_TAG": TEST_UPDATE_TAG,
+                    "BASE_URL": "https://api.anthropic.com/v1",
+                },
+            )
+
+
+def test_load_anthropic_workspaces_cmek_user_profile_and_efs_variants(neo4j_session):
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    _ensure_local_neo4j_has_test_users(neo4j_session)
+
+    workspaces = [
+        _make_workspace(
+            "wrkspc_cmek_efs",
+            "CMEK + EFS",
+            data_residency={
+                "allowed_inference_geos": ["us"],
+                "default_inference_geo": "us",
+                "workspace_geo": "us",
+            },
+            external_key_id="ekey_cmek_1",
+            user_profile_id="uprof_1",
+            inference_data_privacy={
+                "human_review": {"type": "enabled"},
+                "safeguards_storage": {
+                    "type": "external",
+                    "external_storage_id": "estrg_sg_1",
+                },
+                "transcripts_storage": {
+                    "type": "external",
+                    "external_storage_id": "estrg_tr_1",
+                },
+            },
+        ),
+        _make_workspace(
+            "wrkspc_missing_efs",
+            "Missing EFS",
+            data_residency={
+                "allowed_inference_geos": "unrestricted",
+                "default_inference_geo": "global",
+                "workspace_geo": "us",
+            },
+            external_key_id=None,
+            user_profile_id=None,
+        ),
+        _make_workspace(
+            "wrkspc_false_null_efs",
+            "False and Null EFS",
+            data_residency=None,
+            inference_data_privacy={
+                "human_review": False,
+                "safeguards_storage": None,
+                "transcripts_storage": {"type": "internal"},
+            },
+        ),
+    ]
+
+    with (
+        patch.object(
+            cartography.intel.anthropic.workspaces,
+            "get",
+            return_value=(TEST_ORG_ID, workspaces),
+        ),
+        patch.object(
+            cartography.intel.anthropic.workspaces,
+            "get_workspace_users",
+            return_value=[],
+        ),
+    ):
+        cartography.intel.anthropic.workspaces.sync(
+            neo4j_session,
+            requests.Session(),
+            {
+                "UPDATE_TAG": TEST_UPDATE_TAG,
+                "BASE_URL": "https://api.anthropic.com/v1",
+            },
+        )
+
+    assert check_nodes(
+        neo4j_session,
+        "AnthropicWorkspace",
+        [
+            "id",
+            "workspace_geo",
+            "default_inference_geo",
+            "external_key_id",
+            "user_profile_id",
+            "human_review",
+            "safeguards_storage",
+            "safeguards_external_storage_id",
+            "transcripts_storage",
+            "transcripts_external_storage_id",
+        ],
+    ) == {
+        (
+            "wrkspc_cmek_efs",
+            "us",
+            "us",
+            "ekey_cmek_1",
+            "uprof_1",
+            "enabled",
+            "external",
+            "estrg_sg_1",
+            "external",
+            "estrg_tr_1",
+        ),
+        (
+            "wrkspc_missing_efs",
+            "us",
+            "global",
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ),
+        (
+            "wrkspc_false_null_efs",
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            "internal",
+            None,
+        ),
+    }
+
+    geos_by_id = {
+        row["id"]: row["geos"]
+        for row in neo4j_session.run(
+            "MATCH (w:AnthropicWorkspace) RETURN w.id AS id, w.allowed_inference_geos AS geos"
+        )
+    }
+    assert geos_by_id == {
+        "wrkspc_cmek_efs": ["us"],
+        "wrkspc_missing_efs": ["unrestricted"],
+        "wrkspc_false_null_efs": None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("org_a_error", "expects_raise"),
+    [
+        (requests.ReadTimeout("timed out"), True),
+        (_http_error(500, ORGANIZATIONS_URL), True),
+        (_http_error(403, ORGANIZATIONS_URL), False),
+        (_http_error(404, ORGANIZATIONS_URL), False),
+    ],
+)
+def test_two_org_resync_preserves_edges_on_org_failure_and_cleans_stale_on_success(
+    org_a_error, expects_raise, neo4j_session
+):
+    _seed_two_orgs(neo4j_session)
+    next_tag = TEST_UPDATE_TAG + 1
+
+    with (
+        patch.object(
+            cartography.intel.anthropic.workspaces,
+            "get",
+            return_value=(ORG_B_ID, [_make_workspace("wrkspc_b1", "Org B Primary")]),
+        ),
+        patch.object(
+            cartography.intel.anthropic.workspaces,
+            "get_workspace_users",
+            return_value=[
+                {
+                    "type": "workspace_member",
+                    "user_id": "user_b1",
+                    "workspace_id": "wrkspc_b1",
+                    "workspace_role": "workspace_admin",
+                }
+            ],
+        ),
+    ):
+        cartography.intel.anthropic.workspaces.sync(
+            neo4j_session,
+            requests.Session(),
+            {"UPDATE_TAG": next_tag, "BASE_URL": "https://api.anthropic.com/v1"},
+        )
+
+    with patch.object(
+        cartography.intel.anthropic.workspaces,
+        "get",
+        side_effect=org_a_error,
+    ):
+        if expects_raise:
+            with pytest.raises(requests.RequestException):
+                cartography.intel.anthropic.workspaces.sync(
+                    neo4j_session,
+                    requests.Session(),
+                    {
+                        "UPDATE_TAG": next_tag,
+                        "BASE_URL": "https://api.anthropic.com/v1",
+                    },
+                )
+        else:
+            result = cartography.intel.anthropic.workspaces.sync(
+                neo4j_session,
+                requests.Session(),
+                {"UPDATE_TAG": next_tag, "BASE_URL": "https://api.anthropic.com/v1"},
+            )
+            assert result == []
+
+    assert check_nodes(neo4j_session, "AnthropicWorkspace", ["id"]) == {
+        ("wrkspc_a1",),
+        ("wrkspc_b1",),
+    }
+    assert check_rels(
+        neo4j_session,
+        "AnthropicWorkspace",
+        "id",
+        "AnthropicOrganization",
+        "id",
+        "RESOURCE",
+        rel_direction_right=False,
+    ) == {
+        ("wrkspc_a1", ORG_A_ID),
+        ("wrkspc_b1", ORG_B_ID),
+    }
+    assert check_rels(
+        neo4j_session,
+        "AnthropicUser",
+        "id",
+        "AnthropicWorkspace",
+        "id",
+        "MEMBER_OF",
+        rel_direction_right=True,
+    ) == {
+        ("user_a1", "wrkspc_a1"),
+        ("user_a2", "wrkspc_a1"),
+        ("user_b1", "wrkspc_b1"),
+    }
+
+
+def test_two_org_resync_preserves_edges_when_member_read_fails(neo4j_session):
+    _seed_two_orgs(neo4j_session)
+    next_tag = TEST_UPDATE_TAG + 1
+
+    with (
+        patch.object(
+            cartography.intel.anthropic.workspaces,
+            "get",
+            return_value=(ORG_A_ID, [_make_workspace("wrkspc_a1", "Org A Primary")]),
+        ),
+        patch.object(
+            cartography.intel.anthropic.workspaces,
+            "get_workspace_users",
+            side_effect=requests.ReadTimeout("members timeout"),
+        ),
+        pytest.raises(requests.ReadTimeout),
+    ):
+        cartography.intel.anthropic.workspaces.sync(
+            neo4j_session,
+            requests.Session(),
+            {"UPDATE_TAG": next_tag, "BASE_URL": "https://api.anthropic.com/v1"},
+        )
+
+    assert check_rels(
+        neo4j_session,
+        "AnthropicWorkspace",
+        "id",
+        "AnthropicOrganization",
+        "id",
+        "RESOURCE",
+        rel_direction_right=False,
+    ) == {
+        ("wrkspc_a1", ORG_A_ID),
+        ("wrkspc_b1", ORG_B_ID),
+        ("wrkspc_b2", ORG_B_ID),
+    }
+    assert check_rels(
+        neo4j_session,
+        "AnthropicUser",
+        "id",
+        "AnthropicWorkspace",
+        "id",
+        "MEMBER_OF",
+        rel_direction_right=True,
+    ) == {
+        ("user_a1", "wrkspc_a1"),
+        ("user_a2", "wrkspc_a1"),
+        ("user_b1", "wrkspc_b1"),
+        ("user_b2", "wrkspc_b1"),
+        ("user_b2", "wrkspc_b2"),
+    }
+
+
+def test_two_org_resync_cleans_stale_org_when_empty_and_preserves_other_org(
+    neo4j_session,
+):
+    _seed_two_orgs(neo4j_session)
+    next_tag = TEST_UPDATE_TAG + 1
+
+    with patch.object(
+        cartography.intel.anthropic.workspaces,
+        "get",
+        return_value=(ORG_A_ID, []),
+    ):
+        cartography.intel.anthropic.workspaces.sync(
+            neo4j_session,
+            requests.Session(),
+            {"UPDATE_TAG": next_tag, "BASE_URL": "https://api.anthropic.com/v1"},
+        )
+
+    assert check_nodes(neo4j_session, "AnthropicWorkspace", ["id"]) == {
+        ("wrkspc_b1",),
+        ("wrkspc_b2",),
+    }
+    assert check_rels(
+        neo4j_session,
+        "AnthropicWorkspace",
+        "id",
+        "AnthropicOrganization",
+        "id",
+        "RESOURCE",
+        rel_direction_right=False,
+    ) == {
+        ("wrkspc_b1", ORG_B_ID),
+        ("wrkspc_b2", ORG_B_ID),
+    }
+    assert check_rels(
+        neo4j_session,
+        "AnthropicUser",
+        "id",
+        "AnthropicWorkspace",
+        "id",
+        "MEMBER_OF",
+        rel_direction_right=True,
+    ) == {
+        ("user_b1", "wrkspc_b1"),
+        ("user_b2", "wrkspc_b1"),
+        ("user_b2", "wrkspc_b2"),
+    }

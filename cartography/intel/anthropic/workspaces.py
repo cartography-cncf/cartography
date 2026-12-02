@@ -104,6 +104,8 @@ def transform(workspaces: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "allowed_inference_geos": (
                     [allowed_geos] if isinstance(allowed_geos, str) else allowed_geos
                 ),
+                "external_key_id": workspace.get("external_key_id"),
+                "user_profile_id": workspace.get("user_profile_id"),
                 "human_review": (privacy.get("human_review") or {}).get("type"),
                 "safeguards_storage": safeguards.get("type"),
                 "safeguards_external_storage_id": safeguards.get("external_storage_id"),

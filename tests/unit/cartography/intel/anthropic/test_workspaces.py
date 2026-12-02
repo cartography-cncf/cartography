@@ -57,9 +57,93 @@ def test_transform_flattens_unrestricted_geos_and_missing_efs():
 
     assert workspace["allowed_inference_geos"] == ["unrestricted"]
     assert workspace["default_inference_geo"] == "global"
+    assert workspace["external_key_id"] is None
+    assert workspace["user_profile_id"] is None
     assert workspace["human_review"] is None
     assert workspace["safeguards_storage"] is None
+    assert workspace["safeguards_external_storage_id"] is None
     assert workspace["transcripts_storage"] is None
+    assert workspace["transcripts_external_storage_id"] is None
+
+
+def test_transform_preserves_cmek_user_profile_and_full_efs_fields():
+    [workspace] = transform(
+        [
+            {
+                "id": "wrkspc_full",
+                "data_residency": {
+                    "allowed_inference_geos": ["us"],
+                    "default_inference_geo": "us",
+                    "workspace_geo": "us",
+                },
+                "external_key_id": "ekey_01SDCCSbTxrXDpWc1phhtcfK",
+                "user_profile_id": "uprof_01SDCCSbTxrXDpWc1phhtcfK",
+                "inference_data_privacy": {
+                    "human_review": {"type": "enabled"},
+                    "safeguards_storage": {
+                        "type": "external",
+                        "external_storage_id": "estrg_safeguards",
+                    },
+                    "transcripts_storage": {
+                        "type": "external",
+                        "external_storage_id": "estrg_transcripts",
+                    },
+                },
+            }
+        ]
+    )
+
+    assert workspace["workspace_geo"] == "us"
+    assert workspace["default_inference_geo"] == "us"
+    assert workspace["allowed_inference_geos"] == ["us"]
+    assert workspace["external_key_id"] == "ekey_01SDCCSbTxrXDpWc1phhtcfK"
+    assert workspace["user_profile_id"] == "uprof_01SDCCSbTxrXDpWc1phhtcfK"
+    assert workspace["human_review"] == "enabled"
+    assert workspace["safeguards_storage"] == "external"
+    assert workspace["safeguards_external_storage_id"] == "estrg_safeguards"
+    assert workspace["transcripts_storage"] == "external"
+    assert workspace["transcripts_external_storage_id"] == "estrg_transcripts"
+
+
+@pytest.mark.parametrize(
+    "privacy_payload",
+    [
+        None,
+        False,
+        {},
+        {
+            "human_review": None,
+            "safeguards_storage": None,
+            "transcripts_storage": None,
+        },
+        {
+            "human_review": False,
+            "safeguards_storage": False,
+            "transcripts_storage": False,
+        },
+    ],
+)
+def test_transform_handles_null_and_false_efs_values(privacy_payload):
+    [workspace] = transform(
+        [
+            {
+                "id": "wrkspc_null_efs",
+                "data_residency": None,
+                "inference_data_privacy": privacy_payload,
+            }
+        ]
+    )
+
+    assert workspace["workspace_geo"] is None
+    assert workspace["default_inference_geo"] is None
+    assert workspace["allowed_inference_geos"] is None
+    assert workspace["external_key_id"] is None
+    assert workspace["user_profile_id"] is None
+    assert workspace["human_review"] is None
+    assert workspace["safeguards_storage"] is None
+    assert workspace["safeguards_external_storage_id"] is None
+    assert workspace["transcripts_storage"] is None
+    assert workspace["transcripts_external_storage_id"] is None
 
 
 def test_get_sends_efs_beta_header_across_pages():
@@ -94,15 +178,28 @@ def test_get_retries_without_beta_header_when_rejected(status_code):
     session, api = _session(
         [
             (status_code, {"type": "error"}, None),
-            (200, {"data": [{"id": "wrkspc_1"}], "has_more": False}, None),
+            (
+                200,
+                {"data": [{"id": "wrkspc_1"}], "has_more": True, "last_id": "wrkspc_1"},
+                None,
+            ),
+            (
+                200,
+                {
+                    "data": [{"id": "wrkspc_2"}],
+                    "has_more": False,
+                    "last_id": "wrkspc_2",
+                },
+                None,
+            ),
         ]
     )
 
     org_id, workspaces = get(session, BASE_URL)
 
     assert org_id == "org_test"
-    assert workspaces == [{"id": "wrkspc_1"}]
-    assert api.seen_betas == [EFS_BETA, None]
+    assert [w["id"] for w in workspaces] == ["wrkspc_1", "wrkspc_2"]
+    assert api.seen_betas == [EFS_BETA, None, None]
 
 
 @pytest.mark.parametrize(

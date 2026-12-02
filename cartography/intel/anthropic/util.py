@@ -6,6 +6,7 @@ import requests
 from cartography.util import DEFAULT_HTTP_TIMEOUT
 
 TIMEOUT = DEFAULT_HTTP_TIMEOUT
+MAX_PAGES = 1000
 
 
 def paginated_get(
@@ -14,49 +15,49 @@ def paginated_get(
     timeout: tuple[int, int],
     after: str | None = None,
     headers: dict[str, str] | None = None,
+    max_pages: int = MAX_PAGES,
 ) -> tuple[str, list[dict[str, Any]]]:
-    """Helper function to get paginated data from the Anthropic API.
+    """Fetch all pages from a cursor-paginated Anthropic API endpoint."""
+    if max_pages < 1:
+        raise ValueError(f"max_pages must be >= 1, got {max_pages}")
 
-    This function handles the pagination of the API requests and returns
-    the results in a list. It also retrieves the organization ID from the
-    response headers. The function will continue to make requests until
-    all pages of data have been retrieved. The results are returned as a
-    list of dictionaries, where each dictionary represents a single
-    entity.
-
-    Args:
-        api_session (requests.Session): The requests session to use for making API calls.
-        url (str): The URL to make the API call to.
-        timeout (tuple[int, int]): The timeout for the API call.
-        after (str | None): The ID of the last item retrieved in the previous request.
-            If None, the first page of results will be retrieved.
-        headers (dict[str, str] | None): Extra headers to send with every page request.
-    Returns:
-        tuple[str, list[dict[str, Any]]]: A tuple containing the organization ID and a list of
-            dictionaries representing the results.
-    """
     results: list[dict[str, Any]] = []
-    params = {"after_id": after} if after else {}
-    req = api_session.get(
-        url,
-        params=params,
-        headers=headers,
-        timeout=timeout,
-    )
-    req.raise_for_status()
-    # Get organization_id from the headers
-    organization_id = req.headers.get("anthropic-organization-id", "")
-    result = req.json()
-    results.extend(result.get("data", []))
-    if result.get("has_more"):
-        _, next_results = paginated_get(
-            api_session,
+    organization_id = ""
+    cursor = after
+    seen_cursors: set[str] = {cursor} if cursor else set()
+
+    for page in range(1, max_pages + 1):
+        params = {"after_id": cursor} if cursor else {}
+        req = api_session.get(
             url,
-            timeout=timeout,
-            after=result.get("last_id"),
+            params=params,
             headers=headers,
+            timeout=timeout,
         )
-        results.extend(next_results)
+        req.raise_for_status()
+        if page == 1:
+            organization_id = req.headers.get("anthropic-organization-id", "")
+        result = req.json()
+        results.extend(result.get("data", []))
+        if not result.get("has_more"):
+            return organization_id, results
+
+        next_cursor = result.get("last_id")
+        if not isinstance(next_cursor, str) or not next_cursor:
+            raise ValueError(
+                f"Anthropic pagination for {url} returned has_more=True without a valid last_id cursor."
+            )
+        if next_cursor in seen_cursors:
+            raise ValueError(
+                f"Anthropic pagination for {url} repeated cursor {next_cursor!r}."
+            )
+        if page >= max_pages:
+            raise RuntimeError(
+                f"Anthropic pagination for {url} exceeded max_pages={max_pages}."
+            )
+        seen_cursors.add(next_cursor)
+        cursor = next_cursor
+
     return organization_id, results
 
 
