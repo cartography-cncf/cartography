@@ -1,4 +1,8 @@
+import json
 from unittest.mock import patch
+
+import pytest
+import requests
 
 import cartography.intel.anthropic
 import cartography.intel.anthropic.apikeys
@@ -9,6 +13,7 @@ import tests.data.anthropic.compliance
 import tests.data.anthropic.users
 from cartography.config import Config
 from tests.integration.util import check_nodes
+from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
 TEST_ORG_ID = "8834c225-ea27-405a-aea9-5ed5f07f4858"
@@ -128,3 +133,199 @@ def test_compliance_key_alone_syncs_organization_settings(
     assert record["sso_claude_ai_enforced_domains"] == ["springfield.example"]
     assert record["sso_console_enforced_domains"] == []
     assert record["sso_identity_provider_ids"] == ["idp_1"]
+
+
+ORG_A = TEST_ORG_ID
+ORG_B = "1f0e2d3c-4b5a-4968-8776-5a4b3c2d1e0f"
+BASE_URL = "https://api.anthropic.com/v1"
+
+
+def _response(status_code: int, body: object) -> requests.Response:
+    response = requests.Response()
+    response.status_code = status_code
+    response._content = json.dumps(body).encode()
+    return response
+
+
+def _settings(org_uuid: str, hipaa: bool) -> requests.Response:
+    return _response(
+        200,
+        {
+            "organization_id": org_uuid,
+            "settings": [
+                {"name": "api_zero_data_retention_enabled", "value": True},
+                {"name": "hipaa_compliance_enabled", "value": hipaa},
+            ],
+        },
+    )
+
+
+class FakeAnthropicSession:
+    """Stands in for the HTTP session, answering by URL."""
+
+    def __init__(self, responses: dict[str, object]) -> None:
+        self.headers: dict[str, str] = {}
+        self.responses = responses
+
+    def get(self, url: str, **kwargs) -> requests.Response:
+        response = self.responses[url]
+        if isinstance(response, Exception):
+            raise response
+        assert isinstance(response, requests.Response)
+        return response
+
+
+def _api_session(settings_a: object, settings_b: object) -> FakeAnthropicSession:
+    return FakeAnthropicSession(
+        {
+            f"{BASE_URL}/compliance/organizations": _response(
+                200,
+                {
+                    "data": [{"uuid": ORG_A}, {"uuid": ORG_B}],
+                    "has_more": False,
+                    "next_page": None,
+                },
+            ),
+            f"{BASE_URL}/compliance/organizations/{ORG_A}/settings": settings_a,
+            f"{BASE_URL}/compliance/organizations/{ORG_B}/settings": settings_b,
+        },
+    )
+
+
+def _sync(neo4j_session, update_tag: int, api_session: FakeAnthropicSession) -> None:
+    config = Config(
+        neo4j_uri="bolt://unused",
+        update_tag=update_tag,
+        anthropic_apikey="sk-ant-admin01-test",
+        anthropic_compliance_apikey="sk-ant-api01-test",
+    )
+    with (
+        patch.object(
+            cartography.intel.anthropic.users,
+            "get",
+            return_value=(ORG_A, tests.data.anthropic.users.ANTHROPIC_USERS),
+        ),
+        patch.object(
+            cartography.intel.anthropic.workspaces, "get", return_value=(ORG_A, [])
+        ),
+        patch.object(
+            cartography.intel.anthropic.apikeys, "get", return_value=(ORG_A, [])
+        ),
+        patch.object(
+            cartography.intel.anthropic, "_api_session", return_value=api_session
+        ),
+    ):
+        cartography.intel.anthropic.start_anthropic_ingestion(neo4j_session, config)
+
+
+def _organizations(neo4j_session) -> set[tuple] | None:
+    return check_nodes(
+        neo4j_session,
+        "AnthropicOrganization",
+        ["id", "api_zero_data_retention_enabled", "hipaa_compliance_enabled"],
+    )
+
+
+def _user_edges(neo4j_session) -> set[tuple] | None:
+    return check_rels(
+        neo4j_session,
+        "AnthropicOrganization",
+        "id",
+        "AnthropicUser",
+        "email",
+        "RESOURCE",
+    )
+
+
+def test_each_organization_gets_its_own_settings(neo4j_session):
+    """
+    Ensure settings land on the organization whose UUID they were fetched for.
+    """
+    # Arrange
+    neo4j_session.run("MATCH (n:AnthropicOrganization) DETACH DELETE n")
+    neo4j_session.run("MATCH (n:AnthropicUser) DETACH DELETE n")
+
+    # Act
+    _sync(
+        neo4j_session,
+        1,
+        _api_session(_settings(ORG_A, False), _settings(ORG_B, True)),
+    )
+
+    # Assert
+    assert _organizations(neo4j_session) == {
+        (ORG_A, True, False),
+        (ORG_B, True, True),
+    }
+
+
+@pytest.mark.parametrize(
+    "failed_settings",
+    [
+        _response(404, {}),
+        _response(200, {"organization_id": ORG_A}),
+        _response(200, {"organization_id": ORG_A, "settings": "unavailable"}),
+        _settings(ORG_B, True),
+    ],
+    ids=["not-found", "missing-settings", "malformed-settings", "other-org"],
+)
+def test_an_organization_whose_settings_fail_keeps_its_last_values(
+    neo4j_session,
+    failed_settings,
+):
+    """
+    Ensure a skipped organization keeps its settings and its Admin API edges
+    on resync, while the other organization updates.
+    """
+    # Arrange
+    neo4j_session.run("MATCH (n:AnthropicOrganization) DETACH DELETE n")
+    neo4j_session.run("MATCH (n:AnthropicUser) DETACH DELETE n")
+    _sync(
+        neo4j_session,
+        1,
+        _api_session(_settings(ORG_A, False), _settings(ORG_B, False)),
+    )
+    edges = _user_edges(neo4j_session)
+
+    # Act
+    _sync(neo4j_session, 2, _api_session(failed_settings, _settings(ORG_B, True)))
+
+    # Assert
+    assert _organizations(neo4j_session) == {
+        (ORG_A, True, False),
+        (ORG_B, True, True),
+    }
+    assert len(edges) == 2
+    assert _user_edges(neo4j_session) == edges
+
+
+def test_a_settings_timeout_fails_the_sync_and_keeps_every_organization(
+    neo4j_session,
+):
+    """
+    Ensure a timeout raises without loading a partial set of organizations.
+    """
+    # Arrange
+    neo4j_session.run("MATCH (n:AnthropicOrganization) DETACH DELETE n")
+    neo4j_session.run("MATCH (n:AnthropicUser) DETACH DELETE n")
+    _sync(
+        neo4j_session,
+        1,
+        _api_session(_settings(ORG_A, False), _settings(ORG_B, False)),
+    )
+    edges = _user_edges(neo4j_session)
+
+    # Act
+    with pytest.raises(requests.exceptions.Timeout):
+        _sync(
+            neo4j_session,
+            2,
+            _api_session(_settings(ORG_A, True), requests.exceptions.Timeout()),
+        )
+
+    # Assert
+    assert _organizations(neo4j_session) == {
+        (ORG_A, True, False),
+        (ORG_B, True, False),
+    }
+    assert _user_edges(neo4j_session) == edges

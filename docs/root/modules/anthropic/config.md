@@ -76,6 +76,10 @@ Keys are available to organizations in a Claude Enterprise tenant.
 The API omits a setting that the organization's administrators can't change,
 so Cartography leaves that property null rather than false. Verified domains
 and identity providers are reported only to a key for the parent organization.
+If an organization's settings return 404 or an incomplete response,
+Cartography skips that organization and keeps the values from its last good
+sync. Other errors, such as 403 or a timeout, fail the sync without changing
+any organization.
 
 1. In claude.ai, go to **Organization settings > API** and create a key with
    only the `read:compliance_org_data` scope. Don't add

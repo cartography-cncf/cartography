@@ -10,6 +10,26 @@ from cartography.models.ontology.labels import TENANT
 @dataclass(frozen=True)
 class AnthropicOrganizationNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef("id", description="Anthropic organization ID.")
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class AnthropicOrganizationSchema(CartographyNodeSchema):
+    """An Anthropic organization containing users, workspaces, and API keys."""
+
+    label: str = "AnthropicOrganization"
+    properties: AnthropicOrganizationNodeProperties = (
+        AnthropicOrganizationNodeProperties()
+    )
+    extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([TENANT])
+
+
+@dataclass(frozen=True)
+class AnthropicOrganizationComplianceSettingsNodeProperties(
+    CartographyNodeProperties,
+):
+    id: PropertyRef = PropertyRef("id", description="Anthropic organization ID.")
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     access_transparency_enabled: PropertyRef = PropertyRef(
         "access_transparency_enabled",
         description=(
@@ -294,15 +314,22 @@ class AnthropicOrganizationNodeProperties(CartographyNodeProperties):
             "reported."
         ),
     )
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
 
 @dataclass(frozen=True)
-class AnthropicOrganizationSchema(CartographyNodeSchema):
-    """An Anthropic organization containing users, workspaces, and API keys."""
+class AnthropicOrganizationComplianceSettingsSchema(CartographyNodeSchema):
+    """
+    Effective settings of an Anthropic organization, read with a Compliance
+    Access Key.
+
+    This schema sets only the settings properties, so the Admin API sync
+    can't clear them, and an organization whose settings fail to load keeps
+    the values from its last good sync.
+    """
 
     label: str = "AnthropicOrganization"
-    properties: AnthropicOrganizationNodeProperties = (
-        AnthropicOrganizationNodeProperties()
+    properties: AnthropicOrganizationComplianceSettingsNodeProperties = (
+        AnthropicOrganizationComplianceSettingsNodeProperties()
     )
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([TENANT])
+    scoped_cleanup: bool = False

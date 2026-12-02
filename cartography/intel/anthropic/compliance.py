@@ -6,7 +6,9 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.intel.anthropic.util import TIMEOUT
-from cartography.models.anthropic.organization import AnthropicOrganizationSchema
+from cartography.models.anthropic.organization import (
+    AnthropicOrganizationComplianceSettingsSchema,
+)
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -51,6 +53,9 @@ SETTINGS = {
     "web_search_enabled": "web_search_enabled",
 }
 
+PAGE_SIZE = 1000
+MAX_PAGES = 100
+
 # Settings whose structured value is flattened into lists of strings.
 DATA_RETENTION_PROPERTY = "data_retention_periods"
 VERIFIED_DOMAIN_PROPERTIES = (
@@ -92,9 +97,15 @@ def get_organizations(
     api_session: requests.Session,
     base_url: str,
 ) -> list[dict[str, Any]]:
+    """List the organizations the Compliance Access Key covers.
+
+    Raises ValueError when the response is malformed or pagination doesn't
+    end, so a partial list is never treated as complete.
+    """
     organizations: list[dict[str, Any]] = []
-    params: dict[str, str] = {}
-    while True:
+    params: dict[str, str | int] = {"limit": PAGE_SIZE}
+    seen_pages: set[str] = set()
+    for _ in range(MAX_PAGES):
         response = api_session.get(
             f"{base_url}/compliance/organizations",
             params=params,
@@ -102,10 +113,26 @@ def get_organizations(
         )
         response.raise_for_status()
         body = response.json()
-        organizations.extend(body.get("data", []))
-        if not body.get("has_more") or not body.get("next_page"):
+        data = body.get("data") if isinstance(body, dict) else None
+        if not isinstance(data, list):
+            raise ValueError("Anthropic organization list has no data array.")
+        organizations.extend(
+            org for org in data if isinstance(org, dict) and org.get("uuid")
+        )
+        if not body.get("has_more"):
             return organizations
-        params = {"page": body["next_page"]}
+        next_page = body.get("next_page")
+        if not next_page:
+            raise ValueError(
+                "Anthropic organization list has more pages but no cursor."
+            )
+        if next_page in seen_pages:
+            raise ValueError("Anthropic organization list repeated a page cursor.")
+        seen_pages.add(next_page)
+        params = {"limit": PAGE_SIZE, "page": next_page}
+    raise ValueError(
+        f"Anthropic organization list exceeded {MAX_PAGES} pages.",
+    )
 
 
 @timeit
@@ -114,6 +141,11 @@ def get_settings(
     base_url: str,
     org_uuid: str,
 ) -> list[dict[str, Any]] | None:
+    """Return the organization's effective settings, or None to skip it.
+
+    A 404 or an incomplete response returns None so the organization keeps
+    the values from its last good sync. Other HTTP errors raise.
+    """
     response = api_session.get(
         f"{base_url}/compliance/organizations/{org_uuid}/settings",
         timeout=TIMEOUT,
@@ -125,7 +157,24 @@ def get_settings(
         )
         return None
     response.raise_for_status()
-    return response.json().get("settings", [])
+    body = response.json()
+    settings = body.get("settings") if isinstance(body, dict) else None
+    if not isinstance(settings, list) or not all(
+        isinstance(setting, dict) for setting in settings
+    ):
+        logger.warning(
+            "Anthropic organization settings for %s are incomplete; skipping.",
+            org_uuid,
+        )
+        return None
+    if body.get("organization_id", org_uuid) != org_uuid:
+        logger.warning(
+            "Anthropic organization settings for %s belong to another "
+            "organization; skipping.",
+            org_uuid,
+        )
+        return None
+    return settings
 
 
 def transform(org_uuid: str, settings: list[dict[str, Any]]) -> dict[str, Any]:
@@ -142,32 +191,49 @@ def transform(org_uuid: str, settings: list[dict[str, Any]]) -> dict[str, Any]:
         if name in SETTINGS:
             organization[SETTINGS[name]] = value
         elif name == "data_retention_periods":
-            organization[DATA_RETENTION_PROPERTY] = _retention_periods(value or {})
+            organization[DATA_RETENTION_PROPERTY] = _retention_periods(
+                value if isinstance(value, dict) else {}
+            )
         elif name == "verified_domains":
-            domains = value or []
-            organization["verified_domains"] = [d["domain"] for d in domains]
-            organization["sso_claude_ai_enforced_domains"] = [
-                d["domain"] for d in domains if d.get("sso_claude_ai_enforced")
-            ]
-            organization["sso_console_enforced_domains"] = [
-                d["domain"] for d in domains if d.get("sso_console_enforced")
-            ]
+            domains = value if isinstance(value, list) else []
+            organization["verified_domains"] = _values(domains, "domain")
+            organization["sso_claude_ai_enforced_domains"] = _values(
+                domains, "domain", "sso_claude_ai_enforced"
+            )
+            organization["sso_console_enforced_domains"] = _values(
+                domains, "domain", "sso_console_enforced"
+            )
         elif name == "identity_providers":
-            providers = value or []
-            organization["identity_provider_ids"] = [p["id"] for p in providers]
-            organization["sso_identity_provider_ids"] = [
-                p["id"] for p in providers if p.get("sso_enabled")
-            ]
-            organization["directory_sync_identity_provider_ids"] = [
-                p["id"] for p in providers if p.get("directory_sync_enabled")
-            ]
+            providers = value if isinstance(value, list) else []
+            organization["identity_provider_ids"] = _values(providers, "id")
+            organization["sso_identity_provider_ids"] = _values(
+                providers, "id", "sso_enabled"
+            )
+            organization["directory_sync_identity_provider_ids"] = _values(
+                providers, "id", "directory_sync_enabled"
+            )
     return organization
+
+
+def _values(
+    items: list[dict[str, Any]],
+    key: str,
+    flag: str | None = None,
+) -> list[str]:
+    """Return each item's `key`, keeping only items whose `flag` is true."""
+    return [
+        item[key]
+        for item in items
+        if isinstance(item, dict) and item.get(key) and (flag is None or item.get(flag))
+    ]
 
 
 def _retention_periods(periods: dict[str, dict[str, Any]]) -> list[str]:
     """Render retention periods as `<data type>:<duration> <timescale>` strings."""
     rendered = []
     for data_type, period in sorted(periods.items()):
+        if not isinstance(period, dict):
+            continue
         if period.get("type") == "indefinite":
             rendered.append(f"{data_type}:indefinite")
         else:
@@ -185,7 +251,7 @@ def load_organizations(
 ) -> None:
     load(
         neo4j_session,
-        AnthropicOrganizationSchema(),
+        AnthropicOrganizationComplianceSettingsSchema(),
         data,
         lastupdated=update_tag,
     )
