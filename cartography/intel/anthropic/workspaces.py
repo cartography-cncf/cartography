@@ -1,6 +1,7 @@
 import logging
 from typing import Any
 from typing import Tuple
+from urllib.parse import urlparse
 
 import neo4j
 import requests
@@ -62,12 +63,29 @@ def get(
     api_session: requests.Session,
     base_url: str,
 ) -> Tuple[str, list[dict[str, Any]]]:
-    return paginated_get(
-        api_session,
-        f"{base_url}/organizations/workspaces",
-        timeout=TIMEOUT,
-        headers={"anthropic-beta": EFS_BETA},
-    )
+    url = f"{base_url}/organizations/workspaces"
+    try:
+        return paginated_get(
+            api_session,
+            url,
+            timeout=TIMEOUT,
+            headers={"anthropic-beta": EFS_BETA},
+        )
+    except requests.HTTPError as e:
+        response = e.response
+        if (
+            response is None
+            or response.status_code not in (400, 403)
+            or urlparse(response.url).path != urlparse(url).path
+        ):
+            raise
+        logger.info(
+            "Anthropic workspaces request with beta %s was rejected (%s); "
+            "retrying without the beta header.",
+            EFS_BETA,
+            response.status_code,
+        )
+        return paginated_get(api_session, url, timeout=TIMEOUT)
 
 
 def transform(workspaces: list[dict[str, Any]]) -> list[dict[str, Any]]:
