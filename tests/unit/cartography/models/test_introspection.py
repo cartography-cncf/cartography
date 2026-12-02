@@ -408,9 +408,10 @@ def test_build_data_model_exposes_ontology_catalog_metadata():
         )
         for constraint in model.ontology_relationship_constraints
     }
-    assert len(constraints) == 59
+    assert len(constraints) == 61
     assert ("ComputePod", "USES_SECRET", "Secret") in constraints
     assert ("SecurityIssue", "AFFECTS", "ObjectStorage") in constraints
+    assert ("SecurityIssue", "AFFECTS", "APIKey") in constraints
     assert ("Container", "RESOLVED_IMAGE", "Image") in constraints
     assert ("Container", "SCANNED_AS", "FilesystemSnapshot") in constraints
     assert ("ComputeInstance", "SCANNED_AS", "FilesystemSnapshot") in constraints
@@ -419,6 +420,7 @@ def test_build_data_model_exposes_ontology_catalog_metadata():
     assert ("FilesystemSnapshot", "SNAPSHOT_OF", "BlockStorage") in constraints
     assert ("PackageVersion", "DEPLOYED", "FilesystemSnapshot") in constraints
     assert ("CVE", "AFFECTS", "PackageVersion") in constraints
+    assert ("CVE", "AFFECTS", "Device") in constraints
     assert ("LoadBalancer", "EXPOSE", "ComputeInstance") in constraints
 
 
