@@ -199,6 +199,7 @@ def sync(
     organization: str,
     repos: list[dict[str, Any]],
     repos_complete: bool = True,
+    *,
     org_url: str | None = None,
 ) -> None:
     """

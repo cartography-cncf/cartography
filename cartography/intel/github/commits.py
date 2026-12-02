@@ -146,6 +146,7 @@ def process_repo_commits_batch(
     update_tag: int,
     lookback_days: int = 30,
     batch_size: int = 10,
+    *,
     org_url: str | None = None,
 ) -> bool:
     """
@@ -398,6 +399,7 @@ def sync_github_commits(
     repo_names: list[str],
     update_tag: int,
     lookback_days: int = 30,
+    *,
     org_url: str | None = None,
 ) -> None:
     """
