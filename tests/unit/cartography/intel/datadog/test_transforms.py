@@ -1,3 +1,5 @@
+import pytest
+
 from cartography.intel.datadog import organization
 from cartography.intel.datadog import roles
 from cartography.intel.datadog import users
@@ -51,6 +53,30 @@ def test_users_transform_keeps_identity_fields_only():
     assert not values & set(fixtures.PROFILE_SENTINELS)
     assert not values & set(fixtures.HUMAN_EMAILS)
     assert not any("@" in value for value in values)
+
+
+@pytest.mark.parametrize("count", [0, 101])
+def test_get_permissions_reads_unpaginated_catalog(count):
+    # Arrange
+    permissions = [
+        {"id": f"perm-{i}", "attributes": {"name": f"permission_{i}"}}
+        for i in range(count)
+    ]
+    path = "/api/v2/permissions"
+    fake_api = fixtures.FakeDatadogAPI(objects={path: {"data": permissions}})
+
+    # Act
+    result = roles.get_permissions(fake_api, fake_api.base_url)
+
+    # Assert
+    assert result == permissions
+    assert fake_api.requests == [("GET", f"{fake_api.base_url}{path}", {})]
+    if not permissions:
+        transformed = roles.transform(fixtures.ROLES, result)
+        standard = next(
+            role for role in transformed if role["id"] == fixtures.STANDARD_ROLE_ID
+        )
+        assert standard["permissions"] == ["perm-0001", "perm-0006"]
 
 
 def test_roles_transform_resolves_permission_names():

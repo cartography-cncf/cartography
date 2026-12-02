@@ -317,7 +317,15 @@ def test_successful_org_rescan_does_not_prune_org_with_mid_listing_timeout(
 ):
     # Arrange
     _reset(neo4j_session)
-    _run(neo4j_session, fixtures.other_org_api(), TEST_UPDATE_TAG)
+    successful_org_seed = fixtures.other_org_api()
+    seed_users = successful_org_seed.paginated["/api/v2/users"]
+    stale_user_id = "user-other-stale"
+    seed_users.append(dict(seed_users[0], id=stale_user_id))
+    _run(neo4j_session, successful_org_seed, TEST_UPDATE_TAG)
+    assert any(
+        user_id == stale_user_id
+        for user_id, _ in _memberships(_org_graph(neo4j_session, fixtures.OTHER_ORG_ID))
+    )
     _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
     failed_org_before = _org_graph(neo4j_session, fixtures.ORG_ID)
     paginated = _paginated_without("/api/v2/users", fixtures.BOB_ID)
@@ -343,6 +351,11 @@ def test_successful_org_rescan_does_not_prune_org_with_mid_listing_timeout(
     assert _org_graph(neo4j_session, fixtures.ORG_ID) == failed_org_before
     successful_org = _org_graph(neo4j_session, fixtures.OTHER_ORG_ID)
     assert len(successful_org) == 2
+    assert (stale_user_id,) not in check_nodes(
+        neo4j_session,
+        "DatadogUser",
+        ["provider_id"],
+    )
     assert all(
         row["resource"]["lastupdated"] == SECOND_UPDATE_TAG for row in successful_org
     )
@@ -379,9 +392,16 @@ def test_role_id_collisions_and_revocations_are_org_scoped(neo4j_session):
 
     # Arrange
     paginated = _paginated_without("/api/v2/users", fixtures.BOB_ID)
+    paginated["/api/v2/roles"] = [
+        role
+        for role in paginated["/api/v2/roles"]
+        if role["id"] != fixtures.AUDITOR_ROLE_ID
+    ]
     for user in paginated["/api/v2/users"]:
         if user["id"] in {fixtures.ALICE_ID, fixtures.CI_SA_ID}:
-            user["relationships"]["roles"]["data"] = []
+            user["relationships"]["roles"]["data"] = [
+                {"type": "roles", "id": fixtures.AUDITOR_ROLE_ID},
+            ]
 
     # Act
     _run(neo4j_session, FakeDatadogAPI(paginated=paginated), SECOND_UPDATE_TAG + 1)
@@ -390,11 +410,12 @@ def test_role_id_collisions_and_revocations_are_org_scoped(neo4j_session):
     rescanned = _org_graph(neo4j_session, fixtures.ORG_ID)
     assert {row["node"]["provider_id"] for row in rescanned} == {
         row["node"]["provider_id"] for row in org_a
-    } - {fixtures.BOB_ID}
+    } - {fixtures.BOB_ID, fixtures.AUDITOR_ROLE_ID}
     assert _memberships(rescanned) == {
         edge
         for edge in _memberships(org_a)
         if edge[0] not in {fixtures.ALICE_ID, fixtures.CI_SA_ID, fixtures.BOB_ID}
+        and edge[1] != f"{fixtures.ORG_ID}/{fixtures.AUDITOR_ROLE_ID}"
     }
     assert _org_graph(neo4j_session, fixtures.OTHER_ORG_ID) == org_b
 
