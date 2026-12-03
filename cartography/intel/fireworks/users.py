@@ -37,6 +37,7 @@ def sync(
         account_id,
         common_job_parameters["UPDATE_TAG"],
     )
+    cleanup(neo4j_session, common_job_parameters)
 
 
 @timeit
@@ -102,18 +103,6 @@ def load_users(
 def cleanup(
     neo4j_session: neo4j.Session,
     common_job_parameters: dict[str, Any],
-    *,
-    preserve_key_owners: bool,
 ) -> None:
-    scoped_cleanup_filter = None
-    if preserve_key_owners:
-        scoped_cleanup_filter = """
-            NOT EXISTS {
-                MATCH (:FireworksAccount {id: $ACCOUNT_ID})
-                    -[:RESOURCE]->(:FireworksApiKey)-[:OWNED_BY]->(n)
-            }
-        """
     for schema in (FireworksUserSchema(), FireworksServiceAccountSchema()):
-        GraphJob.from_node_schema(
-            schema, common_job_parameters, scoped_cleanup_filter=scoped_cleanup_filter
-        ).run(neo4j_session)
+        GraphJob.from_node_schema(schema, common_job_parameters).run(neo4j_session)
