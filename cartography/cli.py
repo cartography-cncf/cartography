@@ -2093,11 +2093,11 @@ class CLI:
                     hidden=PANEL_BASETEN not in visible_panels,
                 ),
             ] = None,
-            baseten_enable_cleanup: Annotated[
+            baseten_skip_cleanup: Annotated[
                 bool,
                 typer.Option(
-                    "--baseten-enable-cleanup",
-                    help="Delete stale Baseten data. Use only with full organization visibility.",
+                    "--baseten-skip-cleanup",
+                    help="Load Baseten data without removing stale nodes. Use when the API key can't see the full organization.",
                     rich_help_panel=PANEL_BASETEN,
                     hidden=PANEL_BASETEN not in visible_panels,
                 ),
@@ -4673,7 +4673,7 @@ class CLI:
                 pylon_api_token=pylon_api_token,
                 pylon_base_url=pylon_base_url,
                 baseten_api_key=baseten_api_key,
-                baseten_enable_cleanup=baseten_enable_cleanup,
+                baseten_skip_cleanup=baseten_skip_cleanup,
                 sentry_token=sentry_token,
                 sentry_org=sentry_org,
                 sentry_host=sentry_host,

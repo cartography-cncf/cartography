@@ -37,7 +37,7 @@ def test_baseten_config_is_appended_for_positional_compatibility() -> None:
 
     # Assert
     assert parameters.index("baseten_api_key") > parameters.index("neon_base_url")
-    assert parameters.index("baseten_enable_cleanup") > parameters.index(
+    assert parameters.index("baseten_skip_cleanup") > parameters.index(
         "neon_base_url",
     )
 
