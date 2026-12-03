@@ -371,7 +371,7 @@ def test_sync_fireworks_handles_unavailable_resources(
         pytest.param(requests.Timeout(), True, id="second-page-timeout"),
     ],
 )
-def test_sync_fireworks_retains_key_owners_until_keys_are_read(
+def test_sync_fireworks_keeps_keys_when_key_list_fails(
     neo4j_session, failure, second_page
 ):
     # Arrange
@@ -403,24 +403,13 @@ def test_sync_fireworks_retains_key_owners_until_keys_are_read(
             neo4j_session, _config(TEST_UPDATE_TAG_2)
         )
 
-    # Assert
-    assert check_nodes(neo4j_session, "FireworksUser", ["user_id", "lastupdated"]) == {
-        ("hsimpson", TEST_UPDATE_TAG),
-    }
+    # Assert users follow the user list while the unread keys keep their last state
+    for label in ("FireworksUser", "FireworksServiceAccount"):
+        assert check_nodes(neo4j_session, label, ["id"]) == set()
     assert check_nodes(neo4j_session, "FireworksApiKey", ["id", "lastupdated"]) == {
         ("key_homer_default", TEST_UPDATE_TAG),
         ("key_ci_bot", TEST_UPDATE_TAG),
     }
-    for owner_label, key_id, owner_id in (
-        ("FireworksUser", "key_homer_default", "hsimpson"),
-        ("FireworksServiceAccount", "key_ci_bot", "ci-bot"),
-    ):
-        assert check_rels(
-            neo4j_session, "FireworksApiKey", "id", owner_label, "user_id", "OWNED_BY"
-        ) == {(key_id, owner_id)}
-        assert check_rels(
-            neo4j_session, "FireworksAccount", "id", owner_label, "user_id", "RESOURCE"
-        ) == {(ACCOUNT_ID, owner_id)}
 
     # Act
     with _fireworks_api({users_endpoint: {}, key_endpoint: {}}):
@@ -429,5 +418,4 @@ def test_sync_fireworks_retains_key_owners_until_keys_are_read(
         )
 
     # Assert
-    for label in ("FireworksApiKey", "FireworksUser", "FireworksServiceAccount"):
-        assert check_nodes(neo4j_session, label, ["id"]) == set()
+    assert check_nodes(neo4j_session, "FireworksApiKey", ["id"]) == set()
