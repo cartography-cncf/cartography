@@ -651,17 +651,38 @@ def fetch_all_rest_api_pages(
                 f"GitHub REST API: Expected key '{result_key}' not found in response from {url}",
             )
 
-        # Parse Link header for pagination
         url = None
         link_header = response.headers.get("Link", "")
         if link_header:
             for link in link_header.split(","):
                 if 'rel="next"' in link:
-                    # Extract URL from <url>; rel="next"
-                    url = link.split(";")[0].strip().strip("<>")
+                    url = _next_page_url(
+                        base_url, link.split(";")[0].strip().strip("<>")
+                    )
                     break
 
     return results
+
+
+def _next_page_url(base_url: str, link: str) -> str:
+    """
+    Return the next page's URL under the configured REST base.
+
+    GitHub Enterprise Server writes pagination links with its own address. Behind
+    a reverse proxy that serves it under another host or path prefix, following
+    the link as given would bypass the proxy and send the token straight to the
+    server. Only the path after the server's API prefix and the query come from
+    the link.
+    """
+    base = base_url.rstrip("/")
+    if link.startswith(f"{base}/"):
+        return link
+    parts = urlsplit(link)
+    path = parts.path
+    if path.startswith("/api/v3/"):
+        path = path[len("/api/v3") :]
+    query = f"?{parts.query}" if parts.query else ""
+    return f"{base}{path}{query}"
 
 
 def parse_github_timestamp(value: str | None) -> datetime | None:
