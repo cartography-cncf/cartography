@@ -47,13 +47,13 @@ def _run_sync(
     secrets_by_team: dict[str, list[dict]] = SECRETS_BY_TEAM,
     environment_groups: list[dict] = ENVIRONMENT_GROUPS,
     environment_groups_error: Exception | None = None,
-    enable_cleanup: bool = True,
+    skip_cleanup: bool = False,
 ) -> None:
     config = Config(
         neo4j_uri="bolt://localhost:7687",
         update_tag=update_tag,
         baseten_api_key="test-key",
-        baseten_enable_cleanup=enable_cleanup,
+        baseten_skip_cleanup=skip_cleanup,
     )
     with (
         patch.object(
@@ -378,7 +378,7 @@ def test_sync_baseten_preserves_unseen_inventory_without_cleanup(neo4j_session):
         TEST_UPDATE_TAG + 1,
         API_KEYS[1:],
         models=MODELS[:1],
-        enable_cleanup=False,
+        skip_cleanup=True,
     )
 
     # Assert

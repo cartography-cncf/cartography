@@ -437,8 +437,8 @@ class Config:
     :param pylon_base_url: Pylon API base URL. Defaults to the region in the token prefix. Optional.
     :type baseten_api_key: str
     :param baseten_api_key: Baseten API key used to read the Management API. Optional.
-    :type baseten_enable_cleanup: bool
-    :param baseten_enable_cleanup: Delete stale resources after an organization-wide Baseten sync.
+    :type baseten_skip_cleanup: bool
+    :param baseten_skip_cleanup: Load Baseten data without removing stale nodes, for API keys that can't see the full organization.
     :type socketdev_token: str
     :param socketdev_token: Socket.dev API token. Optional.
     :type airbyte_client_id: str
@@ -975,7 +975,7 @@ class Config:
         neon_base_url: str | None = None,
         trufflehog_source: str | None = None,
         baseten_api_key: str | None = None,
-        baseten_enable_cleanup: bool = False,
+        baseten_skip_cleanup: bool = False,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1180,7 +1180,7 @@ class Config:
         self.pylon_api_token = pylon_api_token
         self.pylon_base_url = pylon_base_url
         self.baseten_api_key = baseten_api_key
-        self.baseten_enable_cleanup = baseten_enable_cleanup
+        self.baseten_skip_cleanup = baseten_skip_cleanup
         self.subimage_client_id = subimage_client_id
         self.subimage_client_secret = subimage_client_secret
         self.subimage_tenant_url = subimage_tenant_url

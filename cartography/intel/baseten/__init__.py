@@ -110,7 +110,7 @@ def start_baseten_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
         config.update_tag,
     )
 
-    if config.baseten_enable_cleanup:
+    if not config.baseten_skip_cleanup:
         common_job_parameters = {"UPDATE_TAG": config.update_tag, "ORG_ID": org_id}
         for resource in (
             cartography.intel.baseten.users,
@@ -122,4 +122,4 @@ def start_baseten_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
         ):
             resource.cleanup(neo4j_session, common_job_parameters)
     else:
-        logger.info("Baseten stale-data cleanup is disabled")
+        logger.info("Skipping Baseten stale-data cleanup")
