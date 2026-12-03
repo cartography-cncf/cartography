@@ -67,6 +67,7 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "anthropic": _LazyStage(
             "cartography.intel.anthropic", "start_anthropic_ingestion"
         ),
+        "baseten": _LazyStage("cartography.intel.baseten", "start_baseten_ingestion"),
         "aws": _LazyStage("cartography.intel.aws", "start_aws_ingestion"),
         "azure": _LazyStage("cartography.intel.azure", "start_azure_ingestion"),
         "microsoft": _LazyStage(
@@ -151,6 +152,9 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "trivy": _LazyStage("cartography.intel.trivy", "start_trivy_ingestion"),
         "syft": _LazyStage("cartography.intel.syft", "start_syft_ingestion"),
         "aibom": _LazyStage("cartography.intel.aibom", "start_aibom_ingestion"),
+        "trufflehog": _LazyStage(
+            "cartography.intel.trufflehog", "start_trufflehog_ingestion"
+        ),
         # Must run after `github` so that the workflows, actions, and repositories
         # that findings attach to already exist.
         "zizmor": _LazyStage("cartography.intel.zizmor", "start_zizmor_ingestion"),

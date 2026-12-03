@@ -79,6 +79,7 @@ PANEL_OPENAI = "OpenAI Options"
 PANEL_ANTHROPIC = "Anthropic Options"
 PANEL_FIREWORKS = "Fireworks AI Options"
 PANEL_PYLON = "Pylon Options"
+PANEL_BASETEN = "Baseten Options"
 PANEL_AIRBYTE = "Airbyte Options"
 PANEL_LANGSMITH = "LangSmith Options"
 PANEL_DATABRICKS = "Databricks Options"
@@ -87,6 +88,7 @@ PANEL_DOCKER_SCOUT = "Docker Scout Options"
 PANEL_TRIVY = "Trivy Options"
 PANEL_SYFT = "Syft Options"
 PANEL_AIBOM = "AIBOM Options"
+PANEL_TRUFFLEHOG = "TruffleHog Options"
 PANEL_ZIZMOR = "Zizmor Options"
 PANEL_ONEPASSWORD = "1Password Options"
 PANEL_UBUNTU = "Ubuntu Security Options"
@@ -162,6 +164,7 @@ MODULE_PANELS = {
     "anthropic": PANEL_ANTHROPIC,
     "fireworks": PANEL_FIREWORKS,
     "pylon": PANEL_PYLON,
+    "baseten": PANEL_BASETEN,
     "airbyte": PANEL_AIRBYTE,
     "langsmith": PANEL_LANGSMITH,
     "databricks": PANEL_DATABRICKS,
@@ -170,6 +173,7 @@ MODULE_PANELS = {
     "trivy": PANEL_TRIVY,
     "syft": PANEL_SYFT,
     "aibom": PANEL_AIBOM,
+    "trufflehog": PANEL_TRUFFLEHOG,
     "zizmor": PANEL_ZIZMOR,
     "onepassword": PANEL_ONEPASSWORD,
     "ubuntu": PANEL_UBUNTU,
@@ -1489,7 +1493,7 @@ class CLI:
                     "--cve-metadata-src",
                     help=(
                         "CVE metadata sources to enable. Valid values: nvd, epss, kev, "
-                        "vulnrichment. All enabled by default."
+                        "vulnrichment, euvd. All enabled by default."
                     ),
                     rich_help_panel=PANEL_CVE_METADATA,
                     hidden=PANEL_CVE_METADATA not in visible_panels,
@@ -2101,6 +2105,27 @@ class CLI:
                 ),
             ] = None,
             # =================================================================
+            # Baseten Options
+            # =================================================================
+            baseten_api_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--baseten-api-key-env-var",
+                    help="Environment variable name containing a Baseten API key.",
+                    rich_help_panel=PANEL_BASETEN,
+                    hidden=PANEL_BASETEN not in visible_panels,
+                ),
+            ] = None,
+            baseten_skip_cleanup: Annotated[
+                bool,
+                typer.Option(
+                    "--baseten-skip-cleanup",
+                    help="Load Baseten data without removing stale nodes. Use when the API key can't see the full organization.",
+                    rich_help_panel=PANEL_BASETEN,
+                    hidden=PANEL_BASETEN not in visible_panels,
+                ),
+            ] = False,
+            # =================================================================
             # Sentry Options
             # =================================================================
             sentry_token_env_var: Annotated[
@@ -2617,6 +2642,18 @@ class CLI:
                     help="DEPRECATED: use --aibom-source with a local path. Will be removed in Cartography v1.0.0.",
                     rich_help_panel=PANEL_AIBOM,
                     hidden=True,
+                ),
+            ] = None,
+            # =================================================================
+            # TruffleHog Options
+            # =================================================================
+            trufflehog_source: Annotated[
+                str | None,
+                typer.Option(
+                    "--trufflehog-source",
+                    help="TruffleHog image scan results source. Accepts a local path, s3://bucket/prefix, gs://bucket/prefix, or azblob://account/container/prefix.",
+                    rich_help_panel=PANEL_TRUFFLEHOG,
+                    hidden=PANEL_TRUFFLEHOG not in visible_panels,
                 ),
             ] = None,
             # =================================================================
@@ -4109,6 +4146,15 @@ class CLI:
                 )
                 pylon_api_token = os.environ.get(pylon_api_token_env_var)
 
+            # Read Baseten API key
+            baseten_api_key = None
+            if baseten_api_key_env_var:
+                logger.debug(
+                    "Reading Baseten API key from environment variable %s",
+                    baseten_api_key_env_var,
+                )
+                baseten_api_key = os.environ.get(baseten_api_key_env_var)
+
             # Read Sentry token
             sentry_token = None
             if sentry_token_env_var:
@@ -4660,6 +4706,8 @@ class CLI:
                 fireworks_account_id=fireworks_account_id,
                 pylon_api_token=pylon_api_token,
                 pylon_base_url=pylon_base_url,
+                baseten_api_key=baseten_api_key,
+                baseten_skip_cleanup=baseten_skip_cleanup,
                 sentry_token=sentry_token,
                 sentry_org=sentry_org,
                 sentry_host=sentry_host,
@@ -4717,6 +4765,7 @@ class CLI:
                 aibom_results_dir=aibom_results_dir,
                 aibom_s3_bucket=aibom_s3_bucket,
                 aibom_s3_prefix=aibom_s3_prefix,
+                trufflehog_source=trufflehog_source,
                 zizmor_source=zizmor_source,
                 onepassword_source=onepassword_source,
                 sweet_api_key=sweet_api_key,

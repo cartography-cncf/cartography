@@ -12,6 +12,16 @@ class OpenAIOrganizationNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef("id", description="OpenAI organization ID.")
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
+    data_retention: PropertyRef = PropertyRef(
+        "data_retention",
+        description=(
+            "Organization data retention control: `zero_data_retention`, "
+            "`modified_abuse_monitoring`, `enhanced_zero_data_retention`, or "
+            "`enhanced_modified_abuse_monitoring`. Null if the API returns no setting "
+            "or responds with HTTP 403 or 404."
+        ),
+    )
+
 
 @dataclass(frozen=True)
 class OpenAIOrganizationSchema(CartographyNodeSchema):

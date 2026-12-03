@@ -745,6 +745,8 @@ def sync(
     github_api_key: str,
     github_url: str,
     organization: str,
+    *,
+    org_url: str | None = None,
 ) -> list[dict[str, Any]]:
     """
     Sync GitHub Actions data (workflows, secrets, variables, environments) for an organization.
@@ -757,7 +759,7 @@ def sync(
 
     :return: List of all transformed workflows (with repo_url and path) for supply chain sync.
     """
-    org_url = github_org_url(github_url, organization)
+    org_url = org_url or github_org_url(github_url, organization)
     update_tag = common_job_parameters["UPDATE_TAG"]
     all_workflows: list[dict[str, Any]] = []
 

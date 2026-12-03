@@ -11,6 +11,7 @@ modules/airbyte/index
 modules/anthropic/index
 modules/aws/index
 modules/azure/index
+modules/baseten/index
 modules/bbot/index
 modules/bigfix/index
 modules/bitbucket/index
@@ -72,6 +73,7 @@ modules/syft/index
 modules/tailscale/index
 modules/tenable/index
 modules/trivy/index
+modules/trufflehog/index
 modules/ubuntu/index
 modules/vercel/index
 modules/wiz/index

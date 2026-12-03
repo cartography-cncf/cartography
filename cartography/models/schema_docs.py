@@ -901,6 +901,7 @@ def _module_title(module: str) -> str:
         "sentinelone": "SentinelOne",
         "socketdev": "Socket.dev",
         "sweet": "Sweet Security",
+        "trufflehog": "TruffleHog",
     }
     return title_overrides.get(module, module.replace("_", " ").title())
 

@@ -648,6 +648,25 @@ sweet_mapping = OntologyMapping(
     ],
 )
 
+trufflehog_mapping = OntologyMapping(
+    module_name="trufflehog",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="TruffleHogFinding",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="title", node_field="title", required=True
+                ),
+                OntologyFieldMapping(ontology_field="type", node_field="detector_name"),
+                # severity, status, and first_seen: left unmapped. TruffleHog
+                # rates no finding, tracks no resolution, and reports no
+                # detection time; `verified` is the signal a consumer should
+                # rank on instead.
+            ],
+        ),
+    ],
+)
+
 SECURITY_ISSUES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "bbot": bbot_mapping,
     "huntress": huntress_mapping,
@@ -661,4 +680,5 @@ SECURITY_ISSUES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "azure": azure_mapping,
     "supabase": supabase_mapping,
     "sweet": sweet_mapping,
+    "trufflehog": trufflehog_mapping,
 }
