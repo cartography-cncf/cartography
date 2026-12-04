@@ -70,7 +70,7 @@ class OCIRegistryImageNodeProperties(CartographyNodeProperties):
     )
     label_provenance_version: PropertyRef = PropertyRef(
         "label_provenance_version",
-        description="Version of the config-label provenance extraction last applied to the image. An image below the current version has its config read again.",
+        description="Version of the config-label provenance extraction last applied to the image. Cartography compares it with the current version to decide whether to read the image config again.",
     )
     child_image_digests: PropertyRef = PropertyRef(
         "child_image_digests",

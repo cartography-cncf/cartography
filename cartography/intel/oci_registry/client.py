@@ -36,12 +36,13 @@ MANIFEST_LIST_MEDIA_TYPES = frozenset(
 
 
 def registry_id_from_url(url: str) -> str:
-    netloc = urlparse(url).netloc
-    if not netloc:
+    # Userinfo in the URL would otherwise end up in node IDs and log lines.
+    host = urlparse(url).netloc.rpartition("@")[2]
+    if not host:
         raise ValueError(
-            f"OCI registry URL {url!r} has no host. Use a URL such as https://registry.example.com.",
+            "OCI registry URL has no host. Use a URL such as https://registry.example.com.",
         )
-    return netloc
+    return host
 
 
 class OCIRegistryClient:
@@ -61,9 +62,8 @@ class OCIRegistryClient:
         username: str | None = None,
         password: str | None = None,
     ) -> None:
-        parsed = urlparse(url)
-        self.base_url = f"{parsed.scheme}://{parsed.netloc}"
         self.registry_id = registry_id_from_url(url)
+        self.base_url = f"{urlparse(url).scheme}://{self.registry_id}"
         self._credentials = (username, password) if username and password else None
         # Keyed by the scope the token was issued for: a Bearer token for one
         # repository is rejected for another, while a Basic header fits all.
@@ -147,9 +147,17 @@ class OCIRegistryClient:
             response.raise_for_status()
             yield response.json().get(key) or []
             next_link = response.links.get("next", {}).get("url")
+            if not next_link:
+                return
             # The next link carries its own query string, including the page size.
-            url = urljoin(self.base_url, next_link) if next_link else None
+            url = urljoin(self.base_url, next_link)
             params = None
+            # The registry's credentials go with every request, so a next link to
+            # another origin is refused rather than followed.
+            if not url.startswith(f"{self.base_url}/"):
+                raise ValueError(
+                    f"OCI registry {self.registry_id} sent a pagination link to another origin.",
+                )
 
     def list_repositories(self) -> Iterator[list[str]]:
         return self._paginate("/v2/_catalog", "registry:catalog:*", "repositories")
@@ -194,7 +202,8 @@ class OCIRegistryClient:
             return None
         response.raise_for_status()
         manifest = response.json()
-        # The digest is the hash of the bytes served, which the header only echoes.
+        # A registry that omits the header gets the digest computed from the
+        # bytes served, which is what the header reports when present.
         manifest["_digest"] = response.headers.get("Docker-Content-Digest") or (
             f"sha256:{hashlib.sha256(response.content).hexdigest()}"
         )

@@ -60,8 +60,8 @@ class OCIRegistryToRepositoryRel(CartographyRelSchema):
 class OCIRegistryRepositorySchema(CartographyNodeSchema):
     """
     A repository in an OCI registry. Cartography lists repositories with the
-    registry's `/v2/_catalog` endpoint, or reads them from the configured list
-    when the registry does not offer a catalog.
+    registry's `/v2/_catalog` endpoint. When a list of repositories is
+    configured, Cartography syncs that list instead and does not call the catalog.
     """
 
     label: str = "OCIRegistryRepository"

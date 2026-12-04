@@ -20,6 +20,7 @@ from cartography.models.oci_registry.image_layer import (
 )
 from cartography.models.oci_registry.image_layer import OCIRegistryImageLayerNodeSchema
 from cartography.models.oci_registry.image_layer import OCIRegistryImageLayerSchema
+from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
 
@@ -49,8 +50,9 @@ _LAYER_MEDIA_TYPE_PREFIXES = (
 
 
 def _is_manifest_list(manifest: dict[str, Any]) -> bool:
-    return manifest.get("mediaType") in MANIFEST_LIST_MEDIA_TYPES or (
-        "manifests" in manifest and "config" not in manifest
+    return not manifest.get("artifactType") and (
+        manifest.get("mediaType") in MANIFEST_LIST_MEDIA_TYPES
+        or ("manifests" in manifest and "config" not in manifest)
     )
 
 
@@ -63,15 +65,31 @@ def _is_container_image(manifest: dict[str, Any]) -> bool:
     if manifest.get("artifactType"):
         return False
     config_media_type = (manifest.get("config") or {}).get("mediaType")
-    layers = manifest.get("layers") or []
-    return (
-        config_media_type in _IMAGE_CONFIG_MEDIA_TYPES
-        and bool(layers)
-        and all(
-            str(layer.get("mediaType", "")).startswith(_LAYER_MEDIA_TYPE_PREFIXES)
-            for layer in layers
-        )
+    return config_media_type in _IMAGE_CONFIG_MEDIA_TYPES and all(
+        str(layer.get("mediaType", "")).startswith(_LAYER_MEDIA_TYPE_PREFIXES)
+        for layer in manifest.get("layers") or []
     )
+
+
+def _layer_diff_ids(manifest: dict[str, Any]) -> list[str] | None:
+    """
+    Return the image's uncompressed layer digests, or None when the config and
+    the manifest disagree on the number of layers. Such an image is recorded
+    without layers, so it never counts as complete and is read again next sync.
+    """
+    diff_ids = (manifest["_config"].get("rootfs") or {}).get("diff_ids") or []
+    compressed = manifest.get("layers") or []
+    if len(diff_ids) == len(compressed):
+        return diff_ids
+    logger.warning(
+        "Image %s in %s lists %d layers but its config lists %d diff IDs; "
+        "its layers are not recorded.",
+        manifest["_digest"],
+        manifest["_repository"],
+        len(compressed),
+        len(diff_ids),
+    )
+    return None
 
 
 def _is_attestation(descriptor: dict[str, Any]) -> bool:
@@ -83,6 +101,7 @@ def _is_attestation(descriptor: dict[str, Any]) -> bool:
     )
 
 
+@timeit
 def get_manifests(
     client: OCIRegistryClient,
     repository: str,
@@ -170,7 +189,7 @@ def transform_images(
             image["child_image_digests"] = manifest["_child_digests"]
         else:
             config = manifest["_config"]
-            diff_ids = (config.get("rootfs") or {}).get("diff_ids") or []
+            diff_ids = _layer_diff_ids(manifest)
             image.update(
                 {
                     "type": "image",
@@ -200,24 +219,15 @@ def transform_layers(
     for manifest in manifests:
         if "_child_digests" in manifest:
             continue
-        config = manifest["_config"]
-        diff_ids = (config.get("rootfs") or {}).get("diff_ids") or []
-        compressed = manifest.get("layers") or []
-        if len(diff_ids) != len(compressed):
-            logger.warning(
-                "Image %s in %s lists %d layers but its config lists %d diff IDs; "
-                "its layers are not recorded.",
-                manifest["_digest"],
-                manifest["_repository"],
-                len(compressed),
-                len(diff_ids),
-            )
+        diff_ids = _layer_diff_ids(manifest)
+        if diff_ids is None:
             continue
         history = [
             entry.get("created_by")
-            for entry in config.get("history") or []
+            for entry in manifest["_config"].get("history") or []
             if not entry.get("empty_layer")
         ]
+        compressed = manifest.get("layers") or []
         for index, (diff_id, layer) in enumerate(zip(diff_ids, compressed)):
             row = layers.setdefault(
                 diff_id,
@@ -251,7 +261,10 @@ def load_images_and_layers(
     load(
         neo4j_session,
         OCIRegistryImageLayerNodeSchema(),
-        layers,
+        [
+            {key: value for key, value in layer.items() if key != "next_diff_ids"}
+            for layer in layers
+        ],
         batch_size=LAYER_BATCH_SIZE,
         lastupdated=update_tag,
         REGISTRY_ID=registry_id,

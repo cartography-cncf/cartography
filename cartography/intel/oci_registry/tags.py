@@ -8,6 +8,7 @@ from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.oci_registry.client import OCIRegistryClient
 from cartography.models.oci_registry.tag import OCIRegistryImageTagSchema
+from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +17,7 @@ logger = logging.getLogger(__name__)
 _COSIGN_TAG = re.compile(r"^sha256-[0-9a-f]{64}\.(sig|att|sbom)$")
 
 
+@timeit
 def get(client: OCIRegistryClient, repository: str) -> list[dict[str, Any]]:
     """Return the repository's tags, each resolved to the digest it points to."""
     tags: list[dict[str, Any]] = []

@@ -281,12 +281,12 @@ def test_each_registry_keeps_its_own_image(neo4j_session, monkeypatch):
         neo4j_session,
         "OCIRegistryImage",
         ["id", "registry_id", "lastupdated"],
-    ) >= {(f"{REGISTRY}@{ALPINE}", REGISTRY, second_tag)}
-    assert (f"{OTHER_REGISTRY}@{ALPINE}",) not in check_nodes(
-        neo4j_session,
-        "OCIRegistryImage",
-        ["id"],
-    )
+    ) == {
+        (f"{REGISTRY}@{ALPINE}", REGISTRY, second_tag),
+        (f"{OTHER_REGISTRY}@{API_INDEX}", OTHER_REGISTRY, second_tag),
+        (f"{OTHER_REGISTRY}@{API_AMD64}", OTHER_REGISTRY, second_tag),
+        (f"{OTHER_REGISTRY}@{API_ARM64}", OTHER_REGISTRY, second_tag),
+    }
     assert check_rels(
         neo4j_session,
         "OCIRegistryImage",
@@ -294,12 +294,22 @@ def test_each_registry_keeps_its_own_image(neo4j_session, monkeypatch):
         "OCIRegistryImageLayer",
         "id",
         "HAS_LAYER",
-    ) >= {(f"{REGISTRY}@{ALPINE}", f"{REGISTRY}@{BASE_DIFF_ID}")}
+    ) == {
+        (f"{REGISTRY}@{ALPINE}", f"{REGISTRY}@{BASE_DIFF_ID}"),
+        (f"{OTHER_REGISTRY}@{API_AMD64}", f"{OTHER_REGISTRY}@{BASE_DIFF_ID}"),
+        (f"{OTHER_REGISTRY}@{API_AMD64}", f"{OTHER_REGISTRY}@{APP_AMD64_DIFF_ID}"),
+        (f"{OTHER_REGISTRY}@{API_ARM64}", f"{OTHER_REGISTRY}@{BASE_DIFF_ID}"),
+        (f"{OTHER_REGISTRY}@{API_ARM64}", f"{OTHER_REGISTRY}@{APP_ARM64_DIFF_ID}"),
+    }
     assert check_nodes(
         neo4j_session,
         "OCIRegistryImageTag",
         ["id", "lastupdated"],
-    ) >= {(f"{REGISTRY}/base/alpine:3.20", second_tag)}
+    ) == {
+        (f"{REGISTRY}/base/alpine:3.20", second_tag),
+        (f"{OTHER_REGISTRY}/team/api:v1.0.0", second_tag),
+        (f"{OTHER_REGISTRY}/team/api:latest", second_tag),
+    }
 
 
 def test_configured_repositories_skip_the_catalog(neo4j_session, monkeypatch):
