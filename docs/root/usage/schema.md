@@ -94,6 +94,7 @@ Cartography metadata schema, which is attached here to keep it out of the orphan
 - [Tailscale](../modules/tailscale/schema.md)
 - [Tenable](../modules/tenable/schema.md)
 - [Trivy](../modules/trivy/schema.md)
+- [TruffleHog](../modules/trufflehog/schema.md)
 - [Ubuntu](../modules/ubuntu/schema.md)
 - [Vercel](../modules/vercel/schema.md)
 - [Wiz](../modules/wiz/schema.md)

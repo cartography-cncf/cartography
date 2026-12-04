@@ -86,6 +86,8 @@ ONTOLOGY_REL_CONSTRAINTS: tuple[RelConstraint, ...] = (
     RelConstraint(src="SecurityIssue", dst="ObjectStorage", label="AFFECTS"),
     RelConstraint(src="SecurityIssue", dst="Device", label="AFFECTS"),
     RelConstraint(src="SecurityIssue", dst="PermissionRole", label="AFFECTS"),
+    # A leaked credential finding names the key it leaks.
+    RelConstraint(src="SecurityIssue", dst="APIKey", label="AFFECTS"),
     # A container/function resolves to the concrete single-platform image it
     # runs. Materialized by the RESOLVED_IMAGE_JOBS analysis jobs from the raw
     # HAS_IMAGE references, which constraints_whitelist.py exempts as a distinct
