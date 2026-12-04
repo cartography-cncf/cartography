@@ -26,8 +26,9 @@ digest-pinned image reference produces `HAS_IMAGE`.
 The app's managed identities link to their Entra service principals through
 `RUNS_AS`, and the `workload_identity` sync adds `ASSUMES` to the role
 definitions assigned to them. `exposed_internet` is `true` when the app's
-ingress is external and its managed environment is not internal to a virtual
-network.
+ingress is external and its managed environment is known to be reachable from
+outside its virtual network. An app whose environment Cartography can't find in
+the subscription stays unexposed.
 
 ## Azure Container Registry
 
