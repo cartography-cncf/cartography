@@ -59,18 +59,25 @@ IMAGE_CONFIG_MEDIA_TYPES = frozenset(
 )
 
 
+# ARM returns these when Microsoft.ContainerRegistry cannot be used in the
+# subscription. Any other error means the listing failed and must surface.
+_PROVIDER_UNAVAILABLE_CODES = frozenset(
+    {"DisallowedProvider", "MissingSubscriptionRegistration"},
+)
+
+
 @timeit
 def get_registries(credentials: Credentials, subscription_id: str) -> list[dict] | None:
+    client = ContainerRegistryManagementClient(credentials.credential, subscription_id)
     try:
-        client = ContainerRegistryManagementClient(
-            credentials.credential, subscription_id
-        )
         return [registry.as_dict() for registry in client.registries.list()]
-    except (ClientAuthenticationError, HttpResponseError) as e:
+    except HttpResponseError as error:
+        if error.error is None or error.error.code not in _PROVIDER_UNAVAILABLE_CODES:
+            raise
         logger.warning(
-            "Failed to get container registries for subscription %s: %s",
+            "Skipping Azure Container Registry for subscription %s: %s",
             subscription_id,
-            e,
+            error,
         )
         return None
 

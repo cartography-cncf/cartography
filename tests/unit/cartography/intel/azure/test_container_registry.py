@@ -1,10 +1,14 @@
 import json
 from unittest.mock import MagicMock
+from unittest.mock import patch
 from urllib.parse import quote
 
+import pytest
 import responses
+from azure.core.exceptions import HttpResponseError
 
 from cartography.intel.azure.container_registry import ARM_TOKEN_AUDIENCE
+from cartography.intel.azure.container_registry import get_registries
 from cartography.intel.azure.container_registry import get_repositories
 from cartography.intel.azure.util.credentials import Credentials
 from tests.data.azure.container_registry import MOCK_INDEX_MANIFEST
@@ -81,3 +85,31 @@ def test_get_repositories_returns_none_when_registry_refuses_access():
     assert (
         get_repositories(Credentials(MagicMock()), REGISTRY, ARM_TOKEN_AUDIENCE) is None
     )
+
+
+def _management_client_raising(code: str) -> MagicMock:
+    error = HttpResponseError(message=code)
+    error.error = MagicMock(code=code)
+    client = MagicMock()
+    client.registries.list.side_effect = error
+    return client
+
+
+@pytest.mark.parametrize(
+    "code", ["DisallowedProvider", "MissingSubscriptionRegistration"]
+)
+def test_get_registries_skips_unavailable_provider(code):
+    with patch(
+        "cartography.intel.azure.container_registry.ContainerRegistryManagementClient",
+        return_value=_management_client_raising(code),
+    ):
+        assert get_registries(MagicMock(), "subscription-id") is None
+
+
+def test_get_registries_reraises_unexpected_error():
+    with patch(
+        "cartography.intel.azure.container_registry.ContainerRegistryManagementClient",
+        return_value=_management_client_raising("AuthorizationFailed"),
+    ):
+        with pytest.raises(HttpResponseError):
+            get_registries(MagicMock(), "subscription-id")
