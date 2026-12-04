@@ -29,6 +29,7 @@ from cartography.models.azure.container_registry.repository import (
 from cartography.models.azure.tags.container_registry_tag import (
     ContainerRegistryTagsSchema,
 )
+from cartography.models.core.nodes import CartographyNodeSchema
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -59,7 +60,7 @@ IMAGE_CONFIG_MEDIA_TYPES = frozenset(
 
 
 @timeit
-def get_registries(credentials: Credentials, subscription_id: str) -> list[dict]:
+def get_registries(credentials: Credentials, subscription_id: str) -> list[dict] | None:
     try:
         client = ContainerRegistryManagementClient(
             credentials.credential, subscription_id
@@ -71,7 +72,7 @@ def get_registries(credentials: Credentials, subscription_id: str) -> list[dict]
             subscription_id,
             e,
         )
-        return []
+        return None
 
 
 def _manifest_attributes(manifests: list[Any]) -> list[dict[str, Any]]:
@@ -100,31 +101,38 @@ def _list_manifests(
     client: ContainerRegistryClient,
     login_server: str,
     repository: str,
-) -> list[dict[str, Any]] | None:
+) -> tuple[list[dict[str, Any]] | None, bool]:
+    """
+    The repository's manifests, or None when it can't be listed, and whether
+    the listing is trustworthy: a repository deleted since the catalog listed
+    it is simply gone, but one the registry refused may still exist.
+    """
     try:
-        return list(
-            client.list_manifest_properties(repository, cls=_manifest_attributes),
+        return (
+            list(client.list_manifest_properties(repository, cls=_manifest_attributes)),
+            True,
         )
     except ResourceNotFoundError:
-        return None
-    except HttpResponseError as e:
+        return None, True
+    except (HttpResponseError, ServiceRequestError) as e:
         logger.warning(
             "Failed to list manifests in repository %s/%s: %s",
             login_server,
             repository,
             e,
         )
-        return None
+        return None, False
 
 
 @timeit
 def get_repositories(
     credentials: Credentials, login_server: str, audience: str
-) -> list[dict[str, Any]] | None:
+) -> tuple[list[dict[str, Any]], bool] | None:
     """
-    Return each repository in the registry with its manifests, or None when the
-    registry's data plane cannot be read (missing AcrPull, private endpoint,
-    firewall rule, or a pre-issued ARM token on a registry that refuses one).
+    Return each repository in the registry with its manifests, and whether
+    every repository could be read. Return None when the registry's data plane
+    cannot be read at all (a missing role, a private endpoint or firewall rule,
+    or a pre-issued ARM token on a registry that refuses one).
     """
     with ContainerRegistryClient(
         f"https://{login_server}",
@@ -146,13 +154,15 @@ def get_repositories(
             return None
 
         with ThreadPoolExecutor(max_workers=DATA_PLANE_MAX_WORKERS) as executor:
-            listed = executor.map(
-                lambda name: _list_manifests(client, login_server, name),
-                repository_names,
+            listed = list(
+                executor.map(
+                    lambda name: _list_manifests(client, login_server, name),
+                    repository_names,
+                )
             )
             repositories = [
                 {"name": name, "manifests": manifests}
-                for name, manifests in zip(repository_names, listed)
+                for name, (manifests, _) in zip(repository_names, listed)
                 if manifests is not None
             ]
             # The listing reports neither media type nor the members of a
@@ -182,7 +192,7 @@ def get_repositories(
             content = contents.get(manifest["digest"])
             if content is not None:
                 manifest.update(content)
-    return repositories
+    return repositories, all(trustworthy for _, trustworthy in listed)
 
 
 def transform_registries(registries: list[dict]) -> list[dict]:
@@ -384,14 +394,32 @@ def load_registry_contents(
 
 
 @timeit
-def cleanup(neo4j_session: neo4j.Session, common_job_parameters: dict) -> None:
-    for schema in (
-        AzureContainerRegistryImageTagSchema(),
-        AzureContainerRegistryImageSchema(),
-        AzureContainerRegistryRepositorySchema(),
+def cleanup(
+    neo4j_session: neo4j.Session,
+    common_job_parameters: dict,
+    contents_complete: bool,
+) -> None:
+    # Repositories, images and tags are scoped to the subscription, so a
+    # registry or repository this run could not read would lose everything it
+    # held. Keep them until a run reads every registry in the subscription.
+    schemas: tuple[CartographyNodeSchema, ...] = (
         AzureContainerRegistrySchema(),
         ContainerRegistryTagsSchema(),
-    ):
+    )
+    if contents_complete:
+        schemas = (
+            AzureContainerRegistryImageTagSchema(),
+            AzureContainerRegistryImageSchema(),
+            AzureContainerRegistryRepositorySchema(),
+        ) + schemas
+    else:
+        logger.warning(
+            "Keeping container registry repositories, images and tags from earlier "
+            "syncs of subscription %s because some registry contents could not "
+            "be read.",
+            common_job_parameters["AZURE_SUBSCRIPTION_ID"],
+        )
+    for schema in schemas:
         GraphJob.from_node_schema(schema, common_job_parameters).run(neo4j_session)
 
 
@@ -407,6 +435,8 @@ def sync(
         "Syncing Azure Container Registries for subscription %s.", subscription_id
     )
     raw_registries = get_registries(credentials, subscription_id)
+    if raw_registries is None:
+        return
     registries = transform_registries(raw_registries)
     load_registries(neo4j_session, registries, subscription_id, update_tag)
     load_registry_tags(neo4j_session, raw_registries, subscription_id, update_tag)
@@ -414,6 +444,7 @@ def sync(
     all_repositories: list[dict] = []
     all_images: list[dict] = []
     all_tags: list[dict] = []
+    contents_complete = True
     for registry in registries:
         if not registry["login_server"]:
             continue
@@ -422,9 +453,12 @@ def sync(
             if registry["arm_token_auth_status"] == "disabled"
             else ARM_TOKEN_AUDIENCE
         )
-        repositories = get_repositories(credentials, registry["login_server"], audience)
-        if repositories is None:
+        contents = get_repositories(credentials, registry["login_server"], audience)
+        if contents is None:
+            contents_complete = False
             continue
+        repositories, complete = contents
+        contents_complete = contents_complete and complete
         repository_records, image_records, tag_records = transform_repositories(
             registry, repositories
         )
@@ -449,4 +483,4 @@ def sync(
         subscription_id,
         update_tag,
     )
-    cleanup(neo4j_session, common_job_parameters)
+    cleanup(neo4j_session, common_job_parameters, contents_complete)

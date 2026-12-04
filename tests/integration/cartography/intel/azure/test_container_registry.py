@@ -57,26 +57,29 @@ HELLOWORLD_ATTESTATION = (
 )
 
 
-def _sync_container_registry(neo4j_session):
+def _sync_container_registry(
+    neo4j_session,
+    registries=MOCK_REGISTRIES,
+    contents=(MOCK_REPOSITORIES, True),
+    update_tag=TEST_UPDATE_TAG,
+):
     neo4j_session.run(
         "MERGE (s:AzureSubscription {id: $id}) SET s.lastupdated = $tag",
         id=TEST_SUBSCRIPTION_ID,
-        tag=TEST_UPDATE_TAG,
+        tag=update_tag,
     )
     with (
+        patch.object(container_registry, "get_registries", return_value=registries),
         patch.object(
-            container_registry, "get_registries", return_value=MOCK_REGISTRIES
-        ),
-        patch.object(
-            container_registry, "get_repositories", return_value=MOCK_REPOSITORIES
+            container_registry, "get_repositories", return_value=contents
         ) as get_repositories,
     ):
         container_registry.sync(
             neo4j_session,
             MagicMock(),
             TEST_SUBSCRIPTION_ID,
-            TEST_UPDATE_TAG,
-            COMMON_JOB_PARAMETERS,
+            update_tag,
+            {**COMMON_JOB_PARAMETERS, "UPDATE_TAG": update_tag},
         )
     return get_repositories
 
@@ -280,3 +283,42 @@ def test_container_instance_resolves_to_acr_platform_image(mock_get, neo4j_sessi
         "id",
         "RESOLVED_IMAGE",
     ) == {(container_id, HELLOWORLD_AMD64)}
+
+
+def test_failed_reads_keep_registry_contents_from_earlier_syncs(neo4j_session):
+    _sync_container_registry(neo4j_session)
+    without_helm_chart = [
+        repository
+        for repository in MOCK_REPOSITORIES
+        if repository["name"] != "charts/validation-chart"
+    ]
+
+    def helm_chart_tags():
+        return check_nodes(
+            neo4j_session, "AzureContainerRegistryImageTag", ["digest"]
+        ) & {(HELM_CHART,)}
+
+    # Listing the registries failed: nothing is loaded or cleaned up.
+    _sync_container_registry(neo4j_session, registries=None, update_tag=2)
+    assert check_nodes(neo4j_session, "AzureContainerRegistry", ["id"]) == {
+        (REGISTRY_ID,)
+    }
+
+    # A repository was refused: the chart might still be there, so keep it.
+    _sync_container_registry(
+        neo4j_session, contents=(without_helm_chart, False), update_tag=3
+    )
+    assert helm_chart_tags() == {(HELM_CHART,)}
+
+    # The registry's data plane was unreachable: keep its contents too.
+    _sync_container_registry(neo4j_session, contents=None, update_tag=4)
+    assert helm_chart_tags() == {(HELM_CHART,)}
+
+    # A complete read without the chart removes it.
+    _sync_container_registry(
+        neo4j_session, contents=(without_helm_chart, True), update_tag=5
+    )
+    assert helm_chart_tags() == set()
+    assert (HELM_CHART,) not in check_nodes(
+        neo4j_session, "AzureContainerRegistryImage", ["digest"]
+    )

@@ -19,7 +19,8 @@ Image relationships are created only for digest-pinned references such as
 `AzureContainerRegistryRepository` with the `ContainerRegistry` ontology label,
 and each tag is an `AzureContainerRegistryImageTag` that points to an
 `AzureContainerRegistryImage` through `IMAGE`. Repositories, tags and images
-come from the registry's data plane, which needs the `AcrPull` role.
+come from the registry's data plane; see the required permissions in the
+configuration guide.
 
 An `AzureContainerRegistryImage` is keyed by its manifest digest, so an image
 pushed to several repositories is one node linked to each of them. Its `type`
@@ -39,6 +40,11 @@ to find the members of a manifest list.
 AKS containers, Azure Container Instances and container-based Function Apps link
 to the image they run through `HAS_IMAGE` when their runtime digest matches, and
 the ontology analysis resolves that to `RESOLVED_IMAGE` on the platform image.
+
+Repositories, images and tags are scoped to the subscription. When a sync can't
+read a registry's contents, or one of its repositories, it loads what it could
+read and skips their cleanup for that subscription, so a transient failure or a
+missing role doesn't delete what an earlier sync found.
 
 The data plane accepts an Entra token issued for Azure Resource Manager unless
 the registry turns that off (`arm_token_auth_status` is `disabled`). Cartography

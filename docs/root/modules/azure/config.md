@@ -86,14 +86,21 @@ Grant the authenticated identity the built-in Azure
 [Reader role](https://docs.microsoft.com/en-us/azure/role-based-access-control/built-in-roles#reader)
 on every subscription that Cartography should sync.
 
-To ingest the repositories, tags and image manifests in Azure Container
-Registry, also grant the built-in
-[AcrPull role](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/containers#acrpull)
-on each registry, or on a resource group or subscription that contains them.
-Reader covers the registry itself but not its contents. A registry whose
-contents Cartography cannot read, because the role is missing or a network rule
-blocks Cartography, still syncs as an `AzureContainerRegistry` node, without its
-repositories and images. The same applies to a registry that refuses Azure
+Reader also covers the repositories, tags and image manifests in Azure
+Container Registry, as long as the registry uses the default `RBAC Registry
+Permissions` mode. A registry in `RBAC Registry + ABAC Repository Permissions`
+mode (`role_assignment_mode` is `AbacRepositoryPermissions`) grants Reader,
+Contributor, Owner and `AcrPull` no access to its contents. For those registries,
+grant
+[Container Registry Repository Catalog Lister](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-rbac-built-in-roles-directory-reference)
+to list the repositories and
+[Container Registry Repository Reader](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-rbac-built-in-roles-directory-reference)
+to read them.
+
+A registry whose contents Cartography can't read, because a role is missing or a
+network rule blocks Cartography, still syncs as an `AzureContainerRegistry` node.
+Repositories, images and tags already in the graph stay until a sync reads every
+registry in the subscription. The same applies to a registry that refuses Azure
 Resource Manager tokens when Cartography runs with a pre-issued access token;
 see the Azure Container Registry section of the modeling notes.
 

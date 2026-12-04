@@ -15,10 +15,15 @@ INDEX_DIGEST = "sha256:456a1150aa41340a14c7be1342deda2cde9e6e7df9fde6b8a69de0ae0
 
 
 @responses.activate
-def test_get_repositories_reads_each_manifest_list_once():
+def test_get_repositories_reads_each_manifest_list_once_and_reports_refusals():
     responses.get(
         f"https://{REGISTRY}/acr/v1/_catalog",
-        json={"repositories": ["aci-helloworld"]},
+        json={"repositories": ["aci-helloworld", "locked/app"]},
+    )
+    responses.get(
+        f"https://{REGISTRY}/acr/v1/locked%2Fapp/_manifests",
+        status=403,
+        json={"errors": [{"code": "DENIED", "message": "requested access denied"}]},
     )
     responses.get(
         f"https://{REGISTRY}/acr/v1/aci-helloworld/_manifests",
@@ -34,10 +39,12 @@ def test_get_repositories_reads_each_manifest_list_once():
         },
     )
 
-    repositories = get_repositories(
+    repositories, complete = get_repositories(
         Credentials(MagicMock()), REGISTRY, ARM_TOKEN_AUDIENCE
     )
 
+    # The refused repository may still exist, so the read is not complete.
+    assert complete is False
     assert [repository["name"] for repository in repositories] == ["aci-helloworld"]
     manifests = {m["digest"]: m for m in repositories[0]["manifests"]}
     assert manifests[INDEX_DIGEST]["media_type"] == (
