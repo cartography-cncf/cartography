@@ -1,0 +1,10 @@
+{
+  "name": "GitLab user is_admin migration",
+  "statements": [
+    {
+      "__comment__": "DEPRECATED: GitLabUser no longer stores is_admin, because the group members API that the users sync reads never returns it, so the property was always false. Remove in v1.0.0 once older graphs no longer hold the property.",
+      "query": "MATCH (u:GitLabUser) WHERE u.is_admin IS NOT NULL REMOVE u.is_admin",
+      "iterative": false
+    }
+  ]
+}

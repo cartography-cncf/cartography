@@ -54,6 +54,13 @@ def test_sync_route53(mock_get_zones, neo4j_session):
         ip_addresses=["1.2.3.4", "5.6.7.8", "9.10.11.12", "2001:db8::1", "2001:db8::2"],
         update_tag=TEST_UPDATE_TAG,
     )
+    # An older version stored one zone's ID on the name server, which several zones can share.
+    neo4j_session.run(
+        """
+        MERGE (ns:AWSNameServer{id: 'ec2-1-2-3-4.us-east-2.compute.amazonaws.com'})
+        SET ns.zoneid = '/hostedzone/OTHER_ZONE'
+        """
+    )
 
     # Act
     sync(
@@ -161,12 +168,13 @@ def test_sync_route53(mock_get_zones, neo4j_session):
         ("/hostedzone/HOSTED_ZONE/ipv6.example.com/AAAA", "/hostedzone/HOSTED_ZONE"),
     }, "DNS records aren't connected to DNS zones"
 
-    assert check_nodes(neo4j_session, "AWSNameServer", ["id", "name"]) == {
+    assert check_nodes(neo4j_session, "AWSNameServer", ["id", "name", "zoneid"]) == {
         (
             "ec2-1-2-3-4.us-east-2.compute.amazonaws.com",
             "ec2-1-2-3-4.us-east-2.compute.amazonaws.com",
+            None,
         ),
-    }, "Name servers don't exist"
+    }, "Name servers don't exist, or still hold one zone's ID"
 
     # DNS records -- Name servers
     assert check_rels(
