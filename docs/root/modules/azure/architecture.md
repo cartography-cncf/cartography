@@ -13,6 +13,22 @@ Instances does not expose host architecture, so Cartography records `amd64`.
 Image relationships are created only for digest-pinned references such as
 `image@sha256:...`; tag-only references do not produce `HAS_IMAGE`.
 
+## Azure Container Registry
+
+`AzureContainerRegistry` is the registry resource. Each repository in it is an
+`AzureContainerRegistryRepository` with the `ContainerRegistry` ontology label,
+and each tag is an `AzureContainerRegistryImageTag` that points to an
+`AzureContainerRegistryImage` through `IMAGE`. Repositories, tags and images
+come from the registry's data plane, which needs the `AcrPull` role.
+
+An `AzureContainerRegistryImage` is keyed by its manifest digest, so an image
+pushed to several repositories is one node linked to each of them. A
+multi-platform image is an `ImageManifestList` that links to its platform images
+through `CONTAINS_IMAGE`; a single-platform image carries the `Image` label.
+AKS containers, Azure Container Instances and container-based Function Apps link
+to the image they run through `HAS_IMAGE` when their runtime digest matches, and
+the ontology analysis resolves that to `RESOLVED_IMAGE` on the platform image.
+
 ## Load Balancer Exposure
 
 Analysis jobs connect internet-facing Azure load balancers to private virtual

@@ -15,6 +15,7 @@ from . import app_service
 from . import application_gateways
 from . import compute
 from . import container_instances
+from . import container_registry
 from . import cosmosdb
 from . import data_factory
 from . import data_factory_dataset
@@ -119,6 +120,14 @@ def _sync_one_subscription(
         compute.sync(
             neo4j_session,
             credentials.credential,
+            subscription_id,
+            update_tag,
+            common_job_parameters,
+        )
+    if is_requested("container_registry"):
+        container_registry.sync(
+            neo4j_session,
+            credentials,
             subscription_id,
             update_tag,
             common_job_parameters,

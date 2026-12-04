@@ -86,6 +86,15 @@ Grant the authenticated identity the built-in Azure
 [Reader role](https://docs.microsoft.com/en-us/azure/role-based-access-control/built-in-roles#reader)
 on every subscription that Cartography should sync.
 
+To ingest the repositories, tags and image manifests in Azure Container
+Registry, also grant the built-in
+[AcrPull role](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/containers#acrpull)
+on each registry, or on a resource group or subscription that contains them.
+Reader covers the registry itself but not its contents. A registry whose
+contents Cartography cannot read, because the role is missing or a network rule
+blocks Cartography, still syncs as an `AzureContainerRegistry` node, without its
+repositories and images.
+
 To ingest the management group hierarchy and subscription placement, also
 grant a management-group-scoped read role such as `Management Group Reader`.
 Assign it at the tenant root management group or another scope broad enough to
@@ -158,12 +167,12 @@ cartography \
 them. Add `management_groups` to also sync management groups and the role
 assignments scoped to them.
 
-Valid values are `management_groups`, `compute`, `cosmosdb`, `app_service`,
-`functions`, `event_grid`, `logic_apps`, `rbac`, `workload_identity`, `sql`,
-`storage`, `resource_groups`, `key_vaults`, `aks`, `event_hub`, `data_factory`,
-`data_lake`, `network`, `container_instances`, `firewall`, `load_balancers`,
-`application_gateways`, `synapse`, `monitor`, `security_center`, and
-`permission_relationships`. The tenant and its subscriptions always sync because
+Valid values are `management_groups`, `compute`, `container_registry`,
+`cosmosdb`, `app_service`, `functions`, `event_grid`, `logic_apps`, `rbac`,
+`workload_identity`, `sql`, `storage`, `resource_groups`, `key_vaults`, `aks`,
+`event_hub`, `data_factory`, `data_lake`, `network`, `container_instances`,
+`firewall`, `load_balancers`, `application_gateways`, `synapse`, `monitor`,
+`security_center`, and `permission_relationships`. The tenant and its subscriptions always sync because
 every other Azure node relates to them.
 
 A resource that isn't requested is neither synced nor cleaned up, so its

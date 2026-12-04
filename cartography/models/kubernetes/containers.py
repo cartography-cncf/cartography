@@ -350,6 +350,28 @@ class KubernetesContainerToGitHubContainerImageRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class KubernetesContainerToAzureContainerRegistryImageRelProperties(
+    CartographyRelProperties
+):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class KubernetesContainerToAzureContainerRegistryImageRel(CartographyRelSchema):
+    """Links a container to the image it runs, hosted in Azure Container Registry."""
+
+    target_node_label: str = "AzureContainerRegistryImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"digest": PropertyRef("status_image_sha")}
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "HAS_IMAGE"
+    properties: KubernetesContainerToAzureContainerRegistryImageRelProperties = (
+        KubernetesContainerToAzureContainerRegistryImageRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class KubernetesContainerToPersistentVolumeClaimRelProperties(CartographyRelProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
@@ -410,6 +432,7 @@ class KubernetesContainerSchema(CartographyNodeSchema):
             KubernetesContainerToGitLabContainerImageRel(),
             KubernetesContainerToGCPArtifactRegistryImageRel(),
             KubernetesContainerToGitHubContainerImageRel(),
+            KubernetesContainerToAzureContainerRegistryImageRel(),
             KubernetesContainerToPersistentVolumeClaimRel(),
             KubernetesContainerToPersistentVolumeClaimDeviceRel(),
         ]
