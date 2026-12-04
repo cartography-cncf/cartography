@@ -13,6 +13,23 @@ Instances does not expose host architecture, so Cartography records `amd64`.
 Image relationships are created only for digest-pinned references such as
 `image@sha256:...`; tag-only references do not produce `HAS_IMAGE`.
 
+## Azure Container Apps
+
+`AzureContainerApp` represents a container app and carries the `ComputeService`
+ontology label. Each container in the app's template, init containers included,
+is an `AzureContainerAppContainer` with the `Container` ontology label that
+points to the app through `WORKLOAD_PARENT`. A container node describes the
+template, not a running replica. Azure Container Apps runs only linux/amd64
+images, so Cartography records `amd64`, and as for Container Instances, only a
+digest-pinned image reference produces `HAS_IMAGE`.
+
+The app's managed identities link to their Entra service principals through
+`RUNS_AS`, and the `workload_identity` sync adds `ASSUMES` to the role
+definitions assigned to them. `exposed_internet` is `true` when the app's
+ingress is external and its managed environment is known to be reachable from
+outside its virtual network. An app whose environment Cartography can't find in
+the subscription stays unexposed.
+
 ## Azure Container Registry
 
 `AzureContainerRegistry` is the registry resource. Each repository in it is an
@@ -37,8 +54,9 @@ The registry's manifest listing reports a platform only for images, and no media
 type, so Cartography reads every other manifest once per registry to type it and
 to find the members of a manifest list.
 
-AKS containers, Azure Container Instances and container-based Function Apps link
-to the image they run through `HAS_IMAGE` when their runtime digest matches, and
+AKS containers, Azure Container Instances, Azure Container Apps containers and
+container-based Function Apps link to the image they run through `HAS_IMAGE`
+when their runtime digest matches, and
 the ontology analysis resolves that to `RESOLVED_IMAGE` on the platform image.
 
 Repositories, images and tags are scoped to the subscription. When a sync can't

@@ -313,6 +313,12 @@ DNS_RECORD_TARGETS = (
     DNSRecordTarget("GCPInstance", ("hostname",)),
     DNSRecordTarget("AzureAppService", ("default_host_name",)),
     DNSRecordTarget("AzureFunctionApp", ("default_host_name",)),
+    DNSRecordTarget(
+        "AzureContainerApp",
+        ("ingress_fqdn",),
+        normalized=True,
+        list_properties=("custom_domains",),
+    ),
     DNSRecordTarget("RailwayServiceDomain", ("domain_normalized",), normalized=True),
     DNSRecordTarget(
         "ModalSandboxTunnel",

@@ -60,6 +60,7 @@ dependencies = [
     "statsd>=4.0.0",
     "packaging>=26.0.0",
     "packageurl-python>=0.17.0",
+    "azure-mgmt-appcontainers>=5.0.0",
     "azure-mgmt-compute>=38.1.0",
     "azure-mgmt-containerinstance>=10.0.0",
     # 15.0.0 returns the REST shape from as_dict(), with settings nested under "properties".

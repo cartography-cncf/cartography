@@ -4,6 +4,9 @@ import neo4j
 
 from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
+from cartography.models.azure.container_app import (
+    AzureContainerAppToRoleAssumesMatchLink,
+)
 from cartography.models.azure.function_app import AzureFunctionAppToRoleAssumesMatchLink
 from cartography.models.azure.vm.virtualmachine import (
     AzureVirtualMachineToRoleAssumesMatchLink,
@@ -23,7 +26,7 @@ def _sync_assumes_for_label(
 ) -> None:
     # Assemble (workload, role definition) pairs by joining the workload's
     # managed-identity principal ids to the role assignments held by that
-    # identity. This spans the compute/functions sync (which stamps
+    # identity. This spans the compute/functions/container_apps sync (which stamps
     # identity_principal_ids on the node) and the RBAC sync (which loads the
     # role assignments), so it can only run once both are done.
     # source_label is a hardcoded node label, not user input.
@@ -67,9 +70,9 @@ def sync(
     update_tag: int,
 ) -> None:
     """
-    Materialize the canonical (:AzureVirtualMachine|:AzureFunctionApp)
+    Materialize the canonical (:AzureVirtualMachine|:AzureFunctionApp|:AzureContainerApp)
     -[:ASSUMES]->(:AzureRoleDefinition) edges from managed-identity role
-    assignments. Must run after both the compute/functions and RBAC syncs.
+    assignments. Must run after the compute/functions/container_apps and RBAC syncs.
     """
     logger.info(
         "Syncing Azure workload-identity ASSUMES edges for subscription '%s'.",
@@ -88,4 +91,11 @@ def sync(
         update_tag,
         "AzureFunctionApp",
         AzureFunctionAppToRoleAssumesMatchLink(),
+    )
+    _sync_assumes_for_label(
+        neo4j_session,
+        subscription_id,
+        update_tag,
+        "AzureContainerApp",
+        AzureContainerAppToRoleAssumesMatchLink(),
     )

@@ -30,6 +30,16 @@ _SCALEWAY_SERVICE_STATUS = {
     "locked": "failed",
 }
 
+# Azure Container Apps provisioningState. InProgress covers both creation and
+# later updates, so it cannot be told apart.
+_AZURE_CONTAINER_APP_STATUS = {
+    "InProgress": "unknown",
+    "Succeeded": "active",
+    "Failed": "failed",
+    "Canceled": "failed",
+    "Deleting": "deleting",
+}
+
 aws_ecs_mapping = OntologyMapping(
     module_name="aws",
     nodes=[
@@ -43,6 +53,25 @@ aws_ecs_mapping = OntologyMapping(
                     node_field="status",
                     special_handling="mapping",
                     extra={"map": _AWS_ECS_SERVICE_STATUS},
+                ),
+            ],
+        ),
+    ],
+)
+
+azure_container_app_mapping = OntologyMapping(
+    module_name="azure",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="AzureContainerApp",
+            fields=[
+                OntologyFieldMapping(ontology_field="name", node_field="name"),
+                OntologyFieldMapping(ontology_field="region", node_field="location"),
+                OntologyFieldMapping(
+                    ontology_field="status",
+                    node_field="provisioning_state",
+                    special_handling="mapping",
+                    extra={"map": _AZURE_CONTAINER_APP_STATUS},
                 ),
             ],
         ),
@@ -274,6 +303,7 @@ _SNOWFLAKE_SERVICE_STATUS = {
 
 COMPUTESERVICES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "aws_ecs": aws_ecs_mapping,
+    "azure_container_app": azure_container_app_mapping,
     "gcp_cloudrun_service": gcp_cloudrun_service_mapping,
     "gcp_cloudrun_job": gcp_cloudrun_job_mapping,
     "scaleway": scaleway_mapping,

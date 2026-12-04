@@ -8,6 +8,7 @@ RESOURCE_FUNCTIONS: list[str] = [
     "cosmosdb",
     "app_service",
     "functions",
+    "container_apps",
     "event_grid",
     "logic_apps",
     "rbac",

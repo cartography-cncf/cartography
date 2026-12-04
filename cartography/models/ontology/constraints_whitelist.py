@@ -57,6 +57,21 @@ from cartography.models.aws.lambda_function.lambda_function import (
 from cartography.models.aws.lambda_function.lambda_function import (
     AWSLambdaToPrincipalRel,
 )
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToAzureContainerRegistryImageRel,
+)
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToECRImageRel,
+)
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToGCPArtifactRegistryImageRel,
+)
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToGitHubContainerImageRel,
+)
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToGitLabContainerImageRel,
+)
 from cartography.models.azure.container_instance import (
     AzureContainerInstanceToAzureContainerRegistryImageRel,
 )
@@ -393,6 +408,11 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         AzureContainerInstanceToGCPArtifactRegistryImageRel,
         AzureContainerInstanceToGitHubContainerImageRel,
         AzureContainerInstanceToAzureContainerRegistryImageRel,
+        AzureContainerAppContainerToECRImageRel,
+        AzureContainerAppContainerToGitLabContainerImageRel,
+        AzureContainerAppContainerToGCPArtifactRegistryImageRel,
+        AzureContainerAppContainerToGitHubContainerImageRel,
+        AzureContainerAppContainerToAzureContainerRegistryImageRel,
         RailwayDeploymentToECRImageRel,
         RailwayDeploymentToGitLabImageRel,
         RailwayDeploymentToGCPArtifactRegistryImageRel,
