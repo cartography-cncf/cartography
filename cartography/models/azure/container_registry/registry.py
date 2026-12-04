@@ -74,7 +74,7 @@ class AzureContainerRegistryNodeProperties(CartographyNodeProperties):
     )
     role_assignment_mode: PropertyRef = PropertyRef(
         "role_assignment_mode",
-        description="`LegacyRegistryPermissions`, or `AbacRepositoryPermissions` when repository-scoped role conditions control access to its contents.",
+        description="Permissions mode from `properties.roleAssignmentMode`: `LegacyRegistryPermissions` (RBAC Registry Permissions) or `AbacRepositoryPermissions` (RBAC Registry + ABAC Repository Permissions). In ABAC mode only the Container Registry Repository roles grant access to the registry's contents, and ABAC conditions can scope them to repositories.",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 

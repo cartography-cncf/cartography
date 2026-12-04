@@ -192,20 +192,33 @@ def test_sync_container_registry(neo4j_session):
         (HELLOWORLD_INDEX, HELLOWORLD_AMD64),
     }
 
-    # team/api still holds the Azure Linux list after its v1 tag moved to the
-    # distroless list, so one image node belongs to both repositories.
-    assert {
-        repository
-        for repository, digest in check_rels(
-            neo4j_session,
-            "AzureContainerRegistryRepository",
-            "id",
-            "AzureContainerRegistryImage",
-            "digest",
-            "CONTAINS",
-        )
-        if digest == AZURELINUX_LIST
-    } == {f"{REGISTRY}/base/azurelinux", f"{REGISTRY}/team/api"}
+    # team/api still holds the Azure Linux list and its platform images, untagged,
+    # after its v1 tag moved to the distroless list, so those image nodes belong
+    # to both repositories.
+    assert check_rels(
+        neo4j_session,
+        "AzureContainerRegistryRepository",
+        "id",
+        "AzureContainerRegistryImage",
+        "digest",
+        "CONTAINS",
+    ) == {
+        (f"{REGISTRY}/base/azurelinux", AZURELINUX_LIST),
+        (f"{REGISTRY}/base/azurelinux", AZURELINUX_AMD64),
+        (f"{REGISTRY}/base/azurelinux", AZURELINUX_ARM64),
+        (f"{REGISTRY}/team/api", AZURELINUX_LIST),
+        (f"{REGISTRY}/team/api", AZURELINUX_AMD64),
+        (f"{REGISTRY}/team/api", AZURELINUX_ARM64),
+        (f"{REGISTRY}/team/api", DISTROLESS_LIST),
+        (f"{REGISTRY}/team/api", DISTROLESS_AMD64),
+        (f"{REGISTRY}/team/api", DISTROLESS_ARM64),
+        (f"{REGISTRY}/base/nanoserver", NANOSERVER_LIST),
+        (f"{REGISTRY}/base/nanoserver", NANOSERVER_WINDOWS),
+        (f"{REGISTRY}/charts/validation-chart", HELM_CHART),
+        (f"{REGISTRY}/aci-helloworld", HELLOWORLD_INDEX),
+        (f"{REGISTRY}/aci-helloworld", HELLOWORLD_AMD64),
+        (f"{REGISTRY}/aci-helloworld", HELLOWORLD_ATTESTATION),
+    }
     assert check_rels(
         neo4j_session,
         "AzureContainerRegistryImageTag",
