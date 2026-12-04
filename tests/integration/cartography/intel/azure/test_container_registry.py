@@ -9,12 +9,6 @@ from tests.data.azure.container_instances import MOCK_CONTAINER_GROUP_WITH_CONTA
 from tests.data.azure.container_instances import TEST_CONTAINER_GROUP_ID
 from tests.data.azure.container_registry import MOCK_REGISTRIES
 from tests.data.azure.container_registry import MOCK_REPOSITORIES
-from tests.data.azure.container_registry import TEST_AMD64_DIGEST
-from tests.data.azure.container_registry import TEST_ARM64_DIGEST
-from tests.data.azure.container_registry import TEST_BASE_DIGEST
-from tests.data.azure.container_registry import TEST_LOGIN_SERVER
-from tests.data.azure.container_registry import TEST_MANIFEST_LIST_DIGEST
-from tests.data.azure.container_registry import TEST_REGISTRY_ID
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
@@ -24,8 +18,43 @@ COMMON_JOB_PARAMETERS = {
     "UPDATE_TAG": TEST_UPDATE_TAG,
     "AZURE_SUBSCRIPTION_ID": TEST_SUBSCRIPTION_ID,
 }
-APP_REPOSITORY = f"{TEST_LOGIN_SERVER}/myimage"
-BASE_REPOSITORY = f"{TEST_LOGIN_SERVER}/tools/base"
+REGISTRY_ID = "/subscriptions/00-00-00-00/resourceGroups/TestRG/providers/Microsoft.ContainerRegistry/registries/myregistry"
+REGISTRY = "myregistry.azurecr.io"
+
+AZURELINUX_LIST = (
+    "sha256:d0364d7a968b9f88631fd0c84b007339d9598b5fcdb2e9bfda0a8c898f7ba742"
+)
+AZURELINUX_AMD64 = (
+    "sha256:e90e757923d20c24e1ad482fba163840398be02048165a115bc8df3b0b9e82a4"
+)
+AZURELINUX_ARM64 = (
+    "sha256:efbda78d15e30f3bf94daa87ef4c423fc8a9526a32dd208f482c1c5c74fa94df"
+)
+DISTROLESS_LIST = (
+    "sha256:acf5853dc3651b91bdbf3aee1e5383e689452f6637bd9bf74c9537771cafa6c2"
+)
+DISTROLESS_AMD64 = (
+    "sha256:a50e8b109e18d0be9437cfe5456ad37992a0468664bdee01c73cb84b45e1f8ee"
+)
+DISTROLESS_ARM64 = (
+    "sha256:cb8c7d15556731b37a403f32b10f9aa6beae1556cccda4f8bc27e00e085b1e5a"
+)
+NANOSERVER_LIST = (
+    "sha256:0b85b25c76e25efeb8e5f772d1d44bc24a54e0a8e4917385bc810a847952cdea"
+)
+NANOSERVER_WINDOWS = (
+    "sha256:076562f66717cad7b814e9665a95d1d773fcb073de511aa1929601dab50e8b58"
+)
+HELM_CHART = "sha256:e0f406320061809411111048930c818ffd4887bd026a3f1dcf8ffa50ee452dab"
+HELLOWORLD_INDEX = (
+    "sha256:456a1150aa41340a14c7be1342deda2cde9e6e7df9fde6b8a69de0ae04f92fad"
+)
+HELLOWORLD_AMD64 = (
+    "sha256:b9cec4d6b50c6bf25e3f7f93bdc1628e5dca972cf132d38ed8f5bc955bb179c3"
+)
+HELLOWORLD_ATTESTATION = (
+    "sha256:3af01ee2d97dd3ec875ea71d31616cac4ca8c75c1b282644b27d947da569fbd1"
+)
 
 
 def _sync_container_registry(neo4j_session):
@@ -40,7 +69,7 @@ def _sync_container_registry(neo4j_session):
         ),
         patch.object(
             container_registry, "get_repositories", return_value=MOCK_REPOSITORIES
-        ),
+        ) as get_repositories,
     ):
         container_registry.sync(
             neo4j_session,
@@ -49,16 +78,39 @@ def _sync_container_registry(neo4j_session):
             TEST_UPDATE_TAG,
             COMMON_JOB_PARAMETERS,
         )
+    return get_repositories
 
 
 def test_sync_container_registry(neo4j_session):
-    _sync_container_registry(neo4j_session)
+    get_repositories = _sync_container_registry(neo4j_session)
 
+    # The recorded registry refuses Azure Resource Manager tokens.
+    get_repositories.assert_called_once_with(
+        get_repositories.call_args.args[0],
+        REGISTRY,
+        container_registry.REGISTRY_TOKEN_AUDIENCE,
+    )
     assert check_nodes(
         neo4j_session,
         "AzureContainerRegistry",
-        ["id", "login_server", "admin_user_enabled", "export_policy_status"],
-    ) == {(TEST_REGISTRY_ID, TEST_LOGIN_SERVER, True, "enabled")}
+        [
+            "id",
+            "login_server",
+            "admin_user_enabled",
+            "anonymous_pull_enabled",
+            "arm_token_auth_status",
+            "role_assignment_mode",
+        ],
+    ) == {
+        (
+            REGISTRY_ID,
+            REGISTRY,
+            False,
+            False,
+            "disabled",
+            "LegacyRegistryPermissions",
+        )
+    }
     assert check_rels(
         neo4j_session,
         "AzureSubscription",
@@ -66,7 +118,7 @@ def test_sync_container_registry(neo4j_session):
         "AzureContainerRegistry",
         "id",
         "RESOURCE",
-    ) == {(TEST_SUBSCRIPTION_ID, TEST_REGISTRY_ID)}
+    ) == {(TEST_SUBSCRIPTION_ID, REGISTRY_ID)}
     assert check_rels(
         neo4j_session,
         "AzureContainerRegistry",
@@ -74,8 +126,7 @@ def test_sync_container_registry(neo4j_session):
         "AzureTag",
         "id",
         "TAGGED",
-    ) == {(TEST_REGISTRY_ID, f"{TEST_SUBSCRIPTION_ID}|env:prod")}
-
+    ) == {(REGISTRY_ID, f"{TEST_SUBSCRIPTION_ID}|env:prod")}
     assert check_rels(
         neo4j_session,
         "AzureContainerRegistry",
@@ -84,80 +135,74 @@ def test_sync_container_registry(neo4j_session):
         "_ont_uri",
         "CONTAINS",
     ) == {
-        (TEST_REGISTRY_ID, APP_REPOSITORY),
-        (TEST_REGISTRY_ID, BASE_REPOSITORY),
+        (REGISTRY_ID, f"{REGISTRY}/{name}")
+        for name in (
+            "base/azurelinux",
+            "team/api",
+            "base/nanoserver",
+            "charts/validation-chart",
+            "aci-helloworld",
+        )
     }
 
     assert check_nodes(
         neo4j_session,
         "AzureContainerRegistryImage",
-        ["digest", "type", "architecture", "uri"],
+        ["digest", "type", "architecture", "os"],
     ) == {
-        (
-            TEST_MANIFEST_LIST_DIGEST,
-            "manifest_list",
-            None,
-            f"{APP_REPOSITORY}@{TEST_MANIFEST_LIST_DIGEST}",
-        ),
-        (
-            TEST_AMD64_DIGEST,
-            "image",
-            "amd64",
-            f"{APP_REPOSITORY}@{TEST_AMD64_DIGEST}",
-        ),
-        (
-            TEST_ARM64_DIGEST,
-            "image",
-            "arm64",
-            f"{APP_REPOSITORY}@{TEST_ARM64_DIGEST}",
-        ),
-        (
-            TEST_BASE_DIGEST,
-            "image",
-            "amd64",
-            f"{BASE_REPOSITORY}@{TEST_BASE_DIGEST}",
-        ),
+        (AZURELINUX_LIST, "manifest_list", None, None),
+        (AZURELINUX_AMD64, "image", "amd64", "linux"),
+        (AZURELINUX_ARM64, "image", "arm64", "linux"),
+        (DISTROLESS_LIST, "manifest_list", None, None),
+        (DISTROLESS_AMD64, "image", "amd64", "linux"),
+        (DISTROLESS_ARM64, "image", "arm64", "linux"),
+        (NANOSERVER_LIST, "manifest_list", None, None),
+        (NANOSERVER_WINDOWS, "image", "amd64", "windows"),
+        (HELM_CHART, "artifact", None, None),
+        (HELLOWORLD_INDEX, "manifest_list", None, None),
+        (HELLOWORLD_AMD64, "image", "amd64", "linux"),
+        (HELLOWORLD_ATTESTATION, "attestation", "unknown", "unknown"),
     }
     assert check_nodes(neo4j_session, "ImageManifestList", ["id"]) == {
-        (TEST_MANIFEST_LIST_DIGEST,),
+        (AZURELINUX_LIST,),
+        (DISTROLESS_LIST,),
+        (NANOSERVER_LIST,),
+        (HELLOWORLD_INDEX,),
     }
+    assert check_nodes(neo4j_session, "ImageAttestation", ["id"]) == {
+        (HELLOWORLD_ATTESTATION,),
+    }
+    assert (HELM_CHART,) not in check_nodes(neo4j_session, "Image", ["id"])
     assert check_rels(
         neo4j_session,
         "AzureContainerRegistryImage",
         "digest",
-        "Image",
-        "_ont_architecture",
+        "AzureContainerRegistryImage",
+        "digest",
         "CONTAINS_IMAGE",
     ) == {
-        (TEST_MANIFEST_LIST_DIGEST, "amd64"),
-        (TEST_MANIFEST_LIST_DIGEST, "arm64"),
-    }
-    assert check_rels(
-        neo4j_session,
-        "AzureContainerRegistryRepository",
-        "id",
-        "AzureContainerRegistryImage",
-        "digest",
-        "CONTAINS",
-    ) == {
-        (APP_REPOSITORY, TEST_MANIFEST_LIST_DIGEST),
-        (APP_REPOSITORY, TEST_AMD64_DIGEST),
-        (APP_REPOSITORY, TEST_ARM64_DIGEST),
-        (BASE_REPOSITORY, TEST_BASE_DIGEST),
+        (AZURELINUX_LIST, AZURELINUX_AMD64),
+        (AZURELINUX_LIST, AZURELINUX_ARM64),
+        (DISTROLESS_LIST, DISTROLESS_AMD64),
+        (DISTROLESS_LIST, DISTROLESS_ARM64),
+        (NANOSERVER_LIST, NANOSERVER_WINDOWS),
+        (HELLOWORLD_INDEX, HELLOWORLD_AMD64),
     }
 
-    assert check_rels(
-        neo4j_session,
-        "AzureContainerRegistryRepository",
-        "id",
-        "ImageTag",
-        "id",
-        "REPO_IMAGE",
-    ) == {
-        (APP_REPOSITORY, f"{APP_REPOSITORY}:latest"),
-        (APP_REPOSITORY, f"{APP_REPOSITORY}:v1"),
-        (BASE_REPOSITORY, f"{BASE_REPOSITORY}:1.0"),
-    }
+    # team/api still holds the Azure Linux list after its v1 tag moved to the
+    # distroless list, so one image node belongs to both repositories.
+    assert {
+        repository
+        for repository, digest in check_rels(
+            neo4j_session,
+            "AzureContainerRegistryRepository",
+            "id",
+            "AzureContainerRegistryImage",
+            "digest",
+            "CONTAINS",
+        )
+        if digest == AZURELINUX_LIST
+    } == {f"{REGISTRY}/base/azurelinux", f"{REGISTRY}/team/api"}
     assert check_rels(
         neo4j_session,
         "AzureContainerRegistryImageTag",
@@ -166,18 +211,45 @@ def test_sync_container_registry(neo4j_session):
         "digest",
         "IMAGE",
     ) == {
-        (f"{APP_REPOSITORY}:latest", TEST_MANIFEST_LIST_DIGEST),
-        (f"{APP_REPOSITORY}:v1", TEST_MANIFEST_LIST_DIGEST),
-        (f"{BASE_REPOSITORY}:1.0", TEST_BASE_DIGEST),
+        (f"{REGISTRY}/base/azurelinux:3.0", AZURELINUX_LIST),
+        (f"{REGISTRY}/team/api:v1", DISTROLESS_LIST),
+        (f"{REGISTRY}/base/nanoserver:ltsc2022", NANOSERVER_LIST),
+        (f"{REGISTRY}/charts/validation-chart:0.1.0", HELM_CHART),
+        (f"{REGISTRY}/aci-helloworld:latest", HELLOWORLD_INDEX),
+    }
+    assert check_rels(
+        neo4j_session,
+        "AzureContainerRegistryRepository",
+        "id",
+        "ImageTag",
+        "id",
+        "REPO_IMAGE",
+    ) == {
+        (f"{REGISTRY}/base/azurelinux", f"{REGISTRY}/base/azurelinux:3.0"),
+        (f"{REGISTRY}/team/api", f"{REGISTRY}/team/api:v1"),
+        (f"{REGISTRY}/base/nanoserver", f"{REGISTRY}/base/nanoserver:ltsc2022"),
+        (
+            f"{REGISTRY}/charts/validation-chart",
+            f"{REGISTRY}/charts/validation-chart:0.1.0",
+        ),
+        (f"{REGISTRY}/aci-helloworld", f"{REGISTRY}/aci-helloworld:latest"),
     }
 
 
-@patch.object(
-    container_instances,
-    "get_container_instances",
-    return_value=MOCK_CONTAINER_GROUP_WITH_CONTAINERS,
-)
+@patch.object(container_instances, "get_container_instances")
 def test_container_instance_resolves_to_acr_platform_image(mock_get, neo4j_session):
+    group = MOCK_CONTAINER_GROUP_WITH_CONTAINERS[0]
+    mock_get.return_value = [
+        {
+            **group,
+            "containers": [
+                {
+                    **group["containers"][0],
+                    "image": f"{REGISTRY}/aci-helloworld@{HELLOWORLD_INDEX}",
+                },
+            ],
+        },
+    ]
     _sync_container_registry(neo4j_session)
     container_instances.sync(
         neo4j_session,
@@ -198,7 +270,8 @@ def test_container_instance_resolves_to_acr_platform_image(mock_get, neo4j_sessi
         "AzureContainerRegistryImage",
         "digest",
         "HAS_IMAGE",
-    ) == {(container_id, TEST_MANIFEST_LIST_DIGEST)}
+    ) == {(container_id, HELLOWORLD_INDEX)}
+    # The index also lists a build attestation; only the amd64 image resolves.
     assert check_rels(
         neo4j_session,
         "Container",
@@ -206,4 +279,4 @@ def test_container_instance_resolves_to_acr_platform_image(mock_get, neo4j_sessi
         "Image",
         "id",
         "RESOLVED_IMAGE",
-    ) == {(container_id, TEST_AMD64_DIGEST)}
+    ) == {(container_id, HELLOWORLD_AMD64)}

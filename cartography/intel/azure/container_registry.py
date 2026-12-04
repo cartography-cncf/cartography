@@ -1,4 +1,5 @@
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import neo4j
@@ -32,10 +33,29 @@ from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
 
-# The registry exchanges an Entra ID token for its own access token and accepts
-# an Azure Resource Manager token, so the credential that lists registries (a
-# pre-issued ARM token included) can also read their repositories and manifests.
-ACR_TOKEN_AUDIENCE = "https://management.azure.com"
+# The registry exchanges an Entra ID token for its own access token. It accepts an
+# Azure Resource Manager token unless the registry disables that, so the
+# credential that lists registries (a pre-issued ARM token included) can usually
+# read their repositories and manifests too.
+ARM_TOKEN_AUDIENCE = "https://management.azure.com"
+REGISTRY_TOKEN_AUDIENCE = "https://containerregistry.azure.net"
+
+# Requests in flight against one registry's data plane. The Basic tier throttles
+# a registry well below what a dozen concurrent clients send.
+DATA_PLANE_MAX_WORKERS = 8
+
+MANIFEST_LIST_MEDIA_TYPES = frozenset(
+    {
+        "application/vnd.oci.image.index.v1+json",
+        "application/vnd.docker.distribution.manifest.list.v2+json",
+    }
+)
+IMAGE_CONFIG_MEDIA_TYPES = frozenset(
+    {
+        "application/vnd.oci.image.config.v1+json",
+        "application/vnd.docker.container.image.v1+json",
+    }
+)
 
 
 @timeit
@@ -55,24 +75,61 @@ def get_registries(credentials: Credentials, subscription_id: str) -> list[dict]
 
 
 def _manifest_attributes(manifests: list[Any]) -> list[dict[str, Any]]:
-    # The SDK's ArtifactManifestProperties drops the manifest list references,
-    # so keep the generated attributes, which carry them.
+    # The generated attributes keep architecture and OS as the registry's strings;
+    # ArtifactManifestProperties turns the values it knows into enums.
     return [manifest.as_dict() for manifest in manifests]
+
+
+def _get_manifest(
+    client: ContainerRegistryClient,
+    login_server: str,
+    repository: str,
+    digest: str,
+) -> dict[str, Any] | None:
+    try:
+        result = client.get_manifest(repository, digest)
+    except (HttpResponseError, ValueError) as e:
+        logger.warning(
+            "Failed to read manifest %s/%s@%s: %s", login_server, repository, digest, e
+        )
+        return None
+    return {"media_type": result.media_type, "manifest": result.manifest}
+
+
+def _list_manifests(
+    client: ContainerRegistryClient,
+    login_server: str,
+    repository: str,
+) -> list[dict[str, Any]] | None:
+    try:
+        return list(
+            client.list_manifest_properties(repository, cls=_manifest_attributes),
+        )
+    except ResourceNotFoundError:
+        return None
+    except HttpResponseError as e:
+        logger.warning(
+            "Failed to list manifests in repository %s/%s: %s",
+            login_server,
+            repository,
+            e,
+        )
+        return None
 
 
 @timeit
 def get_repositories(
-    credentials: Credentials, login_server: str
+    credentials: Credentials, login_server: str, audience: str
 ) -> list[dict[str, Any]] | None:
     """
     Return each repository in the registry with its manifests, or None when the
     registry's data plane cannot be read (missing AcrPull, private endpoint,
-    firewall rule).
+    firewall rule, or a pre-issued ARM token on a registry that refuses one).
     """
     with ContainerRegistryClient(
         f"https://{login_server}",
         credentials.credential,
-        audience=ACR_TOKEN_AUDIENCE,
+        audience=audience,
     ) as client:
         try:
             repository_names = list(client.list_repository_names())
@@ -88,24 +145,44 @@ def get_repositories(
             )
             return None
 
-        repositories = []
-        for name in repository_names:
-            try:
-                manifests = list(
-                    client.list_manifest_properties(name, cls=_manifest_attributes),
+        with ThreadPoolExecutor(max_workers=DATA_PLANE_MAX_WORKERS) as executor:
+            listed = executor.map(
+                lambda name: _list_manifests(client, login_server, name),
+                repository_names,
+            )
+            repositories = [
+                {"name": name, "manifests": manifests}
+                for name, manifests in zip(repository_names, listed)
+                if manifests is not None
+            ]
+            # The listing reports neither media type nor the members of a
+            # manifest list, and it reports a platform only for images. Read the
+            # other manifests once per registry, since a digest's content is the
+            # same in every repository that holds it.
+            unread = {
+                manifest["digest"]: repository["name"]
+                for repository in repositories
+                for manifest in repository["manifests"]
+                if manifest.get("architecture") is None
+            }
+            contents = dict(
+                zip(
+                    unread,
+                    executor.map(
+                        lambda item: _get_manifest(
+                            client, login_server, item[1], item[0]
+                        ),
+                        unread.items(),
+                    ),
                 )
-            except ResourceNotFoundError:
-                continue
-            except HttpResponseError as e:
-                logger.warning(
-                    "Failed to list manifests in repository %s/%s: %s",
-                    login_server,
-                    name,
-                    e,
-                )
-                continue
-            repositories.append({"name": name, "manifests": manifests})
-        return repositories
+            )
+
+    for repository in repositories:
+        for manifest in repository["manifests"]:
+            content = contents.get(manifest["digest"])
+            if content is not None:
+                manifest.update(content)
+    return repositories
 
 
 def transform_registries(registries: list[dict]) -> list[dict]:
@@ -137,9 +214,46 @@ def transform_registries(registries: list[dict]) -> list[dict]:
                 "export_policy_status": (policies.get("exportPolicy") or {}).get(
                     "status"
                 ),
+                "arm_token_auth_status": (
+                    policies.get("azureADAuthenticationAsArmPolicy") or {}
+                ).get("status"),
+                "role_assignment_mode": properties.get("roleAssignmentMode"),
             }
         )
     return transformed
+
+
+def _is_attestation(platform: dict[str, Any], annotations: dict[str, Any]) -> bool:
+    return (
+        platform.get("architecture") == "unknown" and platform.get("os") == "unknown"
+    ) or annotations.get("vnd.docker.reference.type") == "attestation-manifest"
+
+
+def _image_type(manifest: dict[str, Any]) -> str:
+    if manifest.get("media_type") in MANIFEST_LIST_MEDIA_TYPES:
+        return "manifest_list"
+    platform = {
+        "architecture": manifest.get("architecture"),
+        "os": manifest.get("operating_system"),
+    }
+    if _is_attestation(platform, {}):
+        return "attestation"
+    if platform["architecture"] is not None:
+        return "image"
+    config = (manifest.get("manifest") or {}).get("config") or {}
+    if config.get("mediaType") in IMAGE_CONFIG_MEDIA_TYPES:
+        return "image"
+    return "artifact"
+
+
+def _platform_image_digests(manifest: dict[str, Any]) -> list[str]:
+    return [
+        entry["digest"]
+        for entry in (manifest.get("manifest") or {}).get("manifests") or []
+        if not _is_attestation(
+            entry.get("platform") or {}, entry.get("annotations") or {}
+        )
+    ]
 
 
 def transform_repositories(
@@ -170,16 +284,18 @@ def transform_repositories(
             digest = manifest.get("digest")
             if not digest:
                 continue
-            child_digests = [
-                reference["digest"]
-                for reference in manifest.get("related_artifacts") or []
-                if reference.get("digest")
-            ]
+            image_type = _image_type(manifest)
+            child_digests = (
+                _platform_image_digests(manifest)
+                if image_type == "manifest_list"
+                else []
+            )
             image_records.append(
                 {
                     "digest": digest,
                     "uri": f"{repository_id}@{digest}",
-                    "type": "manifest_list" if child_digests else "image",
+                    "type": image_type,
+                    "media_type": manifest.get("media_type"),
                     "architecture": manifest.get("architecture"),
                     "os": manifest.get("operating_system"),
                     "size_bytes": manifest.get("size"),
@@ -301,7 +417,12 @@ def sync(
     for registry in registries:
         if not registry["login_server"]:
             continue
-        repositories = get_repositories(credentials, registry["login_server"])
+        audience = (
+            REGISTRY_TOKEN_AUDIENCE
+            if registry["arm_token_auth_status"] == "disabled"
+            else ARM_TOKEN_AUDIENCE
+        )
+        repositories = get_repositories(credentials, registry["login_server"], audience)
         if repositories is None:
             continue
         repository_records, image_records, tag_records = transform_repositories(

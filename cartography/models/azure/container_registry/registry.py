@@ -68,6 +68,14 @@ class AzureContainerRegistryNodeProperties(CartographyNodeProperties):
         "export_policy_status",
         description="Whether artifacts can be exported out of the registry: `enabled` or `disabled`.",
     )
+    arm_token_auth_status: PropertyRef = PropertyRef(
+        "arm_token_auth_status",
+        description="Whether the registry accepts Entra tokens issued for Azure Resource Manager: `enabled` or `disabled`. When disabled, only tokens for the registry audience can read its contents.",
+    )
+    role_assignment_mode: PropertyRef = PropertyRef(
+        "role_assignment_mode",
+        description="`LegacyRegistryPermissions`, or `AbacRepositoryPermissions` when repository-scoped role conditions control access to its contents.",
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
 

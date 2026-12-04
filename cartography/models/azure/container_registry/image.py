@@ -11,6 +11,7 @@ from cartography.models.core.relationships import make_target_node_matcher
 from cartography.models.core.relationships import OtherRelationships
 from cartography.models.core.relationships import TargetNodeMatcher
 from cartography.models.ontology.labels import IMAGE
+from cartography.models.ontology.labels import IMAGE_ATTESTATION
 from cartography.models.ontology.labels import IMAGE_MANIFEST_LIST
 
 
@@ -28,11 +29,17 @@ class AzureContainerRegistryImageNodeProperties(CartographyNodeProperties):
         description="Digest-qualified pullable image URI, `<login server>/<repository>@<digest>`. When the same digest is in several repositories, this is one of them.",
     )
     type: PropertyRef = PropertyRef(
-        "type", extra_index=True, description="Image kind: `image` or `manifest_list`."
+        "type",
+        extra_index=True,
+        description="Manifest kind: `image`, `manifest_list`, `attestation` for a build attestation, or `artifact` for anything else stored in the registry, such as a Helm chart.",
+    )
+    media_type: PropertyRef = PropertyRef(
+        "media_type",
+        description="Manifest media type, read only for manifests the registry reports no platform for.",
     )
     architecture: PropertyRef = PropertyRef(
         "architecture",
-        description="CPU architecture of a single-platform image, e.g. `amd64`.",
+        description="CPU architecture of a single-platform image, e.g. `amd64`; `unknown` for an attestation.",
     )
     os: PropertyRef = PropertyRef(
         "os", description="Operating system of a single-platform image."
@@ -124,5 +131,6 @@ class AzureContainerRegistryImageSchema(CartographyNodeSchema):
         [
             IMAGE.when(type="image"),
             IMAGE_MANIFEST_LIST.when(type="manifest_list"),
+            IMAGE_ATTESTATION.when(type="attestation"),
         ],
     )

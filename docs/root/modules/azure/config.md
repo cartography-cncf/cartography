@@ -93,7 +93,9 @@ on each registry, or on a resource group or subscription that contains them.
 Reader covers the registry itself but not its contents. A registry whose
 contents Cartography cannot read, because the role is missing or a network rule
 blocks Cartography, still syncs as an `AzureContainerRegistry` node, without its
-repositories and images.
+repositories and images. The same applies to a registry that refuses Azure
+Resource Manager tokens when Cartography runs with a pre-issued access token;
+see the Azure Container Registry section of the modeling notes.
 
 To ingest the management group hierarchy and subscription placement, also
 grant a management-group-scoped read role such as `Management Group Reader`.
