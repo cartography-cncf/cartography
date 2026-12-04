@@ -38,6 +38,10 @@ class AzureContainerInstanceNodeProperties(CartographyNodeProperties):
         "architecture_normalized",
         description="Normalized container host architecture.",
     )
+    architecture_source: PropertyRef = PropertyRef(
+        "architecture_source",
+        description="How the architecture was determined. Always `platform_requirement`.",
+    )
     state: PropertyRef = PropertyRef(
         "state", description="Current runtime state of the container."
     )

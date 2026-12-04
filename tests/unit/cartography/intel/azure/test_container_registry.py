@@ -10,6 +10,7 @@ from azure.core.exceptions import HttpResponseError
 from cartography.intel.azure.container_registry import ARM_TOKEN_AUDIENCE
 from cartography.intel.azure.container_registry import get_registries
 from cartography.intel.azure.container_registry import get_repositories
+from cartography.intel.azure.container_registry import transform_repositories
 from cartography.intel.azure.util.credentials import Credentials
 from tests.data.azure.container_registry import MOCK_INDEX_MANIFEST
 from tests.data.azure.container_registry import MOCK_MANIFEST_LISTING
@@ -72,6 +73,74 @@ def test_get_repositories_reads_each_manifest_list_once_and_reports_refusals():
             "linux",
         ),
     }
+
+
+@responses.activate
+def test_get_repositories_marks_a_failed_manifest_read_incomplete():
+    responses.get(
+        f"https://{REGISTRY}/acr/v1/_catalog",
+        json={"repositories": ["aci-helloworld"]},
+    )
+    responses.get(
+        f"https://{REGISTRY}/acr/v1/aci-helloworld/_manifests",
+        json=MOCK_MANIFEST_LISTING,
+    )
+    responses.get(
+        f"https://{REGISTRY}/v2/aci-helloworld/manifests/{quote(INDEX_DIGEST)}",
+        status=403,
+        json={"errors": [{"code": "DENIED", "message": "requested access denied"}]},
+    )
+
+    repositories, complete = get_repositories(
+        Credentials(MagicMock()), REGISTRY, ARM_TOKEN_AUDIENCE
+    )
+
+    assert complete is False
+    manifests = {m["digest"]: m for m in repositories[0]["manifests"]}
+    assert manifests[INDEX_DIGEST]["read_failed"] is True
+
+
+def test_transform_types_attestations_from_their_manifest_list():
+    # The listing reports no platform for this attestation, so only the index
+    # entry's annotations say what it is.
+    attestation = (
+        "sha256:3af01ee2d97dd3ec875ea71d31616cac4ca8c75c1b282644b27d947da569fbd1"
+    )
+    image = "sha256:b9cec4d6b50c6bf25e3f7f93bdc1628e5dca972cf132d38ed8f5bc955bb179c3"
+    index = json.loads(MOCK_INDEX_MANIFEST)
+    repositories = [
+        {
+            "name": "aci-helloworld",
+            "manifests": [
+                {
+                    "digest": INDEX_DIGEST,
+                    "media_type": index["mediaType"],
+                    "manifest": index,
+                },
+                {"digest": image, "architecture": "amd64", "operating_system": "linux"},
+                {
+                    "digest": attestation,
+                    "media_type": "application/vnd.oci.image.manifest.v1+json",
+                    "manifest": {
+                        "config": {
+                            "mediaType": "application/vnd.oci.image.config.v1+json"
+                        },
+                        "layers": [{"mediaType": "application/vnd.in-toto+json"}],
+                    },
+                },
+            ],
+        }
+    ]
+
+    _, images, _ = transform_repositories(
+        {"login_server": REGISTRY, "location": "eastus", "id": "registry-id"},
+        repositories,
+    )
+
+    by_digest = {record["digest"]: record for record in images}
+    assert by_digest[attestation]["type"] == "attestation"
+    assert by_digest[attestation]["attests_digest"] == image
+    assert by_digest[INDEX_DIGEST]["child_image_digests"] == [image]
 
 
 @responses.activate

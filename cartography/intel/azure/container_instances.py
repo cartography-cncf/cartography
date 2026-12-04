@@ -8,6 +8,7 @@ from azure.mgmt.containerinstance import ContainerInstanceManagementClient
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.container_image import parse_image_uri
 from cartography.models.azure.container_instance import AzureContainerInstanceSchema
 from cartography.util import timeit
 
@@ -37,11 +38,7 @@ def transform_container_instances(container_groups: list[dict]) -> list[dict]:
     for group in container_groups:
         group_id = group.get("id")
         for container in group.get("containers", []):
-            image = container.get("image")
-            try:
-                image_digest = image.split("@")[1] if image else None
-            except IndexError:
-                image_digest = None
+            _, image_digest = parse_image_uri(container.get("image"))
 
             resources = container.get("resources", {})
             requests = resources.get("requests", {})
@@ -58,12 +55,13 @@ def transform_container_instances(container_groups: list[dict]) -> list[dict]:
                     "id": f"{group_id}/{container.get('name')}",
                     "name": container.get("name"),
                     "group_id": group_id,
-                    "image": image,
+                    "image": container.get("image"),
                     "image_digest": image_digest,
                     # ACI does not expose host architecture via its API, and ARM64 support
                     # is not yet GA. All ACI workloads run on amd64 hosts.
                     "architecture": "amd64",
                     "architecture_normalized": "amd64",
+                    "architecture_source": "platform_requirement",
                     "state": state,
                     "cpu_request": requests.get("cpu"),
                     "memory_request_gb": requests.get("memory_in_gb"),

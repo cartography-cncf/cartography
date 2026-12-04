@@ -151,20 +151,27 @@ def test_sync_container_registry(neo4j_session):
     assert check_nodes(
         neo4j_session,
         "AzureContainerRegistryImage",
-        ["digest", "type", "architecture", "os"],
+        ["digest", "type", "architecture", "os", "variant", "attests_digest"],
     ) == {
-        (AZURELINUX_LIST, "manifest_list", None, None),
-        (AZURELINUX_AMD64, "image", "amd64", "linux"),
-        (AZURELINUX_ARM64, "image", "arm64", "linux"),
-        (DISTROLESS_LIST, "manifest_list", None, None),
-        (DISTROLESS_AMD64, "image", "amd64", "linux"),
-        (DISTROLESS_ARM64, "image", "arm64", "linux"),
-        (NANOSERVER_LIST, "manifest_list", None, None),
-        (NANOSERVER_WINDOWS, "image", "amd64", "windows"),
-        (HELM_CHART, "artifact", None, None),
-        (HELLOWORLD_INDEX, "manifest_list", None, None),
-        (HELLOWORLD_AMD64, "image", "amd64", "linux"),
-        (HELLOWORLD_ATTESTATION, "attestation", "unknown", "unknown"),
+        (AZURELINUX_LIST, "manifest_list", None, None, None, None),
+        (AZURELINUX_AMD64, "image", "amd64", "linux", None, None),
+        (AZURELINUX_ARM64, "image", "arm64", "linux", "v8", None),
+        (DISTROLESS_LIST, "manifest_list", None, None, None, None),
+        (DISTROLESS_AMD64, "image", "amd64", "linux", None, None),
+        (DISTROLESS_ARM64, "image", "arm64", "linux", "v8", None),
+        (NANOSERVER_LIST, "manifest_list", None, None, None, None),
+        (NANOSERVER_WINDOWS, "image", "amd64", "windows", None, None),
+        (HELM_CHART, "artifact", None, None, None, None),
+        (HELLOWORLD_INDEX, "manifest_list", None, None, None, None),
+        (HELLOWORLD_AMD64, "image", "amd64", "linux", None, None),
+        (
+            HELLOWORLD_ATTESTATION,
+            "attestation",
+            "unknown",
+            "unknown",
+            None,
+            HELLOWORLD_AMD64,
+        ),
     }
     assert check_nodes(neo4j_session, "ImageManifestList", ["id"]) == {
         (AZURELINUX_LIST,),
@@ -176,6 +183,14 @@ def test_sync_container_registry(neo4j_session):
         (HELLOWORLD_ATTESTATION,),
     }
     assert (HELM_CHART,) not in check_nodes(neo4j_session, "Image", ["id"])
+    assert check_rels(
+        neo4j_session,
+        "ImageAttestation",
+        "id",
+        "AzureContainerRegistryImage",
+        "digest",
+        "ATTESTS",
+    ) == {(HELLOWORLD_ATTESTATION, HELLOWORLD_AMD64)}
     assert check_rels(
         neo4j_session,
         "AzureContainerRegistryImage",
@@ -327,9 +342,43 @@ def test_failed_reads_keep_registry_contents_from_earlier_syncs(neo4j_session):
     _sync_container_registry(neo4j_session, contents=None, update_tag=4)
     assert helm_chart_tags() == {(HELM_CHART,)}
 
+    # A manifest list that couldn't be read keeps its type and platform images
+    # instead of being retyped from what's left.
+    unread_list = [
+        {
+            **repository,
+            "manifests": [
+                (
+                    {
+                        "digest": manifest["digest"],
+                        "tags": manifest.get("tags"),
+                        "read_failed": True,
+                    }
+                    if manifest["digest"] == AZURELINUX_LIST
+                    else manifest
+                )
+                for manifest in repository["manifests"]
+            ],
+        }
+        for repository in MOCK_REPOSITORIES
+    ]
+    _sync_container_registry(neo4j_session, contents=(unread_list, False), update_tag=5)
+    assert (AZURELINUX_LIST,) in check_nodes(neo4j_session, "ImageManifestList", ["id"])
+    assert {
+        (AZURELINUX_LIST, AZURELINUX_AMD64),
+        (AZURELINUX_LIST, AZURELINUX_ARM64),
+    } <= check_rels(
+        neo4j_session,
+        "AzureContainerRegistryImage",
+        "digest",
+        "AzureContainerRegistryImage",
+        "digest",
+        "CONTAINS_IMAGE",
+    )
+
     # A complete read without the chart removes it.
     _sync_container_registry(
-        neo4j_session, contents=(without_helm_chart, True), update_tag=5
+        neo4j_session, contents=(without_helm_chart, True), update_tag=6
     )
     assert helm_chart_tags() == set()
     assert (HELM_CHART,) not in check_nodes(
