@@ -94,14 +94,24 @@ class S3BucketPolicyProperties(CartographyNodeProperties):
 
     id: PropertyRef = PropertyRef("Name", description="Same as `name`, as seen below")
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    policy_anonymous_access: PropertyRef = PropertyRef(
+        "policy_anonymous_access",
+        description="True if the bucket policy allows anonymous access. The [policyuniverse](https://github.com/Netflix-Skunkworks/policyuniverse) library evaluates the policy. `anonymous_access` combines this value with the bucket ACL. When a policy read fails, this property and `policy_anonymous_actions` keep the result of the last successful read. Both are null until a policy read succeeds.",
+    )
+    policy_anonymous_actions: PropertyRef = PropertyRef(
+        "policy_anonymous_actions",
+        description="Sorted list of anonymous internet accessible actions that the bucket policy allows, as the policy spells them, for example `s3:Get*`. The [policyuniverse](https://github.com/Netflix-Skunkworks/policyuniverse#internet-accessible-policy) library evaluates the policy.",
+    )
     anonymous_access: PropertyRef = PropertyRef(
         "anonymous_access",
         extra_index=True,
-        description="True if this bucket has a policy applied to it that allows anonymous access or if it is open to the internet.  These policy determinations are made by using the [policyuniverse](https://github.com/Netflix-Skunkworks/policyuniverse) library.",
+        set_by_analysis=True,
+        description="True if the bucket policy or the bucket ACL allows anonymous access. The `aws_s3acl_analysis` job combines `policy_anonymous_access` with ACL grants to the `AllUsers` or `AuthenticatedUsers` groups. The value is null, not false, when no policy read has succeeded and no public ACL grant exists.",
     )
     anonymous_actions: PropertyRef = PropertyRef(
         "anonymous_actions",
-        description="List of anonymous internet accessible actions that may be run on the bucket.  This list is taken by running [policyuniverse](https://github.com/Netflix-Skunkworks/policyuniverse#internet-accessible-policy) on the policy that applies to the bucket.",
+        set_by_analysis=True,
+        description="List of anonymous internet accessible actions that may be run on the bucket. The `aws_s3acl_analysis` job combines `policy_anonymous_actions` with the actions that public ACL grants allow.",
     )
 
 
