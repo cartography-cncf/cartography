@@ -219,6 +219,7 @@ class AzureContainerAppContainerToTaggedAzureContainerRegistryImageRelProperties
     CartographyRelProperties
 ):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    match_method: PropertyRef = PropertyRef("match_method", set_in_kwargs=True)
     _sub_resource_label: PropertyRef = PropertyRef(
         "_sub_resource_label", set_in_kwargs=True
     )
@@ -226,8 +227,8 @@ class AzureContainerAppContainerToTaggedAzureContainerRegistryImageRelProperties
 
 
 @dataclass(frozen=True)
-# The registry resolves a tag to a digest, and the container sync runs after the
-# registry sync, so the link loads as a MatchLink once both are in the graph.
+# Resolved from the tag nodes in the graph once every subscription has synced,
+# so the link loads as a MatchLink scoped to the tenant.
 class AzureContainerAppContainerToTaggedAzureContainerRegistryImageMatchLink(
     CartographyRelSchema
 ):
@@ -244,7 +245,7 @@ class AzureContainerAppContainerToTaggedAzureContainerRegistryImageMatchLink(
     )
     source_node_label: str = "AzureContainerAppContainer"
     source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
-        {"image_tag_uri": PropertyRef("uri")},
+        {"id": PropertyRef("workload_id")},
     )
 
 

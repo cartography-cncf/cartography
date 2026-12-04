@@ -109,6 +109,9 @@ from cartography.models.azure.function_app import (
 from cartography.models.azure.function_app import (
     AzureFunctionAppToGitLabContainerImageRel,
 )
+from cartography.models.azure.function_app import (
+    AzureFunctionAppToTaggedAzureContainerRegistryImageMatchLink,
+)
 from cartography.models.duo.user import DuoGroupToDuoUserRel
 from cartography.models.gcp.cloudrun.job import CloudRunJobToServiceAccountRel
 from cartography.models.gcp.cloudrun.job_container import (
@@ -436,6 +439,7 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         AzureFunctionAppToGCPArtifactRegistryImageRel,
         AzureFunctionAppToGitHubContainerImageRel,
         AzureFunctionAppToAzureContainerRegistryImageRel,
+        AzureFunctionAppToTaggedAzureContainerRegistryImageMatchLink,
         # USES_WAREHOUSE is a Snowflake service's data-plane dependency on the
         # warehouse its container code runs SQL against, not the workload's
         # scheduling parent: that is the compute pool, which the service reaches

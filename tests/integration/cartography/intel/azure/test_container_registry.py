@@ -5,6 +5,7 @@ import pytest
 
 import cartography.intel.azure.container_instances as container_instances
 import cartography.intel.azure.container_registry as container_registry
+import cartography.intel.azure.functions as functions
 from cartography.analysis.ontology.analysis import CONTAINER_RESOLVED_IMAGE
 from cartography.util import run_typed_analysis_job
 from tests.data.azure.container_instances import MOCK_CONTAINER_GROUP_WITH_CONTAINERS
@@ -15,6 +16,7 @@ from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
 TEST_SUBSCRIPTION_ID = "00-00-00-00"
+TEST_TENANT_ID = "00000000-0000-0000-0000-000000000000"
 TEST_UPDATE_TAG = 123456789
 COMMON_JOB_PARAMETERS = {
     "UPDATE_TAG": TEST_UPDATE_TAG,
@@ -66,7 +68,10 @@ def _sync_container_registry(
     update_tag=TEST_UPDATE_TAG,
 ):
     neo4j_session.run(
-        "MERGE (s:AzureSubscription {id: $id}) SET s.lastupdated = $tag",
+        "MERGE (t:AzureTenant {id: $tenant}) "
+        "MERGE (t)-[:RESOURCE]->(s:AzureSubscription {id: $id}) "
+        "SET s.lastupdated = $tag",
+        tenant=TEST_TENANT_ID,
         id=TEST_SUBSCRIPTION_ID,
         tag=update_tag,
     )
@@ -76,18 +81,18 @@ def _sync_container_registry(
             container_registry, "get_repositories", return_value=contents
         ) as get_repositories,
     ):
-        tags = container_registry.sync(
+        container_registry.sync(
             neo4j_session,
             MagicMock(),
             TEST_SUBSCRIPTION_ID,
             update_tag,
             {**COMMON_JOB_PARAMETERS, "UPDATE_TAG": update_tag},
         )
-    return tags, get_repositories
+    return get_repositories
 
 
 def test_sync_container_registry(neo4j_session):
-    _, get_repositories = _sync_container_registry(neo4j_session)
+    get_repositories = _sync_container_registry(neo4j_session)
 
     # The recorded registry refuses Azure Resource Manager tokens.
     get_repositories.assert_called_once_with(
@@ -292,7 +297,7 @@ def test_container_instance_resolves_to_acr_platform_image(
         ],
         True,
     )
-    tags, _ = _sync_container_registry(neo4j_session)
+    _sync_container_registry(neo4j_session)
     container_instances.sync(
         neo4j_session,
         MagicMock(),
@@ -300,8 +305,8 @@ def test_container_instance_resolves_to_acr_platform_image(
         TEST_UPDATE_TAG,
         COMMON_JOB_PARAMETERS,
     )
-    container_registry.sync_tagged_container_images(
-        neo4j_session, tags, TEST_SUBSCRIPTION_ID, TEST_UPDATE_TAG
+    container_registry.sync_tag_referenced_images(
+        neo4j_session, TEST_TENANT_ID, TEST_UPDATE_TAG
     )
     run_typed_analysis_job(
         CONTAINER_RESOLVED_IMAGE, neo4j_session, {"UPDATE_TAG": TEST_UPDATE_TAG}
@@ -325,6 +330,85 @@ def test_container_instance_resolves_to_acr_platform_image(
         "id",
         "RESOLVED_IMAGE",
     ) == {(container_id, HELLOWORLD_AMD64)}
+
+
+@patch.object(container_instances, "get_container_instances")
+def test_tag_links_survive_a_registry_that_could_not_be_read(mock_get, neo4j_session):
+    group = MOCK_CONTAINER_GROUP_WITH_CONTAINERS[0]
+    mock_get.return_value = [
+        {
+            **group,
+            "containers": [
+                {**group["containers"][0], "image": f"{REGISTRY}/aci-helloworld"}
+            ],
+        },
+    ]
+    container_id = f"{TEST_CONTAINER_GROUP_ID}/my-container"
+
+    def sync(contents, update_tag):
+        _sync_container_registry(
+            neo4j_session, contents=contents, update_tag=update_tag
+        )
+        container_instances.sync(
+            neo4j_session,
+            MagicMock(),
+            TEST_SUBSCRIPTION_ID,
+            update_tag,
+            {**COMMON_JOB_PARAMETERS, "UPDATE_TAG": update_tag},
+        )
+        container_registry.sync_tag_referenced_images(
+            neo4j_session, TEST_TENANT_ID, update_tag
+        )
+        return {
+            (record["container"], record["image"], record["match_method"])
+            for record in neo4j_session.run(
+                "MATCH (c:AzureContainerInstance)-[r:HAS_IMAGE]->"
+                "(i:AzureContainerRegistryImage) "
+                "RETURN c.id AS container, i.digest AS image, "
+                "r.match_method AS match_method"
+            )
+        }
+
+    assert sync((MOCK_REPOSITORIES, True), 1) == {
+        (container_id, HELLOWORLD_INDEX, "tag")
+    }
+    # The registry's data plane was unreachable, so its tags are kept from the
+    # last sync and the container still links to the image its tag names.
+    assert sync(None, 2) == {(container_id, HELLOWORLD_INDEX, "tag")}
+
+
+def test_container_function_app_links_to_its_tagged_image(neo4j_session):
+    _sync_container_registry(neo4j_session)
+    function_app_id = (
+        f"/subscriptions/{TEST_SUBSCRIPTION_ID}/resourceGroups/TestRG"
+        "/providers/Microsoft.Web/sites/tagged-func"
+    )
+    functions.load_function_apps(
+        neo4j_session,
+        [
+            {
+                "id": function_app_id,
+                "name": "tagged-func",
+                "kind": "functionapp,linux,container",
+                "image_tag_uri": f"{REGISTRY}/aci-helloworld:latest",
+            }
+        ],
+        TEST_SUBSCRIPTION_ID,
+        TEST_UPDATE_TAG,
+    )
+
+    container_registry.sync_tag_referenced_images(
+        neo4j_session, TEST_TENANT_ID, TEST_UPDATE_TAG
+    )
+
+    assert check_rels(
+        neo4j_session,
+        "AzureFunctionApp",
+        "id",
+        "AzureContainerRegistryImage",
+        "digest",
+        "HAS_IMAGE",
+    ) == {(function_app_id, HELLOWORLD_INDEX)}
 
 
 def test_failed_reads_keep_registry_contents_from_earlier_syncs(neo4j_session):

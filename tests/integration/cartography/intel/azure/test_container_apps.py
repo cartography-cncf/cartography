@@ -34,6 +34,7 @@ COMMON_JOB_PARAMETERS = {
 API_CONTAINER_ID = f"{TEST_APP_ID}/api"
 MIGRATE_CONTAINER_ID = f"{TEST_APP_ID}/migrate"
 WORKER_CONTAINER_ID = f"{TEST_WORKER_APP_ID}/worker"
+TEST_TENANT_ID = "00000000-0000-0000-0000-000000000000"
 WORKER_IMAGE_DIGEST = (
     "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 )
@@ -63,16 +64,18 @@ def test_sync_container_apps(mock_get_apps, mock_get_envs, mock_client, neo4j_se
         TEST_UPDATE_TAG,
         COMMON_JOB_PARAMETERS,
     )
-    container_registry.sync_tagged_container_images(
-        neo4j_session,
-        [
-            {
-                "uri": "testregistry.azurecr.io/worker:2.0",
-                "digest": WORKER_IMAGE_DIGEST,
-            },
-        ],
-        TEST_SUBSCRIPTION_ID,
-        TEST_UPDATE_TAG,
+    neo4j_session.run(
+        "MERGE (t:AzureTenant {id: $tenant}) "
+        "WITH t MATCH (s:AzureSubscription {id: $sub}) MERGE (t)-[:RESOURCE]->(s) "
+        "MERGE (tag:AzureContainerRegistryImageTag {id: $uri}) "
+        "SET tag.uri = $uri, tag.digest = $digest",
+        tenant=TEST_TENANT_ID,
+        sub=TEST_SUBSCRIPTION_ID,
+        uri="testregistry.azurecr.io/worker:2.0",
+        digest=WORKER_IMAGE_DIGEST,
+    )
+    container_registry.sync_tag_referenced_images(
+        neo4j_session, TEST_TENANT_ID, TEST_UPDATE_TAG
     )
 
     # Assert

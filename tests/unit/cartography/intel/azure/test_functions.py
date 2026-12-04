@@ -40,6 +40,7 @@ def test_transform_function_apps_reads_sdk_11_site_config_shape() -> None:
             "deployment_type": "container",
             "image_uri": image_uri,
             "image_digest": digest,
+            "image_tag_uri": None,
             "architecture_normalized": "amd64",
             "tags": None,
             "identity_principal_ids": [],

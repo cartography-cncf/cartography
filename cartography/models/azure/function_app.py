@@ -58,6 +58,10 @@ class AzureFunctionAppProperties(CartographyNodeProperties):
         "image_digest",
         description="Digest parsed from the configured container image reference.",
     )
+    image_tag_uri: PropertyRef = PropertyRef(
+        "image_tag_uri",
+        description="Tag the configured container image reference pulls, as `<registry>/<repository>:<tag>` with an omitted tag written as `latest`; `None` when the reference is pinned by digest or the app isn't a container.",
+    )
     architecture_normalized: PropertyRef = PropertyRef(
         "architecture_normalized",
         description="Normalized architecture for a container deployment.",
@@ -241,6 +245,41 @@ class AzureFunctionAppToRoleAssumesMatchLink(CartographyRelSchema):
     target_node_label: str = "AzureRoleDefinition"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {"id": PropertyRef("role_definition_id")},
+    )
+    source_node_label: str = "AzureFunctionApp"
+    source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
+        {"id": PropertyRef("workload_id")},
+    )
+
+
+@dataclass(frozen=True)
+class AzureFunctionAppToTaggedAzureContainerRegistryImageRelProperties(
+    CartographyRelProperties
+):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    match_method: PropertyRef = PropertyRef("match_method", set_in_kwargs=True)
+    _sub_resource_label: PropertyRef = PropertyRef(
+        "_sub_resource_label", set_in_kwargs=True
+    )
+    _sub_resource_id: PropertyRef = PropertyRef("_sub_resource_id", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+# Resolved from the tag nodes in the graph once every subscription has synced,
+# so the link loads as a MatchLink scoped to the tenant.
+class AzureFunctionAppToTaggedAzureContainerRegistryImageMatchLink(
+    CartographyRelSchema
+):
+    """A container-based Function App uses the Azure Container Registry image its tag points to."""
+
+    rel_label: str = "HAS_IMAGE"
+    direction: LinkDirection = LinkDirection.OUTWARD
+    properties: AzureFunctionAppToTaggedAzureContainerRegistryImageRelProperties = (
+        AzureFunctionAppToTaggedAzureContainerRegistryImageRelProperties()
+    )
+    target_node_label: str = "AzureContainerRegistryImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("digest")},
     )
     source_node_label: str = "AzureFunctionApp"
     source_node_matcher: SourceNodeMatcher = make_source_node_matcher(

@@ -78,25 +78,25 @@ syncing with `--azure-access-token-env-var`.
 A container links to the image it runs through `HAS_IMAGE`, and the ontology
 analysis resolves that to `RESOLVED_IMAGE` on the platform image, picking the
 member of a manifest list that matches the container's architecture. AKS
-containers and container-based Function Apps link by the digest they run.
+containers link by the digest their pods report.
 
-Azure Container Instances and Azure Container Apps report the image reference
-from their configuration, not a runtime digest:
+Azure Container Instances, Azure Container Apps and container-based Function
+Apps report the image reference from their configuration, not a runtime digest:
 
 - A digest-pinned reference, such as `myregistry.azurecr.io/app@sha256:...`,
-  links to the image with that digest in any registry Cartography syncs.
+  links to the image with that digest in Amazon ECR, GitLab, Google Artifact
+  Registry, GitHub or Azure Container Registry.
 - A tag reference, such as `myregistry.azurecr.io/app:uat`, links to the
   `AzureContainerRegistryImage` that the tag points to when the registry is an
   Azure Container Registry. A reference without a tag pulls `latest`. The
-  container's `image_tag_uri` holds the tag it pulls, and it matches the tag's
-  `uri`.
+  workload's `image_tag_uri` holds the tag it pulls, which matches the tag's
+  `uri`, and the link carries `match_method: "tag"`.
 
-The `container_registry` sync reads the tags, and the tag links load after the
-`container_instances` and `container_apps` syncs. A container in another
-subscription is linked when its registry's subscription syncs, so a container
-created in a subscription that syncs later is linked on the next sync. The link
-follows the tag as the registry reports it at sync time, which can differ from
-the digest a running replica pulled before the tag moved.
+Tag links load once every subscription in the tenant has synced, from the tags
+in the graph, so a workload links to a registry in any subscription of the
+tenant, and the tags kept from a registry a sync couldn't read still link. The
+link follows the tag as the registry reports it at sync time, which can differ
+from the digest a running replica pulled before the tag moved.
 
 ## Load Balancer Exposure
 

@@ -11,6 +11,7 @@ from azure.core.exceptions import ServiceRequestError
 from azure.core.exceptions import ServiceResponseError
 from azure.mgmt.containerregistry import ContainerRegistryManagementClient
 
+from cartography.client.azure.container_registry import get_tag_referenced_images
 from cartography.client.core.tx import load
 from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
@@ -34,6 +35,9 @@ from cartography.models.azure.container_registry.registry import (
 )
 from cartography.models.azure.container_registry.repository import (
     AzureContainerRegistryRepositorySchema,
+)
+from cartography.models.azure.function_app import (
+    AzureFunctionAppToTaggedAzureContainerRegistryImageMatchLink,
 )
 from cartography.models.azure.tags.container_registry_tag import (
     ContainerRegistryTagsSchema,
@@ -519,17 +523,13 @@ def sync(
     subscription_id: str,
     update_tag: int,
     common_job_parameters: dict,
-) -> list[dict[str, Any]] | None:
-    """
-    Return the tags read from the subscription's registries, for
-    sync_tagged_container_images, or None when the registries can't be listed.
-    """
+) -> None:
     logger.info(
         "Syncing Azure Container Registries for subscription %s.", subscription_id
     )
     raw_registries = get_registries(credentials, subscription_id)
     if raw_registries is None:
-        return None
+        return
     registries = transform_registries(raw_registries)
     load_registries(neo4j_session, registries, subscription_id, update_tag)
     load_registry_tags(neo4j_session, raw_registries, subscription_id, update_tag)
@@ -577,38 +577,51 @@ def sync(
         update_tag,
     )
     cleanup(neo4j_session, common_job_parameters, contents_complete)
-    return all_tags
+
+
+# Each workload label with a matchlink that links its tag reference to an image.
+_TAG_LINKS: tuple[tuple[str, CartographyRelSchema], ...] = (
+    (
+        "AzureContainerAppContainer",
+        AzureContainerAppContainerToTaggedAzureContainerRegistryImageMatchLink(),
+    ),
+    (
+        "AzureContainerInstance",
+        AzureContainerInstanceToTaggedAzureContainerRegistryImageMatchLink(),
+    ),
+    (
+        "AzureFunctionApp",
+        AzureFunctionAppToTaggedAzureContainerRegistryImageMatchLink(),
+    ),
+)
 
 
 @timeit
-def sync_tagged_container_images(
+def sync_tag_referenced_images(
     neo4j_session: neo4j.Session,
-    tags: list[dict[str, Any]],
-    subscription_id: str,
+    tenant_id: str,
     update_tag: int,
 ) -> None:
     """
-    Link Container Apps containers and Container Instances that reference a
-    registry image by tag to the image the tag points to. Must run after the
-    container_apps and container_instances syncs, and the containers may be in
-    any subscription.
+    Link Container Apps containers, Container Instances and container-based
+    Function Apps that reference a registry image by tag to the image the tag
+    points to. Runs once every subscription has synced, so a workload links to
+    a registry in any subscription of the tenant, and reads the tags from the
+    graph, so the tags kept from a registry this run couldn't read still link.
     """
-    matchlinks: tuple[CartographyRelSchema, ...] = (
-        AzureContainerAppContainerToTaggedAzureContainerRegistryImageMatchLink(),
-        AzureContainerInstanceToTaggedAzureContainerRegistryImageMatchLink(),
-    )
-    for matchlink in matchlinks:
+    for workload_label, matchlink in _TAG_LINKS:
         load_matchlinks(
             neo4j_session,
             matchlink,
-            tags,
+            get_tag_referenced_images(neo4j_session, tenant_id, workload_label),
             lastupdated=update_tag,
-            _sub_resource_label="AzureSubscription",
-            _sub_resource_id=subscription_id,
+            match_method="tag",
+            _sub_resource_label="AzureTenant",
+            _sub_resource_id=tenant_id,
         )
         GraphJob.from_matchlink(
             matchlink,
-            "AzureSubscription",
-            subscription_id,
+            "AzureTenant",
+            tenant_id,
             update_tag,
         ).run(neo4j_session)
