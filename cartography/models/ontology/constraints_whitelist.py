@@ -182,6 +182,9 @@ from cartography.models.kubernetes.containers import (
 from cartography.models.kubernetes.containers import (
     KubernetesContainerToKubernetesPodRel,
 )
+from cartography.models.kubernetes.containers import (
+    KubernetesContainerToOCIRegistryImageRel,
+)
 from cartography.models.kubernetes.cronjobs import (
     KubernetesCronJobToKubernetesClusterRel,
 )
@@ -391,6 +394,7 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         KubernetesContainerToGCPArtifactRegistryImageRel,
         KubernetesContainerToGitHubContainerImageRel,
         KubernetesContainerToAzureContainerRegistryImageRel,
+        KubernetesContainerToOCIRegistryImageRel,
         ECSContainerToECRImageRel,
         ECSContainerToGitLabContainerImageRel,
         ECSContainerToGCPArtifactRegistryImageRel,

@@ -237,6 +237,14 @@ class Config:
     :param jamf_user: User name used to authenticate to the Jamf data provider. Optional.
     :type jamf_password: string
     :param jamf_password: Password used to authenticate to the Jamf data provider. Optional.
+    :type oci_registry_url: string
+    :param oci_registry_url: Base URL of an OCI Distribution registry, e.g. https://registry.example.com. Optional.
+    :type oci_registry_username: string
+    :param oci_registry_username: Username used to authenticate to the OCI registry. Optional.
+    :type oci_registry_password: string
+    :param oci_registry_password: Password or access token used to authenticate to the OCI registry. Optional.
+    :type oci_registry_repositories: list[str]
+    :param oci_registry_repositories: Repository names to sync instead of listing the registry catalog. Optional.
     :type kandji_base_uri: string
     :param kandji_base_uri: Kandji data provider base URI, e.g. https://company.api.kandji.io. Optional.
     :type kandji_tenant_id: string
@@ -982,6 +990,10 @@ class Config:
         trufflehog_source: str | None = None,
         baseten_api_key: str | None = None,
         baseten_skip_cleanup: bool = False,
+        oci_registry_url: str | None = None,
+        oci_registry_username: str | None = None,
+        oci_registry_password: str | None = None,
+        oci_registry_repositories: list[str] | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1086,6 +1098,10 @@ class Config:
         self.jamf_base_uri = jamf_base_uri
         self.jamf_user = jamf_user
         self.jamf_password = jamf_password
+        self.oci_registry_url = oci_registry_url
+        self.oci_registry_username = oci_registry_username
+        self.oci_registry_password = oci_registry_password
+        self.oci_registry_repositories = oci_registry_repositories
         self.kandji_base_uri = kandji_base_uri
         self.kandji_tenant_id = kandji_tenant_id
         self.kandji_token = kandji_token
