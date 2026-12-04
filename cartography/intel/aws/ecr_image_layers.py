@@ -332,9 +332,13 @@ async def batch_get_manifest(
         )
     except ClientError as error:
         error_code = error.response.get("Error", {}).get("Code", "")
-        if error_code == "ImageNotFoundException":
+        # The image or its repository can be deleted after it was listed.
+        if error_code in {"ImageNotFoundException", "RepositoryNotFoundException"}:
             logger.warning(
-                "Image %s:%s not found while fetching manifest", repo, image_ref
+                "Image %s:%s not found while fetching manifest: %s",
+                repo,
+                image_ref,
+                error_code,
             )
             return {}, ""
         if error_code in {"AccessDenied", "AccessDeniedException"}:
@@ -402,6 +406,11 @@ async def get_blob_json_via_presigned(
             layerDigest=digest,
         )
     except ClientError as error:
+        if error.response.get("Error", {}).get("Code") == "RepositoryNotFoundException":
+            logger.warning(
+                "Repository %s was deleted before layer %s was read", repo, digest
+            )
+            return {}
         if _is_retryable_aws_client_error(error):
             logger.warning(
                 "Transient AWS error requesting blob download URL for layer %s in repo %s: %s",
