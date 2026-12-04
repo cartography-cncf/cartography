@@ -52,6 +52,7 @@ from okta.models.user_factor_u2_f import UserFactorU2F
 from okta.models.user_factor_web import UserFactorWeb
 from okta.models.user_factor_web_authn import UserFactorWebAuthn
 from okta.pagination import PaginationHelper
+from okta.request_executor import RequestExecutor
 
 logger = logging.getLogger(__name__)
 
@@ -252,6 +253,33 @@ def _jwt_encode_with_loaded_key(
 # DEPRECATED: Remove this Okta SDK 3.4.4 performance shim in v1.0.0 once the SDK
 # signs DPoP proofs with a loaded key.
 okta.dpop.jwt_encode = _jwt_encode_with_loaded_key
+
+
+class DPoPRetryRequestExecutor(RequestExecutor):
+    """Request executor that signs a new DPoP proof for each retry."""
+
+    # Okta SDK 3.4.4 retries a rate-limited request with the DPoP proof it signed for
+    # the first attempt. Okta accepts a proof only once and answers the replay with
+    # a 400, so one 429 during a sync would fail it.
+    async def fire_request_helper(
+        self,
+        request: dict[str, Any],
+        attempts: int,
+        request_start_time: float,
+    ) -> Any:
+        if attempts and "DPoP" in request["headers"]:
+            _, access_token = request["headers"]["Authorization"].split(" ", 1)
+            proof = self._oauth.get_dpop_generator().generate_proof_jwt(
+                http_method=request["method"],
+                http_url=request["url"],
+                access_token=access_token,
+            )
+            request["headers"]["DPoP"] = proof
+        return await super().fire_request_helper(
+            request,
+            attempts,
+            request_start_time,
+        )
 
 
 class OktaApiError(RuntimeError):
