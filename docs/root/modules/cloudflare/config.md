@@ -2,27 +2,34 @@
 
 ## Authentication
 
-Create an API token in Cloudflare under `Manage Account > Account API Token`.
-You can also create a personal token under `Profile > API Tokens`. Store the
-token in an environment variable.
+Create an account API token in Cloudflare under
+`Manage account > Account API tokens`. An account API token belongs to the
+account, so it keeps working when the user who created it leaves or loses a
+role. A user API token from `My Profile > API Tokens` also works and covers
+every account its permissions include. Store the token in an environment
+variable.
 
 ## Required Permissions
 
-Use the `Read all resources` template or configure equivalent read scopes for
-the resources that Cartography should ingest. The individual scopes are:
+Start from the `Read all resources` template, or grant these read permissions.
+Listing accounts needs no permission.
 
-| Scope | Used for |
-| --- | --- |
-| Account Settings:Read | Accounts |
-| Account Membership:Read | Members and roles |
-| Zone:Read | Zones |
-| Zone DNS:Read | DNS records |
-| Workers R2 Storage:Read | R2 buckets and their custom domains |
-| Workers Scripts:Read | Worker scripts |
-| Workers Routes:Read | Worker routes |
-| Account Rulesets:Read | Account-level rulesets and their rules |
-| Zone WAF:Read | Zone-level rulesets and their rules |
-| Access: Apps and Policies Read | Access applications and their attached policies |
+| Permission | Policy scope | Used for |
+| --- | --- | --- |
+| Account Settings: Read | Account | Members and roles |
+| Account Rulesets: Read | Account | Account-level rulesets and their rules |
+| Workers R2 Storage: Read | Account | R2 buckets and their custom domains |
+| Workers: Metadata Read-only | Account | Worker scripts |
+| Access: Read | Account | Access applications and their attached policies |
+| Zone: Read | All zones | Zones |
+| DNS: Read | All zones | DNS records |
+| Workers Routes: Read | All zones | Worker routes |
+| Zone WAF Rules: Read | All zones | Zone-level rulesets and their rules |
+
+The token summary lists some of these under their API names: `Access: Read`
+as `Access: Apps and Policies Read`, `Workers: Metadata Read-only` as
+`Workers Metadata Read-Only`, and `Zone WAF Rules: Read` as `Zone WAF Read`.
+The legacy `Workers Scripts: Read` permission also covers Worker scripts.
 
 The R2 and Access stages degrade instead of failing the run. If the bucket listing is
 refused, R2 is skipped with a warning and the Workers and ruleset stages still
@@ -135,9 +142,8 @@ production Access rules or DNS records to create test cases:
 The supported `cartography --selected-modules cloudflare` command enumerates
 accounts and runs the account/member/role/zone/DNS/R2/Workers/ruleset stages as
 well as Access. It does not expose an account-ID selector. Grant the read scopes
-from the permission table above, including **Account Settings:Read** for account
-enumeration, **Zone:Read**, **Zone DNS:Read**, and
-**Access: Apps and Policies Read**, restricted to the test account and its zones.
+from the permission table above, including **Zone: Read**, **DNS: Read**, and
+**Access: Read**, restricted to the test account and its zones.
 Keep the token in a local environment variable (for example `CLOUDFLARE_TOKEN`);
 never paste it into chat, source files, fixtures, or evidence.
 
@@ -145,8 +151,7 @@ Use a fresh disposable Neo4j database, with its URI and credentials supplied
 locally. Run the existing zone and DNS stages before Access, passing the
 returned zones and slim proxied DNS record inventory into the Access stage. Record the exact
 Cartography revision, Python and Cloudflare SDK versions, chosen account scope,
-and commands. The account-pagination issue described in [PR #2942](https://github.com/cartography-cncf/cartography/pull/2942)
-and the R2 SDK compatibility issue in [PR #3425](https://github.com/cartography-cncf/cartography/pull/3425)
+and commands. The R2 SDK compatibility issue in [PR #3425](https://github.com/cartography-cncf/cartography/pull/3425)
 may affect the complete module. Verify current upstream behavior and keep
 unrelated fixes separate from Access validation.
 
