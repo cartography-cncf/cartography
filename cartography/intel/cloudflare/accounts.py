@@ -35,14 +35,11 @@ def get(client: Cloudflare) -> List[Dict[str, Any]]:
     # See https://github.com/cloudflare/cloudflare-python/issues/2584
     accounts: Dict[str, Dict[str, Any]] = {}
     for page in client.accounts.list().iter_pages():
-        new_accounts = {
-            account.id: account.to_dict()
-            for account in page.result or []
-            if account.id not in accounts
-        }
-        if not new_accounts:
+        known = len(accounts)
+        for account in page.result or []:
+            accounts.setdefault(account.id, account.to_dict())
+        if len(accounts) == known:
             break
-        accounts.update(new_accounts)
     return list(accounts.values())
 
 
