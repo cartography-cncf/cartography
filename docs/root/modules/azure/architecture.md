@@ -10,8 +10,8 @@ Kubernetes pod than to an individual container.
 Each container in the group is represented separately as an
 `AzureContainerInstance` with the `Container` ontology label. Azure Container
 Instances does not expose host architecture, so Cartography records `amd64`.
-Image relationships are created only for digest-pinned references such as
-`image@sha256:...`; tag-only references do not produce `HAS_IMAGE`.
+For how a container links to the image it runs, see
+[Container images](#container-images).
 
 ## Azure Container Apps
 
@@ -20,8 +20,8 @@ ontology label. Each container in the app's template, init containers included,
 is an `AzureContainerAppContainer` with the `Container` ontology label that
 points to the app through `WORKLOAD_PARENT`. A container node describes the
 template, not a running replica. Azure Container Apps runs only linux/amd64
-images, so Cartography records `amd64`, and as for Container Instances, only a
-digest-pinned image reference produces `HAS_IMAGE`.
+images, so Cartography records `amd64`. For how a container links to the image
+it runs, see [Container images](#container-images).
 
 The app's managed identities link to their Entra service principals through
 `RUNS_AS`, and the `workload_identity` sync adds `ASSUMES` to the role
@@ -62,11 +62,6 @@ recognized from the list's annotations as well as from its `unknown/unknown`
 platform. If a manifest can't be read, Cartography leaves its node from earlier
 syncs as it was and skips cleanup, rather than guess its type.
 
-AKS containers, Azure Container Instances, Azure Container Apps containers and
-container-based Function Apps link to the image they run through `HAS_IMAGE`
-when their runtime digest matches, and
-the ontology analysis resolves that to `RESOLVED_IMAGE` on the platform image.
-
 Repositories, images and tags are scoped to the subscription. When a sync can't
 read a registry's contents, or one of its repositories, it loads what it could
 read and skips their cleanup for that subscription, so a transient failure or a
@@ -77,6 +72,31 @@ the registry turns that off (`arm_token_auth_status` is `disabled`). Cartography
 then requests a token for the registry instead, which a pre-issued Azure Resource
 Manager access token can't provide, so that registry's contents are skipped when
 syncing with `--azure-access-token-env-var`.
+
+## Container images
+
+A container links to the image it runs through `HAS_IMAGE`, and the ontology
+analysis resolves that to `RESOLVED_IMAGE` on the platform image, picking the
+member of a manifest list that matches the container's architecture. AKS
+containers and container-based Function Apps link by the digest they run.
+
+Azure Container Instances and Azure Container Apps report the image reference
+from their configuration, not a runtime digest:
+
+- A digest-pinned reference, such as `myregistry.azurecr.io/app@sha256:...`,
+  links to the image with that digest in any registry Cartography syncs.
+- A tag reference, such as `myregistry.azurecr.io/app:uat`, links to the
+  `AzureContainerRegistryImage` that the tag points to when the registry is an
+  Azure Container Registry. A reference without a tag pulls `latest`. The
+  container's `image_tag_uri` holds the tag it pulls, and it matches the tag's
+  `uri`.
+
+The `container_registry` sync reads the tags, and the tag links load after the
+`container_instances` and `container_apps` syncs. A container in another
+subscription is linked when its registry's subscription syncs, so a container
+created in a subscription that syncs later is linked on the next sync. The link
+follows the tag as the registry reports it at sync time, which can differ from
+the digest a running replica pulled before the tag moved.
 
 ## Load Balancer Exposure
 

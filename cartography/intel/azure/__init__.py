@@ -125,8 +125,9 @@ def _sync_one_subscription(
             update_tag,
             common_job_parameters,
         )
+    registry_tags = None
     if is_requested("container_registry"):
-        container_registry.sync(
+        registry_tags = container_registry.sync(
             neo4j_session,
             credentials,
             subscription_id,
@@ -291,6 +292,15 @@ def _sync_one_subscription(
             subscription_id,
             update_tag,
             common_job_parameters,
+        )
+    if registry_tags is not None:
+        # Runs after container_apps and container_instances so their containers
+        # are in the graph to link to the image each tag points to.
+        container_registry.sync_tagged_container_images(
+            neo4j_session,
+            registry_tags,
+            subscription_id,
+            update_tag,
         )
     if is_requested("firewall"):
         firewall.sync(

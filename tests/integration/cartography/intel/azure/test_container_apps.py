@@ -4,6 +4,7 @@ from unittest.mock import patch
 import responses
 
 import cartography.intel.azure.container_apps as container_apps
+import cartography.intel.azure.container_registry as container_registry
 from cartography.analysis.azure.analysis import (
     AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER_APP,
 )
@@ -33,6 +34,9 @@ COMMON_JOB_PARAMETERS = {
 API_CONTAINER_ID = f"{TEST_APP_ID}/api"
 MIGRATE_CONTAINER_ID = f"{TEST_APP_ID}/migrate"
 WORKER_CONTAINER_ID = f"{TEST_WORKER_APP_ID}/worker"
+WORKER_IMAGE_DIGEST = (
+    "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+)
 
 
 @patch.object(container_apps, "ContainerAppsAPIClient")
@@ -44,9 +48,10 @@ def test_sync_container_apps(mock_get_apps, mock_get_envs, mock_client, neo4j_se
     # Arrange
     create_test_azure_subscription(neo4j_session, TEST_SUBSCRIPTION_ID, TEST_UPDATE_TAG)
     neo4j_session.run(
-        "MERGE (img:AzureContainerRegistryImage:Image {id: $digest}) "
-        "SET img.digest = $digest, img.lastupdated = $tag",
-        digest=TEST_IMAGE_DIGEST,
+        "UNWIND $digests AS digest "
+        "MERGE (img:AzureContainerRegistryImage:Image {id: digest}) "
+        "SET img.digest = digest, img.lastupdated = $tag",
+        digests=[TEST_IMAGE_DIGEST, WORKER_IMAGE_DIGEST],
         tag=TEST_UPDATE_TAG,
     )
 
@@ -57,6 +62,17 @@ def test_sync_container_apps(mock_get_apps, mock_get_envs, mock_client, neo4j_se
         TEST_SUBSCRIPTION_ID,
         TEST_UPDATE_TAG,
         COMMON_JOB_PARAMETERS,
+    )
+    container_registry.sync_tagged_container_images(
+        neo4j_session,
+        [
+            {
+                "uri": "testregistry.azurecr.io/worker:2.0",
+                "digest": WORKER_IMAGE_DIGEST,
+            },
+        ],
+        TEST_SUBSCRIPTION_ID,
+        TEST_UPDATE_TAG,
     )
 
     # Assert
@@ -114,7 +130,10 @@ def test_sync_container_apps(mock_get_apps, mock_get_envs, mock_client, neo4j_se
         "digest",
         "HAS_IMAGE",
         rel_direction_right=True,
-    ) == {(API_CONTAINER_ID, TEST_IMAGE_DIGEST)}
+    ) == {
+        (API_CONTAINER_ID, TEST_IMAGE_DIGEST),
+        (WORKER_CONTAINER_ID, WORKER_IMAGE_DIGEST),
+    }
     assert check_rels(
         neo4j_session,
         "AzureContainerApp",

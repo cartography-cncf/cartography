@@ -7,8 +7,10 @@ from cartography.models.core.nodes import ExtraNodeLabels
 from cartography.models.core.relationships import CartographyRelProperties
 from cartography.models.core.relationships import CartographyRelSchema
 from cartography.models.core.relationships import LinkDirection
+from cartography.models.core.relationships import make_source_node_matcher
 from cartography.models.core.relationships import make_target_node_matcher
 from cartography.models.core.relationships import OtherRelationships
+from cartography.models.core.relationships import SourceNodeMatcher
 from cartography.models.core.relationships import TargetNodeMatcher
 from cartography.models.ontology.labels import CONTAINER
 
@@ -29,6 +31,10 @@ class AzureContainerInstanceNodeProperties(CartographyNodeProperties):
     )
     image_digest: PropertyRef = PropertyRef(
         "image_digest", description="Digest parsed from the container image reference."
+    )
+    image_tag_uri: PropertyRef = PropertyRef(
+        "image_tag_uri",
+        description="Tag the image reference pulls, as `<registry>/<repository>:<tag>` with an omitted tag written as `latest`; `None` when the reference is pinned by digest.",
     )
     architecture: PropertyRef = PropertyRef(
         "architecture",
@@ -229,6 +235,40 @@ class AzureContainerInstanceToAzureContainerRegistryImageRel(CartographyRelSchem
     rel_label: str = "HAS_IMAGE"
     properties: AzureContainerInstanceToAzureContainerRegistryImageRelProperties = (
         AzureContainerInstanceToAzureContainerRegistryImageRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class AzureContainerInstanceToTaggedAzureContainerRegistryImageRelProperties(
+    CartographyRelProperties
+):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    _sub_resource_label: PropertyRef = PropertyRef(
+        "_sub_resource_label", set_in_kwargs=True
+    )
+    _sub_resource_id: PropertyRef = PropertyRef("_sub_resource_id", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+# The registry resolves a tag to a digest, and the container sync runs after the
+# registry sync, so the link loads as a MatchLink once both are in the graph.
+class AzureContainerInstanceToTaggedAzureContainerRegistryImageMatchLink(
+    CartographyRelSchema
+):
+    """An Azure container uses the Azure Container Registry image its tag points to."""
+
+    rel_label: str = "HAS_IMAGE"
+    direction: LinkDirection = LinkDirection.OUTWARD
+    properties: (
+        AzureContainerInstanceToTaggedAzureContainerRegistryImageRelProperties
+    ) = AzureContainerInstanceToTaggedAzureContainerRegistryImageRelProperties()
+    target_node_label: str = "AzureContainerRegistryImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("digest")},
+    )
+    source_node_label: str = "AzureContainerInstance"
+    source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
+        {"image_tag_uri": PropertyRef("uri")},
     )
 
 

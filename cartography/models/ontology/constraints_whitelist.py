@@ -72,6 +72,9 @@ from cartography.models.azure.container_app_container import (
 from cartography.models.azure.container_app_container import (
     AzureContainerAppContainerToGitLabContainerImageRel,
 )
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToTaggedAzureContainerRegistryImageMatchLink,
+)
 from cartography.models.azure.container_instance import (
     AzureContainerInstanceToAzureContainerRegistryImageRel,
 )
@@ -86,6 +89,9 @@ from cartography.models.azure.container_instance import (
 )
 from cartography.models.azure.container_instance import (
     AzureContainerInstanceToGitLabContainerImageRel,
+)
+from cartography.models.azure.container_instance import (
+    AzureContainerInstanceToTaggedAzureContainerRegistryImageMatchLink,
 )
 from cartography.models.azure.container_instance import (
     AzureGroupContainerToContainerInstanceRel,
@@ -408,11 +414,13 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         AzureContainerInstanceToGCPArtifactRegistryImageRel,
         AzureContainerInstanceToGitHubContainerImageRel,
         AzureContainerInstanceToAzureContainerRegistryImageRel,
+        AzureContainerInstanceToTaggedAzureContainerRegistryImageMatchLink,
         AzureContainerAppContainerToECRImageRel,
         AzureContainerAppContainerToGitLabContainerImageRel,
         AzureContainerAppContainerToGCPArtifactRegistryImageRel,
         AzureContainerAppContainerToGitHubContainerImageRel,
         AzureContainerAppContainerToAzureContainerRegistryImageRel,
+        AzureContainerAppContainerToTaggedAzureContainerRegistryImageMatchLink,
         RailwayDeploymentToECRImageRel,
         RailwayDeploymentToGitLabImageRel,
         RailwayDeploymentToGCPArtifactRegistryImageRel,

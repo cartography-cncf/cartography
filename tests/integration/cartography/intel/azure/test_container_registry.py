@@ -1,6 +1,8 @@
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+import pytest
+
 import cartography.intel.azure.container_instances as container_instances
 import cartography.intel.azure.container_registry as container_registry
 from cartography.analysis.ontology.analysis import CONTAINER_RESOLVED_IMAGE
@@ -74,18 +76,18 @@ def _sync_container_registry(
             container_registry, "get_repositories", return_value=contents
         ) as get_repositories,
     ):
-        container_registry.sync(
+        tags = container_registry.sync(
             neo4j_session,
             MagicMock(),
             TEST_SUBSCRIPTION_ID,
             update_tag,
             {**COMMON_JOB_PARAMETERS, "UPDATE_TAG": update_tag},
         )
-    return get_repositories
+    return tags, get_repositories
 
 
 def test_sync_container_registry(neo4j_session):
-    get_repositories = _sync_container_registry(neo4j_session)
+    _, get_repositories = _sync_container_registry(neo4j_session)
 
     # The recorded registry refuses Azure Resource Manager tokens.
     get_repositories.assert_called_once_with(
@@ -267,30 +269,38 @@ def test_sync_container_registry(neo4j_session):
     }
 
 
+@pytest.mark.parametrize(
+    "image",
+    [
+        f"{REGISTRY}/aci-helloworld@{HELLOWORLD_INDEX}",
+        f"{REGISTRY}/aci-helloworld:latest",
+        f"{REGISTRY}/aci-helloworld",
+    ],
+)
 @patch.object(container_instances, "get_container_instances")
-def test_container_instance_resolves_to_acr_platform_image(mock_get, neo4j_session):
+def test_container_instance_resolves_to_acr_platform_image(
+    mock_get, neo4j_session, image
+):
     group = MOCK_CONTAINER_GROUP_WITH_CONTAINERS[0]
     mock_get.return_value = (
         [
             {
                 **group,
-                "containers": [
-                    {
-                        **group["containers"][0],
-                        "image": f"{REGISTRY}/aci-helloworld@{HELLOWORLD_INDEX}",
-                    },
-                ],
+                "containers": [{**group["containers"][0], "image": image}],
             },
         ],
         True,
     )
-    _sync_container_registry(neo4j_session)
+    tags, _ = _sync_container_registry(neo4j_session)
     container_instances.sync(
         neo4j_session,
         MagicMock(),
         TEST_SUBSCRIPTION_ID,
         TEST_UPDATE_TAG,
         COMMON_JOB_PARAMETERS,
+    )
+    container_registry.sync_tagged_container_images(
+        neo4j_session, tags, TEST_SUBSCRIPTION_ID, TEST_UPDATE_TAG
     )
     run_typed_analysis_job(
         CONTAINER_RESOLVED_IMAGE, neo4j_session, {"UPDATE_TAG": TEST_UPDATE_TAG}
