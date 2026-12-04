@@ -432,6 +432,15 @@ def sync(
         all_images.extend(image_records)
         all_tags.extend(tag_records)
 
+    logger.info(
+        "Loading %d container registries with %d repositories, %d image records "
+        "and %d tags for subscription %s.",
+        len(registries),
+        len(all_repositories),
+        len(all_images),
+        len(all_tags),
+        subscription_id,
+    )
     load_registry_contents(
         neo4j_session,
         all_repositories,
