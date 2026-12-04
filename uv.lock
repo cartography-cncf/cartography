@@ -342,6 +342,19 @@ wheels = [
 ]
 
 [[package]]
+name = "azure-containerregistry"
+version = "1.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "azure-core" },
+    { name = "isodate" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/70/0b/0bf7fd78e8dd45d53d57d6fdca5ab0d23bd9094ea70fe2d4701c6f6cda0a/azure-containerregistry-1.2.0.zip", hash = "sha256:4acd32821d086553eabd5ddfecbb21fb915b5d13ef8375d15afcb2c80bdc96a3", size = 159643, upload-time = "2023-07-11T17:47:19.599Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/cf/74/c4821d3643dd32d6f35c02358b17a0f8635f43050190d89956ee8e92e395/azure_containerregistry-1.2.0-py3-none-any.whl", hash = "sha256:7ba5b84911f1b381cec290b22747a679b98ddbf536fae7923124743f5ed97e6c", size = 101180, upload-time = "2023-07-11T17:47:21.584Z" },
+]
+
+[[package]]
 name = "azure-core"
 version = "1.39.0"
 source = { registry = "https://pypi.org/simple" }
@@ -453,6 +466,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/4c/19/cdb22d87560238893f5c014176b4e6868c3befbd6585bb5c44bdb1ddc997/azure-mgmt-containerinstance-10.1.0.zip", hash = "sha256:78d437adb28574f448c838ed5f01f9ced378196098061deb59d9f7031704c17e", size = 106507, upload-time = "2023-04-21T03:30:50.199Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/34/11/3bfa586ac0514e1fe224879c065dbec39c0d9d2653b74549ac8080408f07/azure_mgmt_containerinstance-10.1.0-py3-none-any.whl", hash = "sha256:ee7977b7b70f2233e44ec6ce8c99027f3f7892bb3452b4bad46df340d9f98959", size = 87314, upload-time = "2023-04-21T03:30:52.379Z" },
+]
+
+[[package]]
+name = "azure-mgmt-containerregistry"
+version = "16.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "azure-mgmt-core" },
+    { name = "isodate" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/34/c2/7438af900017db3d4676cdc4577f99d01f7a7384f554a3572b33686e4450/azure_mgmt_containerregistry-16.0.0.tar.gz", hash = "sha256:529c04deb3ce3575daad1d0eb4381576a350c4c8125c42c177446ae7444063aa", size = 180553, upload-time = "2026-11-26T06:18:39.019Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/de/7c/2c3c39299e286844bf6012cba9e602e74fb0dd3beaacb82d66da60f128f0/azure_mgmt_containerregistry-16.0.0-py3-none-any.whl", hash = "sha256:afad1d9a5b8fef2625fdbc1db45f354a6a981d23540b73c699cb883390462da5", size = 141399, upload-time = "2026-11-26T06:18:40.384Z" },
 ]
 
 [[package]]
@@ -834,6 +861,7 @@ name = "cartography"
 source = { editable = "." }
 dependencies = [
     { name = "aioboto3" },
+    { name = "azure-containerregistry" },
     { name = "azure-identity" },
     { name = "azure-keyvault-certificates" },
     { name = "azure-keyvault-keys" },
@@ -841,6 +869,7 @@ dependencies = [
     { name = "azure-mgmt-authorization" },
     { name = "azure-mgmt-compute" },
     { name = "azure-mgmt-containerinstance" },
+    { name = "azure-mgmt-containerregistry" },
     { name = "azure-mgmt-containerservice" },
     { name = "azure-mgmt-cosmosdb" },
     { name = "azure-mgmt-datafactory" },
@@ -938,6 +967,7 @@ doc = [
 [package.metadata]
 requires-dist = [
     { name = "aioboto3", specifier = ">=15.0.0" },
+    { name = "azure-containerregistry", specifier = ">=1.2.0" },
     { name = "azure-identity", specifier = ">=1.12.0" },
     { name = "azure-keyvault-certificates", specifier = ">=4.0.0" },
     { name = "azure-keyvault-keys", specifier = ">=4.0.0" },
@@ -945,6 +975,7 @@ requires-dist = [
     { name = "azure-mgmt-authorization", specifier = ">=0.60.0" },
     { name = "azure-mgmt-compute", specifier = ">=38.1.0" },
     { name = "azure-mgmt-containerinstance", specifier = ">=10.0.0" },
+    { name = "azure-mgmt-containerregistry", specifier = ">=15.0.0" },
     { name = "azure-mgmt-containerservice", specifier = ">=41.0.0" },
     { name = "azure-mgmt-cosmosdb", specifier = ">=10.0.0" },
     { name = "azure-mgmt-datafactory", specifier = ">=10.0.0" },
