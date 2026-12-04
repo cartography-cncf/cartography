@@ -281,6 +281,7 @@ def test_sync_container_registry(neo4j_session):
 def test_container_instance_resolves_to_acr_platform_image(
     mock_get, neo4j_session, image
 ):
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
     group = MOCK_CONTAINER_GROUP_WITH_CONTAINERS[0]
     mock_get.return_value = (
         [
