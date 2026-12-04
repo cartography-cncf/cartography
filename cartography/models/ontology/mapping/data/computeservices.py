@@ -30,9 +30,10 @@ _SCALEWAY_SERVICE_STATUS = {
     "locked": "failed",
 }
 
-# Azure Container Apps provisioningState
+# Azure Container Apps provisioningState. InProgress covers both creation and
+# later updates, so it cannot be told apart.
 _AZURE_CONTAINER_APP_STATUS = {
-    "InProgress": "updating",
+    "InProgress": "unknown",
     "Succeeded": "active",
     "Failed": "failed",
     "Canceled": "failed",

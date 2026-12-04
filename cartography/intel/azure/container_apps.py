@@ -2,7 +2,6 @@ import logging
 from typing import Any
 
 import neo4j
-from azure.core.exceptions import ClientAuthenticationError
 from azure.core.exceptions import HttpResponseError
 from azure.mgmt.appcontainers import ContainerAppsAPIClient
 
@@ -26,36 +25,33 @@ from .util.credentials import Credentials
 logger = logging.getLogger(__name__)
 
 
+# ARM returns these when Microsoft.App cannot be used in the subscription. Any
+# other error means the listing is incomplete, so it must not reach cleanup.
+_PROVIDER_UNAVAILABLE_CODES = frozenset(
+    {"DisallowedProvider", "MissingSubscriptionRegistration"},
+)
+
+
 @timeit
 def get_container_apps(
     client: ContainerAppsAPIClient, subscription_id: str
-) -> list[dict]:
+) -> list[dict] | None:
     try:
         return [app.as_dict() for app in client.container_apps.list_by_subscription()]
-    except (ClientAuthenticationError, HttpResponseError) as e:
+    except HttpResponseError as error:
+        if error.error is None or error.error.code not in _PROVIDER_UNAVAILABLE_CODES:
+            raise
         logger.warning(
-            "Failed to get Container Apps for subscription %s: %s",
+            "Skipping Azure Container Apps for subscription %s: %s",
             subscription_id,
-            e,
+            error,
         )
-        return []
+        return None
 
 
 @timeit
-def get_managed_environments(
-    client: ContainerAppsAPIClient, subscription_id: str
-) -> list[dict]:
-    try:
-        return [
-            env.as_dict() for env in client.managed_environments.list_by_subscription()
-        ]
-    except (ClientAuthenticationError, HttpResponseError) as e:
-        logger.warning(
-            "Failed to get Container Apps environments for subscription %s: %s",
-            subscription_id,
-            e,
-        )
-        return []
+def get_managed_environments(client: ContainerAppsAPIClient) -> list[dict]:
+    return [env.as_dict() for env in client.managed_environments.list_by_subscription()]
 
 
 def _environment_internal_by_id(environments: list[dict]) -> dict[str, bool]:
@@ -215,7 +211,9 @@ def sync(
     logger.info("Syncing Azure Container Apps for subscription %s.", subscription_id)
     client = ContainerAppsAPIClient(credentials.credential, subscription_id)
     raw_apps = get_container_apps(client, subscription_id)
-    environments = get_managed_environments(client, subscription_id) if raw_apps else []
+    if raw_apps is None:
+        return
+    environments = get_managed_environments(client) if raw_apps else []
     apps = transform_container_apps(raw_apps, environments)
     containers = transform_container_app_containers(raw_apps)
     load_container_apps(neo4j_session, apps, subscription_id, update_tag)

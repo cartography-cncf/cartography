@@ -174,6 +174,7 @@ def _create_base_graph(neo4j_session):
         ("public-app-id", True, False),
         ("vnet-only-app-id", True, True),
         ("internal-ingress-app-id", False, False),
+        ("unknown-env-app-id", True, None),
     ):
         neo4j_session.run(
             "MERGE (app:AzureContainerApp{id: $id}) "
@@ -248,6 +249,7 @@ def test_azure_compute_exposure_end_to_end(neo4j_session):
         ("public-app-id", True),
         ("vnet-only-app-id", False),
         ("internal-ingress-app-id", False),
+        ("unknown-env-app-id", False),
     }
 
     # Assert: EXPOSE relationship from LB to private VM

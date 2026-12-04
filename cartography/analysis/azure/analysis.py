@@ -109,7 +109,7 @@ AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER_APP = AnalysisJob(
     cleanup_iterationsize=1000,
     statements=(
         AnalysisStatement(
-            match="MATCH (app:AzureContainerApp) WHERE app.ingress_external = true AND coalesce(app.environment_internal, false) = false",
+            match="MATCH (app:AzureContainerApp) WHERE app.ingress_external = true AND app.environment_internal = false",
             effects=(
                 SetProperties(
                     "app",

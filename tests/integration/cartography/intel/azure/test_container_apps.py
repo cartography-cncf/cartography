@@ -141,7 +141,7 @@ def test_container_apps_ontology_labels(
         neo4j_session,
         "ComputeService",
         ["id", "_ont_name", "_ont_region", "_ont_status"],
-    ) >= {
+    ) == {
         (TEST_APP_ID, "test-api", "eastus", "active"),
         (TEST_WORKER_APP_ID, "test-worker", "eastus", "active"),
     }
@@ -157,4 +157,45 @@ def test_container_apps_ontology_labels(
         ),
         (MIGRATE_CONTAINER_ID, "testregistry.azurecr.io/migrate:1.4", "running"),
         (WORKER_CONTAINER_ID, "testregistry.azurecr.io/worker:2.0", "running"),
+    }
+
+
+@patch.object(container_apps, "ContainerAppsAPIClient")
+@patch.object(
+    container_apps, "get_managed_environments", return_value=MOCK_MANAGED_ENVIRONMENTS
+)
+@patch.object(container_apps, "get_container_apps", return_value=MOCK_CONTAINER_APPS)
+def test_sync_keeps_apps_when_provider_unavailable(
+    mock_get_apps, mock_get_envs, mock_client, neo4j_session
+):
+    # Arrange
+    create_test_azure_subscription(neo4j_session, TEST_SUBSCRIPTION_ID, TEST_UPDATE_TAG)
+    container_apps.sync(
+        neo4j_session,
+        MagicMock(),
+        TEST_SUBSCRIPTION_ID,
+        TEST_UPDATE_TAG,
+        COMMON_JOB_PARAMETERS,
+    )
+    mock_get_apps.return_value = None
+    next_update_tag = TEST_UPDATE_TAG + 1
+
+    # Act
+    container_apps.sync(
+        neo4j_session,
+        MagicMock(),
+        TEST_SUBSCRIPTION_ID,
+        next_update_tag,
+        {**COMMON_JOB_PARAMETERS, "UPDATE_TAG": next_update_tag},
+    )
+
+    # Assert
+    assert check_nodes(neo4j_session, "AzureContainerApp", ["id"]) == {
+        (TEST_APP_ID,),
+        (TEST_WORKER_APP_ID,),
+    }
+    assert check_nodes(neo4j_session, "AzureContainerAppContainer", ["id"]) == {
+        (API_CONTAINER_ID,),
+        (MIGRATE_CONTAINER_ID,),
+        (WORKER_CONTAINER_ID,),
     }

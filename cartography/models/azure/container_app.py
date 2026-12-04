@@ -38,7 +38,7 @@ class AzureContainerAppProperties(CartographyNodeProperties):
     )
     environment_internal: PropertyRef = PropertyRef(
         "environment_internal",
-        description="`True` when the hosting environment is only reachable from its virtual network.",
+        description="`True` when the hosting environment is only reachable from its virtual network. `None` when the environment is not a managed environment in the subscription.",
     )
     workload_profile_name: PropertyRef = PropertyRef(
         "workload_profile_name",
@@ -88,7 +88,7 @@ class AzureContainerAppProperties(CartographyNodeProperties):
         "exposed_internet",
         set_by_analysis=True,
         extra_index=True,
-        description="`True` when ingress is external and the environment is not internal. `False` otherwise.",
+        description="`True` when ingress is external and the environment is known to be reachable from outside its virtual network. `False` otherwise.",
     )  # Populated by the AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER_APP analysis job.
     exposed_internet_type: PropertyRef = PropertyRef(
         "exposed_internet_type",

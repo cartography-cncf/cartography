@@ -26,7 +26,8 @@ digest-pinned image reference produces `HAS_IMAGE`.
 The app's managed identities link to their Entra service principals through
 `RUNS_AS`, and the `workload_identity` sync adds `ASSUMES` to the role
 definitions assigned to them. `exposed_internet` is `true` when the app's
-ingress is external and its environment is not internal to a virtual network.
+ingress is external and its managed environment is not internal to a virtual
+network.
 
 ## Azure Container Registry
 
@@ -52,8 +53,9 @@ The registry's manifest listing reports a platform only for images, and no media
 type, so Cartography reads every other manifest once per registry to type it and
 to find the members of a manifest list.
 
-AKS containers, Azure Container Instances and container-based Function Apps link
-to the image they run through `HAS_IMAGE` when their runtime digest matches, and
+AKS containers, Azure Container Instances, Azure Container Apps containers and
+container-based Function Apps link to the image they run through `HAS_IMAGE`
+when their runtime digest matches, and
 the ontology analysis resolves that to `RESOLVED_IMAGE` on the platform image.
 
 Repositories, images and tags are scoped to the subscription. When a sync can't
