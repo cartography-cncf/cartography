@@ -6,28 +6,50 @@ from tests.data.cloudflare.r2buckets import CLOUDFLARE_R2_BUCKETS_BY_JURISDICTIO
 from tests.data.cloudflare.r2buckets import CLOUDFLARE_R2_CUSTOM_DOMAINS
 from tests.data.cloudflare.r2buckets import CLOUDFLARE_R2_MANAGED_DOMAINS
 
-BUCKETS_PATH = "/client/v4/accounts/account/r2/buckets"
+BUCKETS = "/client/v4/accounts/account/r2/buckets"
+DONUTS = f"{BUCKETS}/donut-photos/domains"
+REPORTS = f"{BUCKETS}/nuclear-safety-reports/domains"
 
 
 def test_sdk_scopes_every_r2_call_to_its_jurisdiction():
     # Arrange: keep the real SDK, which renamed its jurisdiction keyword in 5.8.0.
-    calls = []
+    # Each response is keyed by path and `cf-r2-jurisdiction` header, so a call
+    # sent without the right header finds no response.
+    responses = {
+        (BUCKETS, "default"): {
+            "buckets": CLOUDFLARE_R2_BUCKETS_BY_JURISDICTION["default"],
+        },
+        (BUCKETS, "eu"): {"buckets": CLOUDFLARE_R2_BUCKETS_BY_JURISDICTION["eu"]},
+        (BUCKETS, "fedramp"): {
+            "buckets": CLOUDFLARE_R2_BUCKETS_BY_JURISDICTION["fedramp"],
+        },
+        (f"{DONUTS}/managed", "default"): CLOUDFLARE_R2_MANAGED_DOMAINS[
+            ("default", "donut-photos")
+        ],
+        (f"{DONUTS}/custom", "default"): {
+            "domains": CLOUDFLARE_R2_CUSTOM_DOMAINS[("default", "donut-photos")],
+        },
+        (f"{REPORTS}/managed", "default"): CLOUDFLARE_R2_MANAGED_DOMAINS[
+            ("default", "nuclear-safety-reports")
+        ],
+        (f"{REPORTS}/custom", "default"): {
+            "domains": CLOUDFLARE_R2_CUSTOM_DOMAINS[
+                ("default", "nuclear-safety-reports")
+            ],
+        },
+        (f"{DONUTS}/managed", "eu"): CLOUDFLARE_R2_MANAGED_DOMAINS[
+            ("eu", "donut-photos")
+        ],
+        (f"{DONUTS}/custom", "eu"): {
+            "domains": CLOUDFLARE_R2_CUSTOM_DOMAINS[("eu", "donut-photos")],
+        },
+    }
+    requests = []
 
     def handler(request):
-        jurisdiction = request.headers.get("cf-r2-jurisdiction")
-        path = request.url.path.removeprefix(BUCKETS_PATH)
-        calls.append((path, jurisdiction))
-        if not path:
-            result = {"buckets": CLOUDFLARE_R2_BUCKETS_BY_JURISDICTION[jurisdiction]}
-        else:
-            bucket_name, kind = path.removeprefix("/").split("/domains/")
-            if kind == "managed":
-                result = CLOUDFLARE_R2_MANAGED_DOMAINS[(jurisdiction, bucket_name)]
-            else:
-                result = {
-                    "domains": CLOUDFLARE_R2_CUSTOM_DOMAINS[(jurisdiction, bucket_name)]
-                }
-        return httpx.Response(200, json={"success": True, "result": result})
+        key = (request.url.path, request.headers.get("cf-r2-jurisdiction"))
+        requests.append(key)
+        return httpx.Response(200, json={"success": True, "result": responses[key]})
 
     with Cloudflare(
         api_token="synthetic",
@@ -38,9 +60,10 @@ def test_sdk_scopes_every_r2_call_to_its_jurisdiction():
         buckets, listing_complete = r2buckets.get(client, "account")
         exposure, exposure_complete = r2buckets.get_exposure(client, buckets, "account")
 
-    # Assert
+    # Assert: every response was requested once, with its jurisdiction header
     assert listing_complete is True
     assert exposure_complete is True
+    assert sorted(requests) == sorted(responses)
     assert {(bucket["jurisdiction"], bucket["name"]) for bucket in buckets} == {
         ("default", "donut-photos"),
         ("default", "nuclear-safety-reports"),
@@ -48,14 +71,3 @@ def test_sdk_scopes_every_r2_call_to_its_jurisdiction():
     }
     assert exposure["account/default/donut-photos"]["public"] is True
     assert exposure["account/eu/donut-photos"]["public"] is False
-    assert calls == [
-        ("", "default"),
-        ("", "eu"),
-        ("", "fedramp"),
-        ("/donut-photos/domains/managed", "default"),
-        ("/donut-photos/domains/custom", "default"),
-        ("/nuclear-safety-reports/domains/managed", "default"),
-        ("/nuclear-safety-reports/domains/custom", "default"),
-        ("/donut-photos/domains/managed", "eu"),
-        ("/donut-photos/domains/custom", "eu"),
-    ]

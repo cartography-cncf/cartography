@@ -1,9 +1,7 @@
-from unittest.mock import MagicMock
 from unittest.mock import patch
 
-from cloudflare import APIError
-from cloudflare import NotFoundError
-from cloudflare import PermissionDeniedError
+import httpx
+from cloudflare import Cloudflare
 
 import cartography.intel.cloudflare.r2buckets
 import tests.data.cloudflare.accounts
@@ -65,29 +63,32 @@ def _patch_domain_api():
     )
 
 
-def _mock_client_listing_every_jurisdiction(failures=None):
+def _client_listing_every_jurisdiction(failures=None):
     """
-    Build a Cloudflare client mock whose bucket listing answers per jurisdiction,
-    raising for the jurisdictions named in `failures`.
+    Build a real Cloudflare client over a fake API whose bucket listing answers
+    per jurisdiction header, with the HTTP status in `failures` for the
+    jurisdictions named there.
     """
     failures = failures or {}
 
-    def _list(account_id, per_page, extra_headers, **kwargs):
-        jurisdiction = extra_headers["cf-r2-jurisdiction"]
+    def handler(request):
+        jurisdiction = request.headers["cf-r2-jurisdiction"]
         if jurisdiction in failures:
-            raise failures[jurisdiction]
-        page = MagicMock()
-        page.buckets = [
-            MagicMock(to_dict=MagicMock(return_value=dict(bucket)))
-            for bucket in tests.data.cloudflare.r2buckets.CLOUDFLARE_R2_BUCKETS_BY_JURISDICTION[
-                jurisdiction
-            ]
+            return httpx.Response(
+                failures[jurisdiction], json={"success": False, "errors": []}
+            )
+        buckets = tests.data.cloudflare.r2buckets.CLOUDFLARE_R2_BUCKETS_BY_JURISDICTION[
+            jurisdiction
         ]
-        return page
+        return httpx.Response(
+            200, json={"success": True, "result": {"buckets": buckets}}
+        )
 
-    mock_client = MagicMock()
-    mock_client.r2.buckets.list.side_effect = _list
-    return mock_client
+    return Cloudflare(
+        api_token="synthetic",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        max_retries=0,
+    )
 
 
 def _ensure_local_neo4j_has_test_r2buckets(neo4j_session):
@@ -430,27 +431,20 @@ def test_r2buckets_sync_keeps_custom_domain_rels_on_partial_read(
     ]
 
 
-def test_get_lists_every_jurisdiction():
+def test_get_tags_each_bucket_with_its_jurisdiction():
     """
-    Ensure that every R2 jurisdiction is listed and that each bucket carries the
-    jurisdiction it was listed in: one listing only reports one jurisdiction, and
-    the API omits the field on the default one
+    Ensure that each bucket carries the jurisdiction it was listed in: one listing
+    only reports one jurisdiction, and the API omits the field on the default one
     """
 
     # Arrange
-    mock_client = _mock_client_listing_every_jurisdiction()
+    client = _client_listing_every_jurisdiction()
 
     # Act
-    buckets, complete = cartography.intel.cloudflare.r2buckets.get(
-        mock_client, ACCOUNT_ID
-    )
+    buckets, complete = cartography.intel.cloudflare.r2buckets.get(client, ACCOUNT_ID)
 
     # Assert
     assert complete is True
-    assert [
-        call.kwargs["extra_headers"]["cf-r2-jurisdiction"]
-        for call in mock_client.r2.buckets.list.call_args_list
-    ] == ["default", "eu", "fedramp"]
     assert {(bucket["jurisdiction"], bucket["name"]) for bucket in buckets} == {
         ("default", "donut-photos"),
         ("default", "nuclear-safety-reports"),
@@ -466,16 +460,10 @@ def test_get_treats_an_ungranted_jurisdiction_as_empty():
     """
 
     # Arrange
-    mock_client = _mock_client_listing_every_jurisdiction(
-        failures={
-            "fedramp": NotFoundError("Not found", response=MagicMock(), body=None),
-        }
-    )
+    client = _client_listing_every_jurisdiction(failures={"fedramp": 404})
 
     # Act
-    buckets, complete = cartography.intel.cloudflare.r2buckets.get(
-        mock_client, ACCOUNT_ID
-    )
+    buckets, complete = cartography.intel.cloudflare.r2buckets.get(client, ACCOUNT_ID)
 
     # Assert
     assert complete is True
@@ -489,16 +477,10 @@ def test_get_reports_an_unreadable_jurisdiction_as_incomplete():
     """
 
     # Arrange
-    mock_client = _mock_client_listing_every_jurisdiction(
-        failures={
-            "eu": APIError("Server error", request=MagicMock(), body=None),
-        }
-    )
+    client = _client_listing_every_jurisdiction(failures={"eu": 500})
 
     # Act
-    buckets, complete = cartography.intel.cloudflare.r2buckets.get(
-        mock_client, ACCOUNT_ID
-    )
+    buckets, complete = cartography.intel.cloudflare.r2buckets.get(client, ACCOUNT_ID)
 
     # Assert: the default jurisdiction still came through
     assert complete is False
@@ -513,17 +495,12 @@ def test_get_reports_no_buckets_when_the_default_listing_is_refused():
 
     # Arrange: the default jurisdiction exists for every R2 account, so a refusal
     # there is a permission problem rather than a missing grant
-    refusal = PermissionDeniedError("Forbidden", response=MagicMock(), body=None)
-    mock_client = _mock_client_listing_every_jurisdiction(
-        failures={
-            jurisdiction: refusal for jurisdiction in ("default", "eu", "fedramp")
-        }
+    client = _client_listing_every_jurisdiction(
+        failures={"default": 403, "eu": 403, "fedramp": 403}
     )
 
     # Act
-    buckets, complete = cartography.intel.cloudflare.r2buckets.get(
-        mock_client, ACCOUNT_ID
-    )
+    buckets, complete = cartography.intel.cloudflare.r2buckets.get(client, ACCOUNT_ID)
 
     # Assert
     assert buckets == []
