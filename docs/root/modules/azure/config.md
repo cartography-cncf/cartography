@@ -177,7 +177,7 @@ them. Add `management_groups` to also sync management groups and the role
 assignments scoped to them.
 
 Valid values are `management_groups`, `compute`, `container_registry`,
-`cosmosdb`, `app_service`, `functions`, `event_grid`, `logic_apps`, `rbac`,
+`cosmosdb`, `app_service`, `functions`, `container_apps`, `event_grid`, `logic_apps`, `rbac`,
 `workload_identity`, `sql`, `storage`, `resource_groups`, `key_vaults`, `aks`,
 `event_hub`, `data_factory`, `data_lake`, `network`, `container_instances`,
 `firewall`, `load_balancers`, `application_gateways`, `synapse`, `monitor`,

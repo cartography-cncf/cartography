@@ -13,6 +13,21 @@ Instances does not expose host architecture, so Cartography records `amd64`.
 Image relationships are created only for digest-pinned references such as
 `image@sha256:...`; tag-only references do not produce `HAS_IMAGE`.
 
+## Azure Container Apps
+
+`AzureContainerApp` represents a container app and carries the `ComputeService`
+ontology label. Each container in the app's template, init containers included,
+is an `AzureContainerAppContainer` with the `Container` ontology label that
+points to the app through `WORKLOAD_PARENT`. A container node describes the
+template, not a running replica. Azure Container Apps runs only linux/amd64
+images, so Cartography records `amd64`, and as for Container Instances, only a
+digest-pinned image reference produces `HAS_IMAGE`.
+
+The app's managed identities link to their Entra service principals through
+`RUNS_AS`, and the `workload_identity` sync adds `ASSUMES` to the role
+definitions assigned to them. `exposed_internet` is `true` when the app's
+ingress is external and its environment is not internal to a virtual network.
+
 ## Azure Container Registry
 
 `AzureContainerRegistry` is the registry resource. Each repository in it is an

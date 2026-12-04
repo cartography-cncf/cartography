@@ -169,6 +169,22 @@ def _create_base_graph(neo4j_session):
         "MERGE (c)-[:ATTACHED_TO]->(sn)",
     )
 
+    # --- Scenario 5: Container apps ---
+    for app_id, ingress_external, environment_internal in (
+        ("public-app-id", True, False),
+        ("vnet-only-app-id", True, True),
+        ("internal-ingress-app-id", False, False),
+    ):
+        neo4j_session.run(
+            "MERGE (app:AzureContainerApp{id: $id}) "
+            "SET app.ingress_external = $ingress_external, "
+            "app.environment_internal = $environment_internal, app.lastupdated = $tag",
+            id=app_id,
+            ingress_external=ingress_external,
+            environment_internal=environment_internal,
+            tag=TEST_UPDATE_TAG,
+        )
+
 
 def test_azure_compute_exposure_end_to_end(neo4j_session):
     """
@@ -221,6 +237,17 @@ def test_azure_compute_exposure_end_to_end(neo4j_session):
     ) == {
         ("public-aci-id", True),
         ("private-aci-id", False),
+    }
+
+    # Assert: exposed_internet on container apps
+    assert check_nodes(
+        neo4j_session,
+        "AzureContainerApp",
+        ["id", "exposed_internet"],
+    ) == {
+        ("public-app-id", True),
+        ("vnet-only-app-id", False),
+        ("internal-ingress-app-id", False),
     }
 
     # Assert: EXPOSE relationship from LB to private VM
