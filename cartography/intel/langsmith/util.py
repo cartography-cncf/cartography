@@ -321,6 +321,9 @@ class LangSmithClient:
                 )
                 return assistants, "redirect"
             if response.status_code != 200:
+                # Unlike a control-plane 404, this one is not an empty answer: every
+                # serving deployment exposes /assistants/search, so a 404 means the
+                # request did not reach its API, and its agents may still exist.
                 logger.debug(
                     "Assistant search returned %s for %s", response.status_code, url
                 )

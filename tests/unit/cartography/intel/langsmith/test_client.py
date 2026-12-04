@@ -138,6 +138,26 @@ def test_an_unreachable_deployment_is_not_retried():
     assert retry.read == 0
 
 
+def test_a_deployment_answering_404_leaves_the_assistant_listing_incomplete():
+    # Arrange
+    client = _client()
+    session = MagicMock()
+    session.post.return_value = MagicMock(
+        status_code=404, is_redirect=False, is_permanent_redirect=False
+    )
+    client._thread_local.session = session
+
+    # Act
+    assistants, failure = client.search_assistants("https://dep.example", "ws-1")
+
+    # Assert
+    # Every serving deployment exposes /assistants/search, so a 404 means the request
+    # did not reach its API, not that it serves no assistants. An empty, complete answer
+    # would let agent cleanup delete agents that may still hold live credentials.
+    assert assistants == []
+    assert failure == "HTTP 404"
+
+
 def test_assistant_search_asks_custom_auth_deployments_for_langsmith_auth():
     # Arrange
     client = _client()
