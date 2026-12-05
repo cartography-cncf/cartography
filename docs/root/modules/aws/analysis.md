@@ -219,8 +219,9 @@ The job does not evaluate permissions boundaries, service control policies,
 session policies, or resource policies, so `true` describes what the
 identity-based policies grant before those other limits apply. The job
 evaluates only `AWSUser`, `AWSRole`, and `AWSGroup` nodes. It skips the account
-root principal (`AWSRootPrincipal`, the `arn:aws:iam::<account>:root` principal
-that trust policies name to trust the whole account), so that node carries no
+root principal (`AWSRootPrincipal`, the `arn:<partition>:iam::<account>:root`
+principal that trust policies name to trust the whole account, where
+`<partition>` is `aws`, `aws-us-gov`, or `aws-cn`), so that node carries no
 flags. Cartography does not model the account root user as an `AWSUser`, so
 the job does not flag it either.
 
