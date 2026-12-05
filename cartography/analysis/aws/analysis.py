@@ -624,3 +624,122 @@ AWS_ECS_NO_MODELED_INTERNET_PATH = AnalysisJob(
         ),
     ),
 )
+
+# The flags are set only when the graph proves the grant. A target scope ("*" for
+# admin, or a service wildcard such as "iam:*") is held when an unconditional Allow
+# names it, or "*", on every resource, or when an AWS managed policy that grants it
+# is attached, and no unconditional Deny on every resource touches it. Action names
+# match without regard to case, as in IAM. NotAction, NotResource and Condition
+# Allow statements can grant the same access, but they never set a flag. A Deny
+# touches "*" when it names any action, and it touches "svc:*" when it names "*",
+# "*:*" or any "svc:" action. A Deny with NotAction touches every scope, and a Deny
+# with NotResource counts as a Deny on every resource. An Allow counts only when the
+# IAM sync of this run loaded it: cleanup_iam does not delete the old statements of
+# a managed policy, so an Allow from an earlier run may no longer be in the policy.
+# A Deny counts whatever run loaded it, so a stale Deny can only keep a flag unset.
+# Permissions boundaries, service control policies, session policies and resource
+# policies are not evaluated: the flags describe what the identity-based policies of
+# the principal grant.
+_IAM_ADMIN_SCOPES = "['*']"
+_IAM_HIGH_PRIVILEGE_SCOPES = "['*', 'iam:*', 'sts:*', 'organizations:*']"
+# AWS managed policy -> the scopes it grants, for a policy whose statements are not
+# in the graph. The match is on the ARN suffix so that every partition (aws,
+# aws-us-gov, aws-cn) matches.
+_IAM_MANAGED_POLICY_SCOPES = (
+    "CASE"
+    " WHEN policy.arn ENDS WITH ':iam::aws:policy/AdministratorAccess' THEN ['*']"
+    " WHEN policy.arn ENDS WITH ':iam::aws:policy/IAMFullAccess' THEN ['iam:*']"
+    " ELSE [] END"
+)
+# The IAM sync stores an empty Condition block as this value. It limits nothing, so
+# a Deny that carries it is unconditional.
+_IAM_EMPTY_CONDITION = "'[{}]'"
+
+
+def _iam_grant_predicate(holders: str, scopes: str) -> str:
+    """Cypher that is true when the holders keep at least one of the scopes."""
+    return f"""any(wanted IN {scopes} WHERE
+        (
+            EXISTS {{
+                MATCH {holders}-[:POLICY]->(policy:AWSPolicy)
+                WHERE wanted IN {_IAM_MANAGED_POLICY_SCOPES}
+                   OR '*' IN {_IAM_MANAGED_POLICY_SCOPES}
+            }}
+            OR EXISTS {{
+                MATCH {holders}-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(allow:AWSPolicyStatement)
+                WHERE allow.effect = 'Allow'
+                  AND allow.lastupdated = $UPDATE_TAG
+                  AND allow.condition IS NULL
+                  AND allow.notaction IS NULL
+                  AND allow.notresource IS NULL
+                  AND '*' IN coalesce(allow.resource, [])
+                  AND any(action IN coalesce(allow.action, [])
+                      WHERE action IN ['*', '*:*']
+                         OR toLower(action) = toLower(wanted))
+            }}
+        )
+        AND NOT EXISTS {{
+            MATCH {holders}-[:POLICY]->(:AWSPolicy)-[:STATEMENT]->(deny:AWSPolicyStatement)
+            WHERE deny.effect = 'Deny'
+              AND (deny.condition IS NULL OR deny.condition = {_IAM_EMPTY_CONDITION})
+              AND ('*' IN coalesce(deny.resource, []) OR deny.notresource IS NOT NULL)
+              AND (
+                  deny.notaction IS NOT NULL
+                  OR any(denied IN coalesce(deny.action, []) WHERE
+                      wanted = '*'
+                      OR denied IN ['*', '*:*']
+                      OR toLower(denied) STARTS WITH toLower(split(wanted, ':')[0]) + ':')
+              )
+        }}
+    )"""
+
+
+def _iam_true_or_unset(predicate: str) -> RawCypher:
+    # Setting a property to null removes it, so the flag is true or absent, never
+    # false.
+    return RawCypher(f"CASE WHEN {predicate} THEN true END")
+
+
+def _iam_privilege_statement(label: str, holders: str) -> AnalysisStatement:
+    # Like exposed_internet, the flags are only ever true or unset: the job never
+    # writes false, because it cannot prove that a principal lacks a privilege.
+    return AnalysisStatement(
+        comment=(
+            f"Flag each {label} whose identity-based policies grant full "
+            "administrator or high-privilege access."
+        ),
+        match=f"MATCH (principal:{label})",
+        effects=(
+            SetProperties(
+                "principal",
+                {
+                    "is_admin": _iam_true_or_unset(
+                        _iam_grant_predicate(holders, _IAM_ADMIN_SCOPES)
+                    ),
+                    "has_high_privileges": _iam_true_or_unset(
+                        _iam_grant_predicate(holders, _IAM_HIGH_PRIVILEGE_SCOPES)
+                    ),
+                    "privileges_checked_at": Param("UPDATE_TAG"),
+                },
+                label=label,
+                cleanup_stamp="privileges_checked_at",
+            ),
+        ),
+    )
+
+
+AWS_IAM_PRINCIPAL_PRIVILEGES = AnalysisJob(
+    name="AWS IAM principal admin and high-privilege flags",
+    short_name="aws_iam_principal_privileges",
+    scope=ScopeById("AWSAccount", "AWS_ID", scope_on="principal"),
+    statements=(
+        # A role's own policies.
+        _iam_privilege_statement("AWSRole", "(principal)"),
+        # A user's own policies, plus the policies of the groups it belongs to. A
+        # Deny in any of them applies to the user.
+        _iam_privilege_statement(
+            "AWSUser", "(principal)-[:MEMBER_OF*0..1]->(:AWSPrincipal)"
+        ),
+        _iam_privilege_statement("AWSGroup", "(principal)"),
+    ),
+)
