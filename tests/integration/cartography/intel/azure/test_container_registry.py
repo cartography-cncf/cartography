@@ -6,6 +6,7 @@ import pytest
 import cartography.intel.azure.container_instances as container_instances
 import cartography.intel.azure.container_registry as container_registry
 import cartography.intel.azure.functions as functions
+from cartography.analysis.azure.analysis import AZURE_TAG_REFERENCED_IMAGES
 from cartography.analysis.ontology.analysis import CONTAINER_RESOLVED_IMAGE
 from cartography.util import run_typed_analysis_job
 from tests.data.azure.container_instances import MOCK_CONTAINER_GROUP_WITH_CONTAINERS
@@ -16,7 +17,6 @@ from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
 TEST_SUBSCRIPTION_ID = "00-00-00-00"
-TEST_TENANT_ID = "00000000-0000-0000-0000-000000000000"
 TEST_UPDATE_TAG = 123456789
 COMMON_JOB_PARAMETERS = {
     "UPDATE_TAG": TEST_UPDATE_TAG,
@@ -68,10 +68,7 @@ def _sync_container_registry(
     update_tag=TEST_UPDATE_TAG,
 ):
     neo4j_session.run(
-        "MERGE (t:AzureTenant {id: $tenant}) "
-        "MERGE (t)-[:RESOURCE]->(s:AzureSubscription {id: $id}) "
-        "SET s.lastupdated = $tag",
-        tenant=TEST_TENANT_ID,
+        "MERGE (s:AzureSubscription {id: $id}) SET s.lastupdated = $tag",
         id=TEST_SUBSCRIPTION_ID,
         tag=update_tag,
     )
@@ -305,8 +302,8 @@ def test_container_instance_resolves_to_acr_platform_image(
         TEST_UPDATE_TAG,
         COMMON_JOB_PARAMETERS,
     )
-    container_registry.sync_tag_referenced_images(
-        neo4j_session, TEST_TENANT_ID, TEST_UPDATE_TAG
+    run_typed_analysis_job(
+        AZURE_TAG_REFERENCED_IMAGES, neo4j_session, COMMON_JOB_PARAMETERS
     )
     run_typed_analysis_job(
         CONTAINER_RESOLVED_IMAGE, neo4j_session, {"UPDATE_TAG": TEST_UPDATE_TAG}
@@ -359,8 +356,10 @@ def test_tag_links_survive_a_registry_that_could_not_be_read(mock_get, neo4j_ses
             update_tag,
             {**COMMON_JOB_PARAMETERS, "UPDATE_TAG": update_tag},
         )
-        container_registry.sync_tag_referenced_images(
-            neo4j_session, TEST_TENANT_ID, update_tag
+        run_typed_analysis_job(
+            AZURE_TAG_REFERENCED_IMAGES,
+            neo4j_session,
+            {**COMMON_JOB_PARAMETERS, "UPDATE_TAG": update_tag},
         )
         return {
             (record["container"], record["image"], record["match_method"])
@@ -400,8 +399,8 @@ def test_container_function_app_links_to_its_tagged_image(neo4j_session):
         TEST_UPDATE_TAG,
     )
 
-    container_registry.sync_tag_referenced_images(
-        neo4j_session, TEST_TENANT_ID, TEST_UPDATE_TAG
+    run_typed_analysis_job(
+        AZURE_TAG_REFERENCED_IMAGES, neo4j_session, COMMON_JOB_PARAMETERS
     )
 
     assert check_rels(

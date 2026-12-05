@@ -253,42 +253,6 @@ class AzureFunctionAppToRoleAssumesMatchLink(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
-class AzureFunctionAppToTaggedAzureContainerRegistryImageRelProperties(
-    CartographyRelProperties
-):
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-    match_method: PropertyRef = PropertyRef("match_method", set_in_kwargs=True)
-    _sub_resource_label: PropertyRef = PropertyRef(
-        "_sub_resource_label", set_in_kwargs=True
-    )
-    _sub_resource_id: PropertyRef = PropertyRef("_sub_resource_id", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
-# Resolved from the tag nodes in the graph once every subscription has synced,
-# so the link loads as a MatchLink scoped to the tenant.
-class AzureFunctionAppToTaggedAzureContainerRegistryImageMatchLink(
-    CartographyRelSchema
-):
-    """A container-based Function App uses the Azure Container Registry image its tag points to."""
-
-    rel_label: str = "HAS_IMAGE"
-    direction: LinkDirection = LinkDirection.OUTWARD
-    properties: AzureFunctionAppToTaggedAzureContainerRegistryImageRelProperties = (
-        AzureFunctionAppToTaggedAzureContainerRegistryImageRelProperties()
-    )
-    target_node_label: str = "AzureContainerRegistryImage"
-    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("digest")},
-    )
-    source_node_label: str = "AzureFunctionApp"
-    source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
-        {"id": PropertyRef("workload_id")},
-    )
-
-
-# --- Main Schema ---
-@dataclass(frozen=True)
 class AzureFunctionAppSchema(CartographyNodeSchema):
     """A serverless application hosted by Azure Functions."""
 

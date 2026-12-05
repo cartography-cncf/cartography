@@ -5,6 +5,7 @@ import neo4j
 from cartography.analysis.azure.analysis import AZURE_COMPUTE_ASSET_EXPOSURE_JOBS
 from cartography.analysis.azure.analysis import AZURE_FIREWALL_LB_PROTECTION
 from cartography.analysis.azure.analysis import AZURE_LB_EXPOSURE
+from cartography.analysis.azure.analysis import AZURE_TAG_REFERENCED_IMAGES
 from cartography.config import Config
 from cartography.util import run_analysis_job
 from cartography.util import run_typed_analysis_job
@@ -530,14 +531,6 @@ def start_azure_ingestion(neo4j_session: neo4j.Session, config: Config) -> None:
             common_job_parameters,
             requested_syncs,
         )
-        # A workload's own cleanup drops its tag links, so relink whenever the
-        # registry or a workload that references images by tag was synced.
-        if requested_syncs is None or requested_syncs & TAG_LINK_SYNCS:
-            container_registry.sync_tag_referenced_images(
-                neo4j_session,
-                credentials.tenant_id,
-                config.update_tag,
-            )
         if management_groups_synced:
             rbac.sync_management_group_role_assignments_for_management_groups(
                 neo4j_session,
@@ -580,5 +573,14 @@ def start_azure_ingestion(neo4j_session: neo4j.Session, config: Config) -> None:
                     neo4j_session,
                     common_job_parameters,
                 )
+                # A workload's own cleanup drops its tag links, so relink
+                # whenever the registry or a workload that names its image by
+                # tag was synced.
+                if requested_syncs is None or requested_syncs & TAG_LINK_SYNCS:
+                    run_typed_analysis_job(
+                        AZURE_TAG_REFERENCED_IMAGES,
+                        neo4j_session,
+                        common_job_parameters,
+                    )
         finally:
             common_job_parameters.pop("AZURE_SUBSCRIPTION_ID", None)

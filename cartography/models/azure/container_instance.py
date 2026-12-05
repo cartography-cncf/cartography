@@ -7,10 +7,8 @@ from cartography.models.core.nodes import ExtraNodeLabels
 from cartography.models.core.relationships import CartographyRelProperties
 from cartography.models.core.relationships import CartographyRelSchema
 from cartography.models.core.relationships import LinkDirection
-from cartography.models.core.relationships import make_source_node_matcher
 from cartography.models.core.relationships import make_target_node_matcher
 from cartography.models.core.relationships import OtherRelationships
-from cartography.models.core.relationships import SourceNodeMatcher
 from cartography.models.core.relationships import TargetNodeMatcher
 from cartography.models.ontology.labels import CONTAINER
 
@@ -235,41 +233,6 @@ class AzureContainerInstanceToAzureContainerRegistryImageRel(CartographyRelSchem
     rel_label: str = "HAS_IMAGE"
     properties: AzureContainerInstanceToAzureContainerRegistryImageRelProperties = (
         AzureContainerInstanceToAzureContainerRegistryImageRelProperties()
-    )
-
-
-@dataclass(frozen=True)
-class AzureContainerInstanceToTaggedAzureContainerRegistryImageRelProperties(
-    CartographyRelProperties
-):
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-    match_method: PropertyRef = PropertyRef("match_method", set_in_kwargs=True)
-    _sub_resource_label: PropertyRef = PropertyRef(
-        "_sub_resource_label", set_in_kwargs=True
-    )
-    _sub_resource_id: PropertyRef = PropertyRef("_sub_resource_id", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
-# Resolved from the tag nodes in the graph once every subscription has synced,
-# so the link loads as a MatchLink scoped to the tenant.
-class AzureContainerInstanceToTaggedAzureContainerRegistryImageMatchLink(
-    CartographyRelSchema
-):
-    """An Azure container uses the Azure Container Registry image its tag points to."""
-
-    rel_label: str = "HAS_IMAGE"
-    direction: LinkDirection = LinkDirection.OUTWARD
-    properties: (
-        AzureContainerInstanceToTaggedAzureContainerRegistryImageRelProperties
-    ) = AzureContainerInstanceToTaggedAzureContainerRegistryImageRelProperties()
-    target_node_label: str = "AzureContainerRegistryImage"
-    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("digest")},
-    )
-    source_node_label: str = "AzureContainerInstance"
-    source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
-        {"id": PropertyRef("workload_id")},
     )
 
 

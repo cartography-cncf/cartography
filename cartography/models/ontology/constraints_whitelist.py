@@ -12,8 +12,7 @@ from cartography.models.aws.cloudtrail.management_events import (
     AssumedRoleWithSAMLMatchLink,
 )
 
-# Raw (:Container|:Function)-[:HAS_IMAGE]->(:Image) references, matched by
-# digest at load time or, for Azure tag references, by tag after the sync, and
+# Raw ingest-time (:Container|:Function)-[:HAS_IMAGE]->(:Image) references,
 # whitelisted below as distinct from the analysis-derived RESOLVED_IMAGE edge.
 from cartography.models.aws.ecs.containers import ECSContainerToECRImageRel
 from cartography.models.aws.ecs.containers import (
@@ -73,9 +72,6 @@ from cartography.models.azure.container_app_container import (
 from cartography.models.azure.container_app_container import (
     AzureContainerAppContainerToGitLabContainerImageRel,
 )
-from cartography.models.azure.container_app_container import (
-    AzureContainerAppContainerToTaggedAzureContainerRegistryImageMatchLink,
-)
 from cartography.models.azure.container_instance import (
     AzureContainerInstanceToAzureContainerRegistryImageRel,
 )
@@ -92,9 +88,6 @@ from cartography.models.azure.container_instance import (
     AzureContainerInstanceToGitLabContainerImageRel,
 )
 from cartography.models.azure.container_instance import (
-    AzureContainerInstanceToTaggedAzureContainerRegistryImageMatchLink,
-)
-from cartography.models.azure.container_instance import (
     AzureGroupContainerToContainerInstanceRel,
 )
 from cartography.models.azure.function_app import (
@@ -109,9 +102,6 @@ from cartography.models.azure.function_app import (
 )
 from cartography.models.azure.function_app import (
     AzureFunctionAppToGitLabContainerImageRel,
-)
-from cartography.models.azure.function_app import (
-    AzureFunctionAppToTaggedAzureContainerRegistryImageMatchLink,
 )
 from cartography.models.duo.user import DuoGroupToDuoUserRel
 from cartography.models.gcp.cloudrun.job import CloudRunJobToServiceAccountRel
@@ -391,10 +381,8 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         KeycloakUserInheritedMemberOfGroupMatchLink,
         TailscaleUserToGroupInheritedMemberMatchLink,
         # HAS_IMAGE is the raw ingest-time (:Container|:Function)->(:Image)
-        # reference, possibly pointing at a manifest list. Most are matched by
-        # runtime digest at load time; the Azure tag MatchLinks resolve a
-        # workload's image_tag_uri through the registry's tag after every
-        # subscription has synced. The canonical RESOLVED_IMAGE edge is derived from it
+        # reference, matched by runtime digest at load time and possibly pointing
+        # at a manifest list. The canonical RESOLVED_IMAGE edge is derived from it
         # by the RESOLVED_IMAGE_JOBS analysis jobs (resolving manifest lists to the
         # concrete single-platform image). Both coexist, so HAS_IMAGE is whitelisted as a
         # distinct semantic rather than a violation of RESOLVED_IMAGE.
@@ -420,13 +408,11 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         AzureContainerInstanceToGCPArtifactRegistryImageRel,
         AzureContainerInstanceToGitHubContainerImageRel,
         AzureContainerInstanceToAzureContainerRegistryImageRel,
-        AzureContainerInstanceToTaggedAzureContainerRegistryImageMatchLink,
         AzureContainerAppContainerToECRImageRel,
         AzureContainerAppContainerToGitLabContainerImageRel,
         AzureContainerAppContainerToGCPArtifactRegistryImageRel,
         AzureContainerAppContainerToGitHubContainerImageRel,
         AzureContainerAppContainerToAzureContainerRegistryImageRel,
-        AzureContainerAppContainerToTaggedAzureContainerRegistryImageMatchLink,
         RailwayDeploymentToECRImageRel,
         RailwayDeploymentToGitLabImageRel,
         RailwayDeploymentToGCPArtifactRegistryImageRel,
@@ -442,7 +428,6 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         AzureFunctionAppToGCPArtifactRegistryImageRel,
         AzureFunctionAppToGitHubContainerImageRel,
         AzureFunctionAppToAzureContainerRegistryImageRel,
-        AzureFunctionAppToTaggedAzureContainerRegistryImageMatchLink,
         # USES_WAREHOUSE is a Snowflake service's data-plane dependency on the
         # warehouse its container code runs SQL against, not the workload's
         # scheduling parent: that is the compute pool, which the service reaches

@@ -11,19 +11,11 @@ from azure.core.exceptions import ServiceRequestError
 from azure.core.exceptions import ServiceResponseError
 from azure.mgmt.containerregistry import ContainerRegistryManagementClient
 
-from cartography.client.azure.container_registry import get_tag_referenced_images
 from cartography.client.core.tx import load
-from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
 from cartography.intel.azure.util.credentials import Credentials
 from cartography.intel.azure.util.tag import transform_tags
 from cartography.intel.container_arch import normalize_architecture
-from cartography.models.azure.container_app_container import (
-    AzureContainerAppContainerToTaggedAzureContainerRegistryImageMatchLink,
-)
-from cartography.models.azure.container_instance import (
-    AzureContainerInstanceToTaggedAzureContainerRegistryImageMatchLink,
-)
 from cartography.models.azure.container_registry.image import (
     AzureContainerRegistryImageSchema,
 )
@@ -36,14 +28,10 @@ from cartography.models.azure.container_registry.registry import (
 from cartography.models.azure.container_registry.repository import (
     AzureContainerRegistryRepositorySchema,
 )
-from cartography.models.azure.function_app import (
-    AzureFunctionAppToTaggedAzureContainerRegistryImageMatchLink,
-)
 from cartography.models.azure.tags.container_registry_tag import (
     ContainerRegistryTagsSchema,
 )
 from cartography.models.core.nodes import CartographyNodeSchema
-from cartography.models.core.relationships import CartographyRelSchema
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -577,51 +565,3 @@ def sync(
         update_tag,
     )
     cleanup(neo4j_session, common_job_parameters, contents_complete)
-
-
-# Each workload label with a matchlink that links its tag reference to an image.
-_TAG_LINKS: tuple[tuple[str, CartographyRelSchema], ...] = (
-    (
-        "AzureContainerAppContainer",
-        AzureContainerAppContainerToTaggedAzureContainerRegistryImageMatchLink(),
-    ),
-    (
-        "AzureContainerInstance",
-        AzureContainerInstanceToTaggedAzureContainerRegistryImageMatchLink(),
-    ),
-    (
-        "AzureFunctionApp",
-        AzureFunctionAppToTaggedAzureContainerRegistryImageMatchLink(),
-    ),
-)
-
-
-@timeit
-def sync_tag_referenced_images(
-    neo4j_session: neo4j.Session,
-    tenant_id: str,
-    update_tag: int,
-) -> None:
-    """
-    Link Container Apps containers, Container Instances and container-based
-    Function Apps that reference a registry image by tag to the image the tag
-    points to. Runs once every subscription has synced, so a workload links to
-    a registry in any subscription of the tenant, and reads the tags from the
-    graph, so the tags kept from a registry this run couldn't read still link.
-    """
-    for workload_label, matchlink in _TAG_LINKS:
-        load_matchlinks(
-            neo4j_session,
-            matchlink,
-            get_tag_referenced_images(neo4j_session, tenant_id, workload_label),
-            lastupdated=update_tag,
-            match_method="tag",
-            _sub_resource_label="AzureTenant",
-            _sub_resource_id=tenant_id,
-        )
-        GraphJob.from_matchlink(
-            matchlink,
-            "AzureTenant",
-            tenant_id,
-            update_tag,
-        ).run(neo4j_session)

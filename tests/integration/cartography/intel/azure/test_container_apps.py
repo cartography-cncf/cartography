@@ -4,10 +4,10 @@ from unittest.mock import patch
 import responses
 
 import cartography.intel.azure.container_apps as container_apps
-import cartography.intel.azure.container_registry as container_registry
 from cartography.analysis.azure.analysis import (
     AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER_APP,
 )
+from cartography.analysis.azure.analysis import AZURE_TAG_REFERENCED_IMAGES
 from cartography.util import run_typed_analysis_job
 from tests.data.azure.container_apps import MOCK_CONTAINER_APPS
 from tests.data.azure.container_apps import MOCK_MANAGED_ENVIRONMENTS
@@ -34,7 +34,6 @@ COMMON_JOB_PARAMETERS = {
 API_CONTAINER_ID = f"{TEST_APP_ID}/api"
 MIGRATE_CONTAINER_ID = f"{TEST_APP_ID}/migrate"
 WORKER_CONTAINER_ID = f"{TEST_WORKER_APP_ID}/worker"
-TEST_TENANT_ID = "00000000-0000-0000-0000-000000000000"
 WORKER_IMAGE_DIGEST = (
     "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 )
@@ -65,17 +64,15 @@ def test_sync_container_apps(mock_get_apps, mock_get_envs, mock_client, neo4j_se
         COMMON_JOB_PARAMETERS,
     )
     neo4j_session.run(
-        "MERGE (t:AzureTenant {id: $tenant}) "
-        "WITH t MATCH (s:AzureSubscription {id: $sub}) MERGE (t)-[:RESOURCE]->(s) "
+        "MATCH (img:AzureContainerRegistryImage {id: $digest}) "
         "MERGE (tag:AzureContainerRegistryImageTag {id: $uri}) "
-        "SET tag.uri = $uri, tag.digest = $digest",
-        tenant=TEST_TENANT_ID,
-        sub=TEST_SUBSCRIPTION_ID,
+        "SET tag.uri = $uri, tag.digest = $digest "
+        "MERGE (tag)-[:IMAGE]->(img)",
         uri="testregistry.azurecr.io/worker:2.0",
         digest=WORKER_IMAGE_DIGEST,
     )
-    container_registry.sync_tag_referenced_images(
-        neo4j_session, TEST_TENANT_ID, TEST_UPDATE_TAG
+    run_typed_analysis_job(
+        AZURE_TAG_REFERENCED_IMAGES, neo4j_session, COMMON_JOB_PARAMETERS
     )
 
     # Assert
@@ -259,15 +256,12 @@ def test_sync_reads_the_recorded_container_apps_api(neo4j_session):
     create_test_azure_subscription(neo4j_session, TEST_SUBSCRIPTION_ID, TEST_UPDATE_TAG)
     # The registry's tags, as its sync would leave them in the graph.
     neo4j_session.run(
-        "MERGE (t:AzureTenant {id: $tenant}) "
-        "WITH t MATCH (s:AzureSubscription {id: $sub}) MERGE (t)-[:RESOURCE]->(s) "
-        "WITH 1 AS one UNWIND $tags AS tag "
+        "UNWIND $tags AS tag "
         "MERGE (img:AzureContainerRegistryImage {id: tag.digest}) "
         "SET img.digest = tag.digest "
         "MERGE (t:AzureContainerRegistryImageTag {id: tag.uri}) "
-        "SET t.uri = tag.uri, t.digest = tag.digest",
-        tenant=TEST_TENANT_ID,
-        sub=TEST_SUBSCRIPTION_ID,
+        "SET t.uri = tag.uri, t.digest = tag.digest "
+        "MERGE (t)-[:IMAGE]->(img)",
         tags=[
             {
                 "uri": "testregistry.azurecr.io/web:1.27-alpine",
@@ -288,8 +282,8 @@ def test_sync_reads_the_recorded_container_apps_api(neo4j_session):
         TEST_UPDATE_TAG,
         COMMON_JOB_PARAMETERS,
     )
-    container_registry.sync_tag_referenced_images(
-        neo4j_session, TEST_TENANT_ID, TEST_UPDATE_TAG
+    run_typed_analysis_job(
+        AZURE_TAG_REFERENCED_IMAGES, neo4j_session, COMMON_JOB_PARAMETERS
     )
     run_typed_analysis_job(
         AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER_APP,
