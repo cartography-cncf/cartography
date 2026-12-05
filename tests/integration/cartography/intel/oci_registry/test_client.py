@@ -60,3 +60,9 @@ def test_wrong_password_fails_the_sync_instead_of_reading_nothing():
         client = OCIRegistryClient(registry.url, USERNAME, "wrong-password")
         with pytest.raises(requests.HTTPError, match="401"):
             list(client.list_repositories())
+
+
+def test_url_with_credentials_is_rejected():
+    # Act and assert
+    with pytest.raises(ValueError, match="must not contain credentials"):
+        OCIRegistryClient("https://robot:secret@registry.example.com")

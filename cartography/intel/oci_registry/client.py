@@ -36,13 +36,19 @@ MANIFEST_LIST_MEDIA_TYPES = frozenset(
 
 
 def registry_id_from_url(url: str) -> str:
-    # Userinfo in the URL would otherwise end up in node IDs and log lines.
-    host = urlparse(url).netloc.rpartition("@")[2]
-    if not host:
+    netloc = urlparse(url).netloc
+    # Credentials in the URL would end up in node IDs and log lines.
+    if "@" in netloc:
+        raise ValueError(
+            "OCI registry URL must not contain credentials. Pass the username and "
+            "password separately, such as with --oci-registry-username and "
+            "--oci-registry-password-env-var.",
+        )
+    if not netloc:
         raise ValueError(
             "OCI registry URL has no host. Use a URL such as https://registry.example.com.",
         )
-    return host
+    return netloc
 
 
 class OCIRegistryClient:
