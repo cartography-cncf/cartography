@@ -77,15 +77,15 @@ def _handler_for(registry: FakeRegistry) -> type[BaseHTTPRequestHandler]:
             pass
 
         def do_GET(self) -> None:
-            self._route(head=False)
+            self._route()
 
         def do_HEAD(self) -> None:
             if not registry.behavior.head_allowed:
                 self._send(405, b"")
                 return
-            self._route(head=True)
+            self._route()
 
-        def _route(self, head: bool) -> None:
+        def _route(self) -> None:
             parsed = urlparse(self.path)
             query = {key: values[0] for key, values in parse_qs(parsed.query).items()}
             if parsed.path == "/token":
@@ -127,9 +127,9 @@ def _handler_for(registry: FakeRegistry) -> type[BaseHTTPRequestHandler]:
                     lambda page: {"name": name, "tags": page},
                 )
             elif match["reference"]:
-                self._manifest(name, match["reference"], head)
+                self._manifest(name, match["reference"])
             else:
-                self._blob(match["blob"], head)
+                self._blob(match["blob"])
 
         def _authorized(self, scope: str) -> bool:
             auth = registry.behavior.auth
@@ -193,7 +193,7 @@ def _handler_for(registry: FakeRegistry) -> type[BaseHTTPRequestHandler]:
                 headers["Link"] = f'<{origin}{next_path}>; rel="next"'
             self._send_json(200, body(page), headers)
 
-        def _manifest(self, name: str, reference: str, head: bool) -> None:
+        def _manifest(self, name: str, reference: str) -> None:
             digest = registry.content.repositories[name].get(reference, reference)
             manifest = registry.content.manifests.get(digest)
             if manifest is None:
@@ -211,9 +211,9 @@ def _handler_for(registry: FakeRegistry) -> type[BaseHTTPRequestHandler]:
             headers = {"Content-Type": media_type}
             if registry.behavior.sends_digest_header:
                 headers["Docker-Content-Digest"] = digest
-            self._send(200, b"" if head else raw, headers, len(raw))
+            self._send(200, raw, headers)
 
-        def _blob(self, digest: str, head: bool) -> None:
+        def _blob(self, digest: str) -> None:
             blob = registry.content.blobs.get(digest)
             if blob is None:
                 self._send_error(404, "BLOB_UNKNOWN", "blob unknown to registry")
@@ -223,7 +223,7 @@ def _handler_for(registry: FakeRegistry) -> type[BaseHTTPRequestHandler]:
                 "Content-Type": "application/octet-stream",
                 "Docker-Content-Digest": digest,
             }
-            self._send(200, b"" if head else raw, headers, len(raw))
+            self._send(200, raw, headers)
 
         def _send_error(
             self,
@@ -256,18 +256,17 @@ def _handler_for(registry: FakeRegistry) -> type[BaseHTTPRequestHandler]:
             status: int,
             raw: bytes,
             headers: dict[str, str] | None = None,
-            content_length: int | None = None,
         ) -> None:
             self.send_response(status)
             self.send_header("Docker-Distribution-Api-Version", "registry/2.0")
             for key, value in (headers or {}).items():
                 self.send_header(key, value)
-            self.send_header(
-                "Content-Length",
-                str(len(raw) if content_length is None else content_length),
-            )
+            # A HEAD response carries the length of the body a GET would return
+            # and no body, as registry:2 does, or the bytes would be read as the
+            # start of the next response on a kept-alive connection.
+            self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
-            if raw:
+            if self.command != "HEAD":
                 self.wfile.write(raw)
 
     return Handler
