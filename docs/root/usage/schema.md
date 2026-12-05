@@ -53,6 +53,7 @@ Cartography metadata schema, which is attached here to keep it out of the orphan
 - [Googleworkspace](../modules/googleworkspace/schema.md)
 - [Gsuite](../modules/gsuite/schema.md)
 - [Huntress](../modules/huntress/schema.md)
+- [InsightVM](../modules/insightvm/schema.md)
 - [Jamf](../modules/jamf/schema.md)
 - [Jira](../modules/jira/schema.md)
 - [Jumpcloud](../modules/jumpcloud/schema.md)

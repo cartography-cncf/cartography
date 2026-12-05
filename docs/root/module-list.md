@@ -31,6 +31,7 @@ modules/gitlab/index
 modules/googleworkspace/index
 modules/gsuite/index
 modules/huntress/index
+modules/insightvm/index
 modules/jamf/index
 modules/jira/index
 modules/jumpcloud/index

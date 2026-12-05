@@ -58,6 +58,7 @@ PANEL_GOOGLE_WORKSPACE = "Google Workspace Options"
 PANEL_DIGITALOCEAN = "DigitalOcean Options"
 PANEL_CROWDSTRIKE = "CrowdStrike Options"
 PANEL_HUNTRESS = "Huntress Options"
+PANEL_INSIGHTVM = "InsightVM Options"
 PANEL_JAMF = "Jamf Options"
 PANEL_KANDJI = "Kandji Options"
 PANEL_MIRADORE = "Miradore Options"
@@ -140,6 +141,7 @@ MODULE_PANELS = {
     "digitalocean": PANEL_DIGITALOCEAN,
     "crowdstrike": PANEL_CROWDSTRIKE,
     "huntress": PANEL_HUNTRESS,
+    "insightvm": PANEL_INSIGHTVM,
     "jamf": PANEL_JAMF,
     "kandji": PANEL_KANDJI,
     "miradore": PANEL_MIRADORE,
@@ -2869,6 +2871,60 @@ class CLI:
                 ),
             ] = 180,
             # =================================================================
+            # InsightVM Options
+            # =================================================================
+            insightvm_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--insightvm-url",
+                    help=(
+                        "InsightVM Security Console base URL, including the scheme. "
+                        "Example: https://insightvm.example.com:3780."
+                    ),
+                    rich_help_panel=PANEL_INSIGHTVM,
+                    hidden=PANEL_INSIGHTVM not in visible_panels,
+                ),
+            ] = None,
+            insightvm_tenant_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--insightvm-tenant-id",
+                    help=(
+                        "Identifier used to scope InsightVM nodes in the graph. "
+                        "When omitted, Cartography uses the console URL host and port."
+                    ),
+                    rich_help_panel=PANEL_INSIGHTVM,
+                    hidden=PANEL_INSIGHTVM not in visible_panels,
+                ),
+            ] = None,
+            insightvm_username_env_var: Annotated[
+                str,
+                typer.Option(
+                    "--insightvm-username-env-var",
+                    help="Environment variable name containing the InsightVM API username.",
+                    rich_help_panel=PANEL_INSIGHTVM,
+                    hidden=PANEL_INSIGHTVM not in visible_panels,
+                ),
+            ] = "INSIGHTVM_USERNAME",
+            insightvm_password_env_var: Annotated[
+                str,
+                typer.Option(
+                    "--insightvm-password-env-var",
+                    help="Environment variable name containing the InsightVM API password.",
+                    rich_help_panel=PANEL_INSIGHTVM,
+                    hidden=PANEL_INSIGHTVM not in visible_panels,
+                ),
+            ] = "INSIGHTVM_PASSWORD",
+            insightvm_verify_tls: Annotated[
+                bool,
+                typer.Option(
+                    "--insightvm-verify-tls/--no-insightvm-verify-tls",
+                    help="Verify the InsightVM console TLS certificate. Defaults to verifying.",
+                    rich_help_panel=PANEL_INSIGHTVM,
+                    hidden=PANEL_INSIGHTVM not in visible_panels,
+                ),
+            ] = True,
+            # =================================================================
             # Wiz Options
             # =================================================================
             wiz_graphql_url: Annotated[
@@ -4384,6 +4440,21 @@ class CLI:
                 )
                 tenable_secret_key = os.environ.get(tenable_secret_key_env_var)
 
+            insightvm_username = None
+            if insightvm_username_env_var:
+                logger.debug(
+                    "Reading InsightVM username from environment variable %s",
+                    insightvm_username_env_var,
+                )
+                insightvm_username = os.environ.get(insightvm_username_env_var)
+            insightvm_password = None
+            if insightvm_password_env_var:
+                logger.debug(
+                    "Reading InsightVM password from environment variable %s",
+                    insightvm_password_env_var,
+                )
+                insightvm_password = os.environ.get(insightvm_password_env_var)
+
             # Read Wiz API credentials
             wiz_client_id = None
             if wiz_client_id_env_var:
@@ -4789,6 +4860,11 @@ class CLI:
                 tenable_access_key=tenable_access_key,
                 tenable_secret_key=tenable_secret_key,
                 tenable_findings_lookback_days=tenable_findings_lookback_days,
+                insightvm_url=insightvm_url,
+                insightvm_tenant_id=insightvm_tenant_id,
+                insightvm_username=insightvm_username,
+                insightvm_password=insightvm_password,
+                insightvm_verify_tls=insightvm_verify_tls,
                 wiz_graphql_url=wiz_graphql_url,
                 wiz_auth_url=wiz_auth_url,
                 wiz_client_id=wiz_client_id,

@@ -82,6 +82,9 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "huntress": _LazyStage(
             "cartography.intel.huntress", "start_huntress_ingestion"
         ),
+        "insightvm": _LazyStage(
+            "cartography.intel.insightvm", "start_insightvm_ingestion"
+        ),
         "gcp": _LazyStage("cartography.intel.gcp", "start_gcp_ingestion"),
         "googleworkspace": _LazyStage(
             "cartography.intel.googleworkspace", "start_googleworkspace_ingestion"
