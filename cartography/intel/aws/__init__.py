@@ -182,6 +182,19 @@ def _sync_one_account(
         # `wafv2` creates PROTECTS edges by matching already-loaded load balancers,
         # API Gateway stages, and CloudFront distributions.
         "wafv2": ["ec2:load_balancer_v2", "apigateway", "cloudfront"],
+        # `backup` creates BACKS_UP edges by matching already-loaded resources on
+        # their ARN, ENCRYPTED_BY edges to existing AWSKMSKey nodes, and
+        # ASSOCIATED_WITH edges to existing AWSRole nodes.
+        "backup": [
+            "iam",
+            "kms",
+            "ec2:instance",
+            "ec2:volumes",
+            "rds",
+            "dynamodb",
+            "efs",
+            "s3",
+        ],
     }
     for module, dependencies in module_dependencies.items():
         if module in requested_syncs_set:

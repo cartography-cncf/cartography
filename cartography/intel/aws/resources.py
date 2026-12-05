@@ -6,6 +6,7 @@ from cartography.intel.aws.ec2.route_tables import sync_route_tables
 from . import acm
 from . import apigateway
 from . import apigatewayv2
+from . import backup
 from . import bedrock
 from . import cloudformation
 from . import cloudfront
@@ -155,6 +156,10 @@ RESOURCE_FUNCTIONS: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "cloudtrail_management_events": cloudtrail_management_events.sync,
         "cloudwatch": cloudwatch.sync,
         "efs": efs.sync,
+        # `backup` creates BACKS_UP edges by matching already-loaded EC2 instances,
+        # EBS volumes, RDS instances and clusters, DynamoDB tables, EFS file systems
+        # and S3 buckets on their ARN, and ENCRYPTED_BY edges to KMS keys.
+        "backup": backup.sync,
         # GuardDuty findings match existing EKS clusters.
         "eks": eks.sync,
         "guardduty": guardduty.sync,
