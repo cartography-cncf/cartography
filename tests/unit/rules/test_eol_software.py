@@ -10,7 +10,7 @@ def test_eol_software_rule_registered() -> None:
 
 def test_eol_software_rule_shape() -> None:
     assert eol_software.name == "End-of-Life Software"
-    assert len(eol_software.facts) == 6
+    assert len(eol_software.facts) == 8
     assert len(eol_software.references) >= 5
 
 
