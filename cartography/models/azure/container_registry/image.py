@@ -39,10 +39,22 @@ class AzureContainerRegistryImageNodeProperties(CartographyNodeProperties):
     )
     architecture: PropertyRef = PropertyRef(
         "architecture",
-        description="CPU architecture of a single-platform image, e.g. `amd64`; `unknown` for an attestation.",
+        description="Normalized CPU architecture of a single-platform image, e.g. `amd64`; `unknown` for an attestation.",
     )
     os: PropertyRef = PropertyRef(
         "os", description="Operating system of a single-platform image."
+    )
+    variant: PropertyRef = PropertyRef(
+        "variant",
+        description="Architecture variant of a platform image in a manifest list, such as `v8` for ARM.",
+    )
+    attestation_type: PropertyRef = PropertyRef(
+        "attestation_type",
+        description="For an attestation listed in a manifest list, its reference type, such as `attestation-manifest`.",
+    )
+    attests_digest: PropertyRef = PropertyRef(
+        "attests_digest",
+        description="For an attestation listed in a manifest list, the digest of the image it attests.",
     )
     size_bytes: PropertyRef = PropertyRef(
         "size_bytes", description="Image size in bytes reported by the registry."
@@ -111,8 +123,23 @@ class AzureContainerRegistryImageContainsImageRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class AzureContainerRegistryImageAttestsRel(CartographyRelSchema):
+    """An attestation describes the image with the digest it references."""
+
+    target_node_label: str = "AzureContainerRegistryImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"digest": PropertyRef("attests_digest")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "ATTESTS"
+    properties: AzureContainerRegistryImageRelProperties = (
+        AzureContainerRegistryImageRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class AzureContainerRegistryImageSchema(CartographyNodeSchema):
-    """A digest-addressed container image or manifest list stored in Azure Container Registry."""
+    """A digest-addressed manifest stored in Azure Container Registry: an image, a manifest list, an attestation or another artifact."""
 
     label: str = "AzureContainerRegistryImage"
     properties: AzureContainerRegistryImageNodeProperties = (
@@ -125,6 +152,7 @@ class AzureContainerRegistryImageSchema(CartographyNodeSchema):
         [
             AzureContainerRegistryRepositoryToImageRel(),
             AzureContainerRegistryImageContainsImageRel(),
+            AzureContainerRegistryImageAttestsRel(),
         ],
     )
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels(

@@ -2,12 +2,11 @@ import logging
 from typing import Any
 
 import neo4j
-from azure.core.exceptions import ClientAuthenticationError
-from azure.core.exceptions import HttpResponseError
 from azure.mgmt.containerinstance import ContainerInstanceManagementClient
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.azure.container_instances import list_container_groups
 from cartography.intel.azure.util.tag import transform_tags
 from cartography.models.azure.group_container import AzureGroupContainerSchema
 from cartography.models.azure.tags.group_container_tag import (
@@ -21,17 +20,13 @@ logger = logging.getLogger(__name__)
 
 
 @timeit
-def get_container_groups(credentials: Credentials, subscription_id: str) -> list[dict]:
-    try:
-        client = ContainerInstanceManagementClient(
-            credentials.credential, subscription_id
-        )
-        return [cg.as_dict() for cg in client.container_groups.list()]
-    except (ClientAuthenticationError, HttpResponseError) as e:
-        logger.warning(
-            f"Failed to get container groups for subscription {subscription_id}: {str(e)}"
-        )
-        return []
+def get_container_groups(
+    credentials: Credentials, subscription_id: str
+) -> list[dict] | None:
+    return list_container_groups(
+        ContainerInstanceManagementClient(credentials.credential, subscription_id),
+        subscription_id,
+    )
 
 
 def transform_group_containers(container_groups: list[dict]) -> list[dict]:
@@ -141,6 +136,8 @@ def sync_group_containers(
 ) -> None:
     logger.info(f"Syncing Azure Group Containers for subscription {subscription_id}.")
     raw_groups = get_container_groups(credentials, subscription_id)
+    if raw_groups is None:
+        return
     transformed = transform_group_containers(raw_groups)
     load_group_containers(neo4j_session, transformed, subscription_id, update_tag)
     load_group_container_tags(neo4j_session, subscription_id, transformed, update_tag)

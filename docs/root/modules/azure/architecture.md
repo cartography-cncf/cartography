@@ -47,12 +47,20 @@ is one of:
 - `manifest_list`: a multi-platform image, with the `ImageManifestList` label
   and `CONTAINS_IMAGE` to its platform images.
 - `attestation`: a build attestation stored beside an image, with the
-  `ImageAttestation` label. A manifest list never `CONTAINS_IMAGE` one.
-- `artifact`: anything else stored in the registry, such as a Helm chart.
+  `ImageAttestation` label. A manifest list never `CONTAINS_IMAGE` one. When the
+  manifest list names the image it attests, the attestation carries
+  `attests_digest` and `attestation_type` and links to that image through
+  `ATTESTS`.
+- `artifact`: anything else stored in the registry, such as a Helm chart. It
+  carries no ontology label.
 
 The registry's manifest listing reports a platform only for images, and no media
-type, so Cartography reads every other manifest once per registry to type it and
-to find the members of a manifest list.
+type or variant, so Cartography reads every other manifest once per registry to
+type it and to find the members of a manifest list. A platform image takes its
+`variant` from the manifest list that references it, and an attestation is
+recognized from the list's annotations as well as from its `unknown/unknown`
+platform. If a manifest can't be read, Cartography leaves its node from earlier
+syncs as it was and skips cleanup, rather than guess its type.
 
 AKS containers, Azure Container Instances, Azure Container Apps containers and
 container-based Function Apps link to the image they run through `HAS_IMAGE`

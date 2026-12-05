@@ -8,12 +8,14 @@ from azure.core.exceptions import ClientAuthenticationError
 from azure.core.exceptions import HttpResponseError
 from azure.core.exceptions import ResourceNotFoundError
 from azure.core.exceptions import ServiceRequestError
+from azure.core.exceptions import ServiceResponseError
 from azure.mgmt.containerregistry import ContainerRegistryManagementClient
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.azure.util.credentials import Credentials
 from cartography.intel.azure.util.tag import transform_tags
+from cartography.intel.container_arch import normalize_architecture
 from cartography.models.azure.container_registry.image import (
     AzureContainerRegistryImageSchema,
 )
@@ -57,6 +59,8 @@ IMAGE_CONFIG_MEDIA_TYPES = frozenset(
         "application/vnd.docker.container.image.v1+json",
     }
 )
+IN_TOTO_MEDIA_TYPE = "application/vnd.in-toto+json"
+ATTESTATION_REFERENCE_TYPE = "attestation-manifest"
 
 
 # ARM returns these when Microsoft.ContainerRegistry cannot be used in the
@@ -96,7 +100,12 @@ def _get_manifest(
 ) -> dict[str, Any] | None:
     try:
         result = client.get_manifest(repository, digest)
-    except (HttpResponseError, ValueError) as e:
+    except (
+        HttpResponseError,
+        ServiceRequestError,
+        ServiceResponseError,
+        ValueError,
+    ) as e:
         logger.warning(
             "Failed to read manifest %s/%s@%s: %s", login_server, repository, digest, e
         )
@@ -137,7 +146,8 @@ def get_repositories(
 ) -> tuple[list[dict[str, Any]], bool] | None:
     """
     Return each repository in the registry with its manifests, and whether
-    every repository could be read. Return None when the registry's data plane
+    every repository and manifest could be read. A manifest whose read failed
+    is marked `read_failed`. Return None when the registry's data plane
     cannot be read at all (a missing role, a private endpoint or firewall rule,
     or a pre-issued ARM token on a registry that refuses one).
     """
@@ -196,10 +206,15 @@ def get_repositories(
 
     for repository in repositories:
         for manifest in repository["manifests"]:
-            content = contents.get(manifest["digest"])
-            if content is not None:
-                manifest.update(content)
-    return repositories, all(trustworthy for _, trustworthy in listed)
+            digest = manifest["digest"]
+            if digest not in contents:
+                continue
+            if contents[digest] is None:
+                manifest["read_failed"] = True
+            else:
+                manifest.update(contents[digest])
+    reads_complete = all(content is not None for content in contents.values())
+    return repositories, reads_complete and all(t for _, t in listed)
 
 
 def transform_registries(registries: list[dict]) -> list[dict]:
@@ -243,12 +258,35 @@ def transform_registries(registries: list[dict]) -> list[dict]:
 def _is_attestation(platform: dict[str, Any], annotations: dict[str, Any]) -> bool:
     return (
         platform.get("architecture") == "unknown" and platform.get("os") == "unknown"
-    ) or annotations.get("vnd.docker.reference.type") == "attestation-manifest"
+    ) or annotations.get("vnd.docker.reference.type") == ATTESTATION_REFERENCE_TYPE
 
 
-def _image_type(manifest: dict[str, Any]) -> str:
+def _manifest_list_entries(
+    repositories: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """
+    Map each digest a manifest list references to its entry in that list. The
+    entry's platform and annotations are authoritative: the registry's listing
+    reports no variant, and only the annotations say which image an
+    attestation is for.
+    """
+    entries: dict[str, dict[str, Any]] = {}
+    for repository in repositories:
+        for manifest in repository["manifests"]:
+            if manifest.get("media_type") not in MANIFEST_LIST_MEDIA_TYPES:
+                continue
+            for entry in (manifest.get("manifest") or {}).get("manifests") or []:
+                entries.setdefault(entry["digest"], entry)
+    return entries
+
+
+def _image_type(manifest: dict[str, Any], list_entry: dict[str, Any] | None) -> str:
     if manifest.get("media_type") in MANIFEST_LIST_MEDIA_TYPES:
         return "manifest_list"
+    if list_entry is not None and _is_attestation(
+        list_entry.get("platform") or {}, list_entry.get("annotations") or {}
+    ):
+        return "attestation"
     platform = {
         "architecture": manifest.get("architecture"),
         "os": manifest.get("operating_system"),
@@ -257,8 +295,13 @@ def _image_type(manifest: dict[str, Any]) -> str:
         return "attestation"
     if platform["architecture"] is not None:
         return "image"
-    config = (manifest.get("manifest") or {}).get("config") or {}
-    if config.get("mediaType") in IMAGE_CONFIG_MEDIA_TYPES:
+    content = manifest.get("manifest") or {}
+    if any(
+        layer.get("mediaType") == IN_TOTO_MEDIA_TYPE
+        for layer in content.get("layers") or []
+    ):
+        return "attestation"
+    if (content.get("config") or {}).get("mediaType") in IMAGE_CONFIG_MEDIA_TYPES:
         return "image"
     return "artifact"
 
@@ -273,6 +316,51 @@ def _platform_image_digests(manifest: dict[str, Any]) -> list[str]:
     ]
 
 
+# Platform images load before what references them: attestations link to the
+# image they attest and manifest lists to their platform images, so both must
+# find a target that would otherwise land in a later load batch.
+_LOAD_ORDER = {"attestation": 1, "manifest_list": 2}
+
+
+def _image_record(
+    manifest: dict[str, Any],
+    list_entry: dict[str, Any] | None,
+    repository_id: str,
+    digest: str,
+) -> dict[str, Any]:
+    image_type = _image_type(manifest, list_entry)
+    entry_platform = (list_entry or {}).get("platform") or {}
+    annotations = (list_entry or {}).get("annotations") or {}
+    architecture = manifest.get("architecture") or entry_platform.get("architecture")
+    is_attestation = image_type == "attestation"
+    return {
+        "digest": digest,
+        "uri": f"{repository_id}@{digest}",
+        "type": image_type,
+        "media_type": manifest.get("media_type"),
+        "architecture": (
+            normalize_architecture(architecture) if architecture is not None else None
+        ),
+        "os": manifest.get("operating_system") or entry_platform.get("os"),
+        "variant": entry_platform.get("variant"),
+        "attestation_type": (
+            annotations.get("vnd.docker.reference.type") if is_attestation else None
+        ),
+        "attests_digest": (
+            annotations.get("vnd.docker.reference.digest") if is_attestation else None
+        ),
+        "size_bytes": manifest.get("size"),
+        "created_at": manifest.get("created_on"),
+        "last_updated_at": manifest.get("last_updated_on"),
+        "child_image_digests": (
+            _platform_image_digests(manifest) or None
+            if image_type == "manifest_list"
+            else None
+        ),
+        "repository_id": repository_id,
+    }
+
+
 def transform_repositories(
     registry: dict[str, Any],
     repositories: list[dict[str, Any]],
@@ -283,6 +371,7 @@ def transform_repositories(
     links to every repository it is in.
     """
     login_server = registry["login_server"]
+    list_entries = _manifest_list_entries(repositories)
     repository_records = []
     image_records = []
     tag_records = []
@@ -301,27 +390,14 @@ def transform_repositories(
             digest = manifest.get("digest")
             if not digest:
                 continue
-            image_type = _image_type(manifest)
-            child_digests = (
-                _platform_image_digests(manifest)
-                if image_type == "manifest_list"
-                else []
-            )
-            image_records.append(
-                {
-                    "digest": digest,
-                    "uri": f"{repository_id}@{digest}",
-                    "type": image_type,
-                    "media_type": manifest.get("media_type"),
-                    "architecture": manifest.get("architecture"),
-                    "os": manifest.get("operating_system"),
-                    "size_bytes": manifest.get("size"),
-                    "created_at": manifest.get("created_on"),
-                    "last_updated_at": manifest.get("last_updated_on"),
-                    "child_image_digests": child_digests or None,
-                    "repository_id": repository_id,
-                }
-            )
+            # Its type is unknown without the manifest, so leave the node from
+            # earlier syncs as it was rather than write a guess.
+            if not manifest.get("read_failed"):
+                image_records.append(
+                    _image_record(
+                        manifest, list_entries.get(digest), repository_id, digest
+                    )
+                )
             for tag in manifest.get("tags") or []:
                 tag_records.append(
                     {
@@ -382,12 +458,10 @@ def load_registry_contents(
         lastupdated=update_tag,
         AZURE_SUBSCRIPTION_ID=subscription_id,
     )
-    # Platform images load before manifest lists, so CONTAINS_IMAGE finds a
-    # platform image that would otherwise land in a later load batch.
     load(
         neo4j_session,
         AzureContainerRegistryImageSchema(),
-        sorted(images, key=lambda image: image["type"] == "manifest_list"),
+        sorted(images, key=lambda image: _LOAD_ORDER.get(image["type"], 0)),
         lastupdated=update_tag,
         AZURE_SUBSCRIPTION_ID=subscription_id,
     )

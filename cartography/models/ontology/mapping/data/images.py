@@ -137,7 +137,7 @@ azure_mapping = OntologyMapping(
                     ontology_field="architecture", node_field="architecture"
                 ),
                 OntologyFieldMapping(ontology_field="os", node_field="os"),
-                # variant: the registry's manifest listing reports no variant.
+                OntologyFieldMapping(ontology_field="variant", node_field="variant"),
             ],
         ),
     ],
