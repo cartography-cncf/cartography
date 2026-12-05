@@ -127,6 +127,51 @@ def get_cloudtrail_trails(
     return trails_filtered
 
 
+def _selector_coverage(trail: Dict[str, Any]) -> list[str]:
+    partition = trail["TrailARN"].split(":")[1]
+    all_buckets = f"arn:{partition}:s3:::"
+    coverage = set()
+    for mode, read_only in (("ReadOnly", "true"), ("WriteOnly", "false")):
+        for selector in trail.get("EventSelectors", []):
+            if selector.get("ReadWriteType", "All") not in (mode, "All"):
+                continue
+            if selector.get("IncludeManagementEvents", True) and not selector.get(
+                "ExcludeManagementEventSources"
+            ):
+                coverage.add(f"Management:{mode}")
+            if any(
+                r["Type"] == "AWS::S3::Object" and all_buckets in r["Values"]
+                for r in selector.get("DataResources", [])
+            ):
+                coverage.add(f"S3:{mode}")
+
+        for selector in trail.get("AdvancedEventSelectors", []):
+            fields = selector.get("FieldSelectors", [])
+            for category, label in (("Management", "Management"), ("Data", "S3")):
+                expected = {"eventCategory": category, "readOnly": read_only}
+                if label == "S3":
+                    expected["resources.type"] = "AWS::S3::Object"
+                if not any(f["Field"] == "eventCategory" for f in fields):
+                    continue
+
+                def covers(field: Dict[str, Any]) -> bool:
+                    key = field["Field"]
+                    if key == "resources.ARN" and label == "S3":
+                        return (
+                            set(field) == {"Field", "StartsWith"}
+                            and all_buckets in field["StartsWith"]
+                        )
+                    return (
+                        set(field) == {"Field", "Equals"}
+                        and key in expected
+                        and expected[key] in field["Equals"]
+                    )
+
+                if all(covers(field) for field in fields):
+                    coverage.add(f"{label}:{mode}")
+    return sorted(coverage)
+
+
 def transform_cloudtrail_trails(
     trails: List[Dict[str, Any]], region: str
 ) -> List[Dict[str, Any]]:
@@ -137,6 +182,8 @@ def transform_cloudtrail_trails(
         arn = trail.get("CloudWatchLogsLogGroupArn")
         if arn:
             trail["CloudWatchLogsLogGroupArn"] = arn.split(":*")[0]
+        if "EventSelectors" in trail or "AdvancedEventSelectors" in trail:
+            trail["SelectorCoverage"] = _selector_coverage(trail)
         trail["EventSelectors"] = json.dumps(trail.get("EventSelectors", []))
         trail["AdvancedEventSelectors"] = json.dumps(
             trail.get("AdvancedEventSelectors", []),

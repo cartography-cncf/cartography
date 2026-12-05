@@ -33,6 +33,10 @@ class CloudTrailTrailNodeProperties(CartographyNodeProperties):
         "CloudWatchLogsRoleArn",
         description="The role ARN that the AWSCloudTrailTrail's CloudWatch Logs endpoint assumes.",
     )
+    selector_coverage: PropertyRef = PropertyRef(
+        "SelectorCoverage",
+        description="Account-wide management and S3 object event directions proven by this trail’s selectors.",
+    )
     event_selectors: PropertyRef = PropertyRef(
         "EventSelectors",
         description="JSON array of event selectors configured for the AWSCloudTrailTrail.",
