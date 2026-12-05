@@ -426,6 +426,80 @@ MOCK_REPOSITORIES = [
     },
 ]
 
+# aci-helloworld after `latest` moved from the multi-platform index to its amd64
+# image. The registry keeps the index, untagged.
+MOCK_REPOSITORIES_LATEST_MOVED = [
+    {
+        "name": "aci-helloworld",
+        "manifests": [
+            {
+                "digest": "sha256:3af01ee2d97dd3ec875ea71d31616cac4ca8c75c1b282644b27d947da569fbd1",
+                "size": 2009,
+                "created_on": "2026-04-10T17:25:58.883807Z",
+                "last_updated_on": "2026-04-10T17:25:58.883807Z",
+                "architecture": "unknown",
+                "operating_system": "unknown",
+                "changeable_attributes": {
+                    "can_delete": True,
+                    "can_write": True,
+                    "can_list": True,
+                    "can_read": True,
+                },
+            },
+            {
+                "digest": "sha256:456a1150aa41340a14c7be1342deda2cde9e6e7df9fde6b8a69de0ae04f92fad",
+                "size": 54885688,
+                "created_on": "2026-04-10T17:25:58.639717Z",
+                "last_updated_on": "2026-04-10T17:25:58.639717Z",
+                "changeable_attributes": {
+                    "can_delete": True,
+                    "can_write": True,
+                    "can_list": True,
+                    "can_read": True,
+                },
+                "media_type": "application/vnd.oci.image.index.v1+json",
+                "manifest": {
+                    "schemaVersion": 2,
+                    "mediaType": "application/vnd.oci.image.index.v1+json",
+                    "manifests": [
+                        {
+                            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                            "digest": "sha256:b9cec4d6b50c6bf25e3f7f93bdc1628e5dca972cf132d38ed8f5bc955bb179c3",
+                            "size": 1809,
+                            "platform": {"architecture": "amd64", "os": "linux"},
+                        },
+                        {
+                            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                            "digest": "sha256:3af01ee2d97dd3ec875ea71d31616cac4ca8c75c1b282644b27d947da569fbd1",
+                            "size": 566,
+                            "annotations": {
+                                "vnd.docker.reference.digest": "sha256:b9cec4d6b50c6bf25e3f7f93bdc1628e5dca972cf132d38ed8f5bc955bb179c3",
+                                "vnd.docker.reference.type": "attestation-manifest",
+                            },
+                            "platform": {"architecture": "unknown", "os": "unknown"},
+                        },
+                    ],
+                },
+            },
+            {
+                "digest": "sha256:b9cec4d6b50c6bf25e3f7f93bdc1628e5dca972cf132d38ed8f5bc955bb179c3",
+                "size": 54882823,
+                "created_on": "2026-04-10T17:25:59.59801Z",
+                "last_updated_on": "2026-04-10T17:25:59.59801Z",
+                "architecture": "amd64",
+                "operating_system": "linux",
+                "tags": ["latest"],
+                "changeable_attributes": {
+                    "can_delete": True,
+                    "can_write": True,
+                    "can_list": True,
+                    "can_read": True,
+                },
+            },
+        ],
+    },
+]
+
 # Raw data-plane responses for the aci-helloworld repository: the manifest listing
 # (GET /acr/v1/aci-helloworld/_manifests) and its OCI index, byte for byte, so the
 # SDK's digest check passes.

@@ -58,6 +58,10 @@ class AzureFunctionAppProperties(CartographyNodeProperties):
         "image_digest",
         description="Digest parsed from the configured container image reference.",
     )
+    image_tag_uri: PropertyRef = PropertyRef(
+        "image_tag_uri",
+        description="Tag the configured container image reference pulls, as `<registry>/<repository>:<tag>` with an omitted tag written as `latest`; `None` when the reference is pinned by digest or the app isn't a container.",
+    )
     architecture_normalized: PropertyRef = PropertyRef(
         "architecture_normalized",
         description="Normalized architecture for a container deployment.",
@@ -248,7 +252,6 @@ class AzureFunctionAppToRoleAssumesMatchLink(CartographyRelSchema):
     )
 
 
-# --- Main Schema ---
 @dataclass(frozen=True)
 class AzureFunctionAppSchema(CartographyNodeSchema):
     """A serverless application hosted by Azure Functions."""

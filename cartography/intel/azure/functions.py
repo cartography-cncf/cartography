@@ -12,6 +12,7 @@ from cartography.graph.job import GraphJob
 from cartography.intel.azure.util.common import extract_identity_principal_ids
 from cartography.intel.azure.util.tag import transform_tags
 from cartography.intel.container_arch import normalize_architecture
+from cartography.intel.container_image import image_tag_uri
 from cartography.intel.container_image import parse_image_uri
 from cartography.models.azure.function_app import AzureFunctionAppSchema
 from cartography.models.azure.tags.function_app_tag import AzureFunctionAppTagsSchema
@@ -166,6 +167,7 @@ def transform_function_apps(
                 "deployment_type": deployment_type,
                 "image_uri": image_uri,
                 "image_digest": image_digest,
+                "image_tag_uri": image_tag_uri(image_uri),
                 "architecture_normalized": architecture_normalized,
                 "tags": app.get("tags"),
                 "identity_principal_ids": extract_identity_principal_ids(

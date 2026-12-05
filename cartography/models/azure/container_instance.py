@@ -30,6 +30,10 @@ class AzureContainerInstanceNodeProperties(CartographyNodeProperties):
     image_digest: PropertyRef = PropertyRef(
         "image_digest", description="Digest parsed from the container image reference."
     )
+    image_tag_uri: PropertyRef = PropertyRef(
+        "image_tag_uri",
+        description="Tag the image reference pulls, as `<registry>/<repository>:<tag>` with an omitted tag written as `latest`; `None` when the reference is pinned by digest.",
+    )
     architecture: PropertyRef = PropertyRef(
         "architecture",
         description="Container host architecture used by Azure Container Instances.",

@@ -36,6 +36,10 @@ class AzureContainerAppContainerProperties(CartographyNodeProperties):
         "image_digest",
         description="Digest parsed from the image reference when it is pinned by digest; `None` for tag-only references.",
     )
+    image_tag_uri: PropertyRef = PropertyRef(
+        "image_tag_uri",
+        description="Tag the image reference pulls, as `<registry>/<repository>:<tag>` with an omitted tag written as `latest`; `None` when the reference is pinned by digest.",
+    )
     architecture: PropertyRef = PropertyRef(
         "architecture",
         description="CPU architecture. Always `amd64`: Azure Container Apps runs only linux/amd64 images.",
