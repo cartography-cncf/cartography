@@ -11,7 +11,6 @@ from urllib.parse import quote
 
 from pydantic import BaseModel
 
-from cartography.rules.data.rules import RULES
 from cartography.rules.spec.result import RuleResult
 
 
@@ -152,7 +151,7 @@ def _format_and_output_results(
         # Text summary
         print("\n" + "=" * 60)
         if len(rule_names) == 1:
-            print(f"EXECUTION SUMMARY - {RULES[rule_names[0]].name}")
+            print(f"EXECUTION SUMMARY - {all_results[0].rule_name}")
         else:
             print("OVERALL SUMMARY")
         print("=" * 60)
