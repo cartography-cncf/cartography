@@ -686,3 +686,25 @@ def test_service_endpoint_matches_seek_dns_record_index(neo4j_session):
     assert len(plans) == 9
     for match, plan in plans.items():
         assert "NodeIndexSeek" in _operator_names(plan), match
+
+
+def test_dns_backfills_late_cloudfront_target_and_preserves_provider_timestamp(
+    neo4j_session,
+):
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    neo4j_session.run(
+        """
+        CREATE (:AWSAccount {id:'zone'})-[:RESOURCE]->(d:AWSDNSRecord:DNSRecord {id:'dns',_ont_value:'edge.cloudfront.net.'}),
+               (:AWSAccount {id:'cdn'})-[:RESOURCE]->(:AWSCloudFrontDistribution {id:'cdn',domain_name:'edge.cloudfront.net'})
+    """
+    ).consume()
+    for tag in (100, 200):
+        cartography.intel.ontology.dnsrecords.sync(
+            neo4j_session, tag, {"UPDATE_TAG": tag}
+        )
+        assert (
+            neo4j_session.run(
+                "MATCH (:AWSDNSRecord)-[r:DNS_POINTS_TO]->(:AWSCloudFrontDistribution) RETURN r.lastupdated"
+            ).single()[0]
+            == 100
+        )

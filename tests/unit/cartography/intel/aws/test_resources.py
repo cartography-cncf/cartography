@@ -22,6 +22,23 @@ def test_ip_targets_resolve_after_ecs_and_network_interfaces():
     assert resource_order.index("ec2:load_balancer_v2") < resource_order.index("ecs")
 
 
+def test_cloudfront_syncs_before_route53():
+    # route53 creates DNS_POINTS_TO edges to AWSCloudFrontDistribution by matching
+    # domain_name against nodes that already exist, so a first scan run in dict order
+    # produces no CloudFront edges if cloudfront has not synced yet. cloudfront in turn
+    # needs s3, lambda_function, iam and ec2:load_balancer_v2 for its own edges.
+    resource_order = list(RESOURCE_FUNCTIONS)
+
+    assert resource_order.index("cloudfront") < resource_order.index("route53")
+    # cloudfront's outgoing edges target these nodes, so each must already exist.
+    for producer in ("s3", "lambda_function", "acm:certificate"):
+        assert resource_order.index(producer) < resource_order.index("cloudfront")
+    # acm links certificates to listeners, so it needs ELBv2 first.
+    assert resource_order.index("ec2:load_balancer_v2") < resource_order.index(
+        "acm:certificate",
+    )
+
+
 def test_analysis_producers_sync_close_to_their_analysis_jobs():
     # Arrange
     resource_order = list(RESOURCE_FUNCTIONS)
