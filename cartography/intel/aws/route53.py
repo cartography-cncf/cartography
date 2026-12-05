@@ -22,11 +22,20 @@ from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
 
-# ELB DNS names live under AWS-owned domains, so a suffix match here cannot collide with a
-# customer zone. GovCloud ELBs use the commercial domain; only China has its own.
-_ELB_DNS_SUFFIXES = (
-    ".elb.amazonaws.com",
-    ".elb.amazonaws.com.cn",
+# ELB DNS names come in two layouts, because classic ELBs and ALB/NLB place the region
+# differently:
+#   classic:  name.REGION.elb.amazonaws.com   (region BEFORE `elb`)
+#   ALB/NLB:  name.elb.REGION.amazonaws.com   (region AFTER `elb`)
+# The literal suffix `.elb.amazonaws.com` matched the first layout and missed the second,
+# so only names in the `name.elb.REGION...` layout kept their `dualstack.` prefix and
+# failed to match their node. A region is always present between the pieces, so both
+# layouts are recognised by regex rather than a fixed suffix list. GovCloud ELBs use the
+# commercial domain; only China has its own.
+_ELB_DNS_NAME = re.compile(
+    r"\.(?:"
+    r"[a-z0-9-]+\.elb\.amazonaws\.com(\.cn)?"  # classic: region before elb
+    r"|elb\.[a-z0-9-]+\.amazonaws\.com(\.cn)?"  # ALB/NLB: region after elb
+    r")$",
 )
 
 # Route53 returns every character outside a-z, 0-9, `-`, `_` and `.` as a `\ddd` octal escape,
@@ -70,24 +79,28 @@ def _normalize_dns_target(value: str) -> str:
     return value.lower()
 
 
-def _normalize_alias_target(value: str) -> str:
+def _normalize_record_target(value: str) -> str:
     """
-    Normalize an AliasTarget's DNSName, additionally removing the `dualstack.` prefix that
-    Route53 puts on alias targets pointing at an ELB: the ELB APIs return the same load
-    balancer's DNSName without it, so leaving it in place means the alias never matches.
+    Normalize a hostname-valued record target (ALIAS or CNAME), additionally removing the
+    `dualstack.` prefix when the target is an ELB: the ELB APIs return the same load
+    balancer's DNSName without it, so leaving it in place means the record never matches.
+    Route53 puts the prefix on alias targets pointing at an ELB, and operators can also
+    write an ordinary CNAME to that same dualstack name; both denote the same load
+    balancer, so the stripped form is what resource matchers compare against.
 
-    The prefix is only an ELB artifact, hence the suffix check against the AWS-owned ELB
-    domains. An alias may also point at another record in the same hosted zone, and an ordinary
-    CNAME's value is zone data written by the operator; in both of those a leading `dualstack.`
-    belongs to a genuinely different hostname and stripping it would rewrite the target. A
-    hostname in an arbitrary zone can contain `.elb.` too, so only the suffix is conclusive.
+    The prefix is only an ELB artifact, hence the match against the AWS-owned ELB name
+    patterns. An alias may also point at another record in the same hosted zone, and a
+    CNAME's value is zone data written by the operator; unless the remainder is an ELB
+    DNS name, a leading `dualstack.` belongs to a genuinely different hostname and
+    stripping it would rewrite the target. A hostname in an arbitrary zone can contain
+    `.elb.` too, so only the suffix is conclusive.
     """
     normalized = _normalize_dns_target(value)
     if not normalized.startswith("dualstack."):
         return normalized
 
     without_dualstack = normalized.removeprefix("dualstack.")
-    if without_dualstack.endswith(_ELB_DNS_SUFFIXES):
+    if _ELB_DNS_NAME.search(without_dualstack):
         return without_dualstack
     return normalized
 
@@ -171,7 +184,7 @@ def _transform_record_set(
     if record_set["Type"] == "CNAME":
         if "AliasTarget" in record_set:
             # this is a weighted CNAME record
-            value = _normalize_alias_target(record_set["AliasTarget"]["DNSName"])
+            value = _normalize_record_target(record_set["AliasTarget"]["DNSName"])
             return {
                 "name": name,
                 "type": "CNAME",
@@ -180,8 +193,9 @@ def _transform_record_set(
                 "id": _create_dns_record_id(zone_id, name, "WEIGHTED_CNAME"),
             }
         else:
-            # This is a normal CNAME record
-            value = _normalize_dns_target(record_set["ResourceRecords"][0]["Value"])
+            # This is a normal CNAME record. ELB-suffixed dualstack targets are
+            # normalized the same way as alias targets so they match the LB node.
+            value = _normalize_record_target(record_set["ResourceRecords"][0]["Value"])
             return {
                 "name": name,
                 "type": "CNAME",
@@ -198,7 +212,7 @@ def _transform_record_set(
                 "name": name,
                 "type": "ALIAS",
                 "zoneid": zone_id,
-                "value": _normalize_alias_target(record_set["AliasTarget"]["DNSName"]),
+                "value": _normalize_record_target(record_set["AliasTarget"]["DNSName"]),
                 "id": _create_dns_record_id(zone_id, name, "ALIAS"),
             }
         else:
@@ -220,7 +234,7 @@ def _transform_record_set(
     elif record_set["Type"] == "AAAA":
         if "AliasTarget" in record_set:
             # AAAA alias records follow the same pattern as A aliases but map to IPv6 targets
-            value = _normalize_alias_target(record_set["AliasTarget"]["DNSName"])
+            value = _normalize_record_target(record_set["AliasTarget"]["DNSName"])
             return {
                 "name": name,
                 "type": "ALIAS",
