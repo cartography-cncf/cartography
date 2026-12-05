@@ -138,6 +138,12 @@ azure_mapping = OntologyMapping(
                 ),
                 OntologyFieldMapping(ontology_field="os", node_field="os"),
                 OntologyFieldMapping(ontology_field="variant", node_field="variant"),
+                OntologyFieldMapping(
+                    ontology_field="source_uri", node_field="source_uri"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="source_revision", node_field="source_revision"
+                ),
             ],
         ),
     ],
