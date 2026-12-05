@@ -19,6 +19,7 @@ from cartography.intel.aws.util.botocore_config import create_boto3_client
 from cartography.intel.container_arch import ARCH_SOURCE_RUNTIME_API_EXACT
 from cartography.intel.container_arch import ARCH_SOURCE_TASK_DEFINITION_HINT
 from cartography.intel.container_arch import normalize_architecture
+from cartography.intel.container_arch import normalize_os
 from cartography.models.aws.ec2.loadbalancerv2 import (
     ELBV2TargetGroupToECSServiceMatchLink,
 )
@@ -234,17 +235,58 @@ def _get_task_definition_architecture(
     return task_definition_architecture
 
 
+def _get_task_definition_os(
+    task_definitions: list[dict[str, Any]],
+) -> dict[str, str]:
+    task_definition_os: dict[str, str] = {}
+    for task_definition in task_definitions:
+        task_definition_arn = task_definition.get("taskDefinitionArn")
+        runtime_platform = task_definition.get("runtimePlatform") or {}
+        os_normalized = normalize_os(runtime_platform.get("operatingSystemFamily"))
+        if task_definition_arn and os_normalized:
+            task_definition_os[task_definition_arn] = os_normalized
+    return task_definition_os
+
+
+def _get_container_instance_os(
+    container_instances: list[dict[str, Any]],
+) -> dict[str, str]:
+    container_instance_os: dict[str, str] = {}
+    for container_instance in container_instances:
+        container_instance_arn = container_instance.get("containerInstanceArn")
+        for attribute in container_instance.get("attributes", []):
+            if attribute.get("name") == "ecs.os-type":
+                os_normalized = normalize_os(attribute.get("value"))
+                if container_instance_arn and os_normalized:
+                    container_instance_os[container_instance_arn] = os_normalized
+                break
+    return container_instance_os
+
+
 def _get_containers_from_tasks(
     tasks: list[dict[str, Any]],
     task_definition_architecture: dict[str, tuple[str, str]] | None = None,
+    task_definition_os: dict[str, str] | None = None,
+    container_instance_os: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     task_definition_architecture = task_definition_architecture or {}
+    task_definition_os = task_definition_os or {}
+    container_instance_os = container_instance_os or {}
     containers: list[dict[str, Any]] = []
     for task in tasks:
         task_architecture = task.get("_normalized_architecture")
         task_architecture_raw = task.get("_architecture_raw")
+        # DescribeTasks reports platformFamily only for Fargate. An EC2 task runs
+        # on its container instance's OS. The task definition's runtimePlatform is
+        # optional on EC2, so it comes last.
+        task_os = (
+            normalize_os(task.get("platformFamily"))
+            or container_instance_os.get(task.get("containerInstanceArn", ""))
+            or task_definition_os.get(task.get("taskDefinitionArn", ""))
+        )
         for container in task.get("containers", []):
             c = container.copy()
+            c["os_normalized"] = task_os
             if task_architecture_raw is not None:
                 c["architecture"] = task_architecture_raw
                 c["architecture_normalized"] = task_architecture
@@ -530,7 +572,7 @@ def _sync_ecs_container_instances(
     region: str,
     current_aws_account_id: str,
     update_tag: int,
-) -> None:
+) -> list[dict[str, Any]]:
     cluster_instances = get_ecs_container_instances(
         cluster_arn,
         boto3_session,
@@ -544,6 +586,7 @@ def _sync_ecs_container_instances(
         current_aws_account_id,
         update_tag,
     )
+    return cluster_instances
 
 
 @timeit
@@ -578,6 +621,7 @@ def _sync_ecs_task_and_container_defns(
     region: str,
     current_aws_account_id: str,
     update_tag: int,
+    container_instances: list[dict[str, Any]],
 ) -> None:
     tasks = get_ecs_tasks(
         cluster_arn,
@@ -590,8 +634,12 @@ def _sync_ecs_task_and_container_defns(
         region,
         tasks,
     )
-    task_definition_architecture = _get_task_definition_architecture(task_definitions)
-    containers = _get_containers_from_tasks(tasks, task_definition_architecture)
+    containers = _get_containers_from_tasks(
+        tasks,
+        _get_task_definition_architecture(task_definitions),
+        _get_task_definition_os(task_definitions),
+        _get_container_instance_os(container_instances),
+    )
     load_ecs_tasks(
         neo4j_session,
         cluster_arn,
@@ -650,7 +698,7 @@ def sync(
                 update_tag,
             )
             for cluster_arn in cluster_arns:
-                _sync_ecs_container_instances(
+                container_instances = _sync_ecs_container_instances(
                     neo4j_session,
                     boto3_session,
                     cluster_arn,
@@ -665,6 +713,7 @@ def sync(
                     region,
                     current_aws_account_id,
                     update_tag,
+                    container_instances,
                 )
                 _sync_ecs_services(
                     neo4j_session,

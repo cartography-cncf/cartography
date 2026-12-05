@@ -57,7 +57,10 @@ to find the members of a manifest list.
 AKS containers, Azure Container Instances, Azure Container Apps containers and
 container-based Function Apps link to the image they run through `HAS_IMAGE`
 when their runtime digest matches, and
-the ontology analysis resolves that to `RESOLVED_IMAGE` on the platform image.
+the ontology analysis resolves that to `RESOLVED_IMAGE` on the platform image that
+matches the workload's architecture and operating system. A Linux container that
+runs a multi-OS image, which many Microsoft images are, resolves to the Linux image.
+See [Image relationships](../ontology/index.md#image-relationships).
 
 Repositories, images and tags are scoped to the subscription. When a sync can't
 read a registry's contents, or one of its repositories, it loads what it could

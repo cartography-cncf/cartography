@@ -397,9 +397,15 @@ def test_load_ecs_tasks_with_live_redacted_payload(neo4j_session):
         assert check_nodes(
             neo4j_session,
             "AWSECSContainer",
-            ["name", "architecture", "architecture_normalized", "architecture_source"],
+            [
+                "name",
+                "architecture",
+                "architecture_normalized",
+                "architecture_source",
+                "os_normalized",
+            ],
         ) == {
-            ("sublime", "x86_64", "amd64", "runtime_api_exact"),
+            ("sublime", "x86_64", "amd64", "runtime_api_exact", "linux"),
         }
     finally:
         neo4j_session.run("MATCH (n) DETACH DELETE n;")
@@ -466,6 +472,7 @@ def test_ecs_container_architecture_fallback_from_task_definition(neo4j_session)
             "architecture",
             "architecture_normalized",
             "architecture_source",
+            "os_normalized",
         ],
     ) == {
         (
@@ -473,6 +480,7 @@ def test_ecs_container_architecture_fallback_from_task_definition(neo4j_session)
             "X86_64",
             "amd64",
             "task_definition_hint",
+            "linux",
         ),
     }
 

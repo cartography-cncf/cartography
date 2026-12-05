@@ -94,10 +94,11 @@ def test_sync_function_apps(mock_get, mock_fetch_configs, neo4j_session):
             "image_uri",
             "image_digest",
             "architecture_normalized",
+            "os_normalized",
             "_ont_deployment_type",
         ],
     ) == {
-        (TEST_FUNCTIONAPP_CODE_ID, False, "code", None, None, None, "code"),
+        (TEST_FUNCTIONAPP_CODE_ID, False, "code", None, None, None, None, "code"),
         (
             TEST_FUNCTIONAPP_CONTAINER_ID,
             True,
@@ -105,6 +106,7 @@ def test_sync_function_apps(mock_get, mock_fetch_configs, neo4j_session):
             TEST_FUNCTIONAPP_IMAGE_URI,
             TEST_FUNCTIONAPP_IMAGE_DIGEST,
             "amd64",
+            "linux",
             "container",
         ),
     }

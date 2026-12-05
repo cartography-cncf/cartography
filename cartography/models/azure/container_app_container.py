@@ -44,6 +44,10 @@ class AzureContainerAppContainerProperties(CartographyNodeProperties):
         "architecture_normalized",
         description="Normalized architecture value. Always `amd64`.",
     )
+    os_normalized: PropertyRef = PropertyRef(
+        "os_normalized",
+        description="Operating system of the container. Always `linux`: Azure Container Apps runs only Linux containers. `RESOLVED_IMAGE` uses it with `architecture_normalized` to pick the platform image from a manifest list.",
+    )
     architecture_source: PropertyRef = PropertyRef(
         "architecture_source",
         description="How the architecture was determined. Always `platform_requirement`.",

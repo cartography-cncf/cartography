@@ -254,6 +254,7 @@ def transform_containers(
                     "architecture": "amd64",
                     "architecture_normalized": normalize_architecture("amd64"),
                     "architecture_source": ARCH_SOURCE_PLATFORM_REQUIREMENT,
+                    "os_normalized": "linux",
                     "project_id": project_id,
                 },
             )

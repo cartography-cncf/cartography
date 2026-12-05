@@ -8,6 +8,7 @@ from azure.mgmt.containerinstance import ContainerInstanceManagementClient
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.container_arch import normalize_os
 from cartography.models.azure.container_instance import AzureContainerInstanceSchema
 from cartography.util import timeit
 
@@ -36,6 +37,7 @@ def transform_container_instances(container_groups: list[dict]) -> list[dict]:
     transformed: list[dict[str, Any]] = []
     for group in container_groups:
         group_id = group.get("id")
+        os_normalized = normalize_os(group.get("os_type"))
         for container in group.get("containers", []):
             image = container.get("image")
             try:
@@ -64,6 +66,7 @@ def transform_container_instances(container_groups: list[dict]) -> list[dict]:
                     # is not yet GA. All ACI workloads run on amd64 hosts.
                     "architecture": "amd64",
                     "architecture_normalized": "amd64",
+                    "os_normalized": os_normalized,
                     "state": state,
                     "cpu_request": requests.get("cpu"),
                     "memory_request_gb": requests.get("memory_in_gb"),
