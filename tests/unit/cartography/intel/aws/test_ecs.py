@@ -104,3 +104,59 @@ def test_ecs_getter_preserves_handled_server_failure():
         ecs.get_ecs_cluster_arns(provider, "us-east-1")
     assert failure.value.__cause__ is error
     provider.client.assert_called_once()
+
+
+def test_ecs_container_os_comes_from_the_first_source_that_reports_it():
+    # Arrange: a Fargate task, an EC2 task on a Windows container instance whose
+    # task definition omits runtimePlatform, an EC2 task on an unsynced container
+    # instance whose task definition declares Linux, and a task with no OS anywhere.
+    windows_instance = "arn:aws:ecs:us-east-1:000000000000:container-instance/c/win"
+    container_instances = [
+        {
+            "containerInstanceArn": windows_instance,
+            "attributes": [
+                {"name": "ecs.cpu-architecture", "value": "x86_64"},
+                {"name": "ecs.os-type", "value": "windows"},
+            ],
+        },
+    ]
+    task_definitions = [
+        {"taskDefinitionArn": "td-undeclared"},
+        {
+            "taskDefinitionArn": "td-linux",
+            "runtimePlatform": {"operatingSystemFamily": "LINUX"},
+        },
+    ]
+    tasks = [
+        {
+            "taskDefinitionArn": "td-undeclared",
+            "platformFamily": "Linux",
+            "containers": [{"name": "fargate"}],
+        },
+        {
+            "taskDefinitionArn": "td-undeclared",
+            "containerInstanceArn": windows_instance,
+            "containers": [{"name": "ec2-windows-host"}],
+        },
+        {
+            "taskDefinitionArn": "td-linux",
+            "containerInstanceArn": "arn:aws:ecs:us-east-1:000000000000:container-instance/c/gone",
+            "containers": [{"name": "declared-linux"}],
+        },
+        {"taskDefinitionArn": "td-undeclared", "containers": [{"name": "unknown"}]},
+    ]
+
+    # Act
+    containers = ecs._get_containers_from_tasks(
+        tasks,
+        task_definition_os=ecs._get_task_definition_os(task_definitions),
+        container_instance_os=ecs._get_container_instance_os(container_instances),
+    )
+
+    # Assert
+    assert {c["name"]: c["os_normalized"] for c in containers} == {
+        "fargate": "linux",
+        "ec2-windows-host": "windows",
+        "declared-linux": "linux",
+        "unknown": None,
+    }

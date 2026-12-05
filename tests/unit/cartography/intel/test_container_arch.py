@@ -1,4 +1,5 @@
 from cartography.intel.container_arch import normalize_architecture
+from cartography.intel.container_arch import normalize_os
 
 
 def test_normalize_architecture_aliases() -> None:
@@ -12,3 +13,13 @@ def test_normalize_architecture_aliases() -> None:
     assert normalize_architecture("i386") == "386"
     assert normalize_architecture("invalid") == "unknown"
     assert normalize_architecture(None) == "unknown"
+
+
+def test_normalize_os() -> None:
+    assert normalize_os("linux") == "linux"
+    assert normalize_os("LINUX") == "linux"
+    assert normalize_os("Windows") == "windows"
+    assert normalize_os("WINDOWS_SERVER_2022_CORE") == "windows"
+    assert normalize_os("darwin") is None
+    assert normalize_os("") is None
+    assert normalize_os(None) is None

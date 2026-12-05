@@ -137,6 +137,7 @@ def transform_container_app_containers(apps: list[dict]) -> list[dict[str, Any]]
                     "architecture": "amd64",
                     "architecture_normalized": normalize_architecture("amd64"),
                     "architecture_source": "platform_requirement",
+                    "os_normalized": "linux",
                     "cpu": resources.get("cpu"),
                     "memory": resources.get("memory"),
                 },
