@@ -33,7 +33,7 @@ Create a read-only robot account or access token for Cartography. It needs to pu
 
 | Option | Description |
 | --- | --- |
-| `--oci-registry-url` | Base URL of the registry, such as `https://registry.example.com`. Required to enable the module. The host and port in this URL become the registry ID that image and tag references start with. |
+| `--oci-registry-url` | Base URL of the registry, such as `https://registry.example.com`, without credentials. Required to enable the module. The host and port in this URL become the registry ID that image and tag references start with. |
 | `--oci-registry-username` | Username or robot account name. Omit for anonymous access. |
 | `--oci-registry-password-env-var` | Name of the environment variable that holds the password or access token. |
 | `--oci-registry-repositories` | Comma-separated repository names to sync, such as `team/app,team/worker`. When set, Cartography skips `/v2/_catalog`. |
