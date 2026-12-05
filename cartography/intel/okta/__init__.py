@@ -21,6 +21,7 @@ from cartography.intel.okta import organization
 from cartography.intel.okta import origins
 from cartography.intel.okta import policies
 from cartography.intel.okta import users
+from cartography.intel.okta.common import DPoPRetryRequestExecutor
 from cartography.intel.okta.common import is_oauth_token_error
 from cartography.intel.okta.common import OKTA_OAUTH_DEFAULT_SCOPES
 from cartography.intel.okta.common import OKTA_OAUTH_INVALID_SCOPE_ERROR_CODE
@@ -104,6 +105,7 @@ def create_okta_client(
             # Okta requires DPoP on new service apps by default. The SDK uses
             # whichever token type Okta returns, DPoP or Bearer.
             "dpopEnabled": config.okta_dpop_enabled,
+            "requestExecutor": DPoPRetryRequestExecutor,
         }
     )
     if config.okta_private_key_id:

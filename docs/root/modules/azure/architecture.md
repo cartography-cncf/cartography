@@ -13,6 +13,63 @@ Instances does not expose host architecture, so Cartography records `amd64`.
 Image relationships are created only for digest-pinned references such as
 `image@sha256:...`; tag-only references do not produce `HAS_IMAGE`.
 
+## Azure Container Apps
+
+`AzureContainerApp` represents a container app and carries the `ComputeService`
+ontology label. Each container in the app's template, init containers included,
+is an `AzureContainerAppContainer` with the `Container` ontology label that
+points to the app through `WORKLOAD_PARENT`. A container node describes the
+template, not a running replica. Azure Container Apps runs only linux/amd64
+images, so Cartography records `amd64`, and as for Container Instances, only a
+digest-pinned image reference produces `HAS_IMAGE`.
+
+The app's managed identities link to their Entra service principals through
+`RUNS_AS`, and the `workload_identity` sync adds `ASSUMES` to the role
+definitions assigned to them. `exposed_internet` is `true` when the app's
+ingress is external and its managed environment is known to be reachable from
+outside its virtual network. An app whose environment Cartography can't find in
+the subscription stays unexposed.
+
+## Azure Container Registry
+
+`AzureContainerRegistry` is the registry resource. Each repository in it is an
+`AzureContainerRegistryRepository` with the `ContainerRegistry` ontology label,
+and each tag is an `AzureContainerRegistryImageTag` that points to an
+`AzureContainerRegistryImage` through `IMAGE`. Repositories, tags and images
+come from the registry's data plane; see the required permissions in the
+configuration guide.
+
+An `AzureContainerRegistryImage` is keyed by its manifest digest, so an image
+pushed to several repositories is one node linked to each of them. Its `type`
+is one of:
+
+- `image`: a single-platform image, with the `Image` label.
+- `manifest_list`: a multi-platform image, with the `ImageManifestList` label
+  and `CONTAINS_IMAGE` to its platform images.
+- `attestation`: a build attestation stored beside an image, with the
+  `ImageAttestation` label. A manifest list never `CONTAINS_IMAGE` one.
+- `artifact`: anything else stored in the registry, such as a Helm chart.
+
+The registry's manifest listing reports a platform only for images, and no media
+type, so Cartography reads every other manifest once per registry to type it and
+to find the members of a manifest list.
+
+AKS containers, Azure Container Instances, Azure Container Apps containers and
+container-based Function Apps link to the image they run through `HAS_IMAGE`
+when their runtime digest matches, and
+the ontology analysis resolves that to `RESOLVED_IMAGE` on the platform image.
+
+Repositories, images and tags are scoped to the subscription. When a sync can't
+read a registry's contents, or one of its repositories, it loads what it could
+read and skips their cleanup for that subscription, so a transient failure or a
+missing role doesn't delete what an earlier sync found.
+
+The data plane accepts an Entra token issued for Azure Resource Manager unless
+the registry turns that off (`arm_token_auth_status` is `disabled`). Cartography
+then requests a token for the registry instead, which a pre-issued Azure Resource
+Manager access token can't provide, so that registry's contents are skipped when
+syncing with `--azure-access-token-env-var`.
+
 ## Load Balancer Exposure
 
 Analysis jobs connect internet-facing Azure load balancers to private virtual

@@ -78,6 +78,20 @@ def _extract_error_message(response: requests.Response) -> str:
     return response.text
 
 
+def _graphql_error_messages(errors: list[dict[str, Any]]) -> str:
+    return "; ".join(error.get("message", "") for error in errors)
+
+
+def _is_access_policy_failure(error: dict[str, Any]) -> bool:
+    # The synced organization's own IP allow list or SAML SSO withholds the whole
+    # page, so on a usable page these flags mark a field another organization owns,
+    # such as a fork's upstream `parent`. Nothing on this side can lift them.
+    extensions = error.get("extensions") or {}
+    return bool(
+        extensions.get("ip_allow_list_failure") or extensions.get("saml_failure")
+    )
+
+
 def _get_rate_limit_reset_sleep_seconds(response: requests.Response) -> int | None:
     """Return seconds to sleep until the primary rate limit resets, if available."""
     remaining = response.headers.get("x-ratelimit-remaining")
@@ -284,7 +298,7 @@ def fetch_all(
     org_data: dict[str, Any] = {}
     data: PaginatedGraphqlData = PaginatedGraphqlData(nodes=[], edges=[])
     retry = 0
-    null_resource_retry = 0
+    unusable_page_retry = 0
 
     while has_next_page:
         exc: Any = None
@@ -355,18 +369,37 @@ def fetch_all(
             sleep_with_jitter(sleep_seconds)
             continue
 
-        if "data" not in resp:
+        # GitHub answers a query it failed to execute, such as one that timed out,
+        # with HTTP 200 and only `errors`. The same query usually succeeds on retry.
+        if resp.get("data") is None:
+            unusable_page_retry += 1
+            errors = resp.get("errors") or []
+            error_messages = _graphql_error_messages(errors)
+            if unusable_page_retry >= retries:
+                raise ValueError(
+                    f"GitHub returned no data for resource `{resource_type}` of org `{organization}` "
+                    f"after {unusable_page_retry} attempts: {error_messages}",
+                )
+            delay = 2**unusable_page_retry
+            if any(error.get("type") == "RATE_LIMITED" for error in errors):
+                # The next attempt checks the primary reset; back off here
+                # for secondary limits, which /rate_limit cannot report.
+                delay = 60 * 2 ** (unusable_page_retry - 1)
             logger.warning(
-                f'Got no "data" attribute in response: {resp}. '
-                f"Stopping requests for organization: {organization} and "
-                f"resource_type: {resource_type}",
+                "GitHub returned no data for resource `%s` of org `%s`. Retrying (%d/%d) in %d seconds. "
+                "Errors: %s",
+                resource_type,
+                organization,
+                unusable_page_retry,
+                retries,
+                delay,
+                error_messages,
             )
-            has_next_page = False
+            sleep_with_jitter(delay)
             continue
 
         if resp["data"].get("organization") is None:
-            errors = resp.get("errors", [])
-            error_messages = "; ".join(e.get("message", "") for e in errors)
+            error_messages = _graphql_error_messages(resp.get("errors") or [])
             raise ValueError(
                 f"Didn't get any organization data for '{organization}': {error_messages}",
             )
@@ -376,11 +409,11 @@ def fetch_all(
             resource = resp["data"]["organization"][resource_type][resource_inner_type]
 
         if resource is None:
-            null_resource_retry += 1
-            if null_resource_retry >= retries:
+            unusable_page_retry += 1
+            if unusable_page_retry >= retries:
                 raise ValueError(
                     f"Got null resource for organization: {organization}, resource_type: {resource_type}, "
-                    f"resource_inner_type: {resource_inner_type} after {null_resource_retry} retries. "
+                    f"resource_inner_type: {resource_inner_type} after {unusable_page_retry} retries. "
                     f"This may indicate a GitHub API timeout on a nested field.",
                 )
             logger.warning(
@@ -389,25 +422,36 @@ def fetch_all(
                 organization,
                 resource_type,
                 resource_inner_type,
-                null_resource_retry,
+                unusable_page_retry,
                 retries,
             )
-            sleep_with_jitter(2**null_resource_retry)
+            sleep_with_jitter(2**unusable_page_retry)
             continue
 
-        # Successful non-null resource; reset null-resource retry counter.
-        null_resource_retry = 0
+        unusable_page_retry = 0
 
         # The page is usable, so nothing above retries it. Any errors GitHub still
-        # reported are therefore terminal for this page and may mean it is
-        # incomplete, so surface them here rather than in call_github_api().
-        if resp.get("errors"):
+        # reported are therefore terminal for this page, so surface them here
+        # rather than in call_github_api().
+        page_errors = resp.get("errors") or []
+        access_policy_errors = [e for e in page_errors if _is_access_policy_failure(e)]
+        other_errors = [e for e in page_errors if not _is_access_policy_failure(e)]
+        if access_policy_errors:
+            logger.info(
+                "GitHub withheld %d field(s) on a page of resource `%s` for org `%s` that other "
+                "organizations restrict with an IP allow list or SAML SSO; those fields are null. %s",
+                len(access_policy_errors),
+                resource_type,
+                organization,
+                _graphql_error_messages(access_policy_errors),
+            )
+        if other_errors:
             logger.warning(
                 "GitHub returned errors alongside a usable page of resource `%s` for org `%s`; "
                 "the page may be incomplete. Errors: %s",
                 resource_type,
                 organization,
-                resp["errors"],
+                other_errors,
             )
 
         # Allow for paginating both nodes and edges fields of the GitHub GQL structure.
@@ -422,10 +466,6 @@ def fetch_all(
                 "login": resp["data"]["organization"]["login"],
             }
 
-    if not org_data:
-        raise ValueError(
-            f"Didn't get any organization data for organization: {organization} and resource_type: {resource_type}",
-        )
     return data, org_data
 
 
@@ -611,17 +651,38 @@ def fetch_all_rest_api_pages(
                 f"GitHub REST API: Expected key '{result_key}' not found in response from {url}",
             )
 
-        # Parse Link header for pagination
         url = None
         link_header = response.headers.get("Link", "")
         if link_header:
             for link in link_header.split(","):
                 if 'rel="next"' in link:
-                    # Extract URL from <url>; rel="next"
-                    url = link.split(";")[0].strip().strip("<>")
+                    url = _next_page_url(
+                        base_url, link.split(";")[0].strip().strip("<>")
+                    )
                     break
 
     return results
+
+
+def _next_page_url(base_url: str, link: str) -> str:
+    """
+    Return the next page's URL under the configured REST base.
+
+    GitHub Enterprise Server writes pagination links with its own address. Behind
+    a reverse proxy that serves it under another host or path prefix, following
+    the link as given would bypass the proxy and send the token straight to the
+    server. Only the path after the server's API prefix and the query come from
+    the link.
+    """
+    base = base_url.rstrip("/")
+    if link.startswith(f"{base}/"):
+        return link
+    parts = urlsplit(link)
+    path = parts.path
+    if path.startswith("/api/v3/"):
+        path = path[len("/api/v3") :]
+    query = f"?{parts.query}" if parts.query else ""
+    return f"{base}{path}{query}"
 
 
 def parse_github_timestamp(value: str | None) -> datetime | None:
@@ -843,13 +904,20 @@ def get_file_content(
     :param path: The path to the file within the repository
     :param ref: The git reference (branch, tag, or commit SHA) to get the file from
     :param base_url: The base URL for the GitHub API
-    :return: The file content as a string, or None if retrieval fails
+    :return: The file content as a string, or None if the path is not a file or retrieval fails
     """
     endpoint = f"/repos/{owner}/{repo}/contents/{path}"
     params: dict[str, Any] = {"ref": ref}
 
     try:
-        response = call_github_rest_api(endpoint, token, base_url, params)
+        response: dict[str, Any] | list[Any] = call_github_rest_api(
+            endpoint, token, base_url, params
+        )
+
+        # The Contents API lists a directory's entries instead of returning a file.
+        if isinstance(response, list):
+            logger.debug("Path is a directory, not a file: %s/%s/%s", owner, repo, path)
+            return None
 
         # The content is base64 encoded
         if response.get("encoding") == "base64":

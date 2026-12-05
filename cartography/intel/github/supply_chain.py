@@ -10,6 +10,7 @@ from cartography.client.core.tx import load_matchlinks
 from cartography.client.core.tx import read_list_of_dicts_tx
 from cartography.graph.job import GraphJob
 from cartography.intel.github.util import call_github_rest_api
+from cartography.intel.github.util import get_retry_sleep_seconds_for_http_error
 from cartography.intel.github.util import rest_api_base_url
 from cartography.intel.supply_chain import ContainerImage
 from cartography.intel.supply_chain import convert_layer_history_records
@@ -240,15 +241,29 @@ def search_dockerfiles_in_org(
             page += 1
 
         except requests.exceptions.HTTPError as e:
-            # Only 422 (validation error for empty search results) is acceptable
-            # Other errors (403 rate limit, 429 too many requests) should propagate
-            if e.response is not None and e.response.status_code == 422:
+            status = e.response.status_code if e.response is not None else None
+            if status == 422:
                 logger.debug(
                     "Search validation error for org %s (may have no results): %s",
                     org,
-                    e.response.status_code,
+                    status,
                 )
                 break
+            # A 403 or 404 that is not a rate limit means the credential lacks the
+            # contents permission or a proxy blocks code search. Rate limits and
+            # outages still propagate so they never look like an empty org.
+            if (
+                status in (403, 404)
+                and get_retry_sleep_seconds_for_http_error(e, 1) is None
+            ):
+                logger.warning(
+                    "Skipping Dockerfile search for org %s: GitHub code search "
+                    "returned HTTP %s. The credential may lack the contents "
+                    "permission, or a proxy blocks code search.",
+                    org,
+                    status,
+                )
+                return []
             raise
 
     logger.info("Found %d dockerfile(s) in org %s", len(all_items), org)

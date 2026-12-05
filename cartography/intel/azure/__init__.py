@@ -14,7 +14,9 @@ from . import aks
 from . import app_service
 from . import application_gateways
 from . import compute
+from . import container_apps
 from . import container_instances
+from . import container_registry
 from . import cosmosdb
 from . import data_factory
 from . import data_factory_dataset
@@ -123,6 +125,14 @@ def _sync_one_subscription(
             update_tag,
             common_job_parameters,
         )
+    if is_requested("container_registry"):
+        container_registry.sync(
+            neo4j_session,
+            credentials,
+            subscription_id,
+            update_tag,
+            common_job_parameters,
+        )
     if is_requested("cosmosdb"):
         cosmosdb.sync(
             neo4j_session,
@@ -141,6 +151,14 @@ def _sync_one_subscription(
         )
     if is_requested("functions"):
         functions.sync(
+            neo4j_session,
+            credentials,
+            subscription_id,
+            update_tag,
+            common_job_parameters,
+        )
+    if is_requested("container_apps"):
+        container_apps.sync(
             neo4j_session,
             credentials,
             subscription_id,
@@ -172,7 +190,7 @@ def _sync_one_subscription(
             common_job_parameters,
         )
     if is_requested("workload_identity"):
-        # Runs after compute/functions (identity principal ids) and rbac (role
+        # Runs after compute/functions/container_apps (identity principal ids) and rbac (role
         # assignments) so it can join them into the canonical ASSUMES edges.
         workload_identity.sync(
             neo4j_session,

@@ -57,6 +57,24 @@ from cartography.models.aws.lambda_function.lambda_function import (
 from cartography.models.aws.lambda_function.lambda_function import (
     AWSLambdaToPrincipalRel,
 )
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToAzureContainerRegistryImageRel,
+)
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToECRImageRel,
+)
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToGCPArtifactRegistryImageRel,
+)
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToGitHubContainerImageRel,
+)
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToGitLabContainerImageRel,
+)
+from cartography.models.azure.container_instance import (
+    AzureContainerInstanceToAzureContainerRegistryImageRel,
+)
 from cartography.models.azure.container_instance import (
     AzureContainerInstanceToECRImageRel,
 )
@@ -71,6 +89,9 @@ from cartography.models.azure.container_instance import (
 )
 from cartography.models.azure.container_instance import (
     AzureGroupContainerToContainerInstanceRel,
+)
+from cartography.models.azure.function_app import (
+    AzureFunctionAppToAzureContainerRegistryImageRel,
 )
 from cartography.models.azure.function_app import AzureFunctionAppToECRImageRel
 from cartography.models.azure.function_app import (
@@ -145,6 +166,9 @@ from cartography.models.keycloak.inheritance import (
     KeycloakUserInheritedMemberOfGroupMatchLink,
 )
 from cartography.models.keycloak.role import KeycloakRoleToUserRel
+from cartography.models.kubernetes.containers import (
+    KubernetesContainerToAzureContainerRegistryImageRel,
+)
 from cartography.models.kubernetes.containers import KubernetesContainerToECRImageRel
 from cartography.models.kubernetes.containers import (
     KubernetesContainerToGCPArtifactRegistryImageRel,
@@ -185,6 +209,7 @@ from cartography.models.kubernetes.statefulsets import (
     KubernetesStatefulSetToKubernetesClusterRel,
 )
 from cartography.models.kubernetes.users import KubernetesUserToAWSRoleRel
+from cartography.models.langsmith.usergroup import LangSmithUserGroupToParentRel
 from cartography.models.oci.group import OCIGroupToOCIUserRel
 from cartography.models.oci.policy import OCIPolicyToGroupRefRel
 from cartography.models.okta.awssaml import OktaGroupToAWSRoleAllowedByMatchLink
@@ -280,6 +305,11 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         # MAPS_TO is identity federation (an AWS role maps to a Kubernetes
         # group), not a group role grant. Distinct from HAS_ROLE.
         KubernetesGroupToAWSRoleRel,
+        # EXTENDS links a LangSmith workspace-scoped user group to the
+        # organization-wide user group it extends in one workspace. Its members
+        # don't inherit the parent's role or policies, so it isn't group nesting.
+        # Distinct from the UserGroup->UserGroup MEMBER_OF edge.
+        LangSmithUserGroupToParentRel,
         # OCI_POLICY_REFERENCE records that a policy statement textually
         # references a group, not that the group holds the policy. Distinct
         # from HAS_ROLE.
@@ -360,6 +390,7 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         KubernetesContainerToGitLabContainerImageRel,
         KubernetesContainerToGCPArtifactRegistryImageRel,
         KubernetesContainerToGitHubContainerImageRel,
+        KubernetesContainerToAzureContainerRegistryImageRel,
         ECSContainerToECRImageRel,
         ECSContainerToGitLabContainerImageRel,
         ECSContainerToGCPArtifactRegistryImageRel,
@@ -376,6 +407,12 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         AzureContainerInstanceToGitLabContainerImageRel,
         AzureContainerInstanceToGCPArtifactRegistryImageRel,
         AzureContainerInstanceToGitHubContainerImageRel,
+        AzureContainerInstanceToAzureContainerRegistryImageRel,
+        AzureContainerAppContainerToECRImageRel,
+        AzureContainerAppContainerToGitLabContainerImageRel,
+        AzureContainerAppContainerToGCPArtifactRegistryImageRel,
+        AzureContainerAppContainerToGitHubContainerImageRel,
+        AzureContainerAppContainerToAzureContainerRegistryImageRel,
         RailwayDeploymentToECRImageRel,
         RailwayDeploymentToGitLabImageRel,
         RailwayDeploymentToGCPArtifactRegistryImageRel,
@@ -390,6 +427,7 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         AzureFunctionAppToGitLabContainerImageRel,
         AzureFunctionAppToGCPArtifactRegistryImageRel,
         AzureFunctionAppToGitHubContainerImageRel,
+        AzureFunctionAppToAzureContainerRegistryImageRel,
         # USES_WAREHOUSE is a Snowflake service's data-plane dependency on the
         # warehouse its container code runs SQL against, not the workload's
         # scheduling parent: that is the compute pool, which the service reaches

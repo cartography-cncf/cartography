@@ -37,10 +37,17 @@ cleanup. Use a different value for each tenant you sync into the same graph.
 | `--sweet-api-key-env-var` | `SWEET_API_KEY` | No | Name of the environment variable that contains the API key. The variable itself must be set. |
 | `--sweet-api-secret-env-var` | `SWEET_API_SECRET` | No | Name of the environment variable that contains the API secret. The variable itself must be set. |
 | `--sweet-api-url` | `https://eapi.sweet.security` | No | Sweet API origin, an HTTPS URL without a path. |
+| `--sweet-min-score` |  | No | Lowest Sweet score, from 0 to 10, of the vulnerabilities to sync. When it isn't set, Cartography syncs every active vulnerability. |
 
 When `--sweet-tenant-id` is set, the run fails if either credential variable is
 empty or unset, or if `--sweet-api-url` is not a valid HTTPS origin. This keeps
 a misconfigured run from looking like a successful sync.
+
+Sweet's rate limit lets Cartography fetch about 2,000 vulnerabilities a minute,
+so a tenant with millions of active vulnerabilities can't sync them all in one
+run. Set
+`--sweet-min-score` to sync only those that Sweet scores at or above that
+value. Each sync removes the vulnerabilities whose score has dropped below it.
 
 ## Run Cartography
 

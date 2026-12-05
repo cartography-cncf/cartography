@@ -6,6 +6,7 @@ from copy import deepcopy
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone as tz
+from unittest.mock import ANY
 from unittest.mock import Mock
 from unittest.mock import patch
 
@@ -21,6 +22,7 @@ from cartography.intel.github.repos import GitHubRepoSyncResult
 from cartography.intel.github.util import _GRAPHQL_RATE_LIMIT_REMAINING_THRESHOLD
 from cartography.intel.github.util import fetch_all
 from cartography.intel.github.util import fetch_all_rest_api_pages
+from cartography.intel.github.util import get_file_content
 from cartography.intel.github.util import github_org_url
 from cartography.intel.github.util import handle_rate_limit_sleep
 from cartography.intel.github.util import handle_rest_rate_limit_sleep
@@ -338,6 +340,68 @@ def test_start_github_ingestion_can_skip_unscoped_cleanup(
     assert mock_supply_chain_sync.call_count == 0
 
 
+def test_start_github_ingestion_keys_org_resources_by_the_servers_org_url(
+    posture_syncs: dict[str, Mock],
+) -> None:
+    proxy_url = "https://proxy.example.com/ghe/api/graphql"
+    server_org_url = "https://ghe.example.com/acme"
+    github_config = {"organization": [{"name": "acme", "url": proxy_url}]}
+    config = Mock(
+        github_config=b64encode(json.dumps(github_config).encode()).decode(),
+        update_tag=123,
+        github_commit_lookback_days=7,
+    )
+    with ExitStack() as stack:
+        org_scoped_syncs = {
+            name: stack.enter_context(patch(f"cartography.intel.github.{name}"))
+            for name in (
+                "personal_access_tokens.sync",
+                "dependabot_alerts.sync",
+                "codeowners.sync",
+                "actions.sync",
+                "commits.sync_github_commits",
+            )
+        }
+        org_scoped_syncs["actions.sync"].return_value = []
+        get_repos_from_graph = stack.enter_context(
+            patch("cartography.intel.github._get_repos_from_graph", return_value=[])
+        )
+        for target, kwargs in (
+            ("make_credential", {"return_value": "token"}),
+            (
+                "users.get_organization",
+                {"return_value": ([], [], {"url": server_org_url, "login": "acme"})},
+            ),
+            ("users.sync", {}),
+            ("external_identities.sync", {}),
+            (
+                "repos.sync",
+                {
+                    "return_value": GitHubRepoSyncResult(
+                        repos=[],
+                        manifests=[],
+                        manifests_cleanup_safe=True,
+                        repos_complete=True,
+                    )
+                },
+            ),
+            ("teams.sync_github_teams", {}),
+            ("repos.get", {"return_value": []}),
+        ):
+            stack.enter_context(patch(f"cartography.intel.github.{target}", **kwargs))
+        from cartography.intel.github import start_github_ingestion
+
+        start_github_ingestion(
+            Mock(), config, skip_unscoped_cleanup=True, skip_ghcr=True
+        )
+
+    get_repos_from_graph.assert_called_once_with(ANY, server_org_url)
+    org_scoped_syncs["app_installations.sync"] = posture_syncs["app_installations"]
+    org_scoped_syncs["webhooks.sync"] = posture_syncs["webhooks"]
+    for name, sync in org_scoped_syncs.items():
+        assert sync.call_args.kwargs["org_url"] == server_org_url, name
+
+
 @patch("cartography.intel.github.repos.cleanup_orphaned_github_branches")
 @patch("cartography.intel.github.repos.cleanup_global_resources")
 @patch(
@@ -453,37 +517,59 @@ def test_is_github_dotcom_api_url(api_url: str, expected: bool) -> None:
     assert is_github_dotcom_api_url(api_url) is expected
 
 
-@patch("cartography.intel.github.util.time.sleep")
-@patch("cartography.intel.github.util.handle_rate_limit_sleep")
-@patch("cartography.intel.github.util.fetch_page")
-def test_fetch_all_handles_retries(
-    mock_fetch_page: Mock,
-    mock_handle_rate_limit_sleep: Mock,
-    mock_sleep: Mock,
-) -> None:
-    """
-    Ensures that fetch_all re-reaises the same exceptions when exceeding retry limit
-    """
-    # Arrange
-    exception = HTTPError
+def _github_response(status_code: int, payload: dict[str, typing.Any]) -> Response:
     response = Response()
-    response.status_code = 500
-    mock_fetch_page.side_effect = exception("my-error", response=response)
-    retries = 3
-    # Act
-    with pytest.raises(exception) as excinfo:
+    response.status_code = status_code
+    response._content = json.dumps(payload).encode()
+    return response
+
+
+@pytest.mark.parametrize(
+    "response, expected_exception, expected_message",
+    [
+        pytest.param(
+            _github_response(500, {"message": "Server Error"}),
+            HTTPError,
+            "500 Server Error",
+            id="http-500",
+        ),
+        pytest.param(
+            _github_response(200, {"errors": [{"message": "Something went wrong"}]}),
+            ValueError,
+            "Something went wrong",
+            id="graphql-errors-without-data",
+        ),
+        pytest.param(
+            _github_response(
+                200, {"data": None, "errors": [{"message": "Something went wrong"}]}
+            ),
+            ValueError,
+            "Something went wrong",
+            id="graphql-errors-with-null-data",
+        ),
+    ],
+)
+@typing.no_type_check
+@patch("cartography.intel.github.util.handle_rate_limit_sleep")
+@patch("cartography.intel.github.util.time.sleep")
+@patch("cartography.intel.github.util.requests.post")
+def test_fetch_all_raises_after_every_attempt_fails(
+    mock_post, mock_sleep, mock_gate, response, expected_exception, expected_message
+):
+    # Arrange
+    mock_post.return_value = response
+
+    # Act and assert
+    with pytest.raises(expected_exception, match=expected_message):
         fetch_all(
-            "my-token",
-            "my-api_url",
-            "my-org",
-            "my-query",
-            "my-resource",
-            retries=retries,
+            "test-token",
+            "https://api.github.com/graphql",
+            "example-org",
+            "query",
+            "repositories",
+            retries=3,
         )
-    # Assert
-    assert mock_handle_rate_limit_sleep.call_count == retries
-    assert mock_fetch_page.call_count == retries
-    assert "my-error" in str(excinfo.value)
+    assert mock_post.call_count == 3
 
 
 @patch("cartography.intel.github.util.time.sleep")
@@ -549,6 +635,147 @@ def test_fetch_all_retries_connection_errors(
 
     assert mock_fetch_page.call_count == 2
     mock_sleep.assert_called_once_with(2)
+
+
+@pytest.mark.parametrize(
+    "failed_page, expected_sleep_seconds",
+    [
+        pytest.param(
+            {"errors": [{"message": "Something went wrong"}]},
+            2,
+            id="query-failed",
+        ),
+        pytest.param(
+            {
+                "errors": [
+                    {"type": "RATE_LIMITED", "message": "API rate limit exceeded"}
+                ]
+            },
+            60,
+            id="rate-limited",
+        ),
+    ],
+)
+@typing.no_type_check
+@patch("cartography.intel.github.util.handle_rate_limit_sleep")
+@patch("cartography.intel.github.util.time.sleep")
+@patch("cartography.intel.github.util.requests.post")
+def test_fetch_all_retries_a_later_page_that_returns_no_data(
+    mock_post, mock_sleep, mock_gate, failed_page, expected_sleep_seconds
+):
+    # Arrange
+    first_page = {
+        "data": {
+            "organization": {
+                "repositories": {
+                    "nodes": [{"name": "repo-1"}],
+                    "edges": [],
+                    "pageInfo": {"endCursor": "cursor-1", "hasNextPage": True},
+                },
+                "url": "https://github.com/example-org",
+                "login": "example-org",
+            },
+        }
+    }
+    second_page = {
+        "data": {
+            "organization": {
+                "repositories": {
+                    "nodes": [{"name": "repo-2"}],
+                    "edges": [],
+                    "pageInfo": {"endCursor": "cursor-2", "hasNextPage": False},
+                },
+                "url": "https://github.com/example-org",
+                "login": "example-org",
+            },
+        }
+    }
+    mock_post.side_effect = [
+        _github_response(200, first_page),
+        _github_response(200, failed_page),
+        _github_response(200, second_page),
+    ]
+
+    # Act
+    data, _ = fetch_all(
+        "test-token",
+        "https://api.github.com/graphql",
+        "example-org",
+        "query",
+        "repositories",
+    )
+
+    # Assert
+    assert data.nodes == [{"name": "repo-1"}, {"name": "repo-2"}]
+    retried_request = mock_post.call_args_list[2]
+    assert json.loads(retried_request.kwargs["json"]["variables"])["cursor"] == (
+        "cursor-1"
+    )
+    mock_sleep.assert_called_once_with(expected_sleep_seconds)
+
+
+@pytest.mark.parametrize(
+    "extensions",
+    [
+        pytest.param(
+            {"saml_failure": False, "ip_allow_list_failure": True},
+            id="ip-allow-list",
+        ),
+        pytest.param(
+            {"saml_failure": True, "ip_allow_list_failure": False},
+            id="saml-sso",
+        ),
+    ],
+)
+@typing.no_type_check
+@patch("cartography.intel.github.util.handle_rate_limit_sleep")
+@patch("cartography.intel.github.util.requests.post")
+def test_fetch_all_does_not_warn_about_fields_other_organizations_restrict(
+    mock_post, mock_gate, caplog, extensions
+):
+    # Arrange
+    access_policy_error = {
+        "type": "FORBIDDEN",
+        "path": ["organization", "repositories", "nodes", 0, "parent"],
+        "extensions": extensions,
+        "message": "The `upstream-org` organization restricts access to this resource.",
+    }
+    timeout_error = {
+        "path": ["organization", "repositories", "nodes", 1, "object"],
+        "message": "timedout",
+    }
+    mock_post.return_value = _github_response(
+        200,
+        {
+            "data": {
+                "organization": {
+                    "repositories": {
+                        "nodes": [{"name": "fork", "parent": None}, {"name": "repo"}],
+                        "edges": [],
+                        "pageInfo": {"endCursor": None, "hasNextPage": False},
+                    },
+                    "url": "https://github.com/example-org",
+                    "login": "example-org",
+                },
+            },
+            "errors": [access_policy_error, timeout_error],
+        },
+    )
+
+    # Act
+    with caplog.at_level("WARNING", logger="cartography.intel.github.util"):
+        fetch_all(
+            "test-token",
+            "https://api.github.com/graphql",
+            "example-org",
+            "query",
+            "repositories",
+        )
+
+    # Assert
+    (warning,) = caplog.records
+    assert "timedout" in warning.getMessage()
+    assert "upstream-org" not in warning.getMessage()
 
 
 @typing.no_type_check
@@ -668,6 +895,49 @@ def test_fetch_all_rest_api_pages_retries_connection_errors(
     mock_sleep.assert_called_once_with(2)
 
 
+@pytest.mark.parametrize(
+    ("base_url", "next_link", "expected_second_request"),
+    [
+        (
+            "https://api.github.com",
+            "https://api.github.com/organizations/1/repos?page=2",
+            "https://api.github.com/organizations/1/repos?page=2",
+        ),
+        (
+            "https://ghe.example.com/api/v3",
+            "https://ghe.example.com/api/v3/organizations/1/repos?page=2",
+            "https://ghe.example.com/api/v3/organizations/1/repos?page=2",
+        ),
+        (
+            "https://proxy.example.com/ghe/api/v3",
+            "https://ghe.example.com/api/v3/organizations/1/repos?page=2",
+            "https://proxy.example.com/ghe/api/v3/organizations/1/repos?page=2",
+        ),
+    ],
+    ids=["github.com", "enterprise", "enterprise behind a proxy"],
+)
+@patch("cartography.intel.github.util.handle_rest_rate_limit_sleep")
+@patch("cartography.intel.github.util.requests.get")
+def test_fetch_all_rest_api_pages_follows_next_page_through_the_configured_base(
+    mock_requests_get,
+    mock_handle_rest_rate_limit_sleep,
+    base_url,
+    next_link,
+    expected_second_request,
+):
+    first_page = Mock(
+        json=Mock(return_value={"items": [{"id": 1}]}),
+        headers={"Link": f'<{next_link}>; rel="next", <{next_link}>; rel="last"'},
+    )
+    second_page = Mock(json=Mock(return_value={"items": [{"id": 2}]}), headers={})
+    mock_requests_get.side_effect = [first_page, second_page]
+
+    result = fetch_all_rest_api_pages("token", base_url, "/orgs/acme/repos", "items")
+
+    assert result == [{"id": 1}, {"id": 2}]
+    assert mock_requests_get.call_args_list[1].args[0] == expected_second_request
+
+
 def _server_error() -> Mock:
     response = Mock(status_code=500, headers={})
     response.raise_for_status = Mock(side_effect=HTTPError(response=response))
@@ -702,6 +972,39 @@ def test_get_repo_secrets_retries_github_dotcom_server_errors(
         get_repo_secrets("token", "https://api.github.com/graphql", "org", "repo")
 
     assert mock_requests_get.call_count == 5
+
+
+def _contents_response(body: typing.Any) -> Response:
+    response = Response()
+    response.status_code = 200
+    response._content = json.dumps(body).encode()
+    return response
+
+
+@pytest.mark.parametrize(  # type: ignore[misc]
+    "body, expected",
+    [
+        (
+            {
+                "type": "file",
+                "encoding": "base64",
+                "content": b64encode(b"FROM alpine\n").decode(),
+            },
+            "FROM alpine\n",
+        ),
+        ([{"type": "file", "name": "Dockerfile", "path": "app/Dockerfile"}], None),
+    ],
+    ids=["file", "directory"],
+)
+@patch("cartography.intel.github.util.requests.get")
+def test_get_file_content_returns_none_for_a_directory(
+    mock_requests_get: Mock,
+    body: typing.Any,
+    expected: str | None,
+) -> None:
+    mock_requests_get.return_value = _contents_response(body)
+
+    assert get_file_content("token", "org", "repo", "app") == expected
 
 
 @pytest.mark.parametrize(

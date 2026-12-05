@@ -313,6 +313,12 @@ DNS_RECORD_TARGETS = (
     DNSRecordTarget("GCPInstance", ("hostname",)),
     DNSRecordTarget("AzureAppService", ("default_host_name",)),
     DNSRecordTarget("AzureFunctionApp", ("default_host_name",)),
+    DNSRecordTarget(
+        "AzureContainerApp",
+        ("ingress_fqdn",),
+        normalized=True,
+        list_properties=("custom_domains",),
+    ),
     DNSRecordTarget("RailwayServiceDomain", ("domain_normalized",), normalized=True),
     DNSRecordTarget(
         "ModalSandboxTunnel",
@@ -655,6 +661,73 @@ PACKAGE_LINKING_JOBS = (
     PACKAGE_DEPLOYED_DEVICE_CROWDSTRIKE,
     PACKAGE_SHOULD_UPDATE_TO_LINKING,
     PACKAGE_DEPENDS_ON_LINKING,
+)
+
+
+class CVEFindingSource(NamedTuple):
+    """A scanner that keeps one :CVE node per vulnerability and links its findings to it."""
+
+    vulnerability_label: str
+    finding_label: str
+    asset_labels: tuple[str, ...]
+
+
+# These scanners keep one :CVE node per vulnerability, and only their findings name
+# the affected asset. Readers match the (:CVE)-[:AFFECTS]->(asset) edge that the
+# ontology declares, so these jobs derive it from the findings. Inspector's
+# per-instance finding sets aren't expanded, because one edge per instance and CVE
+# would recreate the duplication that the sets remove.
+CVE_FINDING_SOURCES: tuple[CVEFindingSource, ...] = (
+    CVEFindingSource(
+        "AWSInspectorVulnerability",
+        "AWSInspectorFinding",
+        ("Image", "ComputeInstance"),
+    ),
+    CVEFindingSource(
+        "OrcaVulnerability",
+        "OrcaVulnerabilityFinding",
+        ("ComputeInstance", "Function", "PackageVersion"),
+    ),
+    CVEFindingSource("S1Vulnerability", "S1AppFinding", ("Device",)),
+    CVEFindingSource(
+        "SemgrepSCAVulnerability",
+        "SemgrepSCAFinding",
+        ("PackageVersion",),
+    ),
+    CVEFindingSource("SweetVulnerability", "SweetFindingContent", ("Image",)),
+    CVEFindingSource(
+        "WizVulnerability",
+        "WizFinding",
+        ("Image", "ComputeInstance", "Function"),
+    ),
+)
+CVE_AFFECTS_LINKING_JOBS = tuple(
+    AnalysisJob(
+        name=f"Ontology - {source.vulnerability_label} AFFECTS asset linking",
+        short_name=f"ontology_cves_{source.vulnerability_label.lower()}_affects",
+        statements=tuple(
+            AnalysisStatement(
+                match=(
+                    f"MATCH (cve:CVE:{source.vulnerability_label})"
+                    f"<-[:HAS_VULNERABILITY]-(:{source.finding_label})"
+                    f"-[:AFFECTS]->(asset:{asset_label})"
+                ),
+                effects=(
+                    AddRelationship(
+                        "cve",
+                        "AFFECTS",
+                        "asset",
+                        source_label=source.vulnerability_label,
+                        target_label=asset_label,
+                    ),
+                ),
+                batched_transactions=True,
+                iterationsize=10000,
+            )
+            for asset_label in source.asset_labels
+        ),
+    )
+    for source in CVE_FINDING_SOURCES
 )
 PUBLIC_IP_POINTS_TO_DEVICE = AnalysisJob(
     name="Ontology - PublicIP POINTS_TO Device linking",

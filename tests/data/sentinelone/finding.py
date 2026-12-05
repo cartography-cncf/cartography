@@ -15,11 +15,15 @@ CVES_DATA = [
         "lastScanResult": "vulnerable",
         "publishedDate": "2023-10-15T00:00:00Z",
         "severity": "High",
+        "riskScore": 8.2,
+        "remediationLevel": "Official Fix",
+        "reportConfidence": "Confirmed",
         "status": "active",
         "applicationName": "OpenSSL",
         "applicationVendor": "OpenSSL Foundation",
         "applicationVersion": "1.1.1k",
         "endpointId": "agent-123",
+        "markType": {"description": "Risk acknowledged"},
     },
     {
         "id": CVE_ID_2,
@@ -37,6 +41,8 @@ CVES_DATA = [
         "applicationVendor": "Apache Software Foundation",
         "applicationVersion": "2.4.41",
         "endpointId": "agent-456",
+        # Some tenants get markType as a plain string instead of an object.
+        "markType": "Not applicable",
     },
     {
         "id": CVE_ID_3,

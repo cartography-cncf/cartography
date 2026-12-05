@@ -161,6 +161,28 @@ anthropic_mapping = OntologyMapping(
         ),
     ],
 )
+pylon_mapping = OntologyMapping(
+    module_name="pylon",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="PylonUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="email", node_field="email", required=True
+                ),
+                OntologyFieldMapping(ontology_field="fullname", node_field="name"),
+                OntologyFieldMapping(
+                    ontology_field="active",
+                    node_field="is_deactivated",
+                    special_handling="invert_boolean",
+                ),
+                # has_mfa: Not available; sign-in happens through Slack, Google,
+                # Microsoft, or SAML.
+                # lastactivity: Not available
+            ],
+        ),
+    ],
+)
 airbyte_mapping = OntologyMapping(
     module_name="airbyte",
     nodes=[
@@ -911,7 +933,46 @@ neon_mapping = OntologyMapping(
 )
 
 
+fireworks_mapping = OntologyMapping(
+    module_name="fireworks",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="FireworksUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="email", node_field="email", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="fullname", node_field="display_name"
+                ),
+            ],
+        ),
+    ],
+)
+
+
+baseten_mapping = OntologyMapping(
+    module_name="baseten",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="BasetenUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="email", node_field="email", required=True
+                ),
+                OntologyFieldMapping(ontology_field="fullname", node_field="name"),
+                # inactive: Baseten lists joined members only; deactivated users are
+                # absent from GET /v1/users.
+                # has_mfa: Baseten does not expose MFA or SSO status per user.
+            ],
+        ),
+    ],
+)
+
+
 USERACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
+    "baseten": baseten_mapping,
+    "fireworks": fireworks_mapping,
     "jira": OntologyMapping(
         module_name="jira",
         nodes=[
@@ -967,6 +1028,7 @@ USERACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "onepassword": onepassword_mapping,
     "gsuite": gsuite_mapping,
     "anthropic": anthropic_mapping,
+    "pylon": pylon_mapping,
     "airbyte": airbyte_mapping,
     "cloudflare": cloudflare_mapping,
     "duo": duo_mapping,

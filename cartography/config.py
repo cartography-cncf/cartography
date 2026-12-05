@@ -431,6 +431,18 @@ class Config:
     :param anthropic_service_account_id: Anthropic service account ID (svac_...). Optional.
     :type anthropic_workspace_id: string
     :param anthropic_workspace_id: Anthropic workspace ID, needed when the federation rule covers several workspaces. Optional.
+    :type fireworks_apikey: string
+    :param fireworks_apikey: Fireworks AI API key. Optional.
+    :type fireworks_account_id: string
+    :param fireworks_account_id: Fireworks AI account ID to sync. Optional.
+    :type pylon_api_token: string
+    :param pylon_api_token: Pylon API token. Optional.
+    :type pylon_base_url: string
+    :param pylon_base_url: Pylon API base URL. Defaults to the region in the token prefix. Optional.
+    :type baseten_api_key: str
+    :param baseten_api_key: Baseten API key used to read the Management API. Optional.
+    :type baseten_skip_cleanup: bool
+    :param baseten_skip_cleanup: Load Baseten data without removing stale nodes, for API keys that can't see the full organization.
     :type socketdev_token: str
     :param socketdev_token: Socket.dev API token. Optional.
     :type airbyte_client_id: str
@@ -624,6 +636,10 @@ class Config:
     :type bbot_source: str
     :param bbot_source: Report source locator for BBOT JSON event streams. Accepts local paths,
         s3://bucket/prefix, gs://bucket/prefix, or azblob://account/container/prefix. Optional.
+    :type trufflehog_source: str
+    :param trufflehog_source: Report source locator for TruffleHog image scan results.
+        Accepts local paths, s3://bucket/prefix, gs://bucket/prefix, or
+        azblob://account/container/prefix. Optional.
     :type zizmor_source: str
     :param zizmor_source: Report source locator for the Zizmor repository mapping file.
         Accepts a local file, s3://bucket/key, gs://bucket/object, or
@@ -642,6 +658,9 @@ class Config:
     :type sweet_api_url: str
     :param sweet_api_url: Sweet Security API origin. Defaults to
         https://eapi.sweet.security. Optional.
+    :type sweet_min_score: float
+    :param sweet_min_score: Lowest Sweet score, from 0 to 10, of the vulnerabilities to
+        sync. Defaults to syncing every active vulnerability. Optional.
     :type zoom_account_id: str
     :param zoom_account_id: Zoom account ID for server-to-server OAuth. Optional.
     :type zoom_client_id: str
@@ -939,6 +958,10 @@ class Config:
         anthropic_organization_id: str | None = None,
         anthropic_service_account_id: str | None = None,
         anthropic_workspace_id: str | None = None,
+        fireworks_apikey: str | None = None,
+        fireworks_account_id: str | None = None,
+        pylon_api_token: str | None = None,
+        pylon_base_url: str | None = None,
         onepassword_source: str | None = None,
         sentra_api_key: str | None = None,
         sentra_api_url: str | None = None,
@@ -946,6 +969,7 @@ class Config:
         sweet_api_secret: str | None = None,
         sweet_tenant_id: str | None = None,
         sweet_api_url: str | None = None,
+        sweet_min_score: float | None = None,
         bitbucket_workspaces: str | None = None,
         bitbucket_auth_method: str | None = None,
         bitbucket_token: str | None = None,
@@ -955,6 +979,9 @@ class Config:
         neon_api_key: str | None = None,
         neon_org_ids: str | None = None,
         neon_base_url: str | None = None,
+        trufflehog_source: str | None = None,
+        baseten_api_key: str | None = None,
+        baseten_skip_cleanup: bool = False,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1156,6 +1183,12 @@ class Config:
         self.anthropic_organization_id = anthropic_organization_id
         self.anthropic_service_account_id = anthropic_service_account_id
         self.anthropic_workspace_id = anthropic_workspace_id
+        self.fireworks_apikey = fireworks_apikey
+        self.fireworks_account_id = fireworks_account_id
+        self.pylon_api_token = pylon_api_token
+        self.pylon_base_url = pylon_base_url
+        self.baseten_api_key = baseten_api_key
+        self.baseten_skip_cleanup = baseten_skip_cleanup
         self.subimage_client_id = subimage_client_id
         self.subimage_client_secret = subimage_client_secret
         self.subimage_tenant_url = subimage_tenant_url
@@ -1282,12 +1315,14 @@ class Config:
         self.aibom_results_dir = aibom_results_dir
         self.aibom_s3_bucket = aibom_s3_bucket
         self.aibom_s3_prefix = aibom_s3_prefix
+        self.trufflehog_source = trufflehog_source
         self.zizmor_source = zizmor_source
         self.onepassword_source = onepassword_source
         self.sweet_api_key = sweet_api_key
         self.sweet_api_secret = sweet_api_secret
         self.sweet_tenant_id = sweet_tenant_id
         self.sweet_api_url = sweet_api_url
+        self.sweet_min_score = sweet_min_score
         self.ubuntu_security_enabled = ubuntu_security_enabled
         self.ubuntu_security_api_url = ubuntu_security_api_url
         self.zoom_account_id = zoom_account_id

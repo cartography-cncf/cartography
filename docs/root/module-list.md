@@ -11,6 +11,7 @@ modules/airbyte/index
 modules/anthropic/index
 modules/aws/index
 modules/azure/index
+modules/baseten/index
 modules/bbot/index
 modules/bigfix/index
 modules/bitbucket/index
@@ -23,6 +24,7 @@ modules/databricks/index
 modules/digitalocean/index
 modules/docker_scout/index
 modules/duo/index
+modules/fireworks/index
 modules/gcp/index
 modules/github/index
 modules/gitlab/index
@@ -51,6 +53,7 @@ modules/openai/index
 modules/orca/index
 modules/opsgenie/index
 modules/pagerduty/index
+modules/pylon/index
 modules/railway/index
 modules/salesforce/index
 modules/scaleway/index
@@ -70,6 +73,7 @@ modules/syft/index
 modules/tailscale/index
 modules/tenable/index
 modules/trivy/index
+modules/trufflehog/index
 modules/ubuntu/index
 modules/vercel/index
 modules/wiz/index

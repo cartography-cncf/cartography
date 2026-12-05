@@ -103,10 +103,36 @@ AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER = AnalysisJob(
         ),
     ),
 )
+AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER_APP = AnalysisJob(
+    name="Azure container app internet exposure",
+    short_name="azure_compute_asset_exposure_container_app",
+    cleanup_iterationsize=1000,
+    statements=(
+        AnalysisStatement(
+            match="MATCH (app:AzureContainerApp) WHERE app.ingress_external = true AND app.environment_internal = false",
+            effects=(
+                SetProperties(
+                    "app",
+                    {"exposed_internet": True, "exposed_internet_type": ["direct"]},
+                    label="AzureContainerApp",
+                ),
+            ),
+        ),
+        AnalysisStatement(
+            match="MATCH (app:AzureContainerApp) WHERE app.exposed_internet IS NULL",
+            effects=(
+                SetProperty(
+                    "app", "exposed_internet", False, label="AzureContainerApp"
+                ),
+            ),
+        ),
+    ),
+)
 AZURE_COMPUTE_ASSET_EXPOSURE_JOBS = (
     AZURE_COMPUTE_ASSET_EXPOSURE_LB,
     AZURE_COMPUTE_ASSET_EXPOSURE_VM,
     AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER,
+    AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER_APP,
 )
 AZURE_LB_EXPOSURE = AnalysisJob(
     name="Azure LB EXPOSE relationships",

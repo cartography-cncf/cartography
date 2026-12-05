@@ -207,6 +207,28 @@ class AzureContainerInstanceToGitHubContainerImageRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class AzureContainerInstanceToAzureContainerRegistryImageRelProperties(
+    CartographyRelProperties
+):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class AzureContainerInstanceToAzureContainerRegistryImageRel(CartographyRelSchema):
+    """An Azure container uses an Azure Container Registry image with the same digest."""
+
+    target_node_label: str = "AzureContainerRegistryImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"digest": PropertyRef("image_digest")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "HAS_IMAGE"
+    properties: AzureContainerInstanceToAzureContainerRegistryImageRelProperties = (
+        AzureContainerInstanceToAzureContainerRegistryImageRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class AzureContainerInstanceSchema(CartographyNodeSchema):
     """An individual container running in an Azure container group."""
 
@@ -226,5 +248,6 @@ class AzureContainerInstanceSchema(CartographyNodeSchema):
             AzureContainerInstanceToGitLabContainerImageRel(),
             AzureContainerInstanceToGCPArtifactRegistryImageRel(),
             AzureContainerInstanceToGitHubContainerImageRel(),
+            AzureContainerInstanceToAzureContainerRegistryImageRel(),
         ],
     )

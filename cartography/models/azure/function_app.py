@@ -171,6 +171,28 @@ class AzureFunctionAppToGitHubContainerImageRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class AzureFunctionAppToAzureContainerRegistryImageRelProperties(
+    CartographyRelProperties
+):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class AzureFunctionAppToAzureContainerRegistryImageRel(CartographyRelSchema):
+    """An Azure Function App uses an Azure Container Registry image with the same digest."""
+
+    target_node_label: str = "AzureContainerRegistryImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"digest": PropertyRef("image_digest")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "HAS_IMAGE"
+    properties: AzureFunctionAppToAzureContainerRegistryImageRelProperties = (
+        AzureFunctionAppToAzureContainerRegistryImageRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class AzureFunctionAppToServicePrincipalRelProperties(CartographyRelProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
@@ -243,6 +265,7 @@ class AzureFunctionAppSchema(CartographyNodeSchema):
             AzureFunctionAppToGitLabContainerImageRel(),
             AzureFunctionAppToGCPArtifactRegistryImageRel(),
             AzureFunctionAppToGitHubContainerImageRel(),
+            AzureFunctionAppToAzureContainerRegistryImageRel(),
             AzureFunctionAppToServicePrincipalRel(),
         ],
     )

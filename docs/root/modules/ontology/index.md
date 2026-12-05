@@ -268,6 +268,51 @@ The legacy `(:DNSRecord)-[:DNS_POINTS_TO]->(:KubernetesIngress)` edge is still
 written alongside `MATCHES_HOSTNAME` for existing queries. It is deprecated and will
 be removed in v1.0.0.
 
+### Vulnerability relationships
+
+`(:CVE)-[:AFFECTS]->(asset)` means a scanner found the vulnerability on that asset:
+an `Image`, `ComputeInstance`, `Function`, `Device`, `FilesystemSnapshot`, or
+`PackageVersion`. A scanner that reports the image links the CVE to the image. A
+scanner that reports a package version links the CVE to the package version, which
+reaches the image through `DEPLOYED`. To find the CVEs on an image from both kinds
+of scanner:
+
+```cypher
+MATCH (cve:CVE)-[:AFFECTS]->(:Image {_ont_digest: $digest})
+RETURN cve._ont_cve_id
+UNION
+MATCH (cve:CVE)-[:AFFECTS]->(:PackageVersion)-[:DEPLOYED]->(:Image {_ont_digest: $digest})
+RETURN cve._ont_cve_id
+```
+
+Some scanners label each per-asset finding `:CVE`, so the finding carries the edge
+itself. AWS Inspector, Orca, SentinelOne, Semgrep, Sweet Security, and Wiz instead
+keep one `:CVE` node per vulnerability, and each finding points to it with
+`HAS_VULNERABILITY`. For these scanners, the ontology stage gives the `:CVE` node
+one `AFFECTS` edge for each asset or package version that its findings affect.
+The details of each detection, such as status, score, and fix, stay on the
+finding:
+
+```cypher
+MATCH (cve:CVE)<-[:HAS_VULNERABILITY]-(finding)-[:AFFECTS]->(:Image {_ont_digest: $digest})
+RETURN cve._ont_cve_id, finding
+```
+
+When you add a scanner, link the CVE to the software artifact that the scanner
+names: an `Image`, a `FilesystemSnapshot`, or a `PackageVersion`. Running assets
+already reach their artifact. Containers and functions reach theirs through
+`RESOLVED_IMAGE`, instances through `SCANNED_AS`, and devices through
+`(:PackageVersion)-[:DEPLOYED]->(:Device)`. So one edge on an image covers every
+container that runs it. Link the CVE to a `ComputeInstance`, `Function`, or
+`Device` only when the scanner names no artifact. For example, an agentless VM
+scan or an endpoint agent reports the host itself.
+
+AWS Inspector's per-instance finding sets don't get these edges, because one edge
+per instance and CVE is the duplication that finding sets remove. Read an
+instance's Inspector CVEs through its finding set. GitHub Dependabot alerts name a
+repository, not an asset or package version, so their advisories have no `AFFECTS`
+edge.
+
 ```{toctree}
 config
 schema

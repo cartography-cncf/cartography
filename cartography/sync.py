@@ -67,6 +67,7 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "anthropic": _LazyStage(
             "cartography.intel.anthropic", "start_anthropic_ingestion"
         ),
+        "baseten": _LazyStage("cartography.intel.baseten", "start_baseten_ingestion"),
         "aws": _LazyStage("cartography.intel.aws", "start_aws_ingestion"),
         "azure": _LazyStage("cartography.intel.azure", "start_azure_ingestion"),
         "microsoft": _LazyStage(
@@ -91,6 +92,9 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "okta": _LazyStage("cartography.intel.okta", "start_okta_ingestion"),
         "notion": _LazyStage("cartography.intel.notion", "start_notion_ingestion"),
         "openai": _LazyStage("cartography.intel.openai", "start_openai_ingestion"),
+        "fireworks": _LazyStage(
+            "cartography.intel.fireworks", "start_fireworks_ingestion"
+        ),
         "github": _LazyStage("cartography.intel.github", "start_github_ingestion"),
         "gitlab": _LazyStage("cartography.intel.gitlab", "start_gitlab_ingestion"),
         "bitbucket": _LazyStage(
@@ -134,6 +138,7 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
             "cartography.intel.tailscale", "start_tailscale_ingestion"
         ),
         "jamf": _LazyStage("cartography.intel.jamf", "start_jamf_ingestion"),
+        "pylon": _LazyStage("cartography.intel.pylon", "start_pylon_ingestion"),
         "pagerduty": _LazyStage(
             "cartography.intel.pagerduty", "start_pagerduty_ingestion"
         ),
@@ -147,6 +152,9 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "trivy": _LazyStage("cartography.intel.trivy", "start_trivy_ingestion"),
         "syft": _LazyStage("cartography.intel.syft", "start_syft_ingestion"),
         "aibom": _LazyStage("cartography.intel.aibom", "start_aibom_ingestion"),
+        "trufflehog": _LazyStage(
+            "cartography.intel.trufflehog", "start_trufflehog_ingestion"
+        ),
         # Must run after `github` so that the workflows, actions, and repositories
         # that findings attach to already exist.
         "zizmor": _LazyStage("cartography.intel.zizmor", "start_zizmor_ingestion"),
