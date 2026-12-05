@@ -102,7 +102,7 @@ def test_sync_records_images_tags_and_layers(neo4j_session, auth):
     ) == {
         (API_INDEX, None, None),
         (API_AMD64, "https://github.com/example/api", "4f2c1d0"),
-        (API_ARM64, None, None),
+        (API_ARM64, "https://github.com/example/api", "9b1e7a3"),
         (ALPINE, None, None),
     }
     assert check_rels(

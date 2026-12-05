@@ -107,6 +107,11 @@ from tests.data.gcp.artifact_registry import MOCK_SUPPLY_CHAIN_SBOM_URI
             "https://github.com/foo/bar",
             "https://github.com/foo/bar/tree/main",
         ),
+        (
+            "https://github.com/foo/bar.git#0db70ae354ee747109ce0b9a0cfbcd3c907bc822:aarch64",
+            "https://github.com/foo/bar",
+            None,
+        ),
     ],
     ids=[
         "dot-git",
@@ -119,6 +124,7 @@ from tests.data.gcp.artifact_registry import MOCK_SUPPLY_CHAIN_SBOM_URI
         "dot-git-folder",
         "ssh-folder",
         "branch-root",
+        "docker-git-context",
     ],
 )
 def test_extract_provenance_from_oci_config_reads_labels(

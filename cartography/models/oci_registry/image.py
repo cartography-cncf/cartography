@@ -58,7 +58,7 @@ class OCIRegistryImageNodeProperties(CartographyNodeProperties):
     source_uri: PropertyRef = PropertyRef(
         "source_uri",
         extra_index=True,
-        description="Normalized source repository URL from the image config labels, such as `org.opencontainers.image.source`.",
+        description="Normalized source repository URL from the `org.opencontainers.image.source` label of the image config, or from the manifest annotation of the same name when the config has no such label.",
     )
     source_path_uri: PropertyRef = PropertyRef(
         "source_path_uri",
@@ -66,7 +66,7 @@ class OCIRegistryImageNodeProperties(CartographyNodeProperties):
     )
     source_revision: PropertyRef = PropertyRef(
         "source_revision",
-        description="Source revision from the image config labels, such as `org.opencontainers.image.revision`.",
+        description="Source revision from the `org.opencontainers.image.revision` label of the image config, or from the manifest annotation of the same name when the config has no such label.",
     )
     label_provenance_version: PropertyRef = PropertyRef(
         "label_provenance_version",

@@ -92,8 +92,23 @@ MANIFESTS = {
             },
         ],
     },
-    API_AMD64: _image_manifest(API_AMD64_CONFIG, [BASE_LAYER, APP_AMD64_LAYER]),
-    API_ARM64: _image_manifest(API_ARM64_CONFIG, [BASE_LAYER, APP_ARM64_LAYER]),
+    # The amd64 config labels its source; a stale manifest annotation must not
+    # override the label.
+    API_AMD64: {
+        **_image_manifest(API_AMD64_CONFIG, [BASE_LAYER, APP_AMD64_LAYER]),
+        "annotations": {"org.opencontainers.image.revision": "0000000"},
+    },
+    # The arm64 config has no labels. Its source is only in the manifest
+    # annotations, in the git build-context form Docker official images use.
+    API_ARM64: {
+        **_image_manifest(API_ARM64_CONFIG, [BASE_LAYER, APP_ARM64_LAYER]),
+        "annotations": {
+            "org.opencontainers.image.base.name": "scratch",
+            "org.opencontainers.image.revision": "9b1e7a3",
+            "org.opencontainers.image.source": "https://github.com/example/api.git#9b1e7a3:arm64",
+            "org.opencontainers.image.version": "1.0.0",
+        },
+    },
     ALPINE: _image_manifest(
         ALPINE_CONFIG,
         [BASE_LAYER],

@@ -199,7 +199,10 @@ def transform_images(
                     "layer_diff_ids": diff_ids,
                     "head_layer_diff_id": diff_ids[0] if diff_ids else None,
                     "tail_layer_diff_id": diff_ids[-1] if diff_ids else None,
-                    **image_config_label_provenance(config),
+                    **image_config_label_provenance(
+                        config,
+                        manifest.get("annotations"),
+                    ),
                 },
             )
         images.append(image)

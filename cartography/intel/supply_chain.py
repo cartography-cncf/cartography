@@ -829,6 +829,9 @@ _FORGE_FOLDER_URLS = (
 
 
 def _ssh_to_https(url: str) -> str:
+    # Docker's git build-context syntax appends `#<ref>:<subdirectory>` to the
+    # repository URL, as Docker official images do in their source annotation.
+    url = url.partition("#")[0]
     ssh_match = re.match(r"git@([^:]+):(.+)", url)
     if ssh_match:
         host, path = ssh_match.groups()
@@ -1132,7 +1135,10 @@ _OCI_REVISION_LABELS = [
 ]
 
 
-def image_config_label_provenance(config: dict[str, Any]) -> dict[str, Any]:
+def image_config_label_provenance(
+    config: dict[str, Any],
+    manifest_annotations: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """
     Label provenance and the version stamp for a platform image whose config blob
     was read. An empty config was not read, so it gets no stamp and is retried.
@@ -1140,26 +1146,33 @@ def image_config_label_provenance(config: dict[str, Any]) -> dict[str, Any]:
     if not config:
         return {}
     return {
-        **extract_provenance_from_oci_config(config),
+        **extract_provenance_from_oci_config(config, manifest_annotations),
         "label_provenance_version": LABEL_PROVENANCE_VERSION,
     }
 
 
 def extract_provenance_from_oci_config(
     config: dict[str, Any],
+    manifest_annotations: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """
-    Extract source provenance from an OCI image config's labels and annotations.
+    Extract source provenance from an OCI image config's labels and, as a
+    fallback, the image manifest's annotations.
 
     Checks standard OCI annotation keys (org.opencontainers.image.source) and
-    BuildKit VCS metadata (vcs.source, vcs.revision).
+    BuildKit VCS metadata (vcs.source, vcs.revision). Docker official images,
+    among others, set these only as manifest annotations.
 
     :param config: The parsed OCI image config JSON
+    :param manifest_annotations: The `annotations` of the image manifest, if read
     :return: Dict with any of: source_uri, source_path_uri, source_revision
     """
     result: dict[str, str] = {}
 
-    labels = (config.get("config") or {}).get("Labels") or {}
+    labels = {
+        **(manifest_annotations or {}),
+        **((config.get("config") or {}).get("Labels") or {}),
+    }
 
     for key in _OCI_SOURCE_LABELS:
         value = labels.get(key)
