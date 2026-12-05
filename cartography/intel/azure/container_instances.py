@@ -107,8 +107,7 @@ def transform_container_instances(container_groups: list[dict]) -> list[dict]:
     for group in container_groups:
         group_id = group.get("id")
         for container in group.get("containers", []):
-            image = container.get("image")
-            _, image_digest = parse_image_uri(image)
+            image, image_digest = parse_image_uri(container.get("image"))
 
             resources = container.get("resources", {})
             requests = resources.get("requests", {})
