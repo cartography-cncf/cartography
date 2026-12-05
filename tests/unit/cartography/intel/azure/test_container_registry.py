@@ -172,7 +172,6 @@ def test_get_repositories_reads_each_image_config_and_provenance_once():
     assert complete is True
     manifests = {m["digest"]: m for m in repositories[0]["manifests"]}
     assert manifests[AMD64_IMAGE]["supply_chain"] == {
-        "layers": image_manifest["layers"],
         "config": json.loads(MOCK_IMAGE_CONFIG),
         "provenance": json.loads(MOCK_PROVENANCE)["predicate"],
     }
@@ -217,7 +216,6 @@ def test_attested_source_replaces_label_source(label, path_uri):
                 {
                     "digest": AMD64_IMAGE,
                     "supply_chain": {
-                        "layers": [],
                         "config": config,
                         "provenance": predicate,
                     },

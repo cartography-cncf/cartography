@@ -93,9 +93,13 @@ def get_unmatched_gitlab_container_images_with_history(
             CASE WHEN repo_img.name = 'latest' THEN 1 ELSE 0 END,
             repo_img.created_at IS NULL,
             repo_img.created_at,
+            // A multi-platform tag ties on its platform images; pick one by a
+            // stable property, not node order, so the link doesn't move between syncs.
+            coalesce(img.architecture = 'amd64', false),
+            coalesce(img.digest, ''),
             img, repo_img
         ]) AS selected
-        WITH repo, selected[3] AS img, selected[4] AS repo_img
+        WITH repo, selected[5] AS img, selected[6] AS repo_img
     """
     )
 

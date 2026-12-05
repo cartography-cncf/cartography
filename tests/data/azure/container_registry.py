@@ -53,7 +53,7 @@ MOCK_ATTESTATION_MANIFEST = '{\n  "schemaVersion": 2,\n  "mediaType": "applicati
 MOCK_PROVENANCE = '{"_type":"https://in-toto.io/Statement/v0.1","predicateType":"https://slsa.dev/provenance/v0.2","subject":[{"name":"pkg:docker/acihelloworld@latest?platform=linux%2Famd64","digest":{"sha256":"b9cec4d6b50c6bf25e3f7f93bdc1628e5dca972cf132d38ed8f5bc955bb179c3"}}],"predicate":{"builder":{"id":""},"buildType":"https://mobyproject.org/buildkit@v1","materials":[{"uri":"pkg:docker/mcr.microsoft.com/cbl-mariner/base/nodejs@18?platform=linux%2Famd64","digest":{"sha256":"f6f2ea378e69c7734a0908088be4953fc83123c581eeaa2d9fdcf5ababc9dbb5"}}],"invocation":{"configSource":{"entryPoint":"Dockerfile"},"parameters":{"frontend":"dockerfile.v0","locals":[{"name":"context"},{"name":"dockerfile"}]},"environment":{"platform":"linux/amd64"}},"metadata":{"buildInvocationID":"vppvj4i62s946qfyr1zcby2as","buildStartedOn":"2024-10-24T08:19:05.694676225Z","buildFinishedOn":"2024-10-24T08:19:13.669407597Z","completeness":{"parameters":true,"environment":true,"materials":false},"reproducible":false,"https://mobyproject.org/buildkit@v1#metadata":{"vcs":{"localdir:context":"src\\\\images\\\\aciHelloworld","localdir:dockerfile":"src\\\\images\\\\aciHelloworld","revision":"a3fcf5e5faad8401b61280133a9416e082ea582e","source":"https://msazure.visualstudio.com/DefaultCollection/One/_git/Compute-ACI"}}}}}'
 
 # get_repositories(): the manifest listing, plus the media type and content of
-# each manifest the listing reports no platform for, and the layers, config and
+# each manifest the listing reports no platform for, and the config and
 # provenance of each platform image read for its supply chain.
 MOCK_REPOSITORIES = [
     {
@@ -432,7 +432,6 @@ MOCK_REPOSITORIES = [
                     "can_read": True,
                 },
                 "supply_chain": {
-                    "layers": json.loads(MOCK_IMAGE_MANIFEST)["layers"],
                     "config": json.loads(MOCK_IMAGE_CONFIG),
                     "provenance": json.loads(MOCK_PROVENANCE)["predicate"],
                 },

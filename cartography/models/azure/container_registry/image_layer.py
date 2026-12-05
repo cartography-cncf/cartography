@@ -24,17 +24,6 @@ class AzureContainerRegistryImageLayerNodeProperties(CartographyNodeProperties):
         extra_index=True,
         description="Uncompressed layer digest from the image config's `rootfs.diff_ids`.",
     )
-    digest: PropertyRef = PropertyRef(
-        "digest",
-        extra_index=True,
-        description="Compressed layer digest from the image manifest.",
-    )
-    media_type: PropertyRef = PropertyRef(
-        "media_type", description="OCI or Docker media type of the compressed layer."
-    )
-    size: PropertyRef = PropertyRef(
-        "size", description="Compressed layer size in bytes."
-    )
     is_empty: PropertyRef = PropertyRef(
         "is_empty", description="Whether the layer makes no filesystem changes."
     )

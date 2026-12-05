@@ -1125,7 +1125,9 @@ def extract_image_invocation_provenance(predicate: dict[str, Any]) -> dict[str, 
     if "invocation_uri" not in result:
         run_details = predicate.get("runDetails", {})
         builder_id = run_details.get("builder", {}).get("id", "")
-        if "github.com" in builder_id and "/actions/runs/" in builder_id:
+        # Match any host, as the environment path does, so GitHub Enterprise
+        # Server builds get one too.
+        if "/actions/runs/" in builder_id:
             parts = builder_id.split("/actions/runs/")
             if len(parts) == 2:
                 result["invocation_uri"] = parts[0]

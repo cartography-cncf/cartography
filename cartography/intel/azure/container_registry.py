@@ -185,7 +185,7 @@ def get_repositories(
     Return each repository in the registry with its manifests, and whether
     every repository and manifest could be read. A manifest whose read failed
     is marked `read_failed`. A platform image not in `skip_digests` carries its
-    layers, config and provenance under `supply_chain`, or is marked
+    config and provenance under `supply_chain`, or is marked
     `supply_chain_read_failed`. Return None when the registry's data plane
     cannot be read at all (a missing role, a private endpoint or firewall rule,
     or a pre-issued ARM token on a registry that refuses one).
@@ -348,13 +348,7 @@ def _read_image_supply_chain(
             e,
         )
         return None
-    return {
-        "supply_chain": {
-            "layers": content.get("layers") or [],
-            "config": config,
-            "provenance": provenance,
-        }
-    }
+    return {"supply_chain": {"config": config, "provenance": provenance}}
 
 
 def _read_supply_chains(
@@ -640,21 +634,18 @@ def _add_layer_records(
     supply_chain: dict[str, Any],
     layers_by_diff_id: dict[str, dict[str, Any]],
 ) -> None:
+    # A layer node is shared by every image built on it, so it holds only what
+    # its diff_id fixes, not the compressed digest one image's manifest gives it.
     diff_ids, history = extract_layers_from_oci_config(supply_chain["config"])
     # An empty layer, such as one from ENV or WORKDIR, has no diff_id.
     commands = [
         entry["created_by"] or None for entry in history if not entry["empty_layer"]
     ]
-    descriptors = supply_chain["layers"]
     for index, diff_id in enumerate(diff_ids):
-        descriptor = descriptors[index] if index < len(descriptors) else {}
         layer = layers_by_diff_id.setdefault(
             diff_id,
             {
                 "diff_id": diff_id,
-                "digest": descriptor.get("digest"),
-                "media_type": descriptor.get("mediaType"),
-                "size": descriptor.get("size"),
                 "is_empty": diff_id == EMPTY_LAYER_DIFF_ID,
                 "history": commands[index] if index < len(commands) else None,
                 "next_diff_ids": [],

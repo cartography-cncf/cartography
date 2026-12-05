@@ -247,7 +247,7 @@ class AzureContainerRegistryImageEnrichmentNodeProperties(CartographyNodePropert
     )
     label_provenance_version: PropertyRef = PropertyRef(
         "label_provenance_version",
-        description="Version of the config label extraction last applied to the image. An image below the current version has its config read again.",
+        description="Version of the config label extraction last applied to the image. An image below the current version has its config read again, except one read at version 1 with no `source_uri`, which has no source label.",
     )
     invocation_uri: PropertyRef = PropertyRef(
         "invocation_uri",
