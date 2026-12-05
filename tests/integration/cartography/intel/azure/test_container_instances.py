@@ -27,7 +27,7 @@ TEST_CONTAINER_ID = f"{TEST_CONTAINER_GROUP_ID}/my-container"
 
 @patch("cartography.intel.azure.container_instances.get_container_instances")
 def test_has_image_rel(mock_get, neo4j_session):
-    mock_get.return_value = MOCK_CONTAINER_GROUP_WITH_CONTAINERS
+    mock_get.return_value = (MOCK_CONTAINER_GROUP_WITH_CONTAINERS, True)
 
     neo4j_session.run(
         "MERGE (s:AzureSubscription {id: $id}) SET s.lastupdated = $tag",
@@ -84,7 +84,7 @@ def test_has_image_rel(mock_get, neo4j_session):
 
 @patch("cartography.intel.azure.container_instances.get_container_instances")
 def test_container_ontology_mapping(mock_get, neo4j_session):
-    mock_get.return_value = MOCK_CONTAINER_GROUP_WITH_CONTAINERS
+    mock_get.return_value = (MOCK_CONTAINER_GROUP_WITH_CONTAINERS, True)
 
     neo4j_session.run(
         "MERGE (s:AzureSubscription {id: $id}) SET s.lastupdated = $tag",
@@ -206,3 +206,47 @@ def test_sync_keeps_containers_when_the_listing_fails(neo4j_session):
     assert check_nodes(neo4j_session, "AzureContainerInstance", ["id"]) == {
         (f"{REST_CONTAINER_GROUP_ID}/aci-tag",)
     }
+
+
+@responses.activate
+def test_sync_keeps_a_container_whose_group_could_not_be_read(neo4j_session):
+    # Arrange: a running container from an earlier sync, then a group read the
+    # API refuses.
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    list_url = (
+        f"{ARM}/subscriptions/{TEST_SUBSCRIPTION_ID}"
+        "/providers/Microsoft.ContainerInstance/containerGroups"
+    )
+    responses.get(list_url, json=REST_CONTAINER_GROUPS_LIST)
+    responses.get(f"{ARM}{REST_CONTAINER_GROUP_ID}", json=REST_CONTAINER_GROUP_GET)
+    create_test_azure_subscription(neo4j_session, TEST_SUBSCRIPTION_ID, TEST_UPDATE_TAG)
+    container_instances.sync(
+        neo4j_session,
+        recorded_api_credentials(),
+        TEST_SUBSCRIPTION_ID,
+        TEST_UPDATE_TAG,
+        {"UPDATE_TAG": TEST_UPDATE_TAG, "AZURE_SUBSCRIPTION_ID": TEST_SUBSCRIPTION_ID},
+    )
+    responses.replace(
+        responses.GET,
+        f"{ARM}{REST_CONTAINER_GROUP_ID}",
+        status=403,
+        json={"error": {"code": "AuthorizationFailed", "message": "denied"}},
+    )
+
+    # Act
+    container_instances.sync(
+        neo4j_session,
+        recorded_api_credentials(),
+        TEST_SUBSCRIPTION_ID,
+        TEST_UPDATE_TAG + 1,
+        {
+            "UPDATE_TAG": TEST_UPDATE_TAG + 1,
+            "AZURE_SUBSCRIPTION_ID": TEST_SUBSCRIPTION_ID,
+        },
+    )
+
+    # Assert: the container and its last known state survive.
+    assert check_nodes(
+        neo4j_session, "AzureContainerInstance", ["id", "state", "_ont_state"]
+    ) == {(f"{REST_CONTAINER_GROUP_ID}/aci-tag", "Running", "running")}

@@ -270,17 +270,20 @@ def test_sync_container_registry(neo4j_session):
 @patch.object(container_instances, "get_container_instances")
 def test_container_instance_resolves_to_acr_platform_image(mock_get, neo4j_session):
     group = MOCK_CONTAINER_GROUP_WITH_CONTAINERS[0]
-    mock_get.return_value = [
-        {
-            **group,
-            "containers": [
-                {
-                    **group["containers"][0],
-                    "image": f"{REGISTRY}/aci-helloworld@{HELLOWORLD_INDEX}",
-                },
-            ],
-        },
-    ]
+    mock_get.return_value = (
+        [
+            {
+                **group,
+                "containers": [
+                    {
+                        **group["containers"][0],
+                        "image": f"{REGISTRY}/aci-helloworld@{HELLOWORLD_INDEX}",
+                    },
+                ],
+            },
+        ],
+        True,
+    )
     _sync_container_registry(neo4j_session)
     container_instances.sync(
         neo4j_session,

@@ -4,6 +4,8 @@ from typing import Any
 import neo4j
 from azure.core.exceptions import HttpResponseError
 from azure.core.exceptions import ResourceNotFoundError
+from azure.core.exceptions import ServiceRequestError
+from azure.core.exceptions import ServiceResponseError
 from azure.mgmt.containerinstance import ContainerInstanceManagementClient
 
 from cartography.client.core.tx import load
@@ -47,36 +49,56 @@ def _resource_group(resource_id: str) -> str:
     return parts[[part.lower() for part in parts].index("resourcegroups") + 1]
 
 
+class _GroupReadFailed(Exception):
+    pass
+
+
 def _with_instance_view(
     client: ContainerInstanceManagementClient, group: dict
 ) -> dict | None:
     # The list response leaves out each container's instance view, which holds
-    # its runtime state, so read the group itself.
+    # its runtime state, so read the group itself. None means it was deleted
+    # since the listing.
     try:
         return client.container_groups.get(
             _resource_group(group["id"]), group["name"]
         ).as_dict()
     except ResourceNotFoundError:
         return None
-    except HttpResponseError as error:
+    except (HttpResponseError, ServiceRequestError, ServiceResponseError) as error:
         logger.warning(
             "Failed to read the instance view of container group %s: %s",
             group["id"],
             error,
         )
-        return group
+        raise _GroupReadFailed from error
 
 
 @timeit
 def get_container_instances(
     credentials: Credentials, subscription_id: str
-) -> list[dict] | None:
+) -> tuple[list[dict], bool] | None:
+    """
+    Return the container groups with their instance views, and whether every
+    group could be read. A group that couldn't be read is left out, so its
+    containers keep what earlier syncs found. Return None when the provider
+    is unavailable in the subscription.
+    """
     client = ContainerInstanceManagementClient(credentials.credential, subscription_id)
     groups = list_container_groups(client, subscription_id)
     if groups is None:
         return None
-    read = (_with_instance_view(client, group) for group in groups)
-    return [group for group in read if group is not None]
+    read: list[dict] = []
+    complete = True
+    for group in groups:
+        try:
+            detail = _with_instance_view(client, group)
+        except _GroupReadFailed:
+            complete = False
+            continue
+        if detail is not None:
+            read.append(detail)
+    return read, complete
 
 
 def transform_container_instances(container_groups: list[dict]) -> list[dict]:
@@ -154,9 +176,17 @@ def sync(
     logger.info(
         f"Syncing Azure Container Instances for subscription {subscription_id}."
     )
-    raw_groups = get_container_instances(credentials, subscription_id)
-    if raw_groups is None:
+    result = get_container_instances(credentials, subscription_id)
+    if result is None:
         return
+    raw_groups, complete = result
     transformed = transform_container_instances(raw_groups)
     load_container_instances(neo4j_session, transformed, subscription_id, update_tag)
-    cleanup_container_instances(neo4j_session, common_job_parameters)
+    if complete:
+        cleanup_container_instances(neo4j_session, common_job_parameters)
+    else:
+        logger.warning(
+            "Keeping Container Instances from earlier syncs of subscription %s "
+            "because some container groups could not be read.",
+            subscription_id,
+        )

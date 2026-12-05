@@ -8,6 +8,7 @@ from azure.core.exceptions import ClientAuthenticationError
 from azure.core.exceptions import HttpResponseError
 from azure.core.exceptions import ResourceNotFoundError
 from azure.core.exceptions import ServiceRequestError
+from azure.core.exceptions import ServiceResponseError
 from azure.mgmt.containerregistry import ContainerRegistryManagementClient
 
 from cartography.client.core.tx import load
@@ -99,7 +100,12 @@ def _get_manifest(
 ) -> dict[str, Any] | None:
     try:
         result = client.get_manifest(repository, digest)
-    except (HttpResponseError, ValueError) as e:
+    except (
+        HttpResponseError,
+        ServiceRequestError,
+        ServiceResponseError,
+        ValueError,
+    ) as e:
         logger.warning(
             "Failed to read manifest %s/%s@%s: %s", login_server, repository, digest, e
         )

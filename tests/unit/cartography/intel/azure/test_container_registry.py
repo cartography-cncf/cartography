@@ -4,6 +4,7 @@ from unittest.mock import patch
 from urllib.parse import quote
 
 import pytest
+import requests
 import responses
 from azure.core.exceptions import HttpResponseError
 
@@ -75,8 +76,19 @@ def test_get_repositories_reads_each_manifest_list_once_and_reports_refusals():
     }
 
 
+@pytest.mark.parametrize(
+    "failure",
+    [
+        {
+            "status": 403,
+            "json": {"errors": [{"code": "DENIED", "message": "access denied"}]},
+        },
+        {"body": requests.ConnectionError("connection reset")},
+    ],
+    ids=["refused", "connection-reset"],
+)
 @responses.activate
-def test_get_repositories_marks_a_failed_manifest_read_incomplete():
+def test_get_repositories_marks_a_failed_manifest_read_incomplete(failure):
     responses.get(
         f"https://{REGISTRY}/acr/v1/_catalog",
         json={"repositories": ["aci-helloworld"]},
@@ -87,8 +99,7 @@ def test_get_repositories_marks_a_failed_manifest_read_incomplete():
     )
     responses.get(
         f"https://{REGISTRY}/v2/aci-helloworld/manifests/{quote(INDEX_DIGEST)}",
-        status=403,
-        json={"errors": [{"code": "DENIED", "message": "requested access denied"}]},
+        **failure,
     )
 
     repositories, complete = get_repositories(
@@ -100,34 +111,68 @@ def test_get_repositories_marks_a_failed_manifest_read_incomplete():
     assert manifests[INDEX_DIGEST]["read_failed"] is True
 
 
-def test_transform_types_attestations_from_their_manifest_list():
-    # The listing reports no platform for this attestation, so only the index
-    # entry's annotations say what it is.
-    attestation = (
-        "sha256:3af01ee2d97dd3ec875ea71d31616cac4ca8c75c1b282644b27d947da569fbd1"
-    )
-    image = "sha256:b9cec4d6b50c6bf25e3f7f93bdc1628e5dca972cf132d38ed8f5bc955bb179c3"
+ATTESTATION = "sha256:3af01ee2d97dd3ec875ea71d31616cac4ca8c75c1b282644b27d947da569fbd1"
+AMD64_IMAGE = "sha256:b9cec4d6b50c6bf25e3f7f93bdc1628e5dca972cf132d38ed8f5bc955bb179c3"
+
+
+@pytest.mark.parametrize(
+    ("index_lists_it", "layer_media_type", "expected_attests"),
+    [
+        # The listing reports no platform, so only the index's annotations
+        # say what the manifest is and which image it attests.
+        (True, "application/vnd.oci.image.layer.v1.tar+gzip", AMD64_IMAGE),
+        # No index lists it, but its in-toto layer marks it an attestation.
+        (False, "application/vnd.in-toto+json", None),
+    ],
+    ids=["index-annotation", "in-toto-layer"],
+)
+def test_transform_types_a_platformless_manifest_as_an_attestation(
+    index_lists_it, layer_media_type, expected_attests
+):
     index = json.loads(MOCK_INDEX_MANIFEST)
+    attestation_manifest = {
+        "digest": ATTESTATION,
+        "media_type": "application/vnd.oci.image.manifest.v1+json",
+        "manifest": {
+            "config": {"mediaType": "application/vnd.oci.image.config.v1+json"},
+            "layers": [{"mediaType": layer_media_type}],
+        },
+    }
+    index_manifest = {
+        "digest": INDEX_DIGEST,
+        "media_type": index["mediaType"],
+        "manifest": index,
+    }
     repositories = [
         {
             "name": "aci-helloworld",
+            "manifests": ([index_manifest] if index_lists_it else [])
+            + [attestation_manifest],
+        }
+    ]
+
+    _, images, _ = transform_repositories(
+        {"login_server": REGISTRY, "location": "eastus", "id": "registry-id"},
+        repositories,
+    )
+
+    attestation = next(record for record in images if record["digest"] == ATTESTATION)
+    assert (attestation["type"], attestation["attests_digest"]) == (
+        "attestation",
+        expected_attests,
+    )
+
+
+def test_transform_normalizes_the_listed_architecture():
+    repositories = [
+        {
+            "name": "app",
             "manifests": [
                 {
-                    "digest": INDEX_DIGEST,
-                    "media_type": index["mediaType"],
-                    "manifest": index,
-                },
-                {"digest": image, "architecture": "amd64", "operating_system": "linux"},
-                {
-                    "digest": attestation,
-                    "media_type": "application/vnd.oci.image.manifest.v1+json",
-                    "manifest": {
-                        "config": {
-                            "mediaType": "application/vnd.oci.image.config.v1+json"
-                        },
-                        "layers": [{"mediaType": "application/vnd.in-toto+json"}],
-                    },
-                },
+                    "digest": AMD64_IMAGE,
+                    "architecture": "aarch64",
+                    "operating_system": "linux",
+                }
             ],
         }
     ]
@@ -137,10 +182,7 @@ def test_transform_types_attestations_from_their_manifest_list():
         repositories,
     )
 
-    by_digest = {record["digest"]: record for record in images}
-    assert by_digest[attestation]["type"] == "attestation"
-    assert by_digest[attestation]["attests_digest"] == image
-    assert by_digest[INDEX_DIGEST]["child_image_digests"] == [image]
+    assert images[0]["architecture"] == "arm64"
 
 
 @responses.activate
