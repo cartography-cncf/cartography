@@ -335,14 +335,17 @@ def test_container_instance_resolves_to_acr_platform_image(
 @patch.object(container_instances, "get_container_instances")
 def test_tag_links_survive_a_registry_that_could_not_be_read(mock_get, neo4j_session):
     group = MOCK_CONTAINER_GROUP_WITH_CONTAINERS[0]
-    mock_get.return_value = [
-        {
-            **group,
-            "containers": [
-                {**group["containers"][0], "image": f"{REGISTRY}/aci-helloworld"}
-            ],
-        },
-    ]
+    mock_get.return_value = (
+        [
+            {
+                **group,
+                "containers": [
+                    {**group["containers"][0], "image": f"{REGISTRY}/aci-helloworld"}
+                ],
+            },
+        ],
+        True,
+    )
     container_id = f"{TEST_CONTAINER_GROUP_ID}/my-container"
 
     def sync(contents, update_tag):

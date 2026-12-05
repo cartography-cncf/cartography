@@ -12,7 +12,8 @@ from cartography.models.aws.cloudtrail.management_events import (
     AssumedRoleWithSAMLMatchLink,
 )
 
-# Raw ingest-time (:Container|:Function)-[:HAS_IMAGE]->(:Image) references,
+# Raw (:Container|:Function)-[:HAS_IMAGE]->(:Image) references, matched by
+# digest at load time or, for Azure tag references, by tag after the sync, and
 # whitelisted below as distinct from the analysis-derived RESOLVED_IMAGE edge.
 from cartography.models.aws.ecs.containers import ECSContainerToECRImageRel
 from cartography.models.aws.ecs.containers import (
@@ -390,8 +391,10 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         KeycloakUserInheritedMemberOfGroupMatchLink,
         TailscaleUserToGroupInheritedMemberMatchLink,
         # HAS_IMAGE is the raw ingest-time (:Container|:Function)->(:Image)
-        # reference, matched by runtime digest at load time and possibly pointing
-        # at a manifest list. The canonical RESOLVED_IMAGE edge is derived from it
+        # reference, possibly pointing at a manifest list. Most are matched by
+        # runtime digest at load time; the Azure tag MatchLinks resolve a
+        # workload's image_tag_uri through the registry's tag after every
+        # subscription has synced. The canonical RESOLVED_IMAGE edge is derived from it
         # by the RESOLVED_IMAGE_JOBS analysis jobs (resolving manifest lists to the
         # concrete single-platform image). Both coexist, so HAS_IMAGE is whitelisted as a
         # distinct semantic rather than a violation of RESOLVED_IMAGE.
