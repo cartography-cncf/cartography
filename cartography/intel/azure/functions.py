@@ -142,10 +142,12 @@ def transform_function_apps(
                     parse_image_uri(linux_fx_version) if is_container else (None, None)
                 )
                 architecture_normalized: str | None = None
+                os_normalized: str | None = None
                 if is_container:
                     # Function Apps do not expose host architecture; we only know
                     # that Linux container plans default to amd64 today.
                     architecture_normalized = normalize_architecture("amd64")
+                    os_normalized = "linux"
                 deployment_type: str | None = "container" if is_container else "code"
             else:
                 is_container = None
@@ -153,6 +155,7 @@ def transform_function_apps(
                 image_uri = None
                 image_digest = None
                 architecture_normalized = None
+                os_normalized = None
 
             transformed_app = {
                 "id": app.get("id"),
@@ -167,6 +170,7 @@ def transform_function_apps(
                 "image_uri": image_uri,
                 "image_digest": image_digest,
                 "architecture_normalized": architecture_normalized,
+                "os_normalized": os_normalized,
                 "tags": app.get("tags"),
                 "identity_principal_ids": extract_identity_principal_ids(
                     app.get("identity"),

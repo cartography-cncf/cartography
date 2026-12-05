@@ -38,6 +38,10 @@ class AzureContainerInstanceNodeProperties(CartographyNodeProperties):
         "architecture_normalized",
         description="Normalized container host architecture.",
     )
+    os_normalized: PropertyRef = PropertyRef(
+        "os_normalized",
+        description="Operating system of the container group (`linux` or `windows`), from its `os_type`. `RESOLVED_IMAGE` uses it with `architecture_normalized` to pick the platform image from a manifest list.",
+    )
     state: PropertyRef = PropertyRef(
         "state", description="Current runtime state of the container."
     )

@@ -62,6 +62,10 @@ class AzureFunctionAppProperties(CartographyNodeProperties):
         "architecture_normalized",
         description="Normalized architecture for a container deployment.",
     )
+    os_normalized: PropertyRef = PropertyRef(
+        "os_normalized",
+        description="Operating system for a container deployment. `linux` when the app runs a container, because a container-based Function App runs a Linux container, otherwise `null`. `RESOLVED_IMAGE` uses it with `architecture_normalized` to pick the platform image from a manifest list.",
+    )
     identity_principal_ids: PropertyRef = PropertyRef(
         "identity_principal_ids",
         description="Object IDs of managed identity service principals assigned to the app.",

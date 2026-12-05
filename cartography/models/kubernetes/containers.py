@@ -154,6 +154,10 @@ class KubernetesContainerNodeProperties(CartographyNodeProperties):
         "architecture_normalized",
         description="Canonical CPU architecture derived from the scheduled node when available (e.g. `amd64`, `arm64`).",
     )
+    os_normalized: PropertyRef = PropertyRef(
+        "os_normalized",
+        description="Operating system of the node that runs the pod (`linux` or `windows`). `null` when the node isn't synced. `RESOLVED_IMAGE` uses it with `architecture_normalized` to pick the platform image from a manifest list.",
+    )
     exposed_internet: PropertyRef = PropertyRef(
         "exposed_internet",
         set_by_analysis=True,
