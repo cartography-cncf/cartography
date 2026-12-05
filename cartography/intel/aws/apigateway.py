@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from typing import Any
 from typing import Dict
 from typing import List
@@ -320,6 +321,34 @@ def transform_apigateway_certificates(
     return cert_data
 
 
+# The full API Gateway Lambda integration uri is
+#   arn:<partition>:apigateway:<region>:lambda:path/2015-03-31/functions/<fn-arn>/invocations
+# so the Lambda ARN is anchored inside that wrapper rather than searched for anywhere in the
+# string: an ARN appearing in a plain HTTP uri (a path segment, a query parameter, a proxy
+# target) is not a Lambda integration and must not be linked to a function.
+_LAMBDA_INTEGRATION_URI = re.compile(
+    r"^arn:[^:\s]+:apigateway:[^:\s]+:lambda:path/\d{4}-\d{2}-\d{2}/functions/"
+    r"(?P<arn>arn:[^:\s]+:lambda:[^:\s]+:\d{12}:function:[^/:\s]+)"
+    r"(?::[^/\s]+)?"
+    r"/invocations$",
+)
+
+
+def _extract_lambda_arn_from_integration_uri(uri: str | None) -> str | None:
+    """Return the Lambda function ARN embedded in an API Gateway integration uri.
+
+    Lambda integration uris look like
+    ``arn:aws:apigateway:REGION:lambda:path/2015-03-31/functions/<function-arn>/invocations``.
+    Any qualifier suffix (alias/version) on the function ARN is dropped so the
+    result matches ``AWSLambda.arn`` (the unqualified ``FunctionArn``). Non-Lambda
+    uris (HTTP backends, direct AWS service integrations) return ``None``.
+    """
+    if not uri:
+        return None
+    match = _LAMBDA_INTEGRATION_URI.match(uri)
+    return match.group("arn") if match else None
+
+
 def transform_rest_api_details(
     stages_certificate_resources: List[Tuple[Any, Any, Any, Any, Any, Any, Any]],
 ) -> Tuple[List[Dict], List[Dict], List[Dict], List[Dict], List[Dict]]:
@@ -383,6 +412,9 @@ def transform_rest_api_details(
                     )
                 integration["type"] = integration.get("type")
                 integration["uri"] = integration.get("uri")
+                integration["lambda_function_arn"] = (
+                    _extract_lambda_arn_from_integration_uri(integration["uri"])
+                )
                 integration["connectionType"] = integration.get("connectionType")
                 integration["connectionId"] = integration.get("connectionId")
                 integration["credentials"] = integration.get("credentials")
