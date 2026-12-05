@@ -829,6 +829,9 @@ _FORGE_FOLDER_URLS = (
 
 
 def _ssh_to_https(url: str) -> str:
+    # Docker's git build-context syntax appends `#<ref>:<subdirectory>` to the
+    # repository URL, as Docker official images do in their source annotation.
+    url = url.partition("#")[0]
     ssh_match = re.match(r"git@([^:]+):(.+)", url)
     if ssh_match:
         host, path = ssh_match.groups()
@@ -1099,8 +1102,9 @@ def extract_workflow_path_from_ref(workflow_ref: str | None) -> str | None:
 
 # Bump when image-config label provenance learns a new field, so registries re-read
 # the config of images ingested before the change once. Version 1 read the source
-# labels. Version 2 also keeps the folder URL a source label names.
-LABEL_PROVENANCE_VERSION = 2
+# labels. Version 2 also keeps the folder URL a source label names. Version 3 strips
+# Docker's git build-context suffix (`#<ref>:<dir>`) from the source.
+LABEL_PROVENANCE_VERSION = 3
 SOURCE_LABELS_READ_VERSION = 1
 
 
@@ -1132,7 +1136,10 @@ _OCI_REVISION_LABELS = [
 ]
 
 
-def image_config_label_provenance(config: dict[str, Any]) -> dict[str, Any]:
+def image_config_label_provenance(
+    config: dict[str, Any],
+    manifest_annotations: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """
     Label provenance and the version stamp for a platform image whose config blob
     was read. An empty config was not read, so it gets no stamp and is retried.
@@ -1140,43 +1147,60 @@ def image_config_label_provenance(config: dict[str, Any]) -> dict[str, Any]:
     if not config:
         return {}
     return {
-        **extract_provenance_from_oci_config(config),
+        **extract_provenance_from_oci_config(config, manifest_annotations),
         "label_provenance_version": LABEL_PROVENANCE_VERSION,
     }
 
 
 def extract_provenance_from_oci_config(
     config: dict[str, Any],
+    manifest_annotations: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """
-    Extract source provenance from an OCI image config's labels and annotations.
+    Extract source provenance from an OCI image config's labels and, as a
+    fallback, the image manifest's annotations.
 
     Checks standard OCI annotation keys (org.opencontainers.image.source) and
-    BuildKit VCS metadata (vcs.source, vcs.revision).
+    BuildKit VCS metadata (vcs.source, vcs.revision). Docker official images,
+    among others, set these only as manifest annotations.
 
     :param config: The parsed OCI image config JSON
+    :param manifest_annotations: The `annotations` of the image manifest, if read
     :return: Dict with any of: source_uri, source_path_uri, source_revision
     """
     result: dict[str, str] = {}
+    sources = (
+        (config.get("config") or {}).get("Labels") or {},
+        manifest_annotations or {},
+    )
 
-    labels = (config.get("config") or {}).get("Labels") or {}
+    source = _first_value(_OCI_SOURCE_LABELS, sources)
+    if source:
+        result["source_uri"] = normalize_vcs_url(source)
+        path_uri = source_path_uri(source)
+        if path_uri:
+            result["source_path_uri"] = path_uri
 
-    for key in _OCI_SOURCE_LABELS:
-        value = labels.get(key)
-        if value:
-            result["source_uri"] = normalize_vcs_url(value)
-            path_uri = source_path_uri(value)
-            if path_uri:
-                result["source_path_uri"] = path_uri
-            break
-
-    for key in _OCI_REVISION_LABELS:
-        value = labels.get(key)
-        if value:
-            result["source_revision"] = str(value)
-            break
+    revision = _first_value(_OCI_REVISION_LABELS, sources)
+    if revision:
+        result["source_revision"] = str(revision)
 
     return result
+
+
+def _first_value(
+    keys: list[str],
+    sources: tuple[dict[str, str], ...],
+) -> str | None:
+    """
+    Return the first non-empty value for any of `keys`, trying every key in one
+    source before the next, so a config label of either name beats an annotation.
+    """
+    for source in sources:
+        for key in keys:
+            if source.get(key):
+                return source[key]
+    return None
 
 
 def extract_layers_from_oci_config(

@@ -100,6 +100,9 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "bitbucket": _LazyStage(
             "cartography.intel.bitbucket", "start_bitbucket_ingestion"
         ),
+        "oci_registry": _LazyStage(
+            "cartography.intel.oci_registry", "start_oci_registry_ingestion"
+        ),
         "digitalocean": _LazyStage(
             "cartography.intel.digitalocean", "start_digitalocean_ingestion"
         ),

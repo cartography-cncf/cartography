@@ -372,6 +372,26 @@ class KubernetesContainerToAzureContainerRegistryImageRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class KubernetesContainerToOCIRegistryImageRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class KubernetesContainerToOCIRegistryImageRel(CartographyRelSchema):
+    """Links a container to the image it runs, hosted in an OCI Distribution registry."""
+
+    target_node_label: str = "OCIRegistryImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"digest": PropertyRef("status_image_sha")}
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "HAS_IMAGE"
+    properties: KubernetesContainerToOCIRegistryImageRelProperties = (
+        KubernetesContainerToOCIRegistryImageRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class KubernetesContainerToPersistentVolumeClaimRelProperties(CartographyRelProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
@@ -433,6 +453,7 @@ class KubernetesContainerSchema(CartographyNodeSchema):
             KubernetesContainerToGCPArtifactRegistryImageRel(),
             KubernetesContainerToGitHubContainerImageRel(),
             KubernetesContainerToAzureContainerRegistryImageRel(),
+            KubernetesContainerToOCIRegistryImageRel(),
             KubernetesContainerToPersistentVolumeClaimRel(),
             KubernetesContainerToPersistentVolumeClaimDeviceRel(),
         ]

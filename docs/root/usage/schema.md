@@ -68,6 +68,7 @@ Cartography metadata schema, which is attached here to keep it out of the orphan
 - [Netlify](../modules/netlify/schema.md)
 - [Notion](../modules/notion/schema.md)
 - [Oci](../modules/oci/schema.md)
+- [OCI Registry](../modules/oci_registry/schema.md)
 - [Okta](../modules/okta/schema.md)
 - [1Password](../modules/onepassword/schema.md)
 - [Ontology](../modules/ontology/schema.md)
