@@ -152,7 +152,9 @@ def test_sync_reads_each_container_groups_runtime_state(neo4j_session):
 
     # Assert
     assert check_nodes(
-        neo4j_session, "AzureContainerInstance", ["id", "image", "state", "_ont_state"]
+        neo4j_session,
+        "AzureContainerInstance",
+        ["id", "image_tag_uri", "state", "_ont_state"],
     ) == {
         (
             f"{REST_CONTAINER_GROUP_ID}/aci-tag",
