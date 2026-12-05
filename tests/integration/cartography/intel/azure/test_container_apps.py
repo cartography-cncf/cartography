@@ -103,11 +103,11 @@ def test_sync_container_apps(mock_get_apps, mock_get_envs, mock_client, neo4j_se
     assert check_nodes(
         neo4j_session,
         "AzureContainerAppContainer",
-        ["id", "init_container", "image_digest", "memory"],
+        ["id", "init_container", "image_digest", "memory", "os_normalized"],
     ) == {
-        (API_CONTAINER_ID, False, TEST_IMAGE_DIGEST, "1Gi"),
-        (MIGRATE_CONTAINER_ID, True, None, "0.5Gi"),
-        (WORKER_CONTAINER_ID, False, None, "2Gi"),
+        (API_CONTAINER_ID, False, TEST_IMAGE_DIGEST, "1Gi", "linux"),
+        (MIGRATE_CONTAINER_ID, True, None, "0.5Gi", "linux"),
+        (WORKER_CONTAINER_ID, False, None, "2Gi", "linux"),
     }
     assert check_rels(
         neo4j_session,
