@@ -367,8 +367,13 @@ def _sync(
 
     if lb_account and "ec2:load_balancer_v2:expose" in requested_syncs:
         lb_params = {"UPDATE_TAG": tag, "AWS_ID": lb_account}
-        with patch.object(
-            elbv2, "get_loadbalancer_v2_data", return_value=load_balancers
+        with (
+            patch.object(
+                elbv2, "get_load_balancer_v2_region_target_groups", return_value=[]
+            ),
+            patch.object(
+                elbv2, "get_loadbalancer_v2_data", return_value=load_balancers
+            ),
         ):
             elbv2.sync_load_balancer_v2_expose(
                 session, None, [REGION], lb_account, tag, lb_params
@@ -706,7 +711,12 @@ def test_load_balancer_interface_target_from_another_account_synced_later(
     )
     create_test_account(session, OTHER_ACCOUNT, 2)
     elbv2.load_load_balancer_v2s(session, [front], REGION, OTHER_ACCOUNT, 2)
-    with patch.object(elbv2, "get_loadbalancer_v2_data", return_value=[front]):
+    with (
+        patch.object(
+            elbv2, "get_load_balancer_v2_region_target_groups", return_value=[]
+        ),
+        patch.object(elbv2, "get_loadbalancer_v2_data", return_value=[front]),
+    ):
         elbv2.sync_load_balancer_v2_expose(
             session, None, [REGION], OTHER_ACCOUNT, 2, params
         )

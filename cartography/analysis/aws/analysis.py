@@ -206,6 +206,22 @@ AWS_EC2_ASSET_EXPOSURE_LOAD_BALANCER_V2 = AnalysisJob(
                 ),
             ),
         ),
+        # A dual-stack load balancer also accepts IPv6 clients, so ::/0 opens it too.
+        AnalysisStatement(
+            match="""
+            MATCH (cidr:AWSIpRange{range:'::/0'})-[:MEMBER_OF_IP_RULE]->(perm:AWSIpPermissionInbound)-[:MEMBER_OF_EC2_SECURITY_GROUP]->(sg:AWSEC2SecurityGroup)<-[:MEMBER_OF_EC2_SECURITY_GROUP]-(elbv2:AWSLoadBalancerV2{scheme: 'internet-facing'})-[:ELBV2_LISTENER]->(listener:AWSELBV2Listener)
+            WHERE elbv2.ip_address_type STARTS WITH 'dualstack'
+            AND (perm.protocol = '-1' OR (listener.port>=perm.fromport AND listener.port<=perm.toport))
+            """,
+            effects=(
+                SetProperty(
+                    "elbv2", "exposed_internet", True, label="AWSLoadBalancerV2"
+                ),
+                SetProperty(
+                    "elbv2", "exposed_internet_type", None, label="AWSLoadBalancerV2"
+                ),
+            ),
+        ),
     ),
 )
 AWS_EC2_ASSET_EXPOSURE_LOAD_BALANCER = AnalysisJob(
@@ -236,6 +252,30 @@ AWS_EC2_ASSET_EXPOSURE_INSTANCE = AnalysisJob(
             match="""
             MATCH (:AWSIpRange{id: '0.0.0.0/0'})-[:MEMBER_OF_IP_RULE]->(:AWSIpPermissionInbound)-[:MEMBER_OF_EC2_SECURITY_GROUP]->(:AWSEC2SecurityGroup)<-[:MEMBER_OF_EC2_SECURITY_GROUP|NETWORK_INTERFACE*..2]-(instance:AWSEC2Instance)
             WHERE instance.publicipaddress IS NOT NULL
+            """,
+            effects=(
+                SetProperty(
+                    "instance", "exposed_internet", True, label="AWSEC2Instance"
+                ),
+                AddToSet(
+                    "instance",
+                    "exposed_internet_type",
+                    "direct",
+                    label="AWSEC2Instance",
+                ),
+            ),
+        ),
+        # The IPv6 form: a network interface in the security group holds an IPv6
+        # address and the group allows inbound from ::/0. Like the public-IP check
+        # above, this does not check that the subnet routes ::/0 to an internet
+        # gateway, so an egress-only gateway or a missing route over-reports.
+        # The address comes from the AWSEC2Ipv6Address nodes that the instance sync
+        # loads, so this statement needs no sync outside AWS_EC2_ASSET_EXPOSURE_DEPS.
+        AnalysisStatement(
+            match="""
+            MATCH (:AWSIpRange{id: '::/0'})-[:MEMBER_OF_IP_RULE]->(:AWSIpPermissionInbound)-[:MEMBER_OF_EC2_SECURITY_GROUP]->(:AWSEC2SecurityGroup)<-[:MEMBER_OF_EC2_SECURITY_GROUP]-(ni:AWSNetworkInterface)<-[:NETWORK_INTERFACE]-(instance:AWSEC2Instance)
+            MATCH (ni)-[:IPV6_ADDRESS]->(:AWSEC2Ipv6Address)
+            WITH DISTINCT instance
             """,
             effects=(
                 SetProperty(
@@ -423,6 +463,27 @@ AWS_ECS_ASSET_EXPOSURE = AnalysisJob(
             match="""
             MATCH (:AWSIpRange {id: '0.0.0.0/0'})-[:MEMBER_OF_IP_RULE]->(:AWSIpPermissionInbound)-[:MEMBER_OF_EC2_SECURITY_GROUP]->(:AWSEC2SecurityGroup)<-[:MEMBER_OF_EC2_SECURITY_GROUP]-(ni:AWSNetworkInterface)<-[:NETWORK_INTERFACE]-(task:AWSECSTask)-[:HAS_CONTAINER]->(container:AWSECSContainer)
             WHERE ni.public_ip IS NOT NULL
+            WITH DISTINCT container
+            """,
+            effects=(
+                SetProperty(
+                    "container", "exposed_internet", True, label="AWSECSContainer"
+                ),
+                AddToSet(
+                    "container",
+                    "exposed_internet_type",
+                    "direct",
+                    label="AWSECSContainer",
+                ),
+            ),
+        ),
+        # The IPv6 form: the task's ENI holds an IPv6 address and its security group
+        # allows inbound from ::/0. Like the public-IP check above, this does not
+        # check that the subnet routes ::/0 to an internet gateway.
+        AnalysisStatement(
+            match="""
+            MATCH (:AWSIpRange {id: '::/0'})-[:MEMBER_OF_IP_RULE]->(:AWSIpPermissionInbound)-[:MEMBER_OF_EC2_SECURITY_GROUP]->(:AWSEC2SecurityGroup)<-[:MEMBER_OF_EC2_SECURITY_GROUP]-(ni:AWSNetworkInterface)<-[:NETWORK_INTERFACE]-(task:AWSECSTask)-[:HAS_CONTAINER]->(container:AWSECSContainer)
+            WHERE size(coalesce(ni.ipv6_addresses, [])) > 0
             WITH DISTINCT container
             """,
             effects=(
