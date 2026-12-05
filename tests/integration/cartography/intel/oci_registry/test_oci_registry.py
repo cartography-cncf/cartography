@@ -1,6 +1,4 @@
-from collections.abc import Iterator
 from copy import deepcopy
-from typing import Any
 
 import pytest
 
@@ -28,61 +26,28 @@ from tests.data.oci_registry.registry import BASE_DIFF_ID
 from tests.data.oci_registry.registry import BLOBS
 from tests.data.oci_registry.registry import MANIFESTS
 from tests.data.oci_registry.registry import REPOSITORIES
+from tests.integration.cartography.intel.oci_registry.fake_registry import FakeRegistry
+from tests.integration.cartography.intel.oci_registry.fake_registry import PASSWORD
+from tests.integration.cartography.intel.oci_registry.fake_registry import (
+    RegistryBehavior,
+)
+from tests.integration.cartography.intel.oci_registry.fake_registry import (
+    RegistryContent,
+)
+from tests.integration.cartography.intel.oci_registry.fake_registry import USERNAME
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
-REGISTRY = "registry.example.com:5000"
-OTHER_REGISTRY = "mirror.example.com"
-
-
-class FakeRegistry:
-    """Serves the distribution API calls the client makes, from fixture data."""
-
-    def __init__(self, repositories: dict[str, dict[str, str]]) -> None:
-        self.repositories = repositories
-
-    def list_repositories(self) -> Iterator[list[str]]:
-        yield sorted(self.repositories)
-
-    def list_tags(self, repository: str) -> Iterator[list[str]]:
-        yield sorted(self.repositories[repository])
-
-    def get_manifest_digest(self, repository: str, reference: str) -> str | None:
-        return self.repositories[repository].get(reference)
-
-    def get_manifest(self, repository: str, reference: str) -> dict[str, Any] | None:
-        manifest = MANIFESTS.get(reference)
-        return {**deepcopy(manifest), "_digest": reference} if manifest else None
-
-    def get_blob(self, repository: str, digest: str) -> dict[str, Any]:
-        return deepcopy(BLOBS[digest])
-
-
-def _client(
-    monkeypatch: pytest.MonkeyPatch,
-    url: str,
-    repositories: dict[str, dict[str, str]],
-) -> OCIRegistryClient:
-    client = OCIRegistryClient(url)
-    fake = FakeRegistry(repositories)
-    for method in (
-        "list_repositories",
-        "list_tags",
-        "get_manifest_digest",
-        "get_manifest",
-        "get_blob",
-    ):
-        monkeypatch.setattr(client, method, getattr(fake, method))
-    return client
 
 
 def _sync(
     neo4j_session,
-    client: OCIRegistryClient,
+    registry: FakeRegistry,
     update_tag: int = TEST_UPDATE_TAG,
     configured_repositories: list[str] | None = None,
 ) -> None:
+    client = OCIRegistryClient(registry.url, USERNAME, PASSWORD)
     cartography.intel.oci_registry.sync(
         neo4j_session,
         client,
@@ -92,19 +57,24 @@ def _sync(
     )
 
 
-def test_sync_records_images_tags_and_layers(neo4j_session, monkeypatch):
+@pytest.mark.parametrize("auth", ["bearer", "basic", "anonymous"])
+def test_sync_records_images_tags_and_layers(neo4j_session, auth):
     # Arrange
     neo4j_session.run("MATCH (n) DETACH DELETE n")
-    client = _client(monkeypatch, f"https://{REGISTRY}", REPOSITORIES)
+    content = RegistryContent(REPOSITORIES, MANIFESTS, BLOBS)
+    # One item per page, so the catalog and every tag list paginate through Link.
+    behavior = RegistryBehavior(auth=auth, page_size=1)
 
     # Act
-    _sync(neo4j_session, client)
+    with FakeRegistry(content, behavior) as registry:
+        _sync(neo4j_session, registry)
+    host = registry.registry_id
 
     # Assert
     assert check_nodes(neo4j_session, "OCIRegistryRepository", ["id"]) == {
-        (f"{REGISTRY}/team/api",),
-        (f"{REGISTRY}/base/alpine",),
-        (f"{REGISTRY}/charts/api",),
+        (f"{host}/team/api",),
+        (f"{host}/base/alpine",),
+        (f"{host}/charts/api",),
     }
     # The Helm chart, the attestation, and the cosign signature are not images.
     assert check_nodes(
@@ -112,10 +82,10 @@ def test_sync_records_images_tags_and_layers(neo4j_session, monkeypatch):
         "OCIRegistryImage",
         ["digest", "type", "uri", "architecture"],
     ) == {
-        (API_INDEX, "manifest_list", f"{REGISTRY}/team/api", None),
-        (API_AMD64, "image", f"{REGISTRY}/team/api", "amd64"),
-        (API_ARM64, "image", f"{REGISTRY}/team/api", "arm64"),
-        (ALPINE, "image", f"{REGISTRY}/base/alpine", "amd64"),
+        (API_INDEX, "manifest_list", f"{host}/team/api", None),
+        (API_AMD64, "image", f"{host}/team/api", "amd64"),
+        (API_ARM64, "image", f"{host}/team/api", "arm64"),
+        (ALPINE, "image", f"{host}/base/alpine", "amd64"),
     }
     assert check_nodes(neo4j_session, "Image", ["digest"]) == {
         (API_AMD64,),
@@ -129,7 +99,12 @@ def test_sync_records_images_tags_and_layers(neo4j_session, monkeypatch):
         neo4j_session,
         "OCIRegistryImage",
         ["digest", "source_uri", "source_revision"],
-    ) >= {(API_AMD64, "https://github.com/example/api", "4f2c1d0")}
+    ) == {
+        (API_INDEX, None, None),
+        (API_AMD64, "https://github.com/example/api", "4f2c1d0"),
+        (API_ARM64, None, None),
+        (ALPINE, None, None),
+    }
     assert check_rels(
         neo4j_session,
         "OCIRegistryImageTag",
@@ -138,9 +113,9 @@ def test_sync_records_images_tags_and_layers(neo4j_session, monkeypatch):
         "digest",
         "IMAGE",
     ) == {
-        (f"{REGISTRY}/team/api:v1.0.0", API_INDEX),
-        (f"{REGISTRY}/team/api:latest", API_INDEX),
-        (f"{REGISTRY}/base/alpine:3.20", ALPINE),
+        (f"{host}/team/api:v1.0.0", API_INDEX),
+        (f"{host}/team/api:latest", API_INDEX),
+        (f"{host}/base/alpine:3.20", ALPINE),
     }
     assert check_rels(
         neo4j_session,
@@ -150,9 +125,9 @@ def test_sync_records_images_tags_and_layers(neo4j_session, monkeypatch):
         "id",
         "REPO_IMAGE",
     ) == {
-        (f"{REGISTRY}/team/api", f"{REGISTRY}/team/api:v1.0.0"),
-        (f"{REGISTRY}/team/api", f"{REGISTRY}/team/api:latest"),
-        (f"{REGISTRY}/base/alpine", f"{REGISTRY}/base/alpine:3.20"),
+        (f"{host}/team/api", f"{host}/team/api:v1.0.0"),
+        (f"{host}/team/api", f"{host}/team/api:latest"),
+        (f"{host}/base/alpine", f"{host}/base/alpine:3.20"),
     }
     assert check_rels(
         neo4j_session,
@@ -195,17 +170,21 @@ def test_sync_records_images_tags_and_layers(neo4j_session, monkeypatch):
     }
 
 
-def test_kubernetes_container_resolves_to_registry_platform_image(
+def test_kubernetes_container_on_manifest_list_resolves_to_its_platform_image(
     neo4j_session,
-    monkeypatch,
 ):
     # Arrange
     neo4j_session.run("MATCH (n) DETACH DELETE n")
-    _sync(neo4j_session, _client(monkeypatch, f"https://{REGISTRY}", REPOSITORIES))
+    with FakeRegistry(RegistryContent(REPOSITORIES, MANIFESTS, BLOBS)) as registry:
+        _sync(neo4j_session, registry)
+    host = registry.registry_id
+    # The kubelet reports the digest it pulled, which for a multi-platform tag is
+    # the manifest list's digest; RESOLVED_IMAGE then picks the node's platform.
     containers = deepcopy(KUBERNETES_CONTAINER_DATA)[:1]
-    containers[0]["image"] = f"{REGISTRY}/team/api:v1.0.0"
-    containers[0]["status_image_id"] = f"{REGISTRY}/team/api@{API_AMD64}"
-    containers[0]["status_image_sha"] = API_AMD64
+    containers[0]["image"] = f"{host}/team/api:v1.0.0"
+    containers[0]["status_image_id"] = f"{host}/team/api@{API_INDEX}"
+    containers[0]["status_image_sha"] = API_INDEX
+    containers[0]["architecture_normalized"] = "arm64"
     pods = deepcopy(KUBERNETES_PODS_DATA)[:1]
     pods[0]["containers"] = containers
     load_kubernetes_cluster(neo4j_session, KUBERNETES_CLUSTER_DATA, TEST_UPDATE_TAG)
@@ -246,35 +225,34 @@ def test_kubernetes_container_resolves_to_registry_platform_image(
         "OCIRegistryImage",
         "digest",
         "HAS_IMAGE",
-    ) == {("my-pod-container", API_AMD64)}
+    ) == {("my-pod-container", API_INDEX)}
     assert check_rels(
         neo4j_session,
         "Container",
         "name",
         "Image",
-        "uri",
+        "digest",
         "RESOLVED_IMAGE",
-    ) == {("my-pod-container", f"{REGISTRY}/team/api")}
+    ) == {("my-pod-container", API_ARM64)}
 
 
-def test_each_registry_keeps_its_own_image(neo4j_session, monkeypatch):
+def test_each_registry_keeps_its_own_image(neo4j_session):
     # Arrange
     neo4j_session.run("MATCH (n) DETACH DELETE n")
     alpine_only = {"base/alpine": {"3.20": ALPINE}}
-    registry = _client(monkeypatch, f"https://{REGISTRY}", alpine_only)
-    mirror = _client(monkeypatch, f"https://{OTHER_REGISTRY}", alpine_only)
-    _sync(neo4j_session, registry)
-    _sync(neo4j_session, mirror)
-    second_tag = TEST_UPDATE_TAG + 1
-    mirror_without_alpine = _client(
-        monkeypatch,
-        f"https://{OTHER_REGISTRY}",
-        {"team/api": REPOSITORIES["team/api"]},
-    )
+    with (
+        FakeRegistry(RegistryContent(alpine_only, MANIFESTS, BLOBS)) as registry,
+        FakeRegistry(RegistryContent(alpine_only, MANIFESTS, BLOBS)) as mirror,
+    ):
+        _sync(neo4j_session, registry)
+        _sync(neo4j_session, mirror)
+        second_tag = TEST_UPDATE_TAG + 1
+        mirror.content.repositories = {"team/api": REPOSITORIES["team/api"]}
 
-    # Act
-    _sync(neo4j_session, mirror_without_alpine, second_tag)
-    _sync(neo4j_session, registry, second_tag)
+        # Act
+        _sync(neo4j_session, mirror, second_tag)
+        _sync(neo4j_session, registry, second_tag)
+    host, mirror_host = registry.registry_id, mirror.registry_id
 
     # Assert
     assert check_nodes(
@@ -282,10 +260,10 @@ def test_each_registry_keeps_its_own_image(neo4j_session, monkeypatch):
         "OCIRegistryImage",
         ["id", "registry_id", "lastupdated"],
     ) == {
-        (f"{REGISTRY}@{ALPINE}", REGISTRY, second_tag),
-        (f"{OTHER_REGISTRY}@{API_INDEX}", OTHER_REGISTRY, second_tag),
-        (f"{OTHER_REGISTRY}@{API_AMD64}", OTHER_REGISTRY, second_tag),
-        (f"{OTHER_REGISTRY}@{API_ARM64}", OTHER_REGISTRY, second_tag),
+        (f"{host}@{ALPINE}", host, second_tag),
+        (f"{mirror_host}@{API_INDEX}", mirror_host, second_tag),
+        (f"{mirror_host}@{API_AMD64}", mirror_host, second_tag),
+        (f"{mirror_host}@{API_ARM64}", mirror_host, second_tag),
     }
     assert check_rels(
         neo4j_session,
@@ -295,38 +273,38 @@ def test_each_registry_keeps_its_own_image(neo4j_session, monkeypatch):
         "id",
         "HAS_LAYER",
     ) == {
-        (f"{REGISTRY}@{ALPINE}", f"{REGISTRY}@{BASE_DIFF_ID}"),
-        (f"{OTHER_REGISTRY}@{API_AMD64}", f"{OTHER_REGISTRY}@{BASE_DIFF_ID}"),
-        (f"{OTHER_REGISTRY}@{API_AMD64}", f"{OTHER_REGISTRY}@{APP_AMD64_DIFF_ID}"),
-        (f"{OTHER_REGISTRY}@{API_ARM64}", f"{OTHER_REGISTRY}@{BASE_DIFF_ID}"),
-        (f"{OTHER_REGISTRY}@{API_ARM64}", f"{OTHER_REGISTRY}@{APP_ARM64_DIFF_ID}"),
+        (f"{host}@{ALPINE}", f"{host}@{BASE_DIFF_ID}"),
+        (f"{mirror_host}@{API_AMD64}", f"{mirror_host}@{BASE_DIFF_ID}"),
+        (f"{mirror_host}@{API_AMD64}", f"{mirror_host}@{APP_AMD64_DIFF_ID}"),
+        (f"{mirror_host}@{API_ARM64}", f"{mirror_host}@{BASE_DIFF_ID}"),
+        (f"{mirror_host}@{API_ARM64}", f"{mirror_host}@{APP_ARM64_DIFF_ID}"),
     }
     assert check_nodes(
         neo4j_session,
         "OCIRegistryImageTag",
         ["id", "lastupdated"],
     ) == {
-        (f"{REGISTRY}/base/alpine:3.20", second_tag),
-        (f"{OTHER_REGISTRY}/team/api:v1.0.0", second_tag),
-        (f"{OTHER_REGISTRY}/team/api:latest", second_tag),
+        (f"{host}/base/alpine:3.20", second_tag),
+        (f"{mirror_host}/team/api:v1.0.0", second_tag),
+        (f"{mirror_host}/team/api:latest", second_tag),
     }
 
 
-def test_configured_repositories_skip_the_catalog(neo4j_session, monkeypatch):
+def test_configured_repositories_replace_a_catalog_the_account_cannot_read(
+    neo4j_session,
+):
     # Arrange
     neo4j_session.run("MATCH (n) DETACH DELETE n")
-    client = _client(monkeypatch, f"https://{REGISTRY}", REPOSITORIES)
-
-    def catalog_denied() -> Iterator[list[str]]:
-        raise AssertionError("the catalog is not readable")
-
-    monkeypatch.setattr(client, "list_repositories", catalog_denied)
+    content = RegistryContent(REPOSITORIES, MANIFESTS, BLOBS)
+    behavior = RegistryBehavior(catalog_allowed=False)
 
     # Act
-    _sync(neo4j_session, client, configured_repositories=["base/alpine"])
+    with FakeRegistry(content, behavior) as registry:
+        _sync(neo4j_session, registry, configured_repositories=["base/alpine"])
+    host = registry.registry_id
 
     # Assert
     assert check_nodes(neo4j_session, "OCIRegistryRepository", ["id"]) == {
-        (f"{REGISTRY}/base/alpine",),
+        (f"{host}/base/alpine",),
     }
     assert check_nodes(neo4j_session, "OCIRegistryImage", ["digest"]) == {(ALPINE,)}

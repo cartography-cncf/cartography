@@ -142,3 +142,38 @@ BLOBS = {
     ),
     ALPINE_CONFIG: _image_config("amd64", [BASE_DIFF_ID]),
 }
+
+
+# The linux/arm64 manifest of alpine:3.20 exactly as `registry:2` served it. Its
+# digest is the SHA-256 of these bytes, so a registry that omits
+# Docker-Content-Digest still yields the published digest.
+ALPINE_ARM64_PUBLISHED_DIGEST = (
+    "sha256:45e09956dc667c5eff3583c9d94830261fb1ca0be10a0a7db36266edf5de9e1d"
+)
+ALPINE_ARM64_MANIFEST_BYTES = (
+    b"{\n"
+    b'  "schemaVersion": 2,\n'
+    b'  "mediaType": "application/vnd.oci.image.manifest.v1+json",\n'
+    b'  "config": {\n'
+    b'    "mediaType": "application/vnd.oci.image.config.v1+json",\n'
+    b'    "digest": "sha256:ab3fe4defd29ba6231229a4d41440ac8bde8218e85870e53876277faa24b35c4",\n'
+    b'    "size": 628\n'
+    b"  },\n"
+    b'  "layers": [\n'
+    b"    {\n"
+    b'      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",\n'
+    b'      "digest": "sha256:3f26bc2dec0b515f1c2818f6e13a8f1da1f88179a008445d4e587233386bff78",\n'
+    b'      "size": 4092319\n'
+    b"    }\n"
+    b"  ],\n"
+    b'  "annotations": {\n'
+    b'    "com.docker.official-images.bashbrew.arch": "arm64v8",\n'
+    b'    "org.opencontainers.image.base.name": "scratch",\n'
+    b'    "org.opencontainers.image.created": "2026-04-16T23:53:21Z",\n'
+    b'    "org.opencontainers.image.revision": "0db70ae354ee747109ce0b9a0cfbcd3c907bc822",\n'
+    b'    "org.opencontainers.image.source": "https://github.com/alpinelinux/docker-alpine.git#0db70ae354ee747109ce0b9a0cfbcd3c907bc822:aarch64",\n'
+    b'    "org.opencontainers.image.url": "https://hub.docker.com/_/alpine",\n'
+    b'    "org.opencontainers.image.version": "3.20.10"\n'
+    b"  }\n"
+    b"}"
+)
