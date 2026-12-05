@@ -2,8 +2,8 @@ import logging
 from typing import Any
 
 import neo4j
-from azure.core.exceptions import ClientAuthenticationError
 from azure.core.exceptions import HttpResponseError
+from azure.core.exceptions import ResourceNotFoundError
 from azure.mgmt.containerinstance import ContainerInstanceManagementClient
 
 from cartography.client.core.tx import load
@@ -17,20 +17,66 @@ from .util.credentials import Credentials
 logger = logging.getLogger(__name__)
 
 
+# ARM returns these when Microsoft.ContainerInstance cannot be used in the
+# subscription. Any other error means the listing failed, and it must not reach
+# cleanup as an empty subscription.
+_PROVIDER_UNAVAILABLE_CODES = frozenset(
+    {"DisallowedProvider", "MissingSubscriptionRegistration"},
+)
+
+
+def list_container_groups(
+    client: ContainerInstanceManagementClient, subscription_id: str
+) -> list[dict] | None:
+    """The subscription's container groups, or None when the provider is unavailable."""
+    try:
+        return [group.as_dict() for group in client.container_groups.list()]
+    except HttpResponseError as error:
+        if error.error is None or error.error.code not in _PROVIDER_UNAVAILABLE_CODES:
+            raise
+        logger.warning(
+            "Skipping Azure Container Instances for subscription %s: %s",
+            subscription_id,
+            error,
+        )
+        return None
+
+
+def _resource_group(resource_id: str) -> str:
+    parts = resource_id.split("/")
+    return parts[[part.lower() for part in parts].index("resourcegroups") + 1]
+
+
+def _with_instance_view(
+    client: ContainerInstanceManagementClient, group: dict
+) -> dict | None:
+    # The list response leaves out each container's instance view, which holds
+    # its runtime state, so read the group itself.
+    try:
+        return client.container_groups.get(
+            _resource_group(group["id"]), group["name"]
+        ).as_dict()
+    except ResourceNotFoundError:
+        return None
+    except HttpResponseError as error:
+        logger.warning(
+            "Failed to read the instance view of container group %s: %s",
+            group["id"],
+            error,
+        )
+        return group
+
+
 @timeit
 def get_container_instances(
     credentials: Credentials, subscription_id: str
-) -> list[dict]:
-    try:
-        client = ContainerInstanceManagementClient(
-            credentials.credential, subscription_id
-        )
-        return [cg.as_dict() for cg in client.container_groups.list()]
-    except (ClientAuthenticationError, HttpResponseError) as e:
-        logger.warning(
-            f"Failed to get Container Instances for subscription {subscription_id}: {str(e)}"
-        )
-        return []
+) -> list[dict] | None:
+    client = ContainerInstanceManagementClient(credentials.credential, subscription_id)
+    groups = list_container_groups(client, subscription_id)
+    if groups is None:
+        return None
+    read = (_with_instance_view(client, group) for group in groups)
+    return [group for group in read if group is not None]
 
 
 def transform_container_instances(container_groups: list[dict]) -> list[dict]:
@@ -109,6 +155,8 @@ def sync(
         f"Syncing Azure Container Instances for subscription {subscription_id}."
     )
     raw_groups = get_container_instances(credentials, subscription_id)
+    if raw_groups is None:
+        return
     transformed = transform_container_instances(raw_groups)
     load_container_instances(neo4j_session, transformed, subscription_id, update_tag)
     cleanup_container_instances(neo4j_session, common_job_parameters)

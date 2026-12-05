@@ -1,10 +1,22 @@
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+import pytest
+import responses
+from azure.core.exceptions import HttpResponseError
+
 import cartography.intel.azure.container_instances as container_instances
 from tests.data.azure.container_instances import MOCK_CONTAINER_GROUP_WITH_CONTAINERS
+from tests.data.azure.container_instances import REST_CONTAINER_GROUP_GET
+from tests.data.azure.container_instances import REST_CONTAINER_GROUP_ID
+from tests.data.azure.container_instances import REST_CONTAINER_GROUPS_LIST
 from tests.data.azure.container_instances import TEST_CONTAINER_GROUP_ID
 from tests.data.azure.container_instances import TEST_GROUP_CONTAINER_DIGEST
+from tests.integration.cartography.intel.azure.common import ARM
+from tests.integration.cartography.intel.azure.common import (
+    create_test_azure_subscription,
+)
+from tests.integration.cartography.intel.azure.common import recorded_api_credentials
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
@@ -113,4 +125,84 @@ def test_container_ontology_mapping(mock_get, neo4j_session):
         "image_digest": TEST_GROUP_CONTAINER_DIGEST,
         "state": "running",
         "source": "azure",
+    }
+
+
+@responses.activate
+def test_sync_reads_each_container_groups_runtime_state(neo4j_session):
+    # Arrange: the subscription-wide list has no instance view; reading the
+    # group does, so a running container must come from the second call.
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    responses.get(
+        f"{ARM}/subscriptions/{TEST_SUBSCRIPTION_ID}"
+        "/providers/Microsoft.ContainerInstance/containerGroups",
+        json=REST_CONTAINER_GROUPS_LIST,
+    )
+    responses.get(f"{ARM}{REST_CONTAINER_GROUP_ID}", json=REST_CONTAINER_GROUP_GET)
+    create_test_azure_subscription(neo4j_session, TEST_SUBSCRIPTION_ID, TEST_UPDATE_TAG)
+
+    # Act
+    container_instances.sync(
+        neo4j_session,
+        recorded_api_credentials(),
+        TEST_SUBSCRIPTION_ID,
+        TEST_UPDATE_TAG,
+        {"UPDATE_TAG": TEST_UPDATE_TAG, "AZURE_SUBSCRIPTION_ID": TEST_SUBSCRIPTION_ID},
+    )
+
+    # Assert
+    assert check_nodes(
+        neo4j_session, "AzureContainerInstance", ["id", "image", "state", "_ont_state"]
+    ) == {
+        (
+            f"{REST_CONTAINER_GROUP_ID}/aci-tag",
+            "testregistry.azurecr.io/hello:latest",
+            "Running",
+            "running",
+        )
+    }
+
+
+@responses.activate
+def test_sync_keeps_containers_when_the_listing_fails(neo4j_session):
+    # Arrange: a container from an earlier sync, then a listing the API refuses.
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    responses.get(
+        f"{ARM}/subscriptions/{TEST_SUBSCRIPTION_ID}"
+        "/providers/Microsoft.ContainerInstance/containerGroups",
+        json=REST_CONTAINER_GROUPS_LIST,
+    )
+    responses.get(f"{ARM}{REST_CONTAINER_GROUP_ID}", json=REST_CONTAINER_GROUP_GET)
+    create_test_azure_subscription(neo4j_session, TEST_SUBSCRIPTION_ID, TEST_UPDATE_TAG)
+    container_instances.sync(
+        neo4j_session,
+        recorded_api_credentials(),
+        TEST_SUBSCRIPTION_ID,
+        TEST_UPDATE_TAG,
+        {"UPDATE_TAG": TEST_UPDATE_TAG, "AZURE_SUBSCRIPTION_ID": TEST_SUBSCRIPTION_ID},
+    )
+    responses.replace(
+        responses.GET,
+        f"{ARM}/subscriptions/{TEST_SUBSCRIPTION_ID}"
+        "/providers/Microsoft.ContainerInstance/containerGroups",
+        status=403,
+        json={"error": {"code": "AuthorizationFailed", "message": "denied"}},
+    )
+
+    # Act: the failure surfaces instead of cleaning up an empty subscription.
+    with pytest.raises(HttpResponseError):
+        container_instances.sync(
+            neo4j_session,
+            recorded_api_credentials(),
+            TEST_SUBSCRIPTION_ID,
+            TEST_UPDATE_TAG + 1,
+            {
+                "UPDATE_TAG": TEST_UPDATE_TAG + 1,
+                "AZURE_SUBSCRIPTION_ID": TEST_SUBSCRIPTION_ID,
+            },
+        )
+
+    # Assert
+    assert check_nodes(neo4j_session, "AzureContainerInstance", ["id"]) == {
+        (f"{REST_CONTAINER_GROUP_ID}/aci-tag",)
     }
