@@ -107,9 +107,10 @@ def test_ecs_getter_preserves_handled_server_failure():
 
 
 def test_ecs_container_os_comes_from_the_first_source_that_reports_it():
-    # Arrange: a Fargate task, an EC2 task on a Windows container instance whose
-    # task definition omits runtimePlatform, an EC2 task on an unsynced container
-    # instance whose task definition declares Linux, and a task with no OS anywhere.
+    # Arrange: a Fargate task, an EC2 task whose Windows container instance
+    # disagrees with its task definition's Linux, an EC2 task on an unsynced
+    # container instance whose task definition declares Linux, and a task with no
+    # OS anywhere.
     windows_instance = "arn:aws:ecs:us-east-1:000000000000:container-instance/c/win"
     container_instances = [
         {
@@ -134,7 +135,7 @@ def test_ecs_container_os_comes_from_the_first_source_that_reports_it():
             "containers": [{"name": "fargate"}],
         },
         {
-            "taskDefinitionArn": "td-undeclared",
+            "taskDefinitionArn": "td-linux",
             "containerInstanceArn": windows_instance,
             "containers": [{"name": "ec2-windows-host"}],
         },

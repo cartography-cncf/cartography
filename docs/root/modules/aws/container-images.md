@@ -237,8 +237,10 @@ digest-pinned. `HAS_IMAGE` links the function to the matching registry object.
 `RESOLVED_IMAGE` has narrower runtime semantics: it points to the concrete
 single-platform `Image` that the function runs. For a manifest list, Cartography
 selects the child image that matches the function's `architecture_normalized`
-(`amd64` or `arm64`) and `os_normalized` (always `linux`). ECS containers resolve
-the same way, with the operating system of their task. See
+(`amd64` or `arm64`) and `os_normalized` (always `linux`). ECS containers match
+on their task's `os_normalized` too, which comes from the Fargate platform family,
+the container instance, or the task definition. An ECS container whose operating
+system none of them reports is matched on architecture alone. See
 [Image relationships](../ontology/index.md#image-relationships).
 
 ```cypher
