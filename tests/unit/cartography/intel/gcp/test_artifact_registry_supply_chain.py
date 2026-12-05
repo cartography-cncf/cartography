@@ -147,6 +147,37 @@ def test_extract_provenance_from_oci_config_reads_labels(
 
 
 @pytest.mark.parametrize(
+    ("labels", "annotations", "expected_source_uri"),
+    [
+        (
+            {"vcs.source": "https://github.com/foo/from-label"},
+            {
+                "org.opencontainers.image.source": "https://github.com/foo/from-annotation"
+            },
+            "https://github.com/foo/from-label",
+        ),
+        (
+            {"org.opencontainers.image.source": ""},
+            {
+                "org.opencontainers.image.source": "https://github.com/foo/from-annotation"
+            },
+            "https://github.com/foo/from-annotation",
+        ),
+    ],
+    ids=["label-of-other-name-beats-annotation", "empty-label-falls-back"],
+)
+def test_extract_provenance_prefers_config_labels_over_manifest_annotations(
+    labels, annotations, expected_source_uri
+):
+    provenance = extract_provenance_from_oci_config(
+        {"config": {"Labels": labels}},
+        annotations,
+    )
+
+    assert provenance["source_uri"] == expected_source_uri
+
+
+@pytest.mark.parametrize(
     "config",
     [{"config": {}}, {"config": None}, {"config": {"Labels": None}}],
     ids=["no-labels", "null-config", "null-labels"],

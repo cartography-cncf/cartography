@@ -62,7 +62,7 @@ class OCIRegistryImageNodeProperties(CartographyNodeProperties):
     )
     source_path_uri: PropertyRef = PropertyRef(
         "source_path_uri",
-        description="URL of the branch, folder, or file that the `org.opencontainers.image.source` label names, when the label is not the repository URL itself.",
+        description="URL of the branch, folder, or file that the `org.opencontainers.image.source` value names, from the config label or the manifest annotation, when the value is not the repository URL itself.",
     )
     source_revision: PropertyRef = PropertyRef(
         "source_revision",
