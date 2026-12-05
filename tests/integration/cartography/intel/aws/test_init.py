@@ -1388,8 +1388,8 @@ def test_sync_one_account_all_sync_functions(
     # Check that the boilerplate functions get called as expected. Brittle, but a good sanity check.
     assert mock_autodiscover.call_count == 0
     assert mock_cleanup.call_count == 0
-    # All dependencies are present, so both guarded analyses reach the executor.
-    assert mock_guarded_analysis.call_count == 2
+    # All dependencies are present, so the three guarded analyses reach the executor.
+    assert mock_guarded_analysis.call_count == 3
     # LB/NACL runs directly after its dependency check, and the unmodeled internet
     # path check runs before the syncs, to withdraw the account's previous check, and
     # after them.
@@ -1448,9 +1448,11 @@ def test_sync_one_account_gives_each_async_sync_its_own_session(
     cartography.intel.aws, "_autodiscover_account_regions", return_value=TEST_REGIONS
 )
 @mock.patch.object(cartography.intel.aws, "run_cleanup_job", return_value=None)
+@mock.patch.object(cartography.util, "run_typed_analysis_job", return_value=None)
 @mock.patch.object(cartography.intel.aws, "run_typed_analysis_job", return_value=None)
 def test_sync_one_account_just_iam_rels_and_tags(
     mock_analysis,
+    mock_guarded_analysis,
     mock_cleanup,
     mock_autodiscover,
     mock_perm_rels,
@@ -1488,7 +1490,12 @@ def test_sync_one_account_just_iam_rels_and_tags(
     # _sync_one_account() above did not specify regions, so we expect 1 call to _autodiscover_account_regions().
     assert mock_autodiscover.call_count == 1
     assert mock_cleanup.call_count == 0
-    # The selected modules do not satisfy any per-account analysis dependencies.
+    # IAM alone satisfies only the IAM principal privileges analysis.
+    assert mock_guarded_analysis.call_count == 1
+    assert (
+        mock_guarded_analysis.call_args.args[0].short_name
+        == "aws_iam_principal_privileges"
+    )
     assert mock_analysis.call_count == 0
 
 

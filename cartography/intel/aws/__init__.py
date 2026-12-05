@@ -24,6 +24,7 @@ from cartography.analysis.aws.analysis import AWS_ECS_ASSET_EXPOSURE
 from cartography.analysis.aws.analysis import AWS_ECS_NO_MODELED_INTERNET_PATH
 from cartography.analysis.aws.analysis import AWS_EKS_ASSET_EXPOSURE
 from cartography.analysis.aws.analysis import AWS_FOREIGN_ACCOUNTS
+from cartography.analysis.aws.analysis import AWS_IAM_PRINCIPAL_PRIVILEGES
 from cartography.analysis.aws.analysis import AWS_LAMBDA_ECR
 from cartography.analysis.aws.analysis import AWS_LB_CONTAINER_EXPOSURE
 from cartography.analysis.aws.analysis import AWS_LB_NACL_DIRECT
@@ -260,6 +261,14 @@ def _sync_one_account(
     run_typed_analysis_and_ensure_deps(
         AWS_LAMBDA_ECR,
         AWS_LAMBDA_ECR_DEPS,
+        requested_syncs_set,
+        common_job_parameters,
+        neo4j_session,
+    )
+
+    run_typed_analysis_and_ensure_deps(
+        AWS_IAM_PRINCIPAL_PRIVILEGES,
+        AWS_IAM_PRINCIPAL_PRIVILEGES_DEPS,
         requested_syncs_set,
         common_job_parameters,
         neo4j_session,
@@ -786,6 +795,7 @@ AWS_EC2_IAM_INSTANCE_PROFILE_DEPS = {
     "ec2:instance",
 }
 AWS_LAMBDA_ECR_DEPS = {"ecr", "lambda_function"}
+AWS_IAM_PRINCIPAL_PRIVILEGES_DEPS = {"iam"}
 AWS_LB_NACL_DIRECT_DEPS = {
     "ec2:network_acls",
     "ec2:load_balancer_v2",
