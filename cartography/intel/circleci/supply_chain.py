@@ -104,7 +104,8 @@ def get_unmatched_circleci_candidate_images(
     :return: List of {"digest", "tags": [tag name, ...]} dicts
     """
     query = """
-        MATCH (img:Image)<-[:IMAGE]-(t:ImageTag)<-[:REPO_IMAGE]-(repo:ContainerRegistry)
+        // A tag names a multi-platform image's manifest list, one hop above its images.
+        MATCH (img:Image)<-[:CONTAINS_IMAGE*0..1]-()<-[:IMAGE]-(t:ImageTag)<-[:REPO_IMAGE]-(repo:ContainerRegistry)
         WHERE NOT exists((img)-[:PACKAGED_FROM {lastupdated: $update_tag}]->())
           AND (
               NOT exists((img)-[:PACKAGED_FROM {_sub_resource_label: 'CircleCIOrganization'}]->())
@@ -122,7 +123,7 @@ def get_unmatched_circleci_candidate_images(
         query += f"        ORDER BY img.digest\n        LIMIT {int(limit)}\n"
 
     query += """
-        MATCH (img)<-[:IMAGE]-(t:ImageTag)<-[:REPO_IMAGE]-(repo:ContainerRegistry)
+        MATCH (img)<-[:CONTAINS_IMAGE*0..1]-()<-[:IMAGE]-(t:ImageTag)<-[:REPO_IMAGE]-(repo:ContainerRegistry)
         WITH img, collect(DISTINCT t.name) AS tags
         RETURN img.digest AS digest, tags
     """
@@ -364,7 +365,7 @@ def get_circleci_edged_image_tags(
           AND r._sub_resource_label = 'CircleCIOrganization'
           AND r._sub_resource_id = $org_id
         WITH DISTINCT img
-        OPTIONAL MATCH (img)<-[:IMAGE]-(t:ImageTag)
+        OPTIONAL MATCH (img)<-[:CONTAINS_IMAGE*0..1]-()<-[:IMAGE]-(t:ImageTag)
         RETURN img.digest AS digest, collect(DISTINCT t.name) AS tags
     """
     result = neo4j_session.execute_read(read_list_of_dicts_tx, query, org_id=org_id)

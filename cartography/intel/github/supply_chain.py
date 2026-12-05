@@ -112,7 +112,8 @@ def get_unmatched_container_images_with_history(
     """
     query = (
         """
-        MATCH (img:Image)<-[:IMAGE]-(repo_img:ImageTag)<-[:REPO_IMAGE]-(repo:ContainerRegistry)
+        // A tag names a multi-platform image's manifest list, one hop above its images.
+        MATCH (img:Image)<-[:CONTAINS_IMAGE*0..1]-()<-[:IMAGE]-(repo_img:ImageTag)<-[:REPO_IMAGE]-(repo:ContainerRegistry)
         WHERE img.layer_diff_ids IS NOT NULL
           AND size(img.layer_diff_ids) > 0
           AND NOT exists((img)-[:PACKAGED_FROM {lastupdated: $update_tag}]->())

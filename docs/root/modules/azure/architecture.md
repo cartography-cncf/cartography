@@ -62,6 +62,31 @@ recognized from the list's annotations as well as from its `unknown/unknown`
 platform. If a manifest can't be read, Cartography leaves its node from earlier
 syncs as it was and skips cleanup, rather than guess its type.
 
+A single-platform image also carries its layers and build provenance, the same
+way Amazon ECR, GitHub and GitLab images do, so the GitHub, GitLab and CircleCI
+supply-chain matchers can link it to the repository that built it through
+`PACKAGED_FROM`:
+
+- `layer_diff_ids` lists the uncompressed layer digests from the image config.
+  Each layer is an `AzureContainerRegistryImageLayer` with the `ImageLayer`
+  label, shared by every image built on it and linked in build order through
+  `NEXT`. The image links to its layers through `HAS_LAYER`, `HEAD` and `TAIL`.
+- `source_uri` and `source_revision` come from the BuildKit SLSA provenance in
+  the image's attestation, or from its `org.opencontainers.image.source` and
+  `org.opencontainers.image.revision` config labels. When the attestation names
+  a repository, all of the source fields come from it. They're projected to the
+  ontology `Image` fields `_ont_source_uri` and `_ont_source_revision`.
+- The provenance also gives the CI run that built the image
+  (`invocation_uri`, `invocation_workflow`) and its parent image, which links
+  through `BUILT_FROM` when the parent is in an Azure Container Registry.
+
+Reading them costs two to four data-plane requests per image: its manifest, its
+config and, when it has an attestation, the attestation manifest and the
+provenance in it. The SBOM beside the provenance isn't downloaded. Each digest
+is read once per registry, and a later sync skips the images an earlier one
+read, since a digest fixes its content. If a read fails, the image is read again
+on the next sync and keeps the layers an earlier sync found.
+
 Repositories, images and tags are scoped to the subscription. When a sync can't
 read a registry's contents, or one of its repositories, it loads what it could
 read and skips their cleanup for that subscription, so a transient failure or a
