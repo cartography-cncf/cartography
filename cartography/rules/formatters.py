@@ -6,6 +6,10 @@ import json
 import re
 from dataclasses import asdict
 from dataclasses import is_dataclass
+from datetime import date
+from datetime import datetime
+from datetime import time
+from datetime import timedelta
 from enum import Enum
 from urllib.parse import quote
 
@@ -82,7 +86,8 @@ def to_serializable(obj):
 
     Args:
         obj: Any Python object to convert. Supports Pydantic BaseModel, Enum,
-            dataclass, dict, list, tuple, set, and primitive types.
+            dataclass, dict, list, tuple, set, datetime/date/time (converted to
+            ISO 8601 strings), timedelta (converted to seconds), and primitive types.
 
     Returns:
         A JSON-serializable representation of the input object.
@@ -114,6 +119,13 @@ def to_serializable(obj):
     # List / Tuple / Set
     if isinstance(obj, (list, tuple, set)):
         return [to_serializable(v) for v in obj]
+
+    # Dates and durations: findings carry Neo4j datetimes, and json.dumps rejects them
+    if isinstance(obj, (datetime, date, time)):
+        return obj.isoformat()
+
+    if isinstance(obj, timedelta):
+        return obj.total_seconds()
 
     # Primitive
     return obj
