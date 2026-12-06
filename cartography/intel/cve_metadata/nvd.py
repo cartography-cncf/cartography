@@ -143,7 +143,9 @@ def _transform_cve(cve: dict[str, Any]) -> dict[str, Any]:
                 "integrityImpact": cvss_data.get("integrityImpact"),
                 "availabilityImpact": cvss_data.get("availabilityImpact"),
                 "baseScore": cvss_data.get("baseScore"),
-                "baseSeverity": cvss_data.get("baseSeverity"),
+                # CVSS v2 carries baseSeverity on the metric, later versions in cvssData.
+                "baseSeverity": cvss_data.get("baseSeverity")
+                or cvss_metric.get("baseSeverity"),
                 "exploitabilityScore": cvss_metric.get("exploitabilityScore"),
                 "impactScore": cvss_metric.get("impactScore"),
             },
