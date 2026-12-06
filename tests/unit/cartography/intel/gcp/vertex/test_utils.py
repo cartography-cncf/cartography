@@ -183,3 +183,54 @@ def test_fetch_vertex_ai_resources_for_locations_skips_unsupported_locations():
 
     assert fetched == ["us-central1", "europe-west1"]
     assert resources == [{"name": "us-central1"}, {"name": "europe-west1"}]
+
+
+def test_paginate_vertex_api_passes_a_timeout_to_every_request():
+    """A stalled regional endpoint must not hang the pagination loop."""
+    from unittest.mock import MagicMock
+
+    from cartography.intel.gcp.vertex.utils import _TIMEOUT
+    from cartography.intel.gcp.vertex.utils import paginate_vertex_api
+
+    session = MagicMock()
+    session.get.return_value = SimpleNamespace(
+        status_code=200,
+        json=lambda: {"models": [{"name": "m1"}]},
+        reason="OK",
+    )
+
+    resources = paginate_vertex_api(
+        url="https://example.invalid/v1/models",
+        headers={},
+        resource_type="models",
+        response_key="models",
+        location="us-central1",
+        project_id="p",
+        session=session,
+    )
+
+    assert resources == [{"name": "m1"}]
+    assert session.get.call_args.kwargs["timeout"] == _TIMEOUT
+
+
+def test_paginate_vertex_api_passes_a_timeout_without_a_session():
+    """The plain requests path needs the same bound."""
+    from cartography.intel.gcp.vertex.utils import _TIMEOUT
+    from cartography.intel.gcp.vertex.utils import paginate_vertex_api
+
+    response = SimpleNamespace(
+        status_code=200, json=lambda: {"models": []}, reason="OK"
+    )
+    with patch(
+        "cartography.intel.gcp.vertex.utils.requests.get", return_value=response
+    ) as mock_get:
+        paginate_vertex_api(
+            url="https://example.invalid/v1/models",
+            headers={},
+            resource_type="models",
+            response_key="models",
+            location="us-central1",
+            project_id="p",
+        )
+
+    assert mock_get.call_args.kwargs["timeout"] == _TIMEOUT
