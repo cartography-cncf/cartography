@@ -210,6 +210,34 @@ def parse_permissions(permissions: Any) -> dict[str, str]:
     return {}
 
 
+PERMISSION_LEVEL_RANK = {"none": 0, "read": 1, "write": 2}
+
+
+def merge_declared_permissions(
+    declared: dict[str, str], incoming: dict[str, str]
+) -> dict[str, str]:
+    """
+    Merge permission blocks into one declaration inventory.
+
+    Job blocks override the workflow default, so for each scope the widest declared
+    level wins. That keeps the result independent of job order and stops a
+    workflow-level default from hiding a job's declared write access. This inventories
+    what the workflow declares, not the token a job actually receives at runtime.
+
+    :param declared: Permission scopes merged so far
+    :param incoming: The next permission block to fold in
+    :return: The merged inventory
+    """
+    merged = dict(declared)
+    for scope, level in incoming.items():
+        current = merged.get(scope)
+        if current is None or PERMISSION_LEVEL_RANK.get(
+            level, -1
+        ) > PERMISSION_LEVEL_RANK.get(current, -1):
+            merged[scope] = level
+    return merged
+
+
 def parse_workflow_yaml(content: str) -> ParsedWorkflow | None:
     """
     Parse a GitHub Actions workflow YAML file.
@@ -275,10 +303,11 @@ def parse_workflow_yaml(content: str) -> ParsedWorkflow | None:
                         result.reusable_workflow_calls.append(uses)
                     result.actions.append(action)
 
-            # Merge job-level permissions (not stored separately, just for completeness)
-            job_permissions = parse_permissions(job.get("permissions"))
-            if job_permissions and not result.permissions:
-                result.permissions = job_permissions
+            # Fold in job-level permissions so a job's declared scope is inventoried
+            result.permissions = merge_declared_permissions(
+                result.permissions,
+                parse_permissions(job.get("permissions")),
+            )
 
             # Process steps
             steps = job.get("steps", [])
