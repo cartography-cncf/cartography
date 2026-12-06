@@ -224,6 +224,25 @@ class AWSDNSRecordToDNSRecordRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class AWSDNSRecordIpNodeProperties(CartographyNodeProperties):
+    id: PropertyRef = PropertyRef("id", description="The IP address.")
+    ip: PropertyRef = PropertyRef("ip", description="The IP address.")
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class AWSDNSRecordIpSchema(CartographyNodeSchema):
+    """An IP address that an A or AAAA record resolves to.
+
+    The same address can belong to records in many zones and accounts, so it has no
+    owning account and the Route53 sync never deletes it.
+    """
+
+    label: str = "Ip"
+    properties: AWSDNSRecordIpNodeProperties = AWSDNSRecordIpNodeProperties()
+
+
+@dataclass(frozen=True)
 class AWSDNSRecordToIpRelProperties(CartographyRelProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 

@@ -13,6 +13,7 @@ from cartography.client.core.tx import read_list_of_dicts_tx
 from cartography.graph.job import GraphJob
 from cartography.intel.aws.util.botocore_config import create_boto3_client
 from cartography.intel.dns_utils import normalize_hostname
+from cartography.models.aws.route53.dnsrecord import AWSDNSRecordIpSchema
 from cartography.models.aws.route53.dnsrecord import AWSDNSRecordSchema
 from cartography.models.aws.route53.nameserver import NameServerSchema
 from cartography.models.aws.route53.subzone import AWSDNSZoneSubzoneMatchLink
@@ -204,7 +205,6 @@ def _transform_record_set(
         else:
             # this is a real A record
             # loop and add each value (IP address) to a comma separated string
-            # TODO if there are many IPs, this string will be long. we should change this.
             ip_addresses = [record["Value"] for record in record_set["ResourceRecords"]]
             value = ",".join(ip_addresses)
 
@@ -359,6 +359,35 @@ def transform_all_dns_data(
 
 
 @timeit
+def load_dns_record_ips(
+    neo4j_session: neo4j.Session,
+    a_records: list[dict[str, Any]],
+    aaaa_records: list[dict[str, Any]],
+    update_tag: int,
+) -> None:
+    """Create the Ip nodes an A or AAAA record points at.
+
+    The DNS_POINTS_TO relationship matches these nodes, so they have to exist before
+    the records are loaded.
+    """
+    ip_addresses = sorted(
+        {
+            ip
+            for record in [*a_records, *aaaa_records]
+            for ip in record.get("ip_addresses", [])
+        },
+    )
+    if not ip_addresses:
+        return
+    load(
+        neo4j_session,
+        AWSDNSRecordIpSchema(),
+        [{"id": ip, "ip": ip} for ip in ip_addresses],
+        lastupdated=update_tag,
+    )
+
+
+@timeit
 def _load_dns_details_flat(
     neo4j_session: neo4j.Session,
     zones: list[dict[str, Any]],
@@ -372,6 +401,7 @@ def _load_dns_details_flat(
     update_tag: int,
 ) -> None:
     load_zones(neo4j_session, zones, current_aws_id, update_tag)
+    load_dns_record_ips(neo4j_session, a_records, aaaa_records, update_tag)
     load_a_records(neo4j_session, a_records, update_tag, current_aws_id)
     load_aaaa_records(neo4j_session, aaaa_records, update_tag, current_aws_id)
     load_alias_records(neo4j_session, alias_records, update_tag, current_aws_id)
