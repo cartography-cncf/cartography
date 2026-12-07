@@ -1,3 +1,5 @@
+import json
+from functools import partial
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
@@ -8,9 +10,19 @@ import cartography.intel.azure.container_registry as container_registry
 import cartography.intel.azure.functions as functions
 from cartography.analysis.azure.analysis import AZURE_TAG_REFERENCED_IMAGES
 from cartography.analysis.ontology.analysis import CONTAINER_RESOLVED_IMAGE
+from cartography.intel.circleci.supply_chain import (
+    get_unmatched_circleci_candidate_images,
+)
+from cartography.intel.github.supply_chain import (
+    get_unmatched_container_images_with_history,
+)
+from cartography.intel.gitlab.supply_chain import (
+    get_unmatched_gitlab_container_images_with_history,
+)
 from cartography.util import run_typed_analysis_job
 from tests.data.azure.container_instances import MOCK_CONTAINER_GROUP_WITH_CONTAINERS
 from tests.data.azure.container_instances import TEST_CONTAINER_GROUP_ID
+from tests.data.azure.container_registry import MOCK_IMAGE_CONFIG
 from tests.data.azure.container_registry import MOCK_REGISTRIES
 from tests.data.azure.container_registry import MOCK_REPOSITORIES
 from tests.data.azure.container_registry import MOCK_REPOSITORIES_LATEST_MOVED
@@ -60,6 +72,52 @@ HELLOWORLD_AMD64 = (
 HELLOWORLD_ATTESTATION = (
     "sha256:3af01ee2d97dd3ec875ea71d31616cac4ca8c75c1b282644b27d947da569fbd1"
 )
+HELLOWORLD_LAYERS = json.loads(MOCK_IMAGE_CONFIG)["rootfs"]["diff_ids"]
+
+
+def _helloworld_supply_chain(neo4j_session):
+    record = neo4j_session.run(
+        "MATCH (i:AzureContainerRegistryImage {digest: $digest}) "
+        "RETURN i.layer_diff_ids AS layers, i._ont_source_uri AS source_uri, "
+        "i.source_revision AS source_revision, i.source_file AS source_file, "
+        "i.parent_image_digest AS parent_image_digest",
+        digest=HELLOWORLD_AMD64,
+    ).single()
+    return {
+        **record.data(),
+        "has_layer": check_rels(
+            neo4j_session,
+            "AzureContainerRegistryImage",
+            "digest",
+            "ImageLayer",
+            "id",
+            "HAS_LAYER",
+        ),
+        "next": check_rels(
+            neo4j_session,
+            "AzureContainerRegistryImageLayer",
+            "id",
+            "AzureContainerRegistryImageLayer",
+            "id",
+            "NEXT",
+        ),
+    }
+
+
+def _without_supply_chains(**flags):
+    return [
+        {
+            **repository,
+            "manifests": [
+                {
+                    **{k: v for k, v in manifest.items() if k != "supply_chain"},
+                    **(flags if "supply_chain" in manifest else {}),
+                }
+                for manifest in repository["manifests"]
+            ],
+        }
+        for repository in MOCK_REPOSITORIES
+    ]
 
 
 def _sync_container_registry(
@@ -92,11 +150,13 @@ def _sync_container_registry(
 def test_sync_container_registry(neo4j_session):
     get_repositories = _sync_container_registry(neo4j_session)
 
-    # The recorded registry refuses Azure Resource Manager tokens.
+    # The recorded registry refuses Azure Resource Manager tokens, and a first
+    # sync has no image to skip.
     get_repositories.assert_called_once_with(
         get_repositories.call_args.args[0],
         REGISTRY,
         container_registry.REGISTRY_TOKEN_AUDIENCE,
+        set(),
     )
     assert check_nodes(
         neo4j_session,
@@ -269,6 +329,99 @@ def test_sync_container_registry(neo4j_session):
             f"{REGISTRY}/charts/validation-chart:0.1.0",
         ),
         (f"{REGISTRY}/aci-helloworld", f"{REGISTRY}/aci-helloworld:latest"),
+    }
+
+    # The amd64 image's config gives its layers, and its attestation the
+    # repository, commit and base image it was built from.
+    assert _helloworld_supply_chain(neo4j_session) == {
+        "layers": HELLOWORLD_LAYERS,
+        "source_uri": "https://msazure.visualstudio.com/DefaultCollection/One/_git/Compute-ACI",
+        "source_revision": "a3fcf5e5faad8401b61280133a9416e082ea582e",
+        "source_file": "src\\images\\aciHelloworld/Dockerfile",
+        "parent_image_digest": "sha256:f6f2ea378e69c7734a0908088be4953fc83123c581eeaa2d9fdcf5ababc9dbb5",
+        "has_layer": {(HELLOWORLD_AMD64, layer) for layer in HELLOWORLD_LAYERS},
+        "next": set(zip(HELLOWORLD_LAYERS, HELLOWORLD_LAYERS[1:])),
+    }
+    for rel_label, layer in (
+        ("HEAD", HELLOWORLD_LAYERS[0]),
+        ("TAIL", HELLOWORLD_LAYERS[-1]),
+    ):
+        assert check_rels(
+            neo4j_session,
+            "AzureContainerRegistryImage",
+            "digest",
+            "AzureContainerRegistryImageLayer",
+            "id",
+            rel_label,
+        ) == {(HELLOWORLD_AMD64, layer)}
+    layers = check_nodes(
+        neo4j_session, "AzureContainerRegistryImageLayer", ["id", "history", "is_empty"]
+    )
+    # The base image's first layer was imported, not built by a command, and
+    # WORKDIR wrote Docker's empty layer.
+    assert {
+        (HELLOWORLD_LAYERS[0], None, False),
+        (HELLOWORLD_LAYERS[6], "WORKDIR /usr/src/app", True),
+        (HELLOWORLD_LAYERS[7], "RUN /bin/sh -c npm install # buildkit", False),
+    } <= layers
+    assert len(layers) == len(HELLOWORLD_LAYERS)
+
+
+def test_an_image_read_in_an_earlier_sync_keeps_its_layers_without_a_read(
+    neo4j_session,
+):
+    _sync_container_registry(neo4j_session)
+    expected = _helloworld_supply_chain(neo4j_session)
+
+    get_repositories = _sync_container_registry(
+        neo4j_session, contents=(_without_supply_chains(), True), update_tag=2
+    )
+
+    assert get_repositories.call_args.args[3] == {HELLOWORLD_AMD64}
+    assert _helloworld_supply_chain(neo4j_session) == expected
+
+
+@pytest.mark.parametrize(
+    "get_images",
+    [
+        partial(get_unmatched_container_images_with_history, organization="example"),
+        partial(
+            get_unmatched_gitlab_container_images_with_history,
+            organization_id=1,
+            gitlab_url="https://gitlab.example.com",
+        ),
+    ],
+    ids=["github", "gitlab"],
+)
+def test_dockerfile_matching_reaches_the_platform_image_a_tag_names_through_its_list(
+    neo4j_session, get_images
+):
+    _sync_container_registry(neo4j_session)
+
+    images = get_images(neo4j_session, update_tag=TEST_UPDATE_TAG)
+
+    assert [(image.digest, image.uri) for image in images] == [
+        (HELLOWORLD_AMD64, f"{REGISTRY}/aci-helloworld:latest")
+    ]
+    assert [layer["diff_id"] for layer in images[0].layer_history] == HELLOWORLD_LAYERS
+
+
+def test_circleci_candidates_include_platform_images_under_tagged_lists(
+    neo4j_session,
+):
+    _sync_container_registry(neo4j_session)
+
+    candidates = get_unmatched_circleci_candidate_images(
+        neo4j_session, "org", TEST_UPDATE_TAG
+    )
+
+    assert {(c["digest"], tuple(c["tags"])) for c in candidates} == {
+        (AZURELINUX_AMD64, ("3.0",)),
+        (AZURELINUX_ARM64, ("3.0",)),
+        (DISTROLESS_AMD64, ("v1",)),
+        (DISTROLESS_ARM64, ("v1",)),
+        (NANOSERVER_WINDOWS, ("ltsc2022",)),
+        (HELLOWORLD_AMD64, ("latest",)),
     }
 
 
@@ -494,6 +647,22 @@ def test_failed_reads_keep_registry_contents_from_earlier_syncs(neo4j_session):
         for repository in MOCK_REPOSITORIES
     ]
     _sync_container_registry(neo4j_session, contents=(unread_list, False), update_tag=5)
+
+    # An image read by an older version whose read now fails keeps its layers
+    # until a read succeeds.
+    neo4j_session.run(
+        "MATCH (i:AzureContainerRegistryImage {digest: $digest}) "
+        "SET i.label_provenance_version = 1",
+        digest=HELLOWORLD_AMD64,
+    )
+    _sync_container_registry(
+        neo4j_session,
+        contents=(_without_supply_chains(supply_chain_read_failed=True), True),
+        update_tag=6,
+    )
+    assert _helloworld_supply_chain(neo4j_session)["has_layer"] == {
+        (HELLOWORLD_AMD64, layer) for layer in HELLOWORLD_LAYERS
+    }
     assert (AZURELINUX_LIST,) in check_nodes(neo4j_session, "ImageManifestList", ["id"])
     assert {
         (AZURELINUX_LIST, AZURELINUX_AMD64),
@@ -509,7 +678,7 @@ def test_failed_reads_keep_registry_contents_from_earlier_syncs(neo4j_session):
 
     # A complete read without the chart removes it.
     _sync_container_registry(
-        neo4j_session, contents=(without_helm_chart, True), update_tag=6
+        neo4j_session, contents=(without_helm_chart, True), update_tag=7
     )
     assert helm_chart_tags() == set()
     assert (HELM_CHART,) not in check_nodes(

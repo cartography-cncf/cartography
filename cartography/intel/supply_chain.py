@@ -1097,6 +1097,44 @@ def extract_workflow_path_from_ref(workflow_ref: str | None) -> str | None:
     return None
 
 
+def extract_image_invocation_provenance(predicate: dict[str, Any]) -> dict[str, Any]:
+    """
+    Extract the CI run that built an image from a SLSA predicate.
+
+    Returns any of invocation_uri, invocation_workflow and invocation_run_number.
+    GitHub Actions environment variables are preferred; the SLSA v1 builder URL
+    is the fallback for invocation_uri.
+    """
+    result: dict[str, Any] = {}
+    environment = predicate.get("invocation", {}).get("environment", {})
+
+    if environment.get("github_repository"):
+        server_url = environment.get("github_server_url", "https://github.com").rstrip(
+            "/"
+        )
+        result["invocation_uri"] = f"{server_url}/{environment['github_repository']}"
+    if environment.get("github_workflow_ref"):
+        workflow_path = extract_workflow_path_from_ref(
+            environment["github_workflow_ref"]
+        )
+        if workflow_path:
+            result["invocation_workflow"] = workflow_path
+    if environment.get("github_run_number"):
+        result["invocation_run_number"] = environment["github_run_number"]
+
+    if "invocation_uri" not in result:
+        run_details = predicate.get("runDetails", {})
+        builder_id = run_details.get("builder", {}).get("id", "")
+        # Match any host, as the environment path does, so GitHub Enterprise
+        # Server builds get one too.
+        if "/actions/runs/" in builder_id:
+            parts = builder_id.split("/actions/runs/")
+            if len(parts) == 2:
+                result["invocation_uri"] = parts[0]
+
+    return result
+
+
 # Bump when image-config label provenance learns a new field, so registries re-read
 # the config of images ingested before the change once. Version 1 read the source
 # labels. Version 2 also keeps the folder URL a source label names.
