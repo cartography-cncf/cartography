@@ -78,6 +78,7 @@ PANEL_TAILSCALE = "Tailscale Options"
 PANEL_OPENAI = "OpenAI Options"
 PANEL_ANTHROPIC = "Anthropic Options"
 PANEL_FIREWORKS = "Fireworks AI Options"
+PANEL_HEX = "Hex Options"
 PANEL_PYLON = "Pylon Options"
 PANEL_BASETEN = "Baseten Options"
 PANEL_AIRBYTE = "Airbyte Options"
@@ -163,6 +164,7 @@ MODULE_PANELS = {
     "openai": PANEL_OPENAI,
     "anthropic": PANEL_ANTHROPIC,
     "fireworks": PANEL_FIREWORKS,
+    "hex": PANEL_HEX,
     "pylon": PANEL_PYLON,
     "baseten": PANEL_BASETEN,
     "airbyte": PANEL_AIRBYTE,
@@ -2077,6 +2079,36 @@ class CLI:
                     help="Fireworks AI account ID to sync.",
                     rich_help_panel=PANEL_FIREWORKS,
                     hidden=PANEL_FIREWORKS not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
+            # Hex Options
+            # =================================================================
+            hex_api_token_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--hex-api-token-env-var",
+                    help="Environment variable name containing a read-only Hex workspace token.",
+                    rich_help_panel=PANEL_HEX,
+                    hidden=PANEL_HEX not in visible_panels,
+                ),
+            ] = None,
+            hex_workspace_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--hex-workspace-id",
+                    help="Expected Hex workspace ID. Defaults to the token's workspace.",
+                    rich_help_panel=PANEL_HEX,
+                    hidden=PANEL_HEX not in visible_panels,
+                ),
+            ] = None,
+            hex_api_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--hex-api-url",
+                    help="Hex HTTPS origin, without /api/v1. Defaults to https://app.hex.tech.",
+                    rich_help_panel=PANEL_HEX,
+                    hidden=PANEL_HEX not in visible_panels,
                 ),
             ] = None,
             # =================================================================
@@ -4137,6 +4169,10 @@ class CLI:
                 )
                 fireworks_apikey = os.environ.get(fireworks_apikey_env_var)
 
+            hex_api_token = (
+                os.environ.get(hex_api_token_env_var) if hex_api_token_env_var else None
+            )
+
             # Read Pylon API token
             pylon_api_token = None
             if pylon_api_token_env_var:
@@ -4704,6 +4740,9 @@ class CLI:
                 anthropic_workspace_id=anthropic_workspace_id,
                 fireworks_apikey=fireworks_apikey,
                 fireworks_account_id=fireworks_account_id,
+                hex_api_token=hex_api_token,
+                hex_workspace_id=hex_workspace_id,
+                hex_api_url=hex_api_url,
                 pylon_api_token=pylon_api_token,
                 pylon_base_url=pylon_base_url,
                 baseten_api_key=baseten_api_key,

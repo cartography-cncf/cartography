@@ -1047,6 +1047,10 @@ TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     ),
     "zendesk": zendesk_mapping,
     "airbyte": airbyte_mapping,
+    "hex": OntologyMapping(
+        module_name="hex",
+        nodes=[OntologyNodeMapping(node_label="HexWorkspace", fields=[])],
+    ),
     "aws": aws_mapping,
     "circleci": circleci_mapping,
     "azure": azure_mapping,
