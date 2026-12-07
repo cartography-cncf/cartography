@@ -102,8 +102,14 @@ syncing with `--azure-access-token-env-var`.
 
 A container links to the image it runs through `HAS_IMAGE`, and the ontology
 analysis resolves that to `RESOLVED_IMAGE` on the platform image, picking the
-member of a manifest list that matches the container's architecture. AKS
-containers link by the digest their pods report.
+member of a manifest list that matches the container's architecture and
+operating system. Container Apps, Container Instances and container-based
+Function Apps always record their operating system, and AKS containers record
+their node's when the node is synced. A container whose operating system isn't
+recorded is matched on architecture alone, so a multi-OS image, which many
+Microsoft images are, gives it no `RESOLVED_IMAGE`. See
+[Image relationships](../ontology/index.md#image-relationships). AKS containers
+link by the digest their pods report.
 
 Azure Container Instances, Azure Container Apps and container-based Function
 Apps report the image reference from their configuration, not a runtime digest:

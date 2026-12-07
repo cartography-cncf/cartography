@@ -10,6 +10,7 @@ from azure.mgmt.containerinstance import ContainerInstanceManagementClient
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.container_arch import normalize_os
 from cartography.intel.container_image import image_tag_uri
 from cartography.intel.container_image import parse_image_uri
 from cartography.models.azure.container_instance import AzureContainerInstanceSchema
@@ -106,6 +107,7 @@ def transform_container_instances(container_groups: list[dict]) -> list[dict]:
     transformed: list[dict[str, Any]] = []
     for group in container_groups:
         group_id = group.get("id")
+        os_normalized = normalize_os(group.get("os_type"))
         for container in group.get("containers", []):
             image, image_digest = parse_image_uri(container.get("image"))
 
@@ -132,6 +134,7 @@ def transform_container_instances(container_groups: list[dict]) -> list[dict]:
                     "architecture": "amd64",
                     "architecture_normalized": "amd64",
                     "architecture_source": "platform_requirement",
+                    "os_normalized": os_normalized,
                     "state": state,
                     "cpu_request": requests.get("cpu"),
                     "memory_request_gb": requests.get("memory_in_gb"),

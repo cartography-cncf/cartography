@@ -106,6 +106,9 @@ def test_container_ontology_mapping(mock_get, neo4j_session):
     )
 
     assert check_nodes(neo4j_session, "Container", ["id"]) == {(TEST_CONTAINER_ID,)}
+    assert check_nodes(
+        neo4j_session, "AzureContainerInstance", ["id", "os_normalized"]
+    ) == {(TEST_CONTAINER_ID, "linux")}
 
     result = neo4j_session.run(
         """

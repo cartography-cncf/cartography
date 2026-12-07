@@ -38,6 +38,10 @@ class ECSContainerNodeProperties(CartographyNodeProperties):
         "architecture_normalized",
         description="Canonicalized architecture value (for example, `amd64`, `arm64`, `arm`, `386`, `unknown`).",
     )
+    os_normalized: PropertyRef = PropertyRef(
+        "os_normalized",
+        description="Operating system of the task (`linux` or `windows`). Read from the task's Fargate platform family, then the container instance's `ecs.os-type` attribute, then the task definition's runtime platform. `null` when none of them reports it. `RESOLVED_IMAGE` uses it with `architecture_normalized` to pick the platform image from a manifest list.",
+    )
     architecture_source: PropertyRef = PropertyRef(
         "architecture_source",
         description="Source for architecture inference (`runtime_api_exact` or `task_definition_hint`).",
