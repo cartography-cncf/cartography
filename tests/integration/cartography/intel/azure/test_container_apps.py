@@ -7,6 +7,7 @@ import cartography.intel.azure.container_apps as container_apps
 from cartography.analysis.azure.analysis import (
     AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER_APP,
 )
+from cartography.analysis.azure.analysis import AZURE_TAG_REFERENCED_IMAGES
 from cartography.util import run_typed_analysis_job
 from tests.data.azure.container_apps import MOCK_CONTAINER_APPS
 from tests.data.azure.container_apps import MOCK_MANAGED_ENVIRONMENTS
@@ -33,6 +34,9 @@ COMMON_JOB_PARAMETERS = {
 API_CONTAINER_ID = f"{TEST_APP_ID}/api"
 MIGRATE_CONTAINER_ID = f"{TEST_APP_ID}/migrate"
 WORKER_CONTAINER_ID = f"{TEST_WORKER_APP_ID}/worker"
+WORKER_IMAGE_DIGEST = (
+    "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+)
 
 
 @patch.object(container_apps, "ContainerAppsAPIClient")
@@ -44,9 +48,10 @@ def test_sync_container_apps(mock_get_apps, mock_get_envs, mock_client, neo4j_se
     # Arrange
     create_test_azure_subscription(neo4j_session, TEST_SUBSCRIPTION_ID, TEST_UPDATE_TAG)
     neo4j_session.run(
-        "MERGE (img:AzureContainerRegistryImage:Image {id: $digest}) "
-        "SET img.digest = $digest, img.lastupdated = $tag",
-        digest=TEST_IMAGE_DIGEST,
+        "UNWIND $digests AS digest "
+        "MERGE (img:AzureContainerRegistryImage:Image {id: digest}) "
+        "SET img.digest = digest, img.lastupdated = $tag",
+        digests=[TEST_IMAGE_DIGEST, WORKER_IMAGE_DIGEST],
         tag=TEST_UPDATE_TAG,
     )
 
@@ -57,6 +62,17 @@ def test_sync_container_apps(mock_get_apps, mock_get_envs, mock_client, neo4j_se
         TEST_SUBSCRIPTION_ID,
         TEST_UPDATE_TAG,
         COMMON_JOB_PARAMETERS,
+    )
+    neo4j_session.run(
+        "MATCH (img:AzureContainerRegistryImage {id: $digest}) "
+        "MERGE (tag:AzureContainerRegistryImageTag {id: $uri}) "
+        "SET tag.uri = $uri, tag.digest = $digest "
+        "MERGE (tag)-[:IMAGE]->(img)",
+        uri="testregistry.azurecr.io/worker:2.0",
+        digest=WORKER_IMAGE_DIGEST,
+    )
+    run_typed_analysis_job(
+        AZURE_TAG_REFERENCED_IMAGES, neo4j_session, COMMON_JOB_PARAMETERS
     )
 
     # Assert
@@ -114,7 +130,10 @@ def test_sync_container_apps(mock_get_apps, mock_get_envs, mock_client, neo4j_se
         "digest",
         "HAS_IMAGE",
         rel_direction_right=True,
-    ) == {(API_CONTAINER_ID, TEST_IMAGE_DIGEST)}
+    ) == {
+        (API_CONTAINER_ID, TEST_IMAGE_DIGEST),
+        (WORKER_CONTAINER_ID, WORKER_IMAGE_DIGEST),
+    }
     assert check_rels(
         neo4j_session,
         "AzureContainerApp",
@@ -213,6 +232,9 @@ def test_sync_keeps_apps_when_provider_unavailable(
 
 # The Container Apps API returns app IDs with a lowercase `containerapps` segment.
 RECORDED_APPS_PREFIX = "/subscriptions/00-00-00-00/resourceGroups/TestRG/providers/Microsoft.App/containerapps"
+RECORDED_AMD64_DIGEST = (
+    "sha256:62223d644fa234c3a1cc785ee14242ec47a77364226f1c811d2f669f96dc2ac8"
+)
 RECORDED_INDEX_DIGEST = (
     "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10"
 )
@@ -232,9 +254,24 @@ def test_sync_reads_the_recorded_container_apps_api(neo4j_session):
         json=REST_MANAGED_ENVIRONMENTS_LIST,
     )
     create_test_azure_subscription(neo4j_session, TEST_SUBSCRIPTION_ID, TEST_UPDATE_TAG)
+    # The registry's tags, as its sync would leave them in the graph.
     neo4j_session.run(
-        "MERGE (img:AzureContainerRegistryImage {id: $digest}) SET img.digest = $digest",
-        digest=RECORDED_INDEX_DIGEST,
+        "UNWIND $tags AS tag "
+        "MERGE (img:AzureContainerRegistryImage {id: tag.digest}) "
+        "SET img.digest = tag.digest "
+        "MERGE (t:AzureContainerRegistryImageTag {id: tag.uri}) "
+        "SET t.uri = tag.uri, t.digest = tag.digest "
+        "MERGE (t)-[:IMAGE]->(img)",
+        tags=[
+            {
+                "uri": "testregistry.azurecr.io/web:1.27-alpine",
+                "digest": RECORDED_INDEX_DIGEST,
+            },
+            {
+                "uri": "testregistry.azurecr.io/web-amd64:1",
+                "digest": RECORDED_AMD64_DIGEST,
+            },
+        ],
     )
 
     # Act
@@ -244,6 +281,9 @@ def test_sync_reads_the_recorded_container_apps_api(neo4j_session):
         TEST_SUBSCRIPTION_ID,
         TEST_UPDATE_TAG,
         COMMON_JOB_PARAMETERS,
+    )
+    run_typed_analysis_job(
+        AZURE_TAG_REFERENCED_IMAGES, neo4j_session, COMMON_JOB_PARAMETERS
     )
     run_typed_analysis_job(
         AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER_APP,
@@ -287,12 +327,17 @@ def test_sync_reads_the_recorded_container_apps_api(neo4j_session):
         ),
         (f"{RECORDED_APPS_PREFIX}/app-external-registry/quickstart", False, None),
     }
-    assert check_rels(
-        neo4j_session,
-        "AzureContainerAppContainer",
-        "id",
-        "AzureContainerRegistryImage",
-        "digest",
-        "HAS_IMAGE",
-        rel_direction_right=True,
-    ) == {(f"{RECORDED_APPS_PREFIX}/app-digest-index/web", RECORDED_INDEX_DIGEST)}
+    # The pinned app links by digest; the tag references link through the tag,
+    # and the image from another registry links to nothing.
+    assert {
+        (record["container"], record["digest"], record["method"])
+        for record in neo4j_session.run(
+            "MATCH (c:AzureContainerAppContainer)-[r:HAS_IMAGE]->"
+            "(i:AzureContainerRegistryImage) "
+            "RETURN c.id AS container, i.digest AS digest, r.match_method AS method"
+        )
+    } == {
+        (f"{RECORDED_APPS_PREFIX}/app-digest-index/web", RECORDED_INDEX_DIGEST, None),
+        (f"{RECORDED_APPS_PREFIX}/app-tag-multi/web", RECORDED_INDEX_DIGEST, "tag"),
+        (f"{RECORDED_APPS_PREFIX}/app-tag-multi/init", RECORDED_AMD64_DIGEST, "tag"),
+    }
