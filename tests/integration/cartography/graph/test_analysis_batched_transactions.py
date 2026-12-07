@@ -57,6 +57,11 @@ def test_batched_run_writes_each_pair_once_however_many_paths_reach_it(
         statement.query, {**statement.parameters, "UPDATE_TAG": UPDATE_TAG}
     ).consume()
 
-    # Assert: the run covers every pair, setting firstseen and lastupdated once each.
+    # Assert: the run writes every pair exactly once, setting firstseen and
+    # lastupdated once each (3 x 2 = 6). properties_set is the check that no row
+    # repeats a pair: without DISTINCT, the 100-row scan limit fills with copies of
+    # the first pair, and the run returns relationships_created=1 and
+    # properties_set=101 (firstseen once, lastupdated 100 times), never reaching
+    # the other two pairs.
     assert summary.counters.relationships_created == 3
     assert summary.counters.properties_set == 6
