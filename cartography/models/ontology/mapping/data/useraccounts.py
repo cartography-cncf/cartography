@@ -971,6 +971,29 @@ baseten_mapping = OntologyMapping(
 
 
 USERACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
+    "fivetran": OntologyMapping(
+        module_name="fivetran",
+        nodes=[
+            OntologyNodeMapping(
+                node_label="FivetranUser",
+                fields=[
+                    OntologyFieldMapping(
+                        ontology_field="email", node_field="email", required=True
+                    ),
+                    OntologyFieldMapping(
+                        ontology_field="firstname", node_field="given_name"
+                    ),
+                    OntologyFieldMapping(
+                        ontology_field="lastname", node_field="family_name"
+                    ),
+                    OntologyFieldMapping(ontology_field="active", node_field="active"),
+                    OntologyFieldMapping(
+                        ontology_field="lastactivity", node_field="logged_in_at"
+                    ),
+                ],
+            ),
+        ],
+    ),
     "baseten": baseten_mapping,
     "fireworks": fireworks_mapping,
     "jira": OntologyMapping(

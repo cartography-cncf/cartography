@@ -435,6 +435,12 @@ class Config:
     :param fireworks_apikey: Fireworks AI API key. Optional.
     :type fireworks_account_id: string
     :param fireworks_account_id: Fireworks AI account ID to sync. Optional.
+    :type fivetran_account_id: str
+    :param fivetran_account_id: Stable Fivetran account ID used to scope the sync. Optional.
+    :type fivetran_api_key: str
+    :param fivetran_api_key: Fivetran API key for HTTP Basic authentication. Optional.
+    :type fivetran_api_secret: str
+    :param fivetran_api_secret: Fivetran API secret for HTTP Basic authentication. Optional.
     :type pylon_api_token: string
     :param pylon_api_token: Pylon API token. Optional.
     :type pylon_base_url: string
@@ -982,6 +988,9 @@ class Config:
         trufflehog_source: str | None = None,
         baseten_api_key: str | None = None,
         baseten_skip_cleanup: bool = False,
+        fivetran_account_id: str | None = None,
+        fivetran_api_key: str | None = None,
+        fivetran_api_secret: str | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1185,6 +1194,9 @@ class Config:
         self.anthropic_workspace_id = anthropic_workspace_id
         self.fireworks_apikey = fireworks_apikey
         self.fireworks_account_id = fireworks_account_id
+        self.fivetran_account_id = fivetran_account_id
+        self.fivetran_api_key = fivetran_api_key
+        self.fivetran_api_secret = fivetran_api_secret
         self.pylon_api_token = pylon_api_token
         self.pylon_base_url = pylon_base_url
         self.baseten_api_key = baseten_api_key
