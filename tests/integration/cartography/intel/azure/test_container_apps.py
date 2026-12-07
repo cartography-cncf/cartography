@@ -1,17 +1,27 @@
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+import responses
+
 import cartography.intel.azure.container_apps as container_apps
+from cartography.analysis.azure.analysis import (
+    AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER_APP,
+)
+from cartography.util import run_typed_analysis_job
 from tests.data.azure.container_apps import MOCK_CONTAINER_APPS
 from tests.data.azure.container_apps import MOCK_MANAGED_ENVIRONMENTS
+from tests.data.azure.container_apps import REST_CONTAINER_APPS_LIST
+from tests.data.azure.container_apps import REST_MANAGED_ENVIRONMENTS_LIST
 from tests.data.azure.container_apps import TEST_APP_ID
 from tests.data.azure.container_apps import TEST_ENVIRONMENT_ID
 from tests.data.azure.container_apps import TEST_IMAGE_DIGEST
 from tests.data.azure.container_apps import TEST_SUBSCRIPTION_ID
 from tests.data.azure.container_apps import TEST_WORKER_APP_ID
+from tests.integration.cartography.intel.azure.common import ARM
 from tests.integration.cartography.intel.azure.common import (
     create_test_azure_subscription,
 )
+from tests.integration.cartography.intel.azure.common import recorded_api_credentials
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
@@ -199,3 +209,90 @@ def test_sync_keeps_apps_when_provider_unavailable(
         (MIGRATE_CONTAINER_ID,),
         (WORKER_CONTAINER_ID,),
     }
+
+
+# The Container Apps API returns app IDs with a lowercase `containerapps` segment.
+RECORDED_APPS_PREFIX = "/subscriptions/00-00-00-00/resourceGroups/TestRG/providers/Microsoft.App/containerapps"
+RECORDED_INDEX_DIGEST = (
+    "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10"
+)
+
+
+@responses.activate
+def test_sync_reads_the_recorded_container_apps_api(neo4j_session):
+    # Arrange: serve recorded REST responses to the real SDK client.
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    responses.get(
+        f"{ARM}/subscriptions/{TEST_SUBSCRIPTION_ID}/providers/Microsoft.App/containerApps",
+        json=REST_CONTAINER_APPS_LIST,
+    )
+    responses.get(
+        f"{ARM}/subscriptions/{TEST_SUBSCRIPTION_ID}"
+        "/providers/Microsoft.App/managedEnvironments",
+        json=REST_MANAGED_ENVIRONMENTS_LIST,
+    )
+    create_test_azure_subscription(neo4j_session, TEST_SUBSCRIPTION_ID, TEST_UPDATE_TAG)
+    neo4j_session.run(
+        "MERGE (img:AzureContainerRegistryImage {id: $digest}) SET img.digest = $digest",
+        digest=RECORDED_INDEX_DIGEST,
+    )
+
+    # Act
+    container_apps.sync(
+        neo4j_session,
+        recorded_api_credentials(),
+        TEST_SUBSCRIPTION_ID,
+        TEST_UPDATE_TAG,
+        COMMON_JOB_PARAMETERS,
+    )
+    run_typed_analysis_job(
+        AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER_APP,
+        neo4j_session,
+        COMMON_JOB_PARAMETERS,
+    )
+
+    # Assert: apps in a VNet-internal environment with internal ingress.
+    assert check_nodes(
+        neo4j_session,
+        "AzureContainerApp",
+        [
+            "name",
+            "environment_internal",
+            "ingress_external",
+            "ingress_transport",
+            "exposed_internet",
+        ],
+    ) == {
+        ("app-tag-multi", True, False, "Auto", False),
+        ("app-digest-index", True, False, "Auto", False),
+        ("app-external-registry", True, False, "Auto", False),
+    }
+    assert {
+        record["count"]
+        for record in neo4j_session.run(
+            "MATCH (a:AzureContainerApp) RETURN size(a.identity_principal_ids) AS count"
+        )
+    } == {2}
+    assert check_nodes(
+        neo4j_session,
+        "AzureContainerAppContainer",
+        ["id", "init_container", "image_digest"],
+    ) == {
+        (f"{RECORDED_APPS_PREFIX}/app-tag-multi/web", False, None),
+        (f"{RECORDED_APPS_PREFIX}/app-tag-multi/init", True, None),
+        (
+            f"{RECORDED_APPS_PREFIX}/app-digest-index/web",
+            False,
+            RECORDED_INDEX_DIGEST,
+        ),
+        (f"{RECORDED_APPS_PREFIX}/app-external-registry/quickstart", False, None),
+    }
+    assert check_rels(
+        neo4j_session,
+        "AzureContainerAppContainer",
+        "id",
+        "AzureContainerRegistryImage",
+        "digest",
+        "HAS_IMAGE",
+        rel_direction_right=True,
+    ) == {(f"{RECORDED_APPS_PREFIX}/app-digest-index/web", RECORDED_INDEX_DIGEST)}

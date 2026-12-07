@@ -388,6 +388,7 @@ ECR (and other container registries) store different types of artifacts that sha
 | `image` | `Image` | Standard container image |
 | `attestation` | `ImageAttestation` | SLSA/Sigstore attestation |
 | `manifest_list` | `ImageManifestList` | Multi-arch manifest list |
+| `artifact` | none | Another OCI artifact, such as a Helm chart (Azure Container Registry) |
 
 Without conditional labels, we cannot accurately map these to distinct ontology
 types. An `AWSECRImage` node with `type: "attestation"` should be labeled as

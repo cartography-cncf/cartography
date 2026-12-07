@@ -1,4 +1,22 @@
+import time
+
 import neo4j
+from azure.core.credentials import AccessToken
+
+from cartography.intel.azure.util.credentials import Credentials
+
+ARM = "https://management.azure.com"
+
+
+class _StaticTokenCredential:
+    """Hands the Azure SDK a token so a test can serve recorded REST responses."""
+
+    def get_token(self, *scopes, **kwargs) -> AccessToken:
+        return AccessToken("token", int(time.time()) + 3600)
+
+
+def recorded_api_credentials() -> Credentials:
+    return Credentials(_StaticTokenCredential())
 
 
 def create_test_azure_subscription(
