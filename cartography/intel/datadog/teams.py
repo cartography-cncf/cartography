@@ -48,9 +48,14 @@ def transform(
         member_ids: set[str] = set()
         admin_ids: set[str] = set()
         for membership in memberships:
-            user_id = relationship_id(membership, "user")
-            if not user_id:
-                continue
+            try:
+                user_id = relationship_id(membership, "user")
+            except (AttributeError, KeyError, TypeError):
+                user_id = None
+            if not isinstance(user_id, str) or not user_id:
+                raise DatadogIncompleteListError(
+                    f"Invalid Datadog team membership user ID for team {team['id']}."
+                )
             member_ids.add(user_id)
             if (membership.get("attributes") or {}).get("role") == "admin":
                 admin_ids.add(user_id)

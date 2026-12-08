@@ -159,7 +159,6 @@ class DatadogApplicationKeyNodeProperties(CartographyNodeProperties):
     )
     unscoped: PropertyRef = PropertyRef(
         "unscoped",
-        extra_index=True,
         description=(
             "Whether the key has no scopes, so it carries every permission of "
             "its owner."
@@ -226,7 +225,6 @@ class DatadogAccessTokenNodeProperties(CartographyNodeProperties):
     )
     leaked: PropertyRef = PropertyRef(
         "leaked",
-        extra_index=True,
         description="Whether Datadog has detected the token in a leak.",
     )
     created_at: PropertyRef = PropertyRef(

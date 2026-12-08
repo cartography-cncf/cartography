@@ -4243,20 +4243,16 @@ class CLI:
                 langsmith_pat = os.environ.get(langsmith_pat_env_var)
 
             # Read Datadog credentials
-            datadog_api_key = None
-            if datadog_api_key_env_var:
-                logger.debug(
-                    "Reading Datadog API key from environment variable %s",
-                    datadog_api_key_env_var,
-                )
-                datadog_api_key = os.environ.get(datadog_api_key_env_var)
-            datadog_app_key = None
-            if datadog_app_key_env_var:
-                logger.debug(
-                    "Reading Datadog application key from environment variable %s",
-                    datadog_app_key_env_var,
-                )
-                datadog_app_key = os.environ.get(datadog_app_key_env_var)
+            datadog_api_key = (
+                _read_access_token_env_var("Datadog", datadog_api_key_env_var)
+                if datadog_api_key_env_var
+                else None
+            )
+            datadog_app_key = (
+                _read_access_token_env_var("Datadog", datadog_app_key_env_var)
+                if datadog_app_key_env_var
+                else None
+            )
 
             # Read Databricks credentials
             databricks_token = None

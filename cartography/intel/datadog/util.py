@@ -25,7 +25,7 @@ class DatadogIncompleteListError(Exception):
 
 
 class ReadOnlySession(requests.Session):
-    """A `requests.Session` that refuses every method except `GET`."""
+    """A `requests.Session` that allows only `GET` and rejects redirects."""
 
     def request(
         self,
@@ -39,7 +39,15 @@ class ReadOnlySession(requests.Session):
             raise PermissionError(
                 f"The Datadog module is read-only and refused a {normalized} request.",
             )
-        return super().request(method, url, *args, **kwargs)
+        # Requests can forward Datadog's custom credential headers on redirects.
+        kwargs["allow_redirects"] = False
+        response = super().request(method, url, *args, **kwargs)
+        if 300 <= response.status_code < 400:
+            raise requests.HTTPError(
+                f"Datadog API returned an unexpected redirect (HTTP {response.status_code}).",
+                response=response,
+            )
+        return response
 
 
 def build_base_url(site: str | None) -> str:
@@ -228,12 +236,17 @@ def optional_read(
         status = error.response.status_code if error.response is not None else None
         if status not in (403, 404):
             raise
+        guidance = (
+            f"Grant `{permission}` to the credential to sync it."
+            if status == 403
+            else "This feature is unavailable to this organization."
+        )
         logger.warning(
-            "Skipping Datadog %s: the API returned HTTP %s. Grant `%s` to the "
-            "credential to sync it. Existing %s data in the graph is unchanged.",
+            "Skipping Datadog %s: the API returned HTTP %s. %s "
+            "Existing %s data in the graph is unchanged.",
             source,
             status,
-            permission,
+            guidance,
             source,
         )
         return None

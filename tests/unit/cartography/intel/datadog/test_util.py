@@ -195,6 +195,25 @@ def test_build_session_sends_api_key_only_when_given():
     assert 429 in retries.status_forcelist
 
 
+def test_read_only_session_rejects_redirects():
+    # Arrange
+    session = build_session("api", "app")
+    adapter = MagicMock()
+    session.mount("https://", adapter)
+    response = requests.Response()
+    response.status_code = 302
+    response.url = f"{BASE_URL}/api/v2/users"
+    response.request = requests.Request("GET", response.url).prepare()
+    response.headers["Location"] = "https://redirect.example/"
+    response._content = b""
+    adapter.send.side_effect = [response, _json_response({})]
+
+    # Act and assert
+    with pytest.raises(requests.HTTPError, match="redirect"):
+        session.get(f"{BASE_URL}/api/v2/users", allow_redirects=True)
+    adapter.send.assert_called_once()
+
+
 @pytest.mark.parametrize(
     ("site", "expected"),
     [
@@ -226,8 +245,11 @@ def _http_error(status: int) -> requests.HTTPError:
     return requests.HTTPError(f"HTTP {status}", response=response)
 
 
-@pytest.mark.parametrize("status", [403, 404])
-def test_optional_read_skips_unreadable_source(status, caplog):
+@pytest.mark.parametrize(
+    ("status", "guidance"),
+    [(403, "Grant `teams_read`"), (404, "is unavailable to this organization")],
+)
+def test_optional_read_skips_unreadable_source(status, guidance, caplog):
     # Arrange
     def read():
         raise _http_error(status)
@@ -237,7 +259,7 @@ def test_optional_read_skips_unreadable_source(status, caplog):
 
     # Assert
     assert result is None
-    assert "teams_read" in caplog.text
+    assert guidance in caplog.text
 
 
 @pytest.mark.parametrize(

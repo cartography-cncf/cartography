@@ -73,9 +73,9 @@ to sync:
 | `GET /api/v1/integration/azure` | `DatadogAzureIntegration` | `azure_configuration_read` |
 
 When Datadog answers an optional read with `403` or `404`, Cartography logs a
-warning and skips that source’s writes and cleanup. A separately confirmed
-team deletion still removes its incident edges. Team hierarchy syncs only when
-the team and membership reads succeed. Access tokens sync only when the
+warning and skips that source’s writes and cleanup. Deleting a team after a
+successful teams read still removes its incident edges. Team hierarchy syncs
+only when the team and membership reads succeed. Access tokens sync only when the
 application key read succeeds: the token listing also accepts
 `user_app_keys`, and then returns only the caller's own tokens, so
 Cartography relies on the application key read to confirm
@@ -89,7 +89,7 @@ permission. Cartography never needs one.
 
 | CLI option | Description |
 | --- | --- |
-| `--datadog-app-key-env-var` | Name of the environment variable that holds the application key or service access token. If you omit this option or the variable is unset or empty, Cartography logs an info message and skips Datadog. |
+| `--datadog-app-key-env-var` | Name of the environment variable that holds the application key or service access token. Omit this option to skip Datadog. If you set either credential option, its environment variable must have a value. |
 | `--datadog-api-key-env-var` | Name of the environment variable that holds the API key. Required with an application key. Omit it with an access token. |
 | `--datadog-site` | Datadog site of the organization. Defaults to `datadoghq.com`. Other values include `us3.datadoghq.com`, `us5.datadoghq.com`, `datadoghq.eu`, `ap1.datadoghq.com`, and `ddog-gov.com`. A value that starts with `https://` is used as the API base URL. |
 
@@ -125,14 +125,18 @@ organization, so one organization's sync never deletes another's nodes.
 - **`403` on `/api/v2/users`, `/api/v2/roles`, or `/api/v2/permissions`**: The
   credential lacks `user_access_read`, as a role permission or as a scope. The
   sync stops without changing Datadog nodes.
-- **`Skipping Datadog <source>` warning**: The credential lacks the optional
-  permission named in the message, or the feature isn't available to the
-  organization. The sync continues, and that source's existing data stays
-  in the graph.
-- **`DatadogIncompleteListError`**: A listing changed while Cartography paged
-  through it, or Datadog's reported total didn't match the items returned.
-  Cartography retries the listing up to three times and then stops without
-  cleaning up. Rerun the sync.
+- **`Skipping Datadog <source>` warning with an HTTP status**. HTTP 403 means
+  the credential lacks the named permission. HTTP 404 means the feature
+  isn't available to the organization. The sync continues and preserves
+  that source's existing data.
+- **`Skipping Datadog <source> because <prerequisite> weren't read` warning**.
+  A prerequisite source, such as teams, was skipped. Existing data for both
+  sources stays in the graph.
+- **`DatadogIncompleteListError`**. For inconsistent pagination, Cartography
+  makes up to three listing attempts before failing. Validation errors after
+  fetching the data, such as duplicate cloud integration IDs or invalid team
+  memberships, fail immediately. A failed sync stops before writing or
+  cleaning up.
 - **`429`**: Datadog rate limits each endpoint per organization. Cartography
   retries throttled and `5xx` responses with exponential backoff and fails the
   sync without cleanup if retries run out.

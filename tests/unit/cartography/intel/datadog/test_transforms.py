@@ -7,6 +7,7 @@ from cartography.intel.datadog import organization
 from cartography.intel.datadog import roles
 from cartography.intel.datadog import teams
 from cartography.intel.datadog import users
+from cartography.intel.datadog.util import DatadogIncompleteListError
 from tests.data.datadog import api as fixtures
 
 
@@ -137,8 +138,21 @@ def test_credential_transforms_keep_metadata_only():
 
 
 def test_aws_integration_transform_builds_partition_aware_role_arn():
+    # Arrange
+    role_account, key_account = fixtures.AWS_ACCOUNTS["data"]
+    gov_role = {
+        "id": "gov-role",
+        "attributes": {
+            **role_account["attributes"],
+            "aws_account_id": "123456789012",
+            "aws_partition": "aws-us-gov",
+        },
+    }
+
     # Act
-    role, key = cloud_integrations.transform_aws(fixtures.AWS_ACCOUNTS["data"])
+    role, key, gov = cloud_integrations.transform_aws(
+        [role_account, key_account, gov_role],
+    )
 
     # Assert
     assert role["auth_type"] == "role"
@@ -148,7 +162,34 @@ def test_aws_integration_transform_builds_partition_aware_role_arn():
     assert key["auth_type"] == "access_key"
     assert key["role_arn"] is None
     assert key["aws_partition"] == "aws-us-gov"
-    assert "external-id-sentinel" not in repr([role, key])
+    assert (
+        gov["role_arn"]
+        == f"arn:aws-us-gov:iam::123456789012:role/{fixtures.AWS_ROLE_NAME}"
+    )
+    assert "external-id-sentinel" not in repr([role, key, gov])
+
+
+def test_gcp_integration_transform_keeps_collection_metadata():
+    # Arrange
+    (account,) = fixtures.GCP_ACCOUNTS["data"]
+    raw = {
+        **account,
+        "meta": {"accessible_projects": ["project-b", "project-a", "project-b"]},
+    }
+
+    # Act
+    (integration,) = cloud_integrations.transform_gcp([raw])
+
+    # Assert
+    assert integration == {
+        "id": fixtures.GCP_INTEGRATION_ID,
+        "client_email": fixtures.GCP_CLIENT_EMAIL,
+        "is_cspm_enabled": True,
+        "resource_collection_enabled": False,
+        "is_org_folder_resource_collection_enabled": True,
+        "is_security_command_center_enabled": False,
+        "accessible_project_ids": ["project-a", "project-b"],
+    }
 
 
 def test_azure_integration_transform_drops_client_secret():
@@ -168,11 +209,31 @@ def test_teams_transform_collects_members_and_admins():
     )
 
     # Assert
-    platform = teams_data[0]
-    assert platform["member_ids"] == sorted(
-        [fixtures.ALICE_ID, fixtures.CI_SA_ID, fixtures.GENERATED_MEMBER_ID],
-    )
-    assert platform["admin_ids"] == [fixtures.ALICE_ID]
+    assert {
+        team["id"]: (team["member_ids"], team["admin_ids"]) for team in teams_data
+    } == {
+        fixtures.PLATFORM_TEAM_ID: (
+            sorted(
+                [fixtures.ALICE_ID, fixtures.CI_SA_ID, fixtures.GENERATED_MEMBER_ID]
+            ),
+            [fixtures.ALICE_ID],
+        ),
+        fixtures.SECURITY_TEAM_ID: (
+            [fixtures.CARTOGRAPHY_SA_ID],
+            [fixtures.CARTOGRAPHY_SA_ID],
+        ),
+    }
+
+
+@pytest.mark.parametrize("data", [None, {}, {"type": "users"}, {"id": 42}, {"id": ""}])
+def test_teams_transform_rejects_memberships_without_valid_user_ids(data):
+    # Arrange
+    team = fixtures.TEAMS[0]
+    membership = {"relationships": {"user": {"data": data}}}
+
+    # Act and assert
+    with pytest.raises(DatadogIncompleteListError, match=team["id"]):
+        teams.transform([(team, [membership])])
 
 
 def test_authn_mappings_transform_keeps_resource_type_and_target():

@@ -818,9 +818,6 @@ class Config:
         airbyte_client_id=None,
         airbyte_client_secret=None,
         airbyte_api_url=None,
-        datadog_api_key: str | None = None,
-        datadog_app_key: str | None = None,
-        datadog_site: str | None = None,
         databricks_workspace_url=None,
         databricks_token=None,
         databricks_client_id=None,
@@ -991,6 +988,9 @@ class Config:
         trufflehog_source: str | None = None,
         baseten_api_key: str | None = None,
         baseten_skip_cleanup: bool = False,
+        datadog_api_key: str | None = None,
+        datadog_app_key: str | None = None,
+        datadog_site: str | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
