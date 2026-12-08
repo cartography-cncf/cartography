@@ -10,8 +10,124 @@ Kubernetes pod than to an individual container.
 Each container in the group is represented separately as an
 `AzureContainerInstance` with the `Container` ontology label. Azure Container
 Instances does not expose host architecture, so Cartography records `amd64`.
-Image relationships are created only for digest-pinned references such as
-`image@sha256:...`; tag-only references do not produce `HAS_IMAGE`.
+For how a container links to the image it runs, see
+[Container images](#container-images).
+
+## Azure Container Apps
+
+`AzureContainerApp` represents a container app and carries the `ComputeService`
+ontology label. Each container in the app's template, init containers included,
+is an `AzureContainerAppContainer` with the `Container` ontology label that
+points to the app through `WORKLOAD_PARENT`. A container node describes the
+template, not a running replica. Azure Container Apps runs only linux/amd64
+images, so Cartography records `amd64`. For how a container links to the image
+it runs, see [Container images](#container-images).
+
+The app's managed identities link to their Entra service principals through
+`RUNS_AS`, and the `workload_identity` sync adds `ASSUMES` to the role
+definitions assigned to them. `exposed_internet` is `true` when the app's
+ingress is external and its managed environment is known to be reachable from
+outside its virtual network. An app whose environment Cartography can't find in
+the subscription stays unexposed.
+
+## Azure Container Registry
+
+`AzureContainerRegistry` is the registry resource. Each repository in it is an
+`AzureContainerRegistryRepository` with the `ContainerRegistry` ontology label,
+and each tag is an `AzureContainerRegistryImageTag` that points to an
+`AzureContainerRegistryImage` through `IMAGE`. Repositories, tags and images
+come from the registry's data plane; see the required permissions in the
+configuration guide.
+
+An `AzureContainerRegistryImage` is keyed by its manifest digest, so an image
+pushed to several repositories is one node linked to each of them. Its `type`
+is one of:
+
+- `image`: a single-platform image, with the `Image` label.
+- `manifest_list`: a multi-platform image, with the `ImageManifestList` label
+  and `CONTAINS_IMAGE` to its platform images.
+- `attestation`: a build attestation stored beside an image, with the
+  `ImageAttestation` label. A manifest list never `CONTAINS_IMAGE` one. When the
+  manifest list names the image it attests, the attestation carries
+  `attests_digest` and `attestation_type` and links to that image through
+  `ATTESTS`.
+- `artifact`: anything else stored in the registry, such as a Helm chart. It
+  carries no ontology label.
+
+The registry's manifest listing reports a platform only for images, and no media
+type or variant, so Cartography reads every other manifest once per registry to
+type it and to find the members of a manifest list. A platform image takes its
+`variant` from the manifest list that references it, and an attestation is
+recognized from the list's annotations as well as from its `unknown/unknown`
+platform. If a manifest can't be read, Cartography leaves its node from earlier
+syncs as it was and skips cleanup, rather than guess its type.
+
+A single-platform image also carries its layers and build provenance, the same
+way Amazon ECR, GitHub and GitLab images do, so the GitHub, GitLab and CircleCI
+supply-chain matchers can link it to the repository that built it through
+`PACKAGED_FROM`:
+
+- `layer_diff_ids` lists the uncompressed layer digests from the image config.
+  Each layer is an `AzureContainerRegistryImageLayer` with the `ImageLayer`
+  label, shared by every image built on it and linked in build order through
+  `NEXT`. The image links to its layers through `HAS_LAYER`, `HEAD` and `TAIL`.
+- `source_uri` and `source_revision` come from the BuildKit SLSA provenance in
+  the image's attestation, or from its `org.opencontainers.image.source` and
+  `org.opencontainers.image.revision` config labels. When the attestation names
+  a repository, all of the source fields come from it. They're projected to the
+  ontology `Image` fields `_ont_source_uri` and `_ont_source_revision`.
+- The provenance also gives the CI run that built the image
+  (`invocation_uri`, `invocation_workflow`) and its parent image, which links
+  through `BUILT_FROM` when the parent is in an Azure Container Registry.
+
+Reading them costs two to four data-plane requests per image: its manifest, its
+config and, when it has an attestation, the attestation manifest and the
+provenance in it. The SBOM beside the provenance isn't downloaded. Each digest
+is read once per registry, and a later sync skips the images an earlier one
+read, since a digest fixes its content. If a read fails, the image is read again
+on the next sync and keeps the layers an earlier sync found.
+
+Repositories, images and tags are scoped to the subscription. When a sync can't
+read a registry's contents, or one of its repositories, it loads what it could
+read and skips their cleanup for that subscription, so a transient failure or a
+missing role doesn't delete what an earlier sync found.
+
+The data plane accepts an Entra token issued for Azure Resource Manager unless
+the registry turns that off (`arm_token_auth_status` is `disabled`). Cartography
+then requests a token for the registry instead, which a pre-issued Azure Resource
+Manager access token can't provide, so that registry's contents are skipped when
+syncing with `--azure-access-token-env-var`.
+
+## Container images
+
+A container links to the image it runs through `HAS_IMAGE`, and the ontology
+analysis resolves that to `RESOLVED_IMAGE` on the platform image, picking the
+member of a manifest list that matches the container's architecture and
+operating system. Container Apps, Container Instances and container-based
+Function Apps always record their operating system, and AKS containers record
+their node's when the node is synced. A container whose operating system isn't
+recorded is matched on architecture alone, so a multi-OS image, which many
+Microsoft images are, gives it no `RESOLVED_IMAGE`. See
+[Image relationships](../ontology/index.md#image-relationships). AKS containers
+link by the digest their pods report.
+
+Azure Container Instances, Azure Container Apps and container-based Function
+Apps report the image reference from their configuration, not a runtime digest:
+
+- A digest-pinned reference, such as `myregistry.azurecr.io/app@sha256:...`,
+  links to the image with that digest in Amazon ECR, GitLab, Google Artifact
+  Registry, GitHub or Azure Container Registry.
+- A tag reference, such as `myregistry.azurecr.io/app:uat`, links to the
+  `AzureContainerRegistryImage` that the tag points to when the registry is an
+  Azure Container Registry. A reference without a tag pulls `latest`. The
+  workload's `image_tag_uri` holds the tag it pulls, which matches the tag's
+  `uri`, and the link carries `match_method: "tag"`.
+
+Tag links load once every subscription in the tenant has synced, from the tags
+in the graph, so a workload links to a registry in any subscription of the
+tenant, and the tags kept from a registry a sync couldn't read still link. The
+link follows the tag as the registry reports it at sync time, which can differ
+from the digest a running replica pulled before the tag moved.
 
 ## Load Balancer Exposure
 

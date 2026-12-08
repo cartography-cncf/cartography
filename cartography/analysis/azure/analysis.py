@@ -103,10 +103,73 @@ AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER = AnalysisJob(
         ),
     ),
 )
+AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER_APP = AnalysisJob(
+    name="Azure container app internet exposure",
+    short_name="azure_compute_asset_exposure_container_app",
+    cleanup_iterationsize=1000,
+    statements=(
+        AnalysisStatement(
+            match="MATCH (app:AzureContainerApp) WHERE app.ingress_external = true AND app.environment_internal = false",
+            effects=(
+                SetProperties(
+                    "app",
+                    {"exposed_internet": True, "exposed_internet_type": ["direct"]},
+                    label="AzureContainerApp",
+                ),
+            ),
+        ),
+        AnalysisStatement(
+            match="MATCH (app:AzureContainerApp) WHERE app.exposed_internet IS NULL",
+            effects=(
+                SetProperty(
+                    "app", "exposed_internet", False, label="AzureContainerApp"
+                ),
+            ),
+        ),
+    ),
+)
 AZURE_COMPUTE_ASSET_EXPOSURE_JOBS = (
     AZURE_COMPUTE_ASSET_EXPOSURE_LB,
     AZURE_COMPUTE_ASSET_EXPOSURE_VM,
     AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER,
+    AZURE_COMPUTE_ASSET_EXPOSURE_CONTAINER_APP,
+)
+
+
+def _tag_referenced_image_statement(workload_label: str) -> AnalysisStatement:
+    return AnalysisStatement(
+        match=(
+            f"MATCH (w:{workload_label}) WHERE w.image_tag_uri IS NOT NULL "
+            "MATCH (:AzureContainerRegistryImageTag {id: w.image_tag_uri})"
+            "-[:IMAGE]->(img:AzureContainerRegistryImage)"
+        ),
+        effects=(
+            AddRelationship(
+                "w",
+                "HAS_IMAGE",
+                "img",
+                properties={"match_method": "tag"},
+                source_label=workload_label,
+                target_label="AzureContainerRegistryImage",
+                cleanup_where="r.match_method = 'tag'",
+            ),
+        ),
+    )
+
+
+# Links workloads that name their image by tag to the Azure Container Registry
+# image the tag points to. Run per subscription once every subscription has
+# synced: the tag can sit in a registry of any subscription, and matching the
+# tags in the graph keeps the links of a registry a sync couldn't read.
+AZURE_TAG_REFERENCED_IMAGES = AnalysisJob(
+    name="Azure tag-referenced container images",
+    short_name="azure_tag_referenced_images",
+    scope=ScopeById("AzureSubscription", "AZURE_SUBSCRIPTION_ID", scope_on="w"),
+    statements=(
+        _tag_referenced_image_statement("AzureContainerAppContainer"),
+        _tag_referenced_image_statement("AzureContainerInstance"),
+        _tag_referenced_image_statement("AzureFunctionApp"),
+    ),
 )
 AZURE_LB_EXPOSURE = AnalysisJob(
     name="Azure LB EXPOSE relationships",

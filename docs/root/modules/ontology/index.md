@@ -268,6 +268,36 @@ The legacy `(:DNSRecord)-[:DNS_POINTS_TO]->(:KubernetesIngress)` edge is still
 written alongside `MATCHES_HOSTNAME` for existing queries. It is deprecated and will
 be removed in v1.0.0.
 
+### Image relationships
+
+`(:Container)-[:RESOLVED_IMAGE]->(:Image)` and `(:Function)-[:RESOLVED_IMAGE]->(:Image)`
+point to the single-platform image that the workload runs. The ontology stage
+derives them from the workload's `HAS_IMAGE` edge:
+
+- When `HAS_IMAGE` points to an `Image`, `RESOLVED_IMAGE` points to the same image.
+- When `HAS_IMAGE` points to an `ImageManifestList`, `RESOLVED_IMAGE` points to the
+  platform image whose `_ont_architecture` equals the workload's
+  `architecture_normalized` and whose `_ont_os` equals the workload's
+  `os_normalized`. Cartography creates the edge only when exactly one image matches.
+
+Each workload sets `os_normalized` where its platform reports the operating system:
+
+- Amazon ECS containers: the task's Fargate platform family, then the container
+  instance's `ecs.os-type` attribute, then the task definition's runtime platform.
+- Kubernetes containers: the operating system of the node that runs the pod.
+- Azure Container Instances: the container group's `os_type`.
+- AWS Lambda functions, Azure Container Apps containers, container-based Azure
+  Function Apps, and Cloud Run containers: always `linux`, because these platforms
+  run only Linux containers.
+
+When a workload has no `os_normalized`, Cartography matches on architecture alone
+and doesn't assume Linux, because a wrong edge would attach another operating
+system's packages and vulnerabilities to the workload. A manifest list that holds a
+Linux image and a Windows image for the workload's architecture, such as
+`registry.k8s.io/pause:3.9`, then gives the workload no `RESOLVED_IMAGE`.
+Cartography doesn't compare Windows releases, so a Windows workload also gets no
+`RESOLVED_IMAGE` from a list that holds images for several Windows releases.
+
 ### Vulnerability relationships
 
 `(:CVE)-[:AFFECTS]->(asset)` means a scanner found the vulnerability on that asset:

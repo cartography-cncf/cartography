@@ -8,6 +8,7 @@ from cartography.client.core.tx import read_list_of_dicts_tx
 from cartography.intel.supply_chain import ContainerImage
 from cartography.intel.supply_chain import decode_attestation_blob_to_predicate
 from cartography.intel.supply_chain import extract_container_parent_image
+from cartography.intel.supply_chain import extract_image_invocation_provenance
 from cartography.intel.supply_chain import extract_image_source_provenance
 from cartography.intel.supply_chain import get_slsa_dependency_list
 from cartography.intel.supply_chain import get_unmatched_gcp_images_with_history
@@ -68,6 +69,21 @@ def test_get_slsa_dependency_list_supports_v02_and_v1():
 
     assert get_slsa_dependency_list(v02) == [{"uri": "oci://example/base"}]
     assert get_slsa_dependency_list(v1) == [{"uri": "oci://example/base"}]
+
+
+@pytest.mark.parametrize(
+    "host", ["https://github.com", "https://ghes.example.com"], ids=["github", "ghes"]
+)
+def test_extract_image_invocation_provenance_falls_back_to_the_builder_id(host):
+    predicate = {
+        "runDetails": {
+            "builder": {"id": f"{host}/acme/api/actions/runs/123/attempts/1"}
+        }
+    }
+
+    assert extract_image_invocation_provenance(predicate) == {
+        "invocation_uri": f"{host}/acme/api"
+    }
 
 
 def test_extract_image_source_provenance_supports_buildkit_shape():

@@ -193,6 +193,28 @@ pylon_mapping = OntologyMapping(
     ],
 )
 
+# Fireworks AI
+fireworks_mapping = OntologyMapping(
+    module_name="fireworks",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="FireworksServiceAccount",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name",
+                    node_field="display_name",
+                    special_handling="coalesce",
+                    extra={"fields": ["user_id"]},
+                    required=True,
+                ),
+                OntologyFieldMapping(ontology_field="email", node_field="email"),
+                # active: Not available
+            ],
+        ),
+    ],
+)
+
+
 datadog_mapping = OntologyMapping(
     module_name="datadog",
     nodes=[
@@ -216,6 +238,7 @@ datadog_mapping = OntologyMapping(
 
 SERVICEACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "datadog": datadog_mapping,
+    "fireworks": fireworks_mapping,
     "gcp": gcp_mapping,
     "kubernetes": kubernetes_mapping,
     "openai": openai_mapping,

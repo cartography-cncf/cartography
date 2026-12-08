@@ -12,6 +12,7 @@ import okta.dpop
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from multidict import CIMultiDict
 from okta.http_client import HTTPClient
 
 from cartography.config import Config
@@ -48,7 +49,7 @@ class _Response:
     status: int
     body: dict[str, Any]
     content_type: str = "application/json"
-    headers: dict[str, str] = field(default_factory=dict)
+    headers: CIMultiDict[str] = field(default_factory=CIMultiDict)
     links: dict[str, Any] = field(default_factory=dict)
     reason: str = "OK"
 
@@ -71,12 +72,17 @@ class _FakeOktaApi:
         self.requests: list[_Request] = []
         self.token_error: dict[str, str] | None = None
         self.ungranted_scopes: set[str] = set()
+        self.rate_limited_api_requests = 0
+        self.used_proof_ids: set[str] = set()
 
     def reject_token(self, error: str, description: str) -> None:
         self.token_error = {"error": error, "error_description": description}
 
     def reject_token_requests_for(self, scope: str) -> None:
         self.ungranted_scopes.add(scope)
+
+    def rate_limit_next_api_request(self) -> None:
+        self.rate_limited_api_requests += 1
 
     async def send_request(
         self,
@@ -92,7 +98,25 @@ class _FakeOktaApi:
                 http_client._timeout.total,
             ),
         )
-        if request["url"] != TOKEN_URL:
+        proof_id = (
+            _dpop_proof_claims(headers["DPoP"])["jti"] if "DPoP" in headers else None
+        )
+        if request["url"] != TOKEN_URL and proof_id in self.used_proof_ids:
+            # Okta accepts each DPoP proof once.
+            response = _Response(400, {})
+        elif request["url"] != TOKEN_URL and self.rate_limited_api_requests:
+            self.rate_limited_api_requests -= 1
+            response = _Response(
+                429,
+                {"errorCode": "E0000047", "errorSummary": "API call exceeded"},
+                headers=CIMultiDict(
+                    {
+                        "Date": "Thu, 01 Jan 1970 00:00:02 GMT",
+                        "X-Rate-Limit-Reset": "1",
+                    },
+                ),
+            )
+        elif request["url"] != TOKEN_URL:
             response = _Response(200, {})
         elif self.token_error:
             response = _Response(400, self.token_error)
@@ -115,6 +139,8 @@ class _FakeOktaApi:
                     "expires_in": 3600,
                 },
             )
+        if proof_id:
+            self.used_proof_ids.add(proof_id)
         return None, response, json.dumps(response.body), None
 
 
@@ -302,6 +328,23 @@ def test_oauth_requests_are_bound_with_dpop_by_default(
     proof_claims = _dpop_proof_claims(api_request.headers["DPoP"])
     assert proof_claims["htm"] == "GET"
     assert proof_claims["htu"] == ORG_URL
+
+
+def test_rate_limited_dpop_request_is_retried_with_a_new_proof(
+    okta_api: _FakeOktaApi,
+) -> None:
+    # Arrange
+    okta_api.rate_limit_next_api_request()
+
+    # Act
+    _fetch_org(_oauth_config())
+
+    # Assert
+    assert [request.url for request in okta_api.requests] == [
+        TOKEN_URL,
+        ORG_URL,
+        ORG_URL,
+    ]
 
 
 def test_oauth_requests_use_bearer_tokens_when_dpop_is_disabled(

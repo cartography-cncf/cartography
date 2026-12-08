@@ -10,6 +10,7 @@ from cartography.client.core.tx import load_matchlinks
 from cartography.client.core.tx import read_list_of_dicts_tx
 from cartography.graph.job import GraphJob
 from cartography.intel.github.util import call_github_rest_api
+from cartography.intel.github.util import get_retry_sleep_seconds_for_http_error
 from cartography.intel.github.util import rest_api_base_url
 from cartography.intel.supply_chain import ContainerImage
 from cartography.intel.supply_chain import convert_layer_history_records
@@ -111,7 +112,8 @@ def get_unmatched_container_images_with_history(
     """
     query = (
         """
-        MATCH (img:Image)<-[:IMAGE]-(repo_img:ImageTag)<-[:REPO_IMAGE]-(repo:ContainerRegistry)
+        // A tag names a multi-platform image's manifest list, one hop above its images.
+        MATCH (img:Image)<-[:CONTAINS_IMAGE*0..1]-()<-[:IMAGE]-(repo_img:ImageTag)<-[:REPO_IMAGE]-(repo:ContainerRegistry)
         WHERE img.layer_diff_ids IS NOT NULL
           AND size(img.layer_diff_ids) > 0
           AND NOT exists((img)-[:PACKAGED_FROM {lastupdated: $update_tag}]->())
@@ -127,9 +129,13 @@ def get_unmatched_container_images_with_history(
             CASE WHEN repo_img.tag = 'latest' THEN 1 ELSE 0 END,
             repo_img.image_pushed_at IS NULL,
             repo_img.image_pushed_at,
+            // A multi-platform tag ties on its platform images; pick one by a
+            // stable property, not node order, so the link doesn't move between syncs.
+            coalesce(img.architecture = 'amd64', false),
+            coalesce(img.digest, ''),
             img, repo_img
         ]) AS selected
-        WITH repo, selected[3] AS img, selected[4] AS repo_img
+        WITH repo, selected[5] AS img, selected[6] AS repo_img
     """
     )
 
@@ -240,15 +246,29 @@ def search_dockerfiles_in_org(
             page += 1
 
         except requests.exceptions.HTTPError as e:
-            # Only 422 (validation error for empty search results) is acceptable
-            # Other errors (403 rate limit, 429 too many requests) should propagate
-            if e.response is not None and e.response.status_code == 422:
+            status = e.response.status_code if e.response is not None else None
+            if status == 422:
                 logger.debug(
                     "Search validation error for org %s (may have no results): %s",
                     org,
-                    e.response.status_code,
+                    status,
                 )
                 break
+            # A 403 or 404 that is not a rate limit means the credential lacks the
+            # contents permission or a proxy blocks code search. Rate limits and
+            # outages still propagate so they never look like an empty org.
+            if (
+                status in (403, 404)
+                and get_retry_sleep_seconds_for_http_error(e, 1) is None
+            ):
+                logger.warning(
+                    "Skipping Dockerfile search for org %s: GitHub code search "
+                    "returned HTTP %s. The credential may lack the contents "
+                    "permission, or a proxy blocks code search.",
+                    org,
+                    status,
+                )
+                return []
             raise
 
     logger.info("Found %d dockerfile(s) in org %s", len(all_items), org)

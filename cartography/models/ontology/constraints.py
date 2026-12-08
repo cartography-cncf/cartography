@@ -70,6 +70,7 @@ ONTOLOGY_REL_CONSTRAINTS: tuple[RelConstraint, ...] = (
     # A workload assumes a permission role to obtain its privileges.
     RelConstraint(src="ComputeInstance", dst="PermissionRole", label="ASSUMES"),
     RelConstraint(src="Function", dst="PermissionRole", label="ASSUMES"),
+    RelConstraint(src="ComputeService", dst="PermissionRole", label="ASSUMES"),
     # A vulnerability finding (CVE) or a rule-based security issue affects a
     # specific version of a software package. Both finding shapes point at the same
     # canonical PackageVersion.

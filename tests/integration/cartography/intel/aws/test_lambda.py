@@ -850,6 +850,7 @@ def test_container_image_lambda_has_image_and_resolved_image(
             "image_uri",
             "image_digest",
             "architecture_normalized",
+            "os_normalized",
             "_ont_deployment_type",
         ],
     ) == {
@@ -859,6 +860,7 @@ def test_container_image_lambda_has_image_and_resolved_image(
             TEST_LAMBDA_IMAGE_URI,
             TEST_LAMBDA_IMAGE_DIGEST,
             "arm64",
+            "linux",
             "container",
         ),
     }

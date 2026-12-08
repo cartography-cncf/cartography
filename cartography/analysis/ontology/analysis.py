@@ -313,6 +313,12 @@ DNS_RECORD_TARGETS = (
     DNSRecordTarget("GCPInstance", ("hostname",)),
     DNSRecordTarget("AzureAppService", ("default_host_name",)),
     DNSRecordTarget("AzureFunctionApp", ("default_host_name",)),
+    DNSRecordTarget(
+        "AzureContainerApp",
+        ("ingress_fqdn",),
+        normalized=True,
+        list_properties=("custom_domains",),
+    ),
     DNSRecordTarget("RailwayServiceDomain", ("domain_normalized",), normalized=True),
     DNSRecordTarget(
         "ModalSandboxTunnel",
@@ -969,7 +975,7 @@ CONTAINER_RESOLVED_IMAGE = AnalysisJob(
             ),
         ),
         AnalysisStatement(
-            match="MATCH (c:Container)-[:HAS_IMAGE]->(:ImageManifestList)-[:CONTAINS_IMAGE]->(i:Image) WHERE c.architecture_normalized IS NOT NULL AND i._ont_architecture = c.architecture_normalized WITH c, collect(DISTINCT i) AS candidates WHERE size(candidates) = 1 WITH c, candidates[0] AS img",
+            match="MATCH (c:Container)-[:HAS_IMAGE]->(:ImageManifestList)-[:CONTAINS_IMAGE]->(i:Image) WHERE c.architecture_normalized IS NOT NULL AND i._ont_architecture = c.architecture_normalized AND (c.os_normalized IS NULL OR i._ont_os = c.os_normalized) WITH c, collect(DISTINCT i) AS candidates WHERE size(candidates) = 1 WITH c, candidates[0] AS img",
             effects=(
                 AddRelationship(
                     "c",
@@ -1000,7 +1006,7 @@ FUNCTION_RESOLVED_IMAGE = AnalysisJob(
             ),
         ),
         AnalysisStatement(
-            match="MATCH (f:Function)-[:HAS_IMAGE]->(:ImageManifestList)-[:CONTAINS_IMAGE]->(i:Image) WHERE f.architecture_normalized IS NOT NULL AND i._ont_architecture = f.architecture_normalized WITH f, collect(DISTINCT i) AS candidates WHERE size(candidates) = 1 WITH f, candidates[0] AS img",
+            match="MATCH (f:Function)-[:HAS_IMAGE]->(:ImageManifestList)-[:CONTAINS_IMAGE]->(i:Image) WHERE f.architecture_normalized IS NOT NULL AND i._ont_architecture = f.architecture_normalized AND (f.os_normalized IS NULL OR i._ont_os = f.os_normalized) WITH f, collect(DISTINCT i) AS candidates WHERE size(candidates) = 1 WITH f, candidates[0] AS img",
             effects=(
                 AddRelationship(
                     "f",
