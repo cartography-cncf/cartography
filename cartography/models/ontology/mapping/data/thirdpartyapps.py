@@ -315,7 +315,7 @@ langsmith_mapping = OntologyMapping(
             node_label="LangSmithOAuthClient",
             fields=[
                 OntologyFieldMapping(
-                    ontology_field="client_id", node_field="id", required=True
+                    ontology_field="client_id", node_field="client_id", required=True
                 ),
                 OntologyFieldMapping(
                     ontology_field="name", node_field="name", required=True

@@ -19,6 +19,7 @@ from cartography.graph.job import GraphJob
 from cartography.intel.langsmith.util import cleanup_if_complete
 from cartography.intel.langsmith.util import LangSmithClient
 from cartography.intel.langsmith.util import LangSmithFetchError
+from cartography.intel.langsmith.util import org_scoped_id
 from cartography.models.core.nodes import CartographyNodeSchema
 from cartography.models.langsmith.deployment import LangSmithDeploymentToResourceTagRel
 from cartography.models.langsmith.mcpserver import LangSmithMcpServerSchema
@@ -87,7 +88,7 @@ def sync(
             ).run(neo4j_session)
 
         rows, ok = get_oauth_clients(client, org_id, workspace_id)
-        oauth_clients.extend(rows)
+        oauth_clients.extend(transform_oauth_clients(org_id, rows))
         oauth_clients_complete = oauth_clients_complete and ok
 
         rows, ok = get_mcp_servers(client, org_id, workspace_id)
@@ -318,6 +319,15 @@ def get_oauth_clients(
     for oauth_client in clients:
         oauth_client["workspace_id"] = workspace_id
     return clients, True
+
+
+def transform_oauth_clients(
+    org_id: str, oauth_clients: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    return [
+        {**oauth_client, "id": org_scoped_id(org_id, oauth_client["client_id"])}
+        for oauth_client in oauth_clients
+    ]
 
 
 @timeit
