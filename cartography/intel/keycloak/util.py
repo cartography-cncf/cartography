@@ -7,6 +7,16 @@ import requests
 _TIMEOUT = (60, 60)
 
 
+def keycloak_realm_id(base_url: str, realm_name: str) -> str:
+    # Realm export and import copy the realm ID and every object ID in the realm, so a realm
+    # copied to another server keeps the IDs of its original. The server URL tells them apart.
+    return f"{base_url.rstrip('/')}/realms/{realm_name}"
+
+
+def realm_scoped_id(realm_id: str, keycloak_id: str) -> str:
+    return f"{realm_id}/{keycloak_id}"
+
+
 def get_paginated(
     api_session: requests.Session,
     endpoint: str,

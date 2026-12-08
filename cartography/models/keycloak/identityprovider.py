@@ -16,7 +16,13 @@ from cartography.models.ontology.labels import IDENTITY_PROVIDER
 @dataclass(frozen=True)
 class KeycloakIdentityProviderNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
-        "internalId", description="The internal unique identifier"
+        "id",
+        description="The realm ID and the identity provider's internal ID, joined by a slash",
+    )
+    keycloak_id: PropertyRef = PropertyRef(
+        "internalId",
+        extra_index=True,
+        description="The internal ID of the identity provider in Keycloak",
     )
     alias: PropertyRef = PropertyRef(
         "alias",
@@ -85,7 +91,7 @@ class KeycloakIdentityProviderToRealmRel(CartographyRelSchema):
 
     target_node_label: str = "KeycloakRealm"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"name": PropertyRef("REALM", set_in_kwargs=True)},
+        {"id": PropertyRef("REALM_ID", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"

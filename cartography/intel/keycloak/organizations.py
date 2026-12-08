@@ -7,6 +7,7 @@ import requests
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.keycloak.util import get_paginated
+from cartography.intel.keycloak.util import realm_scoped_id
 from cartography.models.keycloak.organization import KeycloakOrganizationSchema
 from cartography.models.keycloak.organizationdomain import (
     KeycloakOrganizationDomainSchema,
@@ -29,17 +30,19 @@ def sync(
         base_url,
         common_job_parameters["REALM"],
     )
-    transformed_orgs, transformed_domains = transform(organizations)
+    transformed_orgs, transformed_domains = transform(
+        organizations, common_job_parameters["REALM_ID"]
+    )
     load_organizations(
         neo4j_session,
         transformed_orgs,
-        common_job_parameters["REALM"],
+        common_job_parameters["REALM_ID"],
         common_job_parameters["UPDATE_TAG"],
     )
     load_org_domains(
         neo4j_session,
         transformed_domains,
-        common_job_parameters["REALM"],
+        common_job_parameters["REALM_ID"],
         common_job_parameters["UPDATE_TAG"],
     )
     cleanup(neo4j_session, common_job_parameters)
@@ -47,22 +50,27 @@ def sync(
 
 def transform(
     organizations: list[dict[str, Any]],
+    realm_id: str,
 ) -> Tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     transformed_orgs = []
     transformed_domains = {}
     for org in organizations:
+        org["keycloak_id"] = org["id"]
+        org["id"] = realm_scoped_id(realm_id, org["keycloak_id"])
         # Transform members to a list of IDs
         org["_managed_members"] = []
         org["_unmanaged_members"] = []
         for member in org.get("_members", []):
+            member_id = realm_scoped_id(realm_id, member["id"])
             if member.get("membershipType") == "UNMANAGED":
-                org["_unmanaged_members"].append(member["id"])
+                org["_unmanaged_members"].append(member_id)
             else:
-                org["_managed_members"].append(member["id"])
+                org["_managed_members"].append(member_id)
         org.pop("_members", None)
         # Transform identity providers to a list of IDs
         org["_idp_ids"] = [
-            idp["internalId"] for idp in org.get("_identity_providers", [])
+            realm_scoped_id(realm_id, idp["internalId"])
+            for idp in org.get("_identity_providers", [])
         ]
         org.pop("_identity_providers", None)
         # Extract domains
@@ -112,7 +120,7 @@ def get(
 def load_organizations(
     neo4j_session: neo4j.Session,
     data: list[dict[str, Any]],
-    realm: str,
+    realm_id: str,
     update_tag: int,
 ) -> None:
     load(
@@ -120,7 +128,7 @@ def load_organizations(
         KeycloakOrganizationSchema(),
         data,
         LASTUPDATED=update_tag,
-        REALM=realm,
+        REALM_ID=realm_id,
     )
 
 
@@ -128,7 +136,7 @@ def load_organizations(
 def load_org_domains(
     neo4j_session: neo4j.Session,
     data: list[dict[str, Any]],
-    realm: str,
+    realm_id: str,
     update_tag: int,
 ) -> None:
     load(
@@ -136,7 +144,7 @@ def load_org_domains(
         KeycloakOrganizationDomainSchema(),
         data,
         LASTUPDATED=update_tag,
-        REALM=realm,
+        REALM_ID=realm_id,
     )
 
 

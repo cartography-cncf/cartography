@@ -7,6 +7,7 @@ import tests.data.keycloak.scopes
 from tests.integration.cartography.intel.keycloak.test_realms import (
     _ensure_local_neo4j_has_test_realms,
 )
+from tests.integration.cartography.intel.keycloak.test_realms import TEST_REALM_ID
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
@@ -17,8 +18,11 @@ TEST_REALM = "simpson-corp"
 def _ensure_local_neo4j_has_test_scopes(neo4j_session):
     cartography.intel.keycloak.scopes.load_scopes(
         neo4j_session,
-        tests.data.keycloak.scopes.KEYCLOAK_SCOPES,
+        cartography.intel.keycloak.scopes.transform(
+            tests.data.keycloak.scopes.KEYCLOAK_SCOPES, TEST_REALM_ID
+        ),
         TEST_REALM,
+        TEST_REALM_ID,
         TEST_UPDATE_TAG,
     )
 
@@ -34,6 +38,7 @@ def test_load_keycloak_scopes(mock_api, neo4j_session):
     common_job_parameters = {
         "UPDATE_TAG": TEST_UPDATE_TAG,
         "REALM": TEST_REALM,
+        "REALM_ID": TEST_REALM_ID,
     }
     _ensure_local_neo4j_has_test_realms(neo4j_session)
 
@@ -50,7 +55,7 @@ def test_load_keycloak_scopes(mock_api, neo4j_session):
         (s["id"], s["name"]) for s in tests.data.keycloak.scopes.KEYCLOAK_SCOPES
     ]
     assert len(expected_nodes) > 0
-    assert check_nodes(neo4j_session, "KeycloakScope", ["id", "name"]) == set(
+    assert check_nodes(neo4j_session, "KeycloakScope", ["keycloak_id", "name"]) == set(
         expected_nodes
     )
 
@@ -62,7 +67,7 @@ def test_load_keycloak_scopes(mock_api, neo4j_session):
     assert check_rels(
         neo4j_session,
         "KeycloakScope",
-        "id",
+        "keycloak_id",
         "KeycloakRealm",
         "name",
         "RESOURCE",

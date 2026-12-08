@@ -7,6 +7,7 @@ import tests.data.keycloak.identityproviders
 from tests.integration.cartography.intel.keycloak.test_realms import (
     _ensure_local_neo4j_has_test_realms,
 )
+from tests.integration.cartography.intel.keycloak.test_realms import TEST_REALM_ID
 from tests.integration.cartography.intel.keycloak.test_users import (
     _ensure_local_neo4j_has_test_users,
 )
@@ -19,11 +20,13 @@ TEST_REALM = "simpson-corp"
 
 def _ensure_local_neo4j_has_test_identity_providers(neo4j_session):
     raw_data = deepcopy(tests.data.keycloak.identityproviders.KEYCLOAK_IDPS)
-    idps = cartography.intel.keycloak.identityproviders.transform(raw_data)
+    idps = cartography.intel.keycloak.identityproviders.transform(
+        raw_data, TEST_REALM_ID
+    )
     cartography.intel.keycloak.identityproviders.load_identityproviders(
         neo4j_session,
         idps,
-        TEST_REALM,
+        TEST_REALM_ID,
         TEST_UPDATE_TAG,
     )
 
@@ -39,6 +42,7 @@ def test_load_keycloak_identityproviders(mock_api, neo4j_session):
     common_job_parameters = {
         "UPDATE_TAG": TEST_UPDATE_TAG,
         "REALM": TEST_REALM,
+        "REALM_ID": TEST_REALM_ID,
     }
     _ensure_local_neo4j_has_test_realms(neo4j_session)
     _ensure_local_neo4j_has_test_users(neo4j_session)
@@ -62,7 +66,9 @@ def test_load_keycloak_identityproviders(mock_api, neo4j_session):
 
     assert (
         check_nodes(
-            neo4j_session, "KeycloakIdentityProvider", ["id", "alias", "display_name"]
+            neo4j_session,
+            "KeycloakIdentityProvider",
+            ["keycloak_id", "alias", "display_name"],
         )
         == expected_nodes
     )
@@ -75,7 +81,7 @@ def test_load_keycloak_identityproviders(mock_api, neo4j_session):
         check_rels(
             neo4j_session,
             "KeycloakIdentityProvider",
-            "id",
+            "keycloak_id",
             "KeycloakRealm",
             "name",
             "RESOURCE",
@@ -95,9 +101,9 @@ def test_load_keycloak_identityproviders(mock_api, neo4j_session):
         check_rels(
             neo4j_session,
             "KeycloakIdentityProvider",
-            "id",
+            "keycloak_id",
             "KeycloakUser",
-            "id",
+            "keycloak_id",
             "HAS_IDENTITY",
             rel_direction_right=False,
         )

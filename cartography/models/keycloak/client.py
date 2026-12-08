@@ -18,7 +18,13 @@ from cartography.models.ontology.labels import THIRD_PARTY_APP
 @dataclass(frozen=True)
 class KeycloakClientNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
-        "id", description="The unique identifier of the client"
+        "id",
+        description="The realm ID and the internal Keycloak client ID, joined by a slash",
+    )
+    keycloak_id: PropertyRef = PropertyRef(
+        "keycloak_id",
+        extra_index=True,
+        description="The internal Keycloak client ID. The protocol client ID is `client_id`.",
     )
     client_id: PropertyRef = PropertyRef(
         "clientId", description="The client identifier used in protocols"
@@ -125,7 +131,7 @@ class KeycloakClientToRealmRel(CartographyRelSchema):
 
     target_node_label: str = "KeycloakRealm"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"name": PropertyRef("REALM", set_in_kwargs=True)},
+        {"id": PropertyRef("REALM_ID", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"
@@ -148,7 +154,7 @@ class KeycloakClientToDefaultScopeRel(CartographyRelSchema):
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {
             "name": PropertyRef("defaultClientScopes", one_to_many=True),
-            "realm": PropertyRef("REALM", set_in_kwargs=True),
+            "realm_id": PropertyRef("REALM_ID", set_in_kwargs=True),
         },
     )
     direction: LinkDirection = LinkDirection.OUTWARD
@@ -172,7 +178,7 @@ class KeycloakClientToOptionalScopeRel(CartographyRelSchema):
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {
             "name": PropertyRef("optionalClientScopes", one_to_many=True),
-            "realm": PropertyRef("REALM", set_in_kwargs=True),
+            "realm_id": PropertyRef("REALM_ID", set_in_kwargs=True),
         },
     )
     direction: LinkDirection = LinkDirection.OUTWARD

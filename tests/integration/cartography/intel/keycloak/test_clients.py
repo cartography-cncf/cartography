@@ -13,6 +13,7 @@ from tests.integration.cartography.intel.keycloak.test_authenticationflows impor
 from tests.integration.cartography.intel.keycloak.test_realms import (
     _ensure_local_neo4j_has_test_realms,
 )
+from tests.integration.cartography.intel.keycloak.test_realms import TEST_REALM_ID
 from tests.integration.cartography.intel.keycloak.test_scopes import (
     _ensure_local_neo4j_has_test_scopes,
 )
@@ -21,7 +22,6 @@ from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
 TEST_REALM = "simpson-corp"
-TEST_REALM_ID = tests.data.keycloak.realms.KEYCLOAK_REALMS[0].get("id")
 
 # Default flows for the realm
 FLOWS_BY_ALIAS = {
@@ -60,18 +60,19 @@ def _ensure_local_neo4j_has_test_clients(neo4j_session):
         cartography.intel.keycloak.clients.transform(
             raw_data,
             TEST_REALM_DEFAULT_FLOWS,
+            TEST_REALM_ID,
         )
     )
     cartography.intel.keycloak.clients.load_service_accounts(
         neo4j_session,
         service_accounts,
-        TEST_REALM,
+        TEST_REALM_ID,
         TEST_UPDATE_TAG,
     )
     cartography.intel.keycloak.clients.load_clients(
         neo4j_session,
         transformed_clients,
-        TEST_REALM,
+        TEST_REALM_ID,
         TEST_UPDATE_TAG,
     )
     cartography.intel.keycloak.clients.load_flow_bindings(
@@ -110,16 +111,17 @@ def test_load_keycloak_clients(mock_api, neo4j_session):
         for c in tests.data.keycloak.clients.KEYCLOAK_CLIENTS
     ]
     assert len(expected_nodes) > 0
-    assert check_nodes(neo4j_session, "KeycloakClient", ["id", "client_id"]) == set(
-        expected_nodes
-    )
+    assert check_nodes(
+        neo4j_session, "KeycloakClient", ["keycloak_id", "client_id"]
+    ) == set(expected_nodes)
 
     # Assert Service Accounts exist
     expected_nodes = {
         ("1859462c-4b8d-4e8f-9084-a5494a4f0437", "service-account-burns-backdoor"),
     }
     assert (
-        check_nodes(neo4j_session, "KeycloakUser", ["id", "username"]) == expected_nodes
+        check_nodes(neo4j_session, "KeycloakUser", ["keycloak_id", "username"])
+        == expected_nodes
     )
 
     # Assert Clients are connected with Realm
@@ -130,7 +132,7 @@ def test_load_keycloak_clients(mock_api, neo4j_session):
     assert check_rels(
         neo4j_session,
         "KeycloakClient",
-        "id",
+        "keycloak_id",
         "KeycloakRealm",
         "name",
         "RESOURCE",
@@ -148,9 +150,9 @@ def test_load_keycloak_clients(mock_api, neo4j_session):
         check_rels(
             neo4j_session,
             "KeycloakClient",
-            "id",
+            "keycloak_id",
             "KeycloakUser",
-            "id",
+            "keycloak_id",
             "HAS_SERVICE_ACCOUNT",
             rel_direction_right=True,
         )
@@ -166,7 +168,7 @@ def test_load_keycloak_clients(mock_api, neo4j_session):
     assert check_rels(
         neo4j_session,
         "KeycloakClient",
-        "id",
+        "keycloak_id",
         "KeycloakScope",
         "name",
         "HAS_DEFAULT_SCOPE",
@@ -182,7 +184,7 @@ def test_load_keycloak_clients(mock_api, neo4j_session):
     assert check_rels(
         neo4j_session,
         "KeycloakClient",
-        "id",
+        "keycloak_id",
         "KeycloakScope",
         "name",
         "HAS_OPTIONAL_SCOPE",
@@ -200,9 +202,9 @@ def test_load_keycloak_clients(mock_api, neo4j_session):
     actual_rels = check_rels(
         neo4j_session,
         "KeycloakClient",
-        "id",
+        "keycloak_id",
         "KeycloakAuthenticationFlow",
-        "id",
+        "keycloak_id",
         "USES",
         rel_direction_right=True,
     )

@@ -22,31 +22,31 @@ logger = logging.getLogger(__name__)
 _SUB_RESOURCE_LABEL = "KeycloakRealm"
 
 _INHERITED_MEMBER_OF_QUERY = """
-    MATCH (:KeycloakRealm {name: $REALM})-[:RESOURCE]->(u:KeycloakUser)
+    MATCH (:KeycloakRealm {id: $REALM_ID})-[:RESOURCE]->(u:KeycloakUser)
           -[:MEMBER_OF]->(:KeycloakGroup)-[:MEMBER_OF|SUBGROUP_OF*1..5]->(pg:KeycloakGroup)
     RETURN DISTINCT u.id AS user_id, pg.id AS group_id
 """
 
 _ROLE_VIA_GROUP_QUERY = """
-    MATCH (:KeycloakRealm {name: $REALM})-[:RESOURCE]->(u:KeycloakUser)
+    MATCH (:KeycloakRealm {id: $REALM_ID})-[:RESOURCE]->(u:KeycloakUser)
           -[:MEMBER_OF|INHERITED_MEMBER_OF]->(:KeycloakGroup)-[:GRANTS|HAS_ROLE]->(r:KeycloakRole)
     RETURN DISTINCT u.id AS user_id, r.id AS role_id
 """
 
 _INDIRECT_GRANTS_QUERY = """
-    MATCH (:KeycloakRealm {name: $REALM})-[:RESOURCE]->(r:KeycloakRole)
+    MATCH (:KeycloakRealm {id: $REALM_ID})-[:RESOURCE]->(r:KeycloakRole)
           -[:INCLUDES*1..5]->(:KeycloakRole)-[:GRANTS]->(s:KeycloakScope)
     RETURN DISTINCT r.id AS role_id, s.id AS scope_id
 """
 
 _ASSUME_SCOPE_QUERY = """
-    MATCH (:KeycloakRealm {name: $REALM})-[:RESOURCE]->(u:KeycloakUser)
+    MATCH (:KeycloakRealm {id: $REALM_ID})-[:RESOURCE]->(u:KeycloakUser)
           -[:HAS_ROLE]->(:KeycloakRole)-[:GRANTS|INDIRECT_GRANTS]->(s:KeycloakScope)
     RETURN DISTINCT u.id AS user_id, s.id AS scope_id
 """
 
 _ASSUME_SCOPE_ORPHAN_QUERY = """
-    MATCH (realm:KeycloakRealm {name: $REALM})-[:RESOURCE]->(s:KeycloakScope)
+    MATCH (realm:KeycloakRealm {id: $REALM_ID})-[:RESOURCE]->(s:KeycloakScope)
     WHERE NOT (s)<-[:GRANTS|INDIRECT_GRANTS]-(:KeycloakRole)
     MATCH (realm)-[:RESOURCE]->(u:KeycloakUser)
     RETURN DISTINCT u.id AS user_id, s.id AS scope_id
@@ -61,23 +61,22 @@ def sync(
 ) -> None:
     update_tag = common_job_parameters["UPDATE_TAG"]
     for realm in realms:
-        realm_name = realm["realm"]
-        _sync_realm_inheritance(neo4j_session, realm_name, update_tag)
-        _cleanup_realm(neo4j_session, realm_name, update_tag)
+        _sync_realm_inheritance(neo4j_session, realm["id"], update_tag)
+        _cleanup_realm(neo4j_session, realm["id"], update_tag)
 
 
 @timeit
 def _sync_realm_inheritance(
     neo4j_session: neo4j.Session,
-    realm_name: str,
+    realm_id: str,
     update_tag: int,
 ) -> None:
-    logger.info("Computing keycloak inheritance for realm '%s'.", realm_name)
+    logger.info("Computing keycloak inheritance for realm '%s'.", realm_id)
 
     inherited_members = neo4j_session.execute_read(
         read_list_of_dicts_tx,
         _INHERITED_MEMBER_OF_QUERY,
-        REALM=realm_name,
+        REALM_ID=realm_id,
     )
     if inherited_members:
         load_matchlinks(
@@ -86,13 +85,13 @@ def _sync_realm_inheritance(
             inherited_members,
             lastupdated=update_tag,
             _sub_resource_label=_SUB_RESOURCE_LABEL,
-            _sub_resource_id=realm_name,
+            _sub_resource_id=realm_id,
         )
 
     role_assignments = neo4j_session.execute_read(
         read_list_of_dicts_tx,
         _ROLE_VIA_GROUP_QUERY,
-        REALM=realm_name,
+        REALM_ID=realm_id,
     )
     for matchlink in (
         # DEPRECATED: ASSUME_ROLE compatibility relationships will be removed in v1.0.0.
@@ -105,13 +104,13 @@ def _sync_realm_inheritance(
             role_assignments,
             lastupdated=update_tag,
             _sub_resource_label=_SUB_RESOURCE_LABEL,
-            _sub_resource_id=realm_name,
+            _sub_resource_id=realm_id,
         )
 
     indirect_grants = neo4j_session.execute_read(
         read_list_of_dicts_tx,
         _INDIRECT_GRANTS_QUERY,
-        REALM=realm_name,
+        REALM_ID=realm_id,
     )
     if indirect_grants:
         load_matchlinks(
@@ -120,18 +119,18 @@ def _sync_realm_inheritance(
             indirect_grants,
             lastupdated=update_tag,
             _sub_resource_label=_SUB_RESOURCE_LABEL,
-            _sub_resource_id=realm_name,
+            _sub_resource_id=realm_id,
         )
 
     scope_assignments = neo4j_session.execute_read(
         read_list_of_dicts_tx,
         _ASSUME_SCOPE_QUERY,
-        REALM=realm_name,
+        REALM_ID=realm_id,
     )
     orphan_scopes = neo4j_session.execute_read(
         read_list_of_dicts_tx,
         _ASSUME_SCOPE_ORPHAN_QUERY,
-        REALM=realm_name,
+        REALM_ID=realm_id,
     )
     all_scope_assignments = _merge_scope_assignments(scope_assignments, orphan_scopes)
     if all_scope_assignments:
@@ -141,7 +140,7 @@ def _sync_realm_inheritance(
             all_scope_assignments,
             lastupdated=update_tag,
             _sub_resource_label=_SUB_RESOURCE_LABEL,
-            _sub_resource_id=realm_name,
+            _sub_resource_id=realm_id,
         )
 
 
@@ -162,7 +161,7 @@ def _merge_scope_assignments(
 @timeit
 def _cleanup_realm(
     neo4j_session: neo4j.Session,
-    realm_name: str,
+    realm_id: str,
     update_tag: int,
 ) -> None:
     for matchlink in (
@@ -175,6 +174,6 @@ def _cleanup_realm(
         GraphJob.from_matchlink(
             matchlink,
             _SUB_RESOURCE_LABEL,
-            realm_name,
+            realm_id,
             update_tag,
         ).run(neo4j_session)
