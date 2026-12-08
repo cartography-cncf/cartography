@@ -144,7 +144,15 @@ def test_graph_stores_only_allowlisted_metadata_and_links_canonical_user(
 ):
     # Arrange
     neo4j_session.run("MATCH (n) DETACH DELETE n").consume()
-    mock_api(mocker, account_payloads("tenant"))
+    payloads = account_payloads("tenant")
+    payloads["/v1/users"]["items"][0]["has_api_key"] = False
+    payloads["/v1/groups/group/connections"]["items"][0].update(
+        networking_method="PrivateLink",
+        private_link_id="pl-1",
+        proxy_agent_id="proxy-1",
+        hybrid_deployment_agent_id="hybrid-1",
+    )
+    mock_api(mocker, payloads)
 
     # Act
     sync(neo4j_session, "tenant", "key", "secret", 10)
@@ -157,6 +165,11 @@ def test_graph_stores_only_allowlisted_metadata_and_links_canonical_user(
         "MATCH (:FivetranUser)-[r:MEMBER_OF]->(:FivetranGroup) RETURN properties(r) AS props",
     ).value("props")
     assert len(rows) == 7
+    assert neo4j_session.run(
+        "MATCH (c:FivetranConnection)-[:CONNECTED_BY]->(u:FivetranUser) "
+        "RETURN u.has_api_key, c.networking_method, c.private_link_id, "
+        "c.proxy_agent_id, c.hybrid_deployment_agent_id"
+    ).values() == [[False, "PrivateLink", "pl-1", "proxy-1", "hybrid-1"]]
     assert all(
         SECRET_FIELDS.keys().isdisjoint(props) and "fixture-" not in repr(props)
         for props in rows

@@ -22,6 +22,22 @@ class FivetranConnectionNodeProperties(CartographyNodeProperties):
     )
     service: PropertyRef = PropertyRef("service", description="Connector service type.")
     schema: PropertyRef = PropertyRef("schema", description="Connection schema name.")
+    networking_method: PropertyRef = PropertyRef(
+        "networking_method",
+        description="Fivetran networking method for the source connection, when reported.",
+    )
+    private_link_id: PropertyRef = PropertyRef(
+        "private_link_id",
+        description="ID of the private link used by this connection, when reported.",
+    )
+    proxy_agent_id: PropertyRef = PropertyRef(
+        "proxy_agent_id",
+        description="ID of the proxy agent used by this connection, when reported.",
+    )
+    hybrid_deployment_agent_id: PropertyRef = PropertyRef(
+        "hybrid_deployment_agent_id",
+        description="ID of the hybrid deployment agent used by this connection, when reported.",
+    )
     paused: PropertyRef = PropertyRef(
         "paused", description="Whether the connection is paused."
     )

@@ -31,6 +31,8 @@ def test_snapshot_allowlists_and_scopes_metadata(mocker):
     (connection,) = snapshot.resources["FivetranConnection"]
     assert connection["scoped_connected_by"] == "tenant/user"
     assert connection["setup_state"] == "connected"
+    assert user["has_api_key"] is None
+    assert connection["networking_method"] is None
 
 
 @pytest.mark.parametrize(

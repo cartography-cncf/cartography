@@ -24,6 +24,10 @@ class FivetranUserNodeProperties(CartographyNodeProperties):
     role: PropertyRef = PropertyRef(
         "role", description="Account role reported for the user."
     )
+    has_api_key: PropertyRef = PropertyRef(
+        "has_api_key",
+        description="Whether the user has an assigned API key, including expired keys. Unknown when omitted.",
+    )
     active: PropertyRef = PropertyRef(
         "active", description="Whether the account user is active."
     )
