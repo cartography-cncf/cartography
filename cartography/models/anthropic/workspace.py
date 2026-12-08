@@ -12,7 +12,7 @@ from cartography.models.core.relationships import TargetNodeMatcher
 
 
 @dataclass(frozen=True)
-class AnthropicWorkspaceNodeProperties(CartographyNodeProperties):
+class AnthropicWorkspaceBaseProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef("id", description="Anthropic workspace ID.")
     name: PropertyRef = PropertyRef(
         "name",
@@ -59,19 +59,23 @@ class AnthropicWorkspaceNodeProperties(CartographyNodeProperties):
             "must name. Null when the workspace has none."
         ),
     )
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class AnthropicWorkspaceNodeProperties(AnthropicWorkspaceBaseProperties):
     human_review: PropertyRef = PropertyRef(
         "human_review",
         description=(
             "Enterprise Frontier Safeguards (EFS) human review setting: `enabled` "
-            "or `disabled`. Null when the organization isn't enabled for EFS."
+            "or `disabled`."
         ),
     )
     safeguards_storage: PropertyRef = PropertyRef(
         "safeguards_storage",
         description=(
             "Where the data Anthropic's safeguards retain for the workspace goes: "
-            "`external` (customer-owned External Storage) or `internal`. Null when "
-            "the organization isn't enabled for EFS."
+            "`external` (customer-owned External Storage) or `internal`."
         ),
     )
     safeguards_external_storage_id: PropertyRef = PropertyRef(
@@ -82,15 +86,13 @@ class AnthropicWorkspaceNodeProperties(CartographyNodeProperties):
         "transcripts_storage",
         description=(
             "Where copies of the workspace's transcripts and safety cases go: "
-            "`external` (customer-owned External Storage) or `internal` (no copies). "
-            "Null when the organization isn't enabled for EFS."
+            "`external` (customer-owned External Storage) or `internal` (no copies)."
         ),
     )
     transcripts_external_storage_id: PropertyRef = PropertyRef(
         "transcripts_external_storage_id",
         description="External Storage ID that receives the workspace's transcript copies.",
     )
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
 
 @dataclass(frozen=True)
@@ -164,10 +166,14 @@ class AnthropicWorkspaceToUserAdminRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class AnthropicWorkspaceSchema(CartographyNodeSchema):
-    """A workspace in an Anthropic organization."""
+    """A workspace in an Anthropic organization.
+
+    Human review and storage properties reflect the last successful EFS beta
+    listing. A sync that falls back to the standard API preserves those values.
+    """
 
     label: str = "AnthropicWorkspace"
-    properties: AnthropicWorkspaceNodeProperties = AnthropicWorkspaceNodeProperties()
+    properties: AnthropicWorkspaceBaseProperties = AnthropicWorkspaceNodeProperties()
     sub_resource_relationship: AnthropicWorkspaceToOrganizationRel = (
         AnthropicWorkspaceToOrganizationRel()
     )

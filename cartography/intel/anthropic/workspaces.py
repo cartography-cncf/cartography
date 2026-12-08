@@ -1,6 +1,5 @@
 import logging
 from typing import Any
-from typing import Tuple
 from urllib.parse import urlparse
 
 import neo4j
@@ -12,6 +11,7 @@ from cartography.intel.anthropic.util import is_continuation_page
 from cartography.intel.anthropic.util import is_unavailable_to_organization
 from cartography.intel.anthropic.util import paginated_get
 from cartography.intel.anthropic.util import TIMEOUT
+from cartography.models.anthropic.workspace import AnthropicWorkspaceBaseProperties
 from cartography.models.anthropic.workspace import AnthropicWorkspaceSchema
 from cartography.util import timeit
 
@@ -28,7 +28,7 @@ def sync(
     common_job_parameters: dict[str, Any],
 ) -> list[dict]:
     try:
-        org_id, workspaces = get(
+        org_id, workspaces, beta_accepted = get(
             api_session,
             common_job_parameters["BASE_URL"],
         )
@@ -53,7 +53,11 @@ def sync(
             if user["workspace_role"] == "workspace_admin":
                 workspace["admins"].append(user["user_id"])
     load_workspaces(
-        neo4j_session, workspaces, org_id, common_job_parameters["UPDATE_TAG"]
+        neo4j_session,
+        workspaces,
+        org_id,
+        common_job_parameters["UPDATE_TAG"],
+        beta_accepted=beta_accepted,
     )
     cleanup(neo4j_session, common_job_parameters)
     return workspaces
@@ -63,15 +67,16 @@ def sync(
 def get(
     api_session: requests.Session,
     base_url: str,
-) -> Tuple[str, list[dict[str, Any]]]:
+) -> tuple[str, list[dict[str, Any]], bool]:
     url = f"{base_url}/organizations/workspaces"
     try:
-        return paginated_get(
+        org_id, workspaces = paginated_get(
             api_session,
             url,
             timeout=TIMEOUT,
             headers={"anthropic-beta": EFS_BETA},
         )
+        return org_id, workspaces, True
     except requests.HTTPError as e:
         if not _is_efs_beta_rejection(e.response, url):
             raise
@@ -79,7 +84,8 @@ def get(
             "Anthropic rejected workspace beta %s; retrying without the beta header.",
             EFS_BETA,
         )
-        return paginated_get(api_session, url, timeout=TIMEOUT)
+        org_id, workspaces = paginated_get(api_session, url, timeout=TIMEOUT)
+        return org_id, workspaces, False
 
 
 def _is_efs_beta_rejection(response: requests.Response | None, url: str) -> bool:
@@ -158,10 +164,17 @@ def load_workspaces(
     data: list[dict[str, Any]],
     ORG_ID: str,
     update_tag: int,
+    *,
+    beta_accepted: bool = True,
 ) -> None:
+    schema = (
+        AnthropicWorkspaceSchema()
+        if beta_accepted
+        else AnthropicWorkspaceSchema(properties=AnthropicWorkspaceBaseProperties())
+    )
     load(
         neo4j_session,
-        AnthropicWorkspaceSchema(),
+        schema,
         data,
         lastupdated=update_tag,
         ORG_ID=ORG_ID,

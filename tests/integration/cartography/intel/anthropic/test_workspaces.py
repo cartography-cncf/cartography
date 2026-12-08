@@ -36,7 +36,11 @@ def _ensure_local_neo4j_has_test_workspaces(neo4j_session):
 @patch.object(
     cartography.intel.anthropic.workspaces,
     "get",
-    return_value=(TEST_ORG_ID, tests.data.anthropic.workspaces.ANTHROPIC_WORKSPACES),
+    return_value=(
+        TEST_ORG_ID,
+        tests.data.anthropic.workspaces.ANTHROPIC_WORKSPACES,
+        True,
+    ),
 )
 def test_load_anthropic_workspaces(mock_api, mock_api_members, neo4j_session):
     """
@@ -304,7 +308,7 @@ def _seed_two_orgs(neo4j_session) -> None:
                 "type": "workspace_member",
                 "user_id": "user_b2",
                 "workspace_id": "wrkspc_b1",
-                "workspace_role": "workspace_user",
+                "workspace_role": "workspace_admin",
             },
         ],
         "wrkspc_b2": [
@@ -325,7 +329,7 @@ def _seed_two_orgs(neo4j_session) -> None:
             patch.object(
                 cartography.intel.anthropic.workspaces,
                 "get",
-                return_value=(org_id, workspaces),
+                return_value=(org_id, workspaces, True),
             ),
             patch.object(
                 cartography.intel.anthropic.workspaces,
@@ -397,7 +401,7 @@ def test_load_anthropic_workspaces_cmek_user_profile_and_efs_variants(neo4j_sess
         patch.object(
             cartography.intel.anthropic.workspaces,
             "get",
-            return_value=(TEST_ORG_ID, workspaces),
+            return_value=(TEST_ORG_ID, workspaces, True),
         ),
         patch.object(
             cartography.intel.anthropic.workspaces,
@@ -481,6 +485,77 @@ def test_load_anthropic_workspaces_cmek_user_profile_and_efs_variants(neo4j_sess
     }
 
 
+@pytest.mark.parametrize("beta_rejected", [True, False])
+@responses.activate
+def test_resync_updates_privacy_only_after_beta_read(neo4j_session, beta_rejected):
+    # Arrange
+    neo4j_session.run("MATCH (n) DETACH DELETE n").consume()
+    privacy = {
+        "human_review": {"type": "enabled"},
+        "safeguards_storage": {"type": "external", "external_storage_id": "sg"},
+        "transcripts_storage": {"type": "external", "external_storage_id": "tr"},
+    }
+    workspace = _make_workspace("w1", "Original", inference_data_privacy=privacy)
+    headers = {"anthropic-organization-id": TEST_ORG_ID}
+    responses.get(
+        ORGANIZATIONS_URL,
+        json={"data": [workspace], "has_more": False},
+        headers=headers,
+    )
+    responses.get(
+        f"{ORGANIZATIONS_URL}/w1/members", json={"data": [], "has_more": False}
+    )
+    params = {**COMMON_JOB_PARAMETERS, "UPDATE_TAG": TEST_UPDATE_TAG}
+    with requests.Session() as session:
+        cartography.intel.anthropic.workspaces.sync(neo4j_session, session, params)
+        if beta_rejected:
+            beta = cartography.intel.anthropic.workspaces.EFS_BETA
+            responses.get(
+                ORGANIZATIONS_URL,
+                status=400,
+                json={
+                    "type": "error",
+                    "error": {
+                        "type": "invalid_request_error",
+                        "message": f"Unexpected value(s) `{beta}` for the `anthropic-beta` header.",
+                    },
+                },
+            )
+        responses.get(
+            ORGANIZATIONS_URL,
+            json={
+                "data": [_make_workspace("w1", "Renamed")],
+                "has_more": False,
+            },
+            headers=headers,
+        )
+
+        # Act
+        cartography.intel.anthropic.workspaces.sync(
+            neo4j_session, session, {**params, "UPDATE_TAG": TEST_UPDATE_TAG + 1}
+        )
+
+    # Assert
+    expected = (
+        ("enabled", "external", "sg", "external", "tr")
+        if beta_rejected
+        else (None,) * 5
+    )
+    assert check_nodes(
+        neo4j_session,
+        "AnthropicWorkspace",
+        [
+            "name",
+            "lastupdated",
+            "human_review",
+            "safeguards_storage",
+            "safeguards_external_storage_id",
+            "transcripts_storage",
+            "transcripts_external_storage_id",
+        ],
+    ) == {("Renamed", TEST_UPDATE_TAG + 1, *expected)}
+
+
 @pytest.mark.parametrize(
     ("org_a_error", "expects_raise"),
     [
@@ -500,7 +575,11 @@ def test_two_org_resync_preserves_edges_on_org_failure_and_cleans_stale_on_succe
         patch.object(
             cartography.intel.anthropic.workspaces,
             "get",
-            return_value=(ORG_B_ID, [_make_workspace("wrkspc_b1", "Org B Primary")]),
+            return_value=(
+                ORG_B_ID,
+                [_make_workspace("wrkspc_b1", "Org B Primary")],
+                True,
+            ),
         ),
         patch.object(
             cartography.intel.anthropic.workspaces,
@@ -573,6 +652,18 @@ def test_two_org_resync_preserves_edges_on_org_failure_and_cleans_stale_on_succe
         ("user_a2", "wrkspc_a1"),
         ("user_b1", "wrkspc_b1"),
     }
+    assert check_rels(
+        neo4j_session,
+        "AnthropicUser",
+        "id",
+        "AnthropicWorkspace",
+        "id",
+        "ADMIN_OF",
+        rel_direction_right=True,
+    ) == {
+        ("user_a1", "wrkspc_a1"),
+        ("user_b1", "wrkspc_b1"),
+    }
 
 
 def test_two_org_resync_preserves_edges_when_member_read_fails(neo4j_session):
@@ -583,7 +674,11 @@ def test_two_org_resync_preserves_edges_when_member_read_fails(neo4j_session):
         patch.object(
             cartography.intel.anthropic.workspaces,
             "get",
-            return_value=(ORG_A_ID, [_make_workspace("wrkspc_a1", "Org A Primary")]),
+            return_value=(
+                ORG_A_ID,
+                [_make_workspace("wrkspc_a1", "Org A Primary")],
+                True,
+            ),
         ),
         patch.object(
             cartography.intel.anthropic.workspaces,
@@ -625,6 +720,19 @@ def test_two_org_resync_preserves_edges_when_member_read_fails(neo4j_session):
         ("user_b1", "wrkspc_b1"),
         ("user_b2", "wrkspc_b1"),
         ("user_b2", "wrkspc_b2"),
+    }
+    assert check_rels(
+        neo4j_session,
+        "AnthropicUser",
+        "id",
+        "AnthropicWorkspace",
+        "id",
+        "ADMIN_OF",
+        rel_direction_right=True,
+    ) == {
+        ("user_a1", "wrkspc_a1"),
+        ("user_b1", "wrkspc_b1"),
+        ("user_b2", "wrkspc_b1"),
     }
 
 

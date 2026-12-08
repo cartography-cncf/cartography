@@ -167,10 +167,11 @@ def test_get_sends_efs_beta_header_across_pages():
         ]
     )
 
-    org_id, workspaces = get(session, BASE_URL)
+    org_id, workspaces, beta_accepted = get(session, BASE_URL)
 
     assert org_id == "org_test"
     assert [w["id"] for w in workspaces] == ["wrkspc_1", "wrkspc_2"]
+    assert beta_accepted is True
     assert api.seen_betas == [EFS_BETA, EFS_BETA]
 
 
@@ -211,10 +212,11 @@ def test_get_retries_without_beta_header_when_rejected(status_code):
         ]
     )
 
-    org_id, workspaces = get(session, BASE_URL)
+    org_id, workspaces, beta_accepted = get(session, BASE_URL)
 
     assert org_id == "org_test"
     assert [w["id"] for w in workspaces] == ["wrkspc_1", "wrkspc_2"]
+    assert beta_accepted is False
     assert api.seen_betas == [EFS_BETA, None, None]
 
 
