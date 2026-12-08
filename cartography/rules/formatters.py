@@ -120,6 +120,10 @@ def to_serializable(obj):
     if isinstance(obj, (list, tuple, set)):
         return [to_serializable(v) for v in obj]
 
+    # Neo4j temporal values expose their Python equivalent through to_native()
+    if hasattr(obj, "to_native"):
+        return to_serializable(obj.to_native())
+
     # Dates and durations: findings carry Neo4j datetimes, and json.dumps rejects them
     if isinstance(obj, (datetime, date, time)):
         return obj.isoformat()
