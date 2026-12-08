@@ -18,8 +18,9 @@ The kind of key depends on your organization:
 With a Console admin key, Cartography also records each workspace's data
 residency, customer-managed encryption key, and, for organizations enabled for
 [Enterprise Frontier Safeguards](https://platform.claude.com/docs/en/manage-claude/enterprise-frontier-safeguards/overview),
-its human review and storage settings. The Admin API doesn't report whether a
-workspace uses zero data retention or standard data retention.
+its human review and storage settings. These settings alone don't establish
+whether a workspace uses zero data retention (ZDR). Cartography doesn't ingest
+or interpret the workspace's `inference_data_retention` field.
 
 Store the key in an environment variable, and pass the variable's name to
 Cartography:
