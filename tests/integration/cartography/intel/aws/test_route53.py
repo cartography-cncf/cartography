@@ -323,19 +323,20 @@ def test_load_dns_details_creates_ip_nodes_for_a_and_aaaa_records(neo4j_session)
     """DNS_POINTS_TO matches Ip nodes, so the sync has to create them."""
     _ensure_local_neo4j_has_test_route53_records(neo4j_session)
 
-    # Other tests in this module leave their own records and Ip nodes behind.
-    assert {
+    expected = {
         ("example.com", "1.2.3.4"),
         ("_1f9ee9f5c4304947879ee77d0a995cc9.something.something.aws", "5.6.7.8"),
         ("hello.what.example.com", "9.10.11.12"),
         ("ipv6.example.com", "2001:db8::1"),
         ("ipv6.example.com", "2001:db8::2"),
-    } <= check_rels(
-        neo4j_session,
-        "AWSDNSRecord",
-        "name",
-        "Ip",
-        "id",
-        "DNS_POINTS_TO",
-        rel_direction_right=True,
+    }
+    result = neo4j_session.run(
+        """
+        MATCH (r:AWSDNSRecord)-[:DNS_POINTS_TO]->(i:Ip)
+        WHERE r.name IN $names
+        RETURN r.name AS name, i.id AS ip
+        """,
+        names=sorted({name for name, _ip in expected}),
     )
+    actual = {(record["name"], record["ip"]) for record in result}
+    assert actual == expected

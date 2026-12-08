@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from cartography.models.aws.elasticsearch.endpoint import ESDomainEndpointIpSchema
 from cartography.models.core.common import PropertyRef
 from cartography.models.core.nodes import CartographyNodeProperties
 from cartography.models.core.nodes import CartographyNodeSchema
@@ -223,23 +224,9 @@ class AWSDNSRecordToDNSRecordRel(CartographyRelSchema):
     )
 
 
-@dataclass(frozen=True)
-class AWSDNSRecordIpNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="The IP address.")
-    ip: PropertyRef = PropertyRef("ip", description="The IP address.")
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
-class AWSDNSRecordIpSchema(CartographyNodeSchema):
-    """An IP address that an A or AAAA record resolves to.
-
-    The same address can belong to records in many zones and accounts, so it has no
-    owning account and the Route53 sync never deletes it.
-    """
-
-    label: str = "Ip"
-    properties: AWSDNSRecordIpNodeProperties = AWSDNSRecordIpNodeProperties()
+# An address an A or AAAA record points at is the same Ip node an Elasticsearch
+# endpoint points at: one label, id and ip properties, no owning account.
+AWSDNSRecordIpSchema = ESDomainEndpointIpSchema
 
 
 @dataclass(frozen=True)
