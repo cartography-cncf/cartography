@@ -81,10 +81,10 @@ class FivetranClient:
                 isinstance(row, dict) for row in items
             ):
                 raise FivetranError("Invalid Fivetran items array")
-            if "next_cursor" not in data:
+            cursor = data.get("next_cursor")
+            if cursor is None:
                 yield from items
                 return
-            cursor = data["next_cursor"]
             if not isinstance(cursor, str) or not _CURSOR.fullmatch(cursor):
                 raise FivetranError("Invalid Fivetran pagination cursor")
             if cursor in seen_cursors:

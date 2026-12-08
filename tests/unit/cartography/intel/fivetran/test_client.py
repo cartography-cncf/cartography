@@ -98,7 +98,7 @@ def test_pagination_reuses_path_and_encodes_opaque_cursor(send):
     cursor = "next+/=&limit=1#x"
     send.side_effect = [
         _page([{"id": "u1"}], next_cursor=cursor),
-        _page([{"id": "u2"}]),
+        _page([{"id": "u2"}], next_cursor=None),
     ]
 
     # Act
@@ -230,7 +230,7 @@ def test_rejects_invalid_items_before_yielding_any_rows_from_page(send, data):
 
 
 @pytest.mark.parametrize(
-    "cursor", [None, False, 1, {}, [], "", "foo\n", " a", "é", "x" * 4097]
+    "cursor", [False, 1, {}, [], "", "foo\n", " a", "é", "x" * 4097]
 )
 def test_rejects_invalid_present_cursor_before_yielding_page(send, cursor):
     # Arrange

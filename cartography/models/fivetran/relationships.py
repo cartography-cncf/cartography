@@ -68,7 +68,7 @@ class FivetranConnectedByRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
-class FivetranMembershipProperties(FivetranRelProperties):
+class FivetranMembershipRelProperties(FivetranRelProperties):
     _sub_resource_label: PropertyRef = PropertyRef(
         "_sub_resource_label", set_in_kwargs=True
     )
@@ -92,4 +92,4 @@ class FivetranMembershipRel(CartographyRelSchema):
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "MEMBER_OF"
-    properties: FivetranMembershipProperties = FivetranMembershipProperties()
+    properties: FivetranMembershipRelProperties = FivetranMembershipRelProperties()

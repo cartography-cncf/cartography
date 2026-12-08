@@ -40,8 +40,8 @@ cartography \
   --fivetran-api-secret-env-var FIVETRAN_API_SECRET
 ```
 
-To link Fivetran accounts to canonical `User` nodes by email, include the
-`ontology` stage and set `--ontology-users-source fivetran` (or add `fivetran`
+To link `FivetranUser` nodes to canonical `User` nodes by email, use
+`--selected-modules fivetran,ontology` and set `--ontology-users-source fivetran` (or add `fivetran`
 to your existing user sources).
 
 ## Advanced configuration

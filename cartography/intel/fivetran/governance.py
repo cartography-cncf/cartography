@@ -280,10 +280,10 @@ def sync(
         _sub_resource_label=account.label,
         _sub_resource_id=account_id,
     )
-    for schema in schemas:
-        GraphJob.from_node_schema(
-            schema, {"UPDATE_TAG": update_tag, "ACCOUNT_ID": account_id}
-        ).run(neo4j_session)
     GraphJob.from_matchlink(membership, account.label, account_id, update_tag).run(
         neo4j_session
     )
+    for schema in reversed(schemas):
+        GraphJob.from_node_schema(
+            schema, {"UPDATE_TAG": update_tag, "ACCOUNT_ID": account_id}
+        ).run(neo4j_session)

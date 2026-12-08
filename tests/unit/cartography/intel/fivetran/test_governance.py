@@ -1,6 +1,8 @@
 import pytest
 
+from cartography.config import Config
 from cartography.intel.fivetran import governance
+from cartography.intel.fivetran import start_fivetran_ingestion
 from cartography.intel.fivetran.client import FivetranClient
 from cartography.intel.fivetran.client import FivetranError
 from tests.data.fivetran.governance import account_payloads
@@ -86,3 +88,32 @@ def test_invalid_membership_role_fails_before_writes(mocker):
         governance.sync(neo4j, "tenant", "key", "secret", 1)
 
     assert not neo4j.mock_calls
+
+
+def test_unconfigured_stage_skips(mocker):
+    # Arrange
+    sync = mocker.patch("cartography.intel.fivetran.sync")
+
+    # Act
+    start_fivetran_ingestion(mocker.Mock(), Config(neo4j_uri="bolt://unused"))
+
+    # Assert
+    sync.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "missing", ["fivetran_account_id", "fivetran_api_key", "fivetran_api_secret"]
+)
+def test_partially_configured_stage_fails(mocker, missing):
+    # Arrange
+    config = Config(
+        neo4j_uri="bolt://unused",
+        fivetran_account_id="tenant",
+        fivetran_api_key="key",
+        fivetran_api_secret="secret",
+    )
+    setattr(config, missing, None)
+
+    # Act and assert
+    with pytest.raises(ValueError, match="Fivetran requires"):
+        start_fivetran_ingestion(mocker.Mock(), config)
