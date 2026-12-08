@@ -1,5 +1,7 @@
 import json
 from typing import Any
+from urllib.parse import parse_qs
+from urllib.parse import urlparse
 
 import pytest
 import requests
@@ -12,7 +14,7 @@ URL = "https://api.anthropic.com/v1/organizations/workspaces"
 
 
 class _StubPaginatedApi(HTTPAdapter):
-    def __init__(self, payloads: list[dict[str, Any]]) -> None:
+    def __init__(self, payloads: list[Any]) -> None:
         super().__init__()
         self._payloads = iter(payloads)
         self.requests: list[requests.PreparedRequest] = []
@@ -30,7 +32,7 @@ class _StubPaginatedApi(HTTPAdapter):
 
 
 def _session(
-    payloads: list[dict[str, Any]],
+    payloads: list[Any],
 ) -> tuple[requests.Session, _StubPaginatedApi]:
     api = _StubPaginatedApi(payloads)
     session = requests.Session()
@@ -61,8 +63,31 @@ def test_paginated_get_succeeds_at_exact_max_pages_boundary():
         "efs-2026-10-01",
         "efs-2026-10-01",
     ]
-    assert "after_id" not in api.requests[0].url
-    assert "after_id=w1" in api.requests[1].url
+    assert [parse_qs(urlparse(r.url).query) for r in api.requests] == [
+        {"limit": ["100"]},
+        {"limit": ["100"], "after_id": ["w1"]},
+    ]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        [],
+        {"has_more": False},
+        {"data": []},
+        {"data": None, "has_more": False},
+        {"data": [], "has_more": "false"},
+    ],
+)
+def test_paginated_get_validates_every_page(payload):
+    # Arrange
+    session, _ = _session(
+        [{"data": [{"id": "w1"}], "has_more": True, "last_id": "w1"}, payload]
+    )
+
+    # Act and assert
+    with pytest.raises(ValueError, match="invalid page 2"):
+        paginated_get(session, URL, timeout=TIMEOUT)
 
 
 def test_paginated_get_raises_when_exceeding_max_pages():

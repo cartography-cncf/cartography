@@ -15,6 +15,11 @@ from cartography.models.ontology.labels import USER_ACCOUNT
 @dataclass(frozen=True)
 class AnthropicUserNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef("id", description="Anthropic user ID.")
+    organization_id: PropertyRef = PropertyRef(
+        "ORG_ID",
+        set_in_kwargs=True,
+        description="ID of the Anthropic organization that synced the user.",
+    )
     name: PropertyRef = PropertyRef("name", description="User name.")
     email: PropertyRef = PropertyRef(
         "email",

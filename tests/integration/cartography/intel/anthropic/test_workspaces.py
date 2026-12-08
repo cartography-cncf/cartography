@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 import pytest
 import requests
+import responses
 
 import cartography.intel.anthropic.apikeys
 import cartography.intel.anthropic.users
@@ -627,27 +628,56 @@ def test_two_org_resync_preserves_edges_when_member_read_fails(neo4j_session):
     }
 
 
-def test_two_org_resync_cleans_stale_org_when_empty_and_preserves_other_org(
-    neo4j_session,
-):
+@pytest.mark.parametrize(
+    "pages",
+    [
+        [{"has_more": False}],
+        [
+            {
+                "data": [_make_workspace("wrkspc_a1", "Incomplete update")],
+                "has_more": True,
+                "last_id": "wrkspc_a1",
+            },
+            {"data": []},
+        ],
+        [{"data": [], "has_more": False}],
+    ],
+    ids=["missing-data", "truncated-second-page", "complete-empty"],
+)
+@responses.activate
+def test_two_org_resync_only_cleans_up_after_complete_listing(pages, neo4j_session):
+    # Arrange
     _seed_two_orgs(neo4j_session)
-    next_tag = TEST_UPDATE_TAG + 1
-
-    with patch.object(
-        cartography.intel.anthropic.workspaces,
-        "get",
-        return_value=(ORG_A_ID, []),
-    ):
-        cartography.intel.anthropic.workspaces.sync(
-            neo4j_session,
-            requests.Session(),
-            {"UPDATE_TAG": next_tag, "BASE_URL": "https://api.anthropic.com/v1"},
+    for payload in pages:
+        responses.get(
+            ORGANIZATIONS_URL,
+            json=payload,
+            headers={"anthropic-organization-id": ORG_A_ID},
         )
+    complete = pages[-1] == {"data": [], "has_more": False}
+    common_job_parameters = {**COMMON_JOB_PARAMETERS, "ORG_ID": ORG_A_ID}
 
-    assert check_nodes(neo4j_session, "AnthropicWorkspace", ["id"]) == {
-        ("wrkspc_b1",),
-        ("wrkspc_b2",),
-    }
+    # Act
+    with requests.Session() as api_session:
+        if complete:
+            cartography.intel.anthropic.workspaces.sync(
+                neo4j_session, api_session, common_job_parameters
+            )
+        else:
+            with pytest.raises(ValueError, match="invalid page"):
+                cartography.intel.anthropic.workspaces.sync(
+                    neo4j_session, api_session, common_job_parameters
+                )
+
+    # Assert
+    assert check_nodes(
+        neo4j_session, "AnthropicWorkspace", ["id", "name", "lastupdated"]
+    ) == {
+        ("wrkspc_b1", "Org B Primary", TEST_UPDATE_TAG),
+        ("wrkspc_b2", "Org B Stale", TEST_UPDATE_TAG),
+    } | (
+        set() if complete else {("wrkspc_a1", "Org A Primary", TEST_UPDATE_TAG)}
+    )
     assert check_rels(
         neo4j_session,
         "AnthropicWorkspace",
@@ -659,7 +689,9 @@ def test_two_org_resync_cleans_stale_org_when_empty_and_preserves_other_org(
     ) == {
         ("wrkspc_b1", ORG_B_ID),
         ("wrkspc_b2", ORG_B_ID),
-    }
+    } | (
+        set() if complete else {("wrkspc_a1", ORG_A_ID)}
+    )
     assert check_rels(
         neo4j_session,
         "AnthropicUser",
@@ -672,4 +704,52 @@ def test_two_org_resync_cleans_stale_org_when_empty_and_preserves_other_org(
         ("user_b1", "wrkspc_b1"),
         ("user_b2", "wrkspc_b1"),
         ("user_b2", "wrkspc_b2"),
-    }
+    } | (
+        set() if complete else {("user_a1", "wrkspc_a1"), ("user_a2", "wrkspc_a1")}
+    )
+
+
+@responses.activate
+def test_workspace_edges_ignore_same_id_user_in_another_organization(neo4j_session):
+    # Arrange
+    _seed_two_orgs(neo4j_session)
+    neo4j_session.run(
+        """
+        MATCH (org:AnthropicOrganization {id: $org_id})
+        CREATE (org)-[:RESOURCE]->(:AnthropicUser {
+            id: 'user_a1', email: 'decoy@orgb.example', organization_id: $org_id
+        })
+        """,
+        org_id=ORG_B_ID,
+    ).consume()
+    responses.get(
+        ORGANIZATIONS_URL,
+        json={"data": [_make_workspace("wrkspc_a2", "Org A New")], "has_more": False},
+        headers={"anthropic-organization-id": ORG_A_ID},
+    )
+    responses.get(
+        f"{ORGANIZATIONS_URL}/wrkspc_a2/members",
+        json={
+            "data": [{"user_id": "user_a1", "workspace_role": "workspace_admin"}],
+            "has_more": False,
+        },
+    )
+
+    # Act
+    with requests.Session() as api_session:
+        cartography.intel.anthropic.workspaces.sync(
+            neo4j_session, api_session, dict(COMMON_JOB_PARAMETERS)
+        )
+
+    # Assert
+    records = neo4j_session.run(
+        """
+        MATCH (source)-[rel:RESOURCE|MEMBER_OF|ADMIN_OF]->(:AnthropicWorkspace {id: 'wrkspc_a2'})
+        RETURN type(rel) AS rel, coalesce(source.email, source.id) AS source
+        """
+    )
+    assert sorted((record["rel"], record["source"]) for record in records) == [
+        ("ADMIN_OF", "a1@orga.example"),
+        ("MEMBER_OF", "a1@orga.example"),
+        ("RESOURCE", ORG_A_ID),
+    ]

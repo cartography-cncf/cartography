@@ -126,7 +126,10 @@ class AnthropicWorkspaceToUserRel(CartographyRelSchema):
 
     target_node_label: str = "AnthropicUser"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("users", one_to_many=True)},
+        {
+            "id": PropertyRef("users", one_to_many=True),
+            "organization_id": PropertyRef("ORG_ID", set_in_kwargs=True),
+        },
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "MEMBER_OF"
@@ -147,7 +150,10 @@ class AnthropicWorkspaceToUserAdminRel(CartographyRelSchema):
 
     target_node_label: str = "AnthropicUser"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("admins", one_to_many=True)},
+        {
+            "id": PropertyRef("admins", one_to_many=True),
+            "organization_id": PropertyRef("ORG_ID", set_in_kwargs=True),
+        },
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "ADMIN_OF"

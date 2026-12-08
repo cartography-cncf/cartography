@@ -7,6 +7,7 @@ from requests.adapters import HTTPAdapter
 
 from cartography.intel.anthropic.workspaces import EFS_BETA
 from cartography.intel.anthropic.workspaces import get
+from cartography.intel.anthropic.workspaces import sync
 from cartography.intel.anthropic.workspaces import transform
 
 BASE_URL = "https://api.anthropic.com/v1"
@@ -173,11 +174,26 @@ def test_get_sends_efs_beta_header_across_pages():
     assert api.seen_betas == [EFS_BETA, EFS_BETA]
 
 
+def _beta_rejection(status_code: int) -> dict:
+    return {
+        "type": "error",
+        "error": {
+            "type": (
+                "invalid_request_error" if status_code == 400 else "permission_error"
+            ),
+            "message": (
+                f"Unexpected value(s) `{EFS_BETA}` for the `anthropic-beta` header. "
+                "Please consult our documentation or try again without the header."
+            ),
+        },
+    }
+
+
 @pytest.mark.parametrize("status_code", [400, 403])
 def test_get_retries_without_beta_header_when_rejected(status_code):
     session, api = _session(
         [
-            (status_code, {"type": "error"}, None),
+            (status_code, _beta_rejection(status_code), None),
             (
                 200,
                 {"data": [{"id": "wrkspc_1"}], "has_more": True, "last_id": "wrkspc_1"},
@@ -203,28 +219,58 @@ def test_get_retries_without_beta_header_when_rejected(status_code):
 
 
 @pytest.mark.parametrize(
-    ("status_code", "override_url"),
+    ("status_code", "payload", "override_url"),
     [
-        (401, None),
-        (404, None),
-        (400, TOKEN_URL),
-        (403, TOKEN_URL),
+        (401, _beta_rejection(400), None),
+        (404, _beta_rejection(400), None),
+        (400, _beta_rejection(400), TOKEN_URL),
+        (403, _beta_rejection(403), TOKEN_URL),
+        (400, {"type": "error"}, None),
+        (
+            403,
+            {
+                "type": "error",
+                "error": {"type": "permission_error", "message": "Not authorized."},
+            },
+            None,
+        ),
     ],
 )
-def test_get_does_not_retry_non_beta_errors(status_code, override_url):
-    session, api = _session([(status_code, {"type": "error"}, override_url)])
+def test_get_does_not_retry_non_beta_errors(status_code, payload, override_url):
+    # Arrange
+    session, api = _session([(status_code, payload, override_url)])
 
+    # Act
     with pytest.raises(requests.HTTPError) as exc_info:
         get(session, BASE_URL)
 
+    # Assert
     assert exc_info.value.response.status_code == status_code
     assert api.seen_betas == [EFS_BETA]
+
+
+def test_sync_propagates_mid_pagination_beta_rejection():
+    # Arrange
+    session, api = _session(
+        [
+            (200, {"data": [{"id": "w1"}], "has_more": True, "last_id": "w1"}, None),
+            (403, _beta_rejection(403), None),
+        ]
+    )
+
+    # Act
+    with pytest.raises(requests.HTTPError) as exc_info:
+        sync(None, session, {"BASE_URL": BASE_URL, "UPDATE_TAG": 1})
+
+    # Assert
+    assert exc_info.value.response.status_code == 403
+    assert api.seen_betas == [EFS_BETA, EFS_BETA]
 
 
 def test_get_raises_when_fallback_also_fails():
     session, api = _session(
         [
-            (403, {"type": "error"}, None),
+            (403, _beta_rejection(403), None),
             (403, {"type": "error"}, None),
         ]
     )

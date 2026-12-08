@@ -1,4 +1,5 @@
 from typing import Any
+from urllib.parse import parse_qs
 from urllib.parse import urlparse
 
 import requests
@@ -27,7 +28,9 @@ def paginated_get(
     seen_cursors: set[str] = {cursor} if cursor else set()
 
     for page in range(1, max_pages + 1):
-        params = {"after_id": cursor} if cursor else {}
+        params = {"limit": "100"}
+        if cursor:
+            params["after_id"] = cursor
         req = api_session.get(
             url,
             params=params,
@@ -38,12 +41,21 @@ def paginated_get(
         if page == 1:
             organization_id = req.headers.get("anthropic-organization-id", "")
         result = req.json()
-        results.extend(result.get("data", []))
-        if not result.get("has_more"):
+        if (
+            not isinstance(result, dict)
+            or not isinstance(result.get("data"), list)
+            or not isinstance(result.get("has_more"), bool)
+        ):
+            raise ValueError(
+                f"Anthropic pagination for {url} returned an invalid page {page}: "
+                "expected an object with a data list and boolean has_more."
+            )
+        results.extend(result["data"])
+        if not result["has_more"]:
             return organization_id, results
 
         next_cursor = result.get("last_id")
-        if not isinstance(next_cursor, str) or not next_cursor:
+        if not isinstance(next_cursor, str) or not next_cursor.strip():
             raise ValueError(
                 f"Anthropic pagination for {url} returned has_more=True without a valid last_id cursor."
             )
@@ -61,6 +73,10 @@ def paginated_get(
     return organization_id, results
 
 
+def is_continuation_page(url: str) -> bool:
+    return "after_id" in parse_qs(urlparse(url).query, keep_blank_values=True)
+
+
 def is_unavailable_to_organization(error: requests.HTTPError) -> bool:
     """Report whether an Admin API endpoint does not exist for this organization.
 
@@ -74,4 +90,5 @@ def is_unavailable_to_organization(error: requests.HTTPError) -> bool:
         response is not None
         and response.status_code in (403, 404)
         and urlparse(response.url).path.startswith("/v1/organizations/")
+        and not is_continuation_page(response.url)
     )

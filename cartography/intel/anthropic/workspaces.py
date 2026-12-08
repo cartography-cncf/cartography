@@ -8,6 +8,7 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.anthropic.util import is_continuation_page
 from cartography.intel.anthropic.util import is_unavailable_to_organization
 from cartography.intel.anthropic.util import paginated_get
 from cartography.intel.anthropic.util import TIMEOUT
@@ -72,20 +73,39 @@ def get(
             headers={"anthropic-beta": EFS_BETA},
         )
     except requests.HTTPError as e:
-        response = e.response
-        if (
-            response is None
-            or response.status_code not in (400, 403)
-            or urlparse(response.url).path != urlparse(url).path
-        ):
+        if not _is_efs_beta_rejection(e.response, url):
             raise
         logger.info(
-            "Anthropic workspaces request with beta %s was rejected (%s); "
-            "retrying without the beta header.",
+            "Anthropic rejected workspace beta %s; retrying without the beta header.",
             EFS_BETA,
-            response.status_code,
         )
         return paginated_get(api_session, url, timeout=TIMEOUT)
+
+
+def _is_efs_beta_rejection(response: requests.Response | None, url: str) -> bool:
+    if (
+        response is None
+        or response.status_code not in (400, 403)
+        or urlparse(response.url).path != urlparse(url).path
+        or is_continuation_page(response.url)
+    ):
+        return False
+    try:
+        payload = response.json()
+    except requests.exceptions.JSONDecodeError:
+        return False
+    if not isinstance(payload, dict) or payload.get("type") != "error":
+        return False
+    error = payload.get("error")
+    if not isinstance(error, dict) or error.get("type") not in (
+        "invalid_request_error",
+        "permission_error",
+    ):
+        return False
+    message = error.get("message")
+    return isinstance(message, str) and message.startswith(
+        f"Unexpected value(s) `{EFS_BETA}` for the `anthropic-beta` header."
+    )
 
 
 def transform(workspaces: list[dict[str, Any]]) -> list[dict[str, Any]]:
