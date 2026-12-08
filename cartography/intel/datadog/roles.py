@@ -11,6 +11,8 @@ from cartography.intel.datadog.util import get_object
 from cartography.intel.datadog.util import paginated_get
 from cartography.intel.datadog.util import relationship_ids
 from cartography.intel.datadog.util import scoped_id
+from cartography.intel.datadog.util import scoped_ids
+from cartography.models.datadog.permission import DatadogPermissionSchema
 from cartography.models.datadog.role import DatadogRoleSchema
 from cartography.util import timeit
 
@@ -66,9 +68,61 @@ def transform(
                 "permissions": sorted(
                     {permission_names.get(pid, pid) for pid in permission_ids},
                 ),
+                "permission_ids": [
+                    pid for pid in permission_ids if pid in permission_names
+                ],
             },
         )
     return roles
+
+
+def transform_permissions(
+    raw_permissions: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    permissions = []
+    for permission in raw_permissions:
+        attributes = permission.get("attributes") or {}
+        permissions.append(
+            {
+                "id": permission["id"],
+                "name": attributes.get("name"),
+                "display_name": attributes.get("display_name"),
+                "description": attributes.get("description"),
+                "group_name": attributes.get("group_name"),
+                "display_type": attributes.get("display_type"),
+                "restricted": attributes.get("restricted"),
+                "created_at": attributes.get("created"),
+            },
+        )
+    return permissions
+
+
+@timeit
+def load_permissions(
+    neo4j_session: neo4j.Session,
+    data: list[dict[str, Any]],
+    org_id: str,
+    update_tag: int,
+) -> None:
+    logger.info(
+        "Loading %d Datadog permissions for organization %s",
+        len(data),
+        org_id,
+    )
+    load(
+        neo4j_session,
+        DatadogPermissionSchema(),
+        (
+            dict(
+                permission,
+                id=scoped_id(org_id, permission["id"]),
+                provider_id=permission["id"],
+            )
+            for permission in data
+        ),
+        lastupdated=update_tag,
+        ORG_ID=org_id,
+    )
 
 
 @timeit
@@ -83,7 +137,12 @@ def load_roles(
         neo4j_session,
         DatadogRoleSchema(),
         (
-            dict(role, id=scoped_id(org_id, role["id"]), provider_id=role["id"])
+            dict(
+                role,
+                id=scoped_id(org_id, role["id"]),
+                provider_id=role["id"],
+                permission_node_ids=scoped_ids(org_id, role["permission_ids"]),
+            )
             for role in data
         ),
         lastupdated=update_tag,
@@ -97,5 +156,8 @@ def cleanup(
     common_job_parameters: dict[str, Any],
 ) -> None:
     GraphJob.from_node_schema(DatadogRoleSchema(), common_job_parameters).run(
+        neo4j_session,
+    )
+    GraphJob.from_node_schema(DatadogPermissionSchema(), common_job_parameters).run(
         neo4j_session,
     )

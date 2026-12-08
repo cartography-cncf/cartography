@@ -1,7 +1,11 @@
 import pytest
 
+from cartography.intel.datadog import authn_mappings
+from cartography.intel.datadog import cloud_integrations
+from cartography.intel.datadog import credentials
 from cartography.intel.datadog import organization
 from cartography.intel.datadog import roles
+from cartography.intel.datadog import teams
 from cartography.intel.datadog import users
 from tests.data.datadog import api as fixtures
 
@@ -106,3 +110,80 @@ def test_organization_transform_reads_included_org():
         "public_id": "abc123def",
         "api_base_url": "https://api.datadoghq.com",
     }
+
+
+def test_credential_transforms_keep_metadata_only():
+    # Act
+    api_keys = credentials.transform_api_keys(fixtures.API_KEYS)
+    app_keys = credentials.transform_application_keys(fixtures.APPLICATION_KEYS)
+    tokens = credentials.transform_access_tokens(fixtures.ACCESS_TOKENS)
+
+    # Assert
+    stored = repr(api_keys + app_keys + tokens)
+    for secret in fixtures.SECRET_SENTINELS:
+        assert secret not in stored
+    assert [key["created_by_id"] for key in api_keys] == [
+        fixtures.ALICE_ID,
+        fixtures.CI_SA_ID,
+    ]
+    assert [(key["unscoped"], key["scopes"]) for key in app_keys] == [
+        (True, []),
+        (False, ["teams_read", "user_access_read"]),
+    ]
+    assert [(t["token_type"], t["leaked"], t["owner_id"]) for t in tokens] == [
+        ("service", False, fixtures.CARTOGRAPHY_SA_ID),
+        ("personal", True, fixtures.BOB_ID),
+    ]
+
+
+def test_aws_integration_transform_builds_partition_aware_role_arn():
+    # Act
+    role, key = cloud_integrations.transform_aws(fixtures.AWS_ACCOUNTS["data"])
+
+    # Assert
+    assert role["auth_type"] == "role"
+    assert role["role_arn"] == (
+        f"arn:aws:iam::{fixtures.ROLE_AWS_ACCOUNT_ID}:role/{fixtures.AWS_ROLE_NAME}"
+    )
+    assert key["auth_type"] == "access_key"
+    assert key["role_arn"] is None
+    assert key["aws_partition"] == "aws-us-gov"
+    assert "external-id-sentinel" not in repr([role, key])
+
+
+def test_azure_integration_transform_drops_client_secret():
+    # Act
+    (integration,) = cloud_integrations.transform_azure(fixtures.AZURE_ACCOUNTS)
+
+    # Assert
+    assert integration["id"] == f"{fixtures.AZURE_TENANT_ID}/{fixtures.AZURE_CLIENT_ID}"
+    assert "client_secret" not in integration
+    assert "azure-client-secret-sentinel" not in repr(integration)
+
+
+def test_teams_transform_collects_members_and_admins():
+    # Act
+    teams_data = teams.transform(
+        [(team, fixtures.TEAM_MEMBERSHIPS[team["id"]]) for team in fixtures.TEAMS],
+    )
+
+    # Assert
+    platform = teams_data[0]
+    assert platform["member_ids"] == sorted(
+        [fixtures.ALICE_ID, fixtures.CI_SA_ID, fixtures.GENERATED_MEMBER_ID],
+    )
+    assert platform["admin_ids"] == [fixtures.ALICE_ID]
+
+
+def test_authn_mappings_transform_keeps_resource_type_and_target():
+    # Act
+    mappings = authn_mappings.transform(
+        [("role", m) for m in fixtures.ROLE_MAPPINGS]
+        + [("team", m) for m in fixtures.TEAM_MAPPINGS],
+    )
+
+    # Assert
+    assert [(m["resource_type"], m["role_id"], m["team_id"]) for m in mappings] == [
+        ("role", fixtures.STANDARD_ROLE_ID, None),
+        ("team", None, fixtures.PLATFORM_TEAM_ID),
+    ]

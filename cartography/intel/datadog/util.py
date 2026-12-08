@@ -1,5 +1,7 @@
 import logging
+from collections.abc import Callable
 from typing import Any
+from typing import TypeVar
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -14,6 +16,8 @@ DEFAULT_SITE = "datadoghq.com"
 PAGE_SIZE = 100
 MAX_PAGES = 10_000
 LIST_ATTEMPTS = 3
+
+T = TypeVar("T")
 
 
 class DatadogIncompleteListError(Exception):
@@ -78,17 +82,21 @@ def get_object(
     api_session: requests.Session,
     base_url: str,
     path: str,
-) -> dict[str, Any]:
+) -> Any:
     response = api_session.get(f"{base_url}{path}", timeout=TIMEOUT)
     response.raise_for_status()
     return response.json()
 
 
 def _total_count(body: dict[str, Any]) -> int | None:
-    page = (body.get("meta") or {}).get("page") or {}
+    """Return the reported total from `meta.page`, or `meta.pagination` for teams."""
+    meta = body.get("meta") or {}
+    page = meta.get("page") or {}
     total = page.get("total_filtered_count")
     if total is None:
         total = page.get("total_count")
+    if total is None:
+        total = (meta.get("pagination") or {}).get("total")
     return total
 
 
@@ -173,8 +181,42 @@ def paginated_get(
     raise AssertionError("unreachable")
 
 
+def optional_read(
+    source: str,
+    permission: str,
+    read: Callable[[], T],
+) -> T | None:
+    """Run an optional read, returning `None` when the credential can't use it.
+
+    A `403` means the credential lacks the permission or scope, and a `404`
+    means the feature isn't available to the organization. Either one skips
+    that source: the caller then neither writes nor cleans up its nodes, so the
+    graph keeps whatever an earlier sync stored. Every other failure
+    propagates and stops the organization's sync before any write.
+    """
+    try:
+        return read()
+    except requests.HTTPError as error:
+        status = error.response.status_code if error.response is not None else None
+        if status not in (403, 404):
+            raise
+        logger.warning(
+            "Skipping Datadog %s: the API returned HTTP %s. Grant `%s` to the "
+            "credential to sync it. Existing %s data in the graph is unchanged.",
+            source,
+            status,
+            permission,
+            source,
+        )
+        return None
+
+
 def scoped_id(org_id: str, provider_id: str) -> str:
     return f"{org_id}/{provider_id}"
+
+
+def scoped_ids(org_id: str, provider_ids: list[str]) -> list[str]:
+    return [scoped_id(org_id, provider_id) for provider_id in provider_ids]
 
 
 def relationship_id(item: dict[str, Any], name: str) -> str | None:

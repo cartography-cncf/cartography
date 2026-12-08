@@ -100,8 +100,9 @@ class DatadogServiceAccountSchema(CartographyNodeSchema):
 
     Datadog lists service accounts with users and marks them with
     `service_account: true`. Service accounts can't sign in. Cartography keeps
-    identity and lifecycle metadata and role memberships; it doesn't collect
-    the service account's keys or tokens.
+    identity and lifecycle metadata and role memberships. When the credential
+    can read them, the service account's application keys and access tokens
+    link to it with `OWNED_BY`, as metadata only.
     """
 
     label: str = "DatadogServiceAccount"

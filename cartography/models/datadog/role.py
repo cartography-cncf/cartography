@@ -8,6 +8,7 @@ from cartography.models.core.relationships import CartographyRelProperties
 from cartography.models.core.relationships import CartographyRelSchema
 from cartography.models.core.relationships import LinkDirection
 from cartography.models.core.relationships import make_target_node_matcher
+from cartography.models.core.relationships import OtherRelationships
 from cartography.models.core.relationships import TargetNodeMatcher
 from cartography.models.ontology.labels import PERMISSION_ROLE
 
@@ -80,11 +81,33 @@ class DatadogRoleToOrganizationRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class DatadogRoleToPermissionRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+# (:DatadogRole)-[:GRANTS]->(:DatadogPermission)
+class DatadogRoleToPermissionRel(CartographyRelSchema):
+    """The role grants the permission."""
+
+    target_node_label: str = "DatadogPermission"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("permission_node_ids", one_to_many=True)},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "GRANTS"
+    properties: DatadogRoleToPermissionRelProperties = (
+        DatadogRoleToPermissionRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class DatadogRoleSchema(CartographyNodeSchema):
     """A role in a Datadog organization, read from `GET /api/v2/roles`.
 
-    Permission names come from `GET /api/v2/permissions`. Datadog doesn't flag
-    managed roles, so Cartography doesn't record whether a role is built in.
+    Permission names come from `GET /api/v2/permissions`, and each role links
+    to the `DatadogPermission` nodes it grants. Datadog doesn't flag managed
+    roles, so Cartography doesn't record whether a role is built in.
     """
 
     label: str = "DatadogRole"
@@ -92,4 +115,7 @@ class DatadogRoleSchema(CartographyNodeSchema):
     properties: DatadogRoleNodeProperties = DatadogRoleNodeProperties()
     sub_resource_relationship: DatadogRoleToOrganizationRel = (
         DatadogRoleToOrganizationRel()
+    )
+    other_relationships: OtherRelationships = OtherRelationships(
+        [DatadogRoleToPermissionRel()],
     )

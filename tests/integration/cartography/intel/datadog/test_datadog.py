@@ -18,9 +18,29 @@ SECOND_UPDATE_TAG = 223456789
 DATADOG_LABELS = [
     "DatadogOrganization",
     "DatadogRole",
+    "DatadogPermission",
     "DatadogUser",
     "DatadogServiceAccount",
+    "DatadogTeam",
+    "DatadogAuthNMapping",
+    "DatadogAPIKey",
+    "DatadogApplicationKey",
+    "DatadogAccessToken",
+    "DatadogAWSIntegration",
+    "DatadogGCPIntegration",
+    "DatadogAzureIntegration",
 ]
+
+OPTIONAL_PATHS = (
+    "/api/v2/team",
+    "/api/v2/authn_mappings?resource_type=role",
+    "/api/v2/api_keys",
+    "/api/v2/application_keys",
+    "/api/v2/personal_access_tokens",
+    "/api/v2/integration/aws/accounts",
+    "/api/v2/integration/gcp/accounts",
+    "/api/v1/integration/azure",
+)
 
 USER_PROPERTIES = {
     "id",
@@ -85,6 +105,17 @@ def _snapshot(neo4j_session) -> dict[str, set]:
             "MATCH (a)-[:HAS_ROLE]->(r:DatadogRole) RETURN a.provider_id AS a, r.provider_id AS r",
         )
     }
+    for rel in ("GRANTS", "ASSIGNS", "MEMBER_OF", "ADMIN_OF", "OWNED_BY", "CREATED"):
+        snapshot[rel] = {
+            (record["a"], record["b"], record["tag"])
+            for record in neo4j_session.run(
+                f"""
+                MATCH (a)-[r:{rel}]->(b)
+                WHERE any(label IN labels(a) + labels(b) WHERE label STARTS WITH 'Datadog')
+                RETURN a.id AS a, b.id AS b, r.lastupdated AS tag
+                """,
+            )
+        }
     snapshot["RESOURCE"] = {
         (record["org"], record["id"])
         for record in neo4j_session.run(
@@ -212,16 +243,32 @@ def test_sync_datadog(neo4j_session):
         """,
         org=fixtures.ORG_ID,
     ).single()["c"]
-    assert resource_targets == 4 + 3 + fixtures.GENERATED_USER_COUNT + 2
+    assert resource_targets == (
+        4 + 3 + fixtures.GENERATED_USER_COUNT + 2 + 6 + 2 + 2 + 6 + 4
+    )
 
-    # The module sends only GET requests, and only to the four
-    # access-governance endpoints.
+    # The module sends only GET requests, never asks for related objects, and
+    # reads only the documented access-governance endpoints.
     assert {method for method, _, _ in fake_api.requests} == {"GET"}
+    assert not any("include" in params for _, _, params in fake_api.requests)
     assert {url for _, url, _ in fake_api.requests} == {
-        f"{FakeDatadogAPI.base_url}/api/v2/current_user",
-        f"{FakeDatadogAPI.base_url}/api/v2/roles",
-        f"{FakeDatadogAPI.base_url}/api/v2/permissions",
-        f"{FakeDatadogAPI.base_url}/api/v2/users",
+        f"{FakeDatadogAPI.base_url}{path}"
+        for path in (
+            "/api/v2/current_user",
+            "/api/v2/roles",
+            "/api/v2/permissions",
+            "/api/v2/users",
+            "/api/v2/team",
+            f"/api/v2/team/{fixtures.PLATFORM_TEAM_ID}/memberships",
+            f"/api/v2/team/{fixtures.SECURITY_TEAM_ID}/memberships",
+            "/api/v2/authn_mappings",
+            "/api/v2/api_keys",
+            "/api/v2/application_keys",
+            "/api/v2/personal_access_tokens",
+            "/api/v2/integration/aws/accounts",
+            "/api/v2/integration/gcp/accounts",
+            "/api/v1/integration/azure",
+        )
     }
 
 
@@ -350,7 +397,7 @@ def test_successful_org_rescan_does_not_prune_org_with_mid_listing_timeout(
     assert any(row["membership"] for row in failed_org_before)
     assert _org_graph(neo4j_session, fixtures.ORG_ID) == failed_org_before
     successful_org = _org_graph(neo4j_session, fixtures.OTHER_ORG_ID)
-    assert len(successful_org) == 2
+    assert len(successful_org) == 2 + len(fixtures.PERMISSIONS)
     assert (stale_user_id,) not in check_nodes(
         neo4j_session,
         "DatadogUser",
@@ -616,3 +663,541 @@ def test_cleanup_is_scoped_to_the_organization(neo4j_session):
         org=fixtures.OTHER_ORG_ID,
     ).single()["c"]
     assert other_org_users == 1
+
+
+def test_sync_datadog_permissions_and_authn_mappings(neo4j_session):
+    # Arrange
+    _reset(neo4j_session)
+
+    # Act
+    _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
+
+    # Assert
+    assert (
+        "perm-0002",
+        "user_access_manage",
+        "Access Management",
+        "write",
+        True,
+    ) in check_nodes(
+        neo4j_session,
+        "DatadogPermission",
+        ["provider_id", "name", "group_name", "display_type", "restricted"],
+    )
+    assert _count(neo4j_session, "DatadogPermission") == len(fixtures.PERMISSIONS)
+    assert {
+        perm
+        for role, perm in check_rels(
+            neo4j_session,
+            "DatadogRole",
+            "provider_id",
+            "DatadogPermission",
+            "name",
+            "GRANTS",
+        )
+        if role == fixtures.AUDITOR_ROLE_ID
+    } == {"user_access_read", "api_keys_read", "org_app_keys_read"}
+    assert check_nodes(
+        neo4j_session,
+        "DatadogAuthNMapping",
+        ["provider_id", "resource_type", "attribute_key", "attribute_value"],
+    ) == {
+        (fixtures.ROLE_MAPPING_ID, "role", "member-of", "Engineering"),
+        (fixtures.TEAM_MAPPING_ID, "team", "member-of", "Platform"),
+    }
+    assert check_rels(
+        neo4j_session,
+        "DatadogAuthNMapping",
+        "provider_id",
+        "DatadogRole",
+        "provider_id",
+        "ASSIGNS",
+    ) == {(fixtures.ROLE_MAPPING_ID, fixtures.STANDARD_ROLE_ID)}
+    assert check_rels(
+        neo4j_session,
+        "DatadogAuthNMapping",
+        "provider_id",
+        "DatadogTeam",
+        "provider_id",
+        "ASSIGNS",
+    ) == {(fixtures.TEAM_MAPPING_ID, fixtures.PLATFORM_TEAM_ID)}
+
+
+def test_sync_datadog_teams(neo4j_session):
+    # Arrange
+    _reset(neo4j_session)
+
+    # Act
+    _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
+
+    # Assert
+    assert check_nodes(
+        neo4j_session,
+        "DatadogTeam",
+        ["provider_id", "name", "handle", "is_managed"],
+    ) == {
+        (fixtures.PLATFORM_TEAM_ID, "Platform", "platform", False),
+        (fixtures.SECURITY_TEAM_ID, "Security", "security", True),
+    }
+    assert check_rels(
+        neo4j_session,
+        "DatadogUser",
+        "provider_id",
+        "DatadogTeam",
+        "provider_id",
+        "MEMBER_OF",
+    ) == {
+        (fixtures.ALICE_ID, fixtures.PLATFORM_TEAM_ID),
+        (fixtures.GENERATED_MEMBER_ID, fixtures.PLATFORM_TEAM_ID),
+    }
+    assert check_rels(
+        neo4j_session,
+        "DatadogServiceAccount",
+        "provider_id",
+        "DatadogTeam",
+        "provider_id",
+        "MEMBER_OF",
+    ) == {
+        (fixtures.CI_SA_ID, fixtures.PLATFORM_TEAM_ID),
+        (fixtures.CARTOGRAPHY_SA_ID, fixtures.SECURITY_TEAM_ID),
+    }
+    assert check_rels(
+        neo4j_session,
+        "DatadogUser",
+        "provider_id",
+        "DatadogTeam",
+        "provider_id",
+        "ADMIN_OF",
+    ) == {(fixtures.ALICE_ID, fixtures.PLATFORM_TEAM_ID)}
+    assert check_rels(
+        neo4j_session,
+        "DatadogServiceAccount",
+        "provider_id",
+        "DatadogTeam",
+        "provider_id",
+        "ADMIN_OF",
+    ) == {(fixtures.CARTOGRAPHY_SA_ID, fixtures.SECURITY_TEAM_ID)}
+
+
+def test_sync_datadog_credentials(neo4j_session):
+    # Arrange
+    _reset(neo4j_session)
+
+    # Act
+    _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
+
+    # Assert
+    assert check_nodes(
+        neo4j_session,
+        "DatadogAPIKey",
+        ["provider_id", "name", "last_used_at", "remote_config_read_enabled"],
+    ) == {
+        (
+            fixtures.METRICS_API_KEY_ID,
+            "Metrics submission",
+            "2026-11-30T00:00:00+00:00",
+            True,
+        ),
+        (fixtures.CI_API_KEY_ID, "CI pipeline", None, False),
+    }
+    assert check_rels(
+        neo4j_session,
+        "DatadogUser",
+        "provider_id",
+        "DatadogAPIKey",
+        "provider_id",
+        "CREATED",
+    ) == {(fixtures.ALICE_ID, fixtures.METRICS_API_KEY_ID)}
+    assert check_rels(
+        neo4j_session,
+        "DatadogServiceAccount",
+        "provider_id",
+        "DatadogAPIKey",
+        "provider_id",
+        "CREATED",
+    ) == {(fixtures.CI_SA_ID, fixtures.CI_API_KEY_ID)}
+
+    app_keys = {
+        record["id"]: record
+        for record in neo4j_session.run(
+            """
+            MATCH (k:DatadogApplicationKey)
+            RETURN k.provider_id AS id, k.scopes AS scopes, k.unscoped AS unscoped
+            """,
+        ).data()
+    }
+    assert app_keys[fixtures.UNSCOPED_APP_KEY_ID]["unscoped"] is True
+    assert app_keys[fixtures.UNSCOPED_APP_KEY_ID]["scopes"] == []
+    assert app_keys[fixtures.SCOPED_APP_KEY_ID]["unscoped"] is False
+    assert app_keys[fixtures.SCOPED_APP_KEY_ID]["scopes"] == [
+        "teams_read",
+        "user_access_read",
+    ]
+    assert check_rels(
+        neo4j_session,
+        "DatadogApplicationKey",
+        "provider_id",
+        "DatadogUser",
+        "provider_id",
+        "OWNED_BY",
+    ) == {(fixtures.UNSCOPED_APP_KEY_ID, fixtures.ALICE_ID)}
+    assert check_rels(
+        neo4j_session,
+        "DatadogApplicationKey",
+        "provider_id",
+        "DatadogServiceAccount",
+        "provider_id",
+        "OWNED_BY",
+    ) == {(fixtures.SCOPED_APP_KEY_ID, fixtures.CARTOGRAPHY_SA_ID)}
+
+    assert check_nodes(
+        neo4j_session,
+        "DatadogAccessToken",
+        ["provider_id", "token_type", "leaked", "expires_at"],
+    ) == {
+        (fixtures.SERVICE_TOKEN_ID, "service", False, None),
+        (
+            fixtures.PERSONAL_TOKEN_ID,
+            "personal",
+            True,
+            "2026-01-01T00:00:00+00:00",
+        ),
+    }
+    assert check_rels(
+        neo4j_session,
+        "DatadogAccessToken",
+        "provider_id",
+        "DatadogServiceAccount",
+        "provider_id",
+        "OWNED_BY",
+    ) == {(fixtures.SERVICE_TOKEN_ID, fixtures.CARTOGRAPHY_SA_ID)}
+    assert check_rels(
+        neo4j_session,
+        "DatadogAccessToken",
+        "provider_id",
+        "DatadogUser",
+        "provider_id",
+        "OWNED_BY",
+    ) == {(fixtures.PERSONAL_TOKEN_ID, fixtures.BOB_ID)}
+    assert _count(neo4j_session, "APIKey") >= 6
+    assert (
+        neo4j_session.run(
+            """
+            MATCH (k:APIKey)
+            WHERE k:DatadogAPIKey OR k:DatadogApplicationKey OR k:DatadogAccessToken
+            RETURN collect(DISTINCT k._ont_source) AS sources
+            """,
+        ).single()["sources"]
+        == ["datadog"]
+    )
+
+
+def test_sync_datadog_stores_no_secrets(neo4j_session):
+    # Arrange
+    _reset(neo4j_session)
+
+    # Act
+    _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
+
+    # Assert
+    records = neo4j_session.run(
+        """
+        MATCH (n)
+        WHERE any(label IN labels(n) WHERE label STARTS WITH 'Datadog')
+        RETURN properties(n) AS props
+        """,
+    ).data()
+    stored = " ".join(
+        str(value) for record in records for value in record["props"].values()
+    )
+    for secret in fixtures.SECRET_SENTINELS:
+        assert secret not in stored
+    keys = set()
+    for record in records:
+        keys |= set(record["props"])
+    assert not {"last4", "public_portion", "external_id", "client_secret"} & keys
+
+
+def _seed_cloud_principals(neo4j_session) -> None:
+    neo4j_session.run(
+        """
+        MATCH (n)
+        WHERE n.id IN $ids OR n.arn = $role_arn OR n.accesskeyid = $key_id
+           OR n.email = $email OR n.app_id = $client_id
+        DETACH DELETE n
+        """,
+        ids=[
+            fixtures.ROLE_AWS_ACCOUNT_ID,
+            fixtures.KEY_AWS_ACCOUNT_ID,
+            fixtures.AZURE_TENANT_ID,
+        ],
+        role_arn=ROLE_ARN,
+        key_id=fixtures.AWS_ACCESS_KEY_ID,
+        email=fixtures.GCP_CLIENT_EMAIL,
+        client_id=fixtures.AZURE_CLIENT_ID,
+    )
+    neo4j_session.run(
+        """
+        CREATE (:AWSAccount {id: $role_account})
+        CREATE (:AWSAccount {id: $key_account})
+        CREATE (:AWSRole:AWSPrincipal {id: $role_arn, arn: $role_arn})
+        CREATE (:AWSAccountAccessKey {id: $key_id, accesskeyid: $key_id})
+        CREATE (:GCPServiceAccount {id: $email, email: $email})
+        CREATE (:EntraApplication {id: 'entra-app-object-0001', app_id: $client_id})
+        CREATE (:AzureTenant {id: $tenant})
+        """,
+        role_account=fixtures.ROLE_AWS_ACCOUNT_ID,
+        key_account=fixtures.KEY_AWS_ACCOUNT_ID,
+        role_arn=ROLE_ARN,
+        key_id=fixtures.AWS_ACCESS_KEY_ID,
+        email=fixtures.GCP_CLIENT_EMAIL,
+        client_id=fixtures.AZURE_CLIENT_ID,
+        tenant=fixtures.AZURE_TENANT_ID,
+    )
+
+
+ROLE_ARN = f"arn:aws:iam::{fixtures.ROLE_AWS_ACCOUNT_ID}:role/{fixtures.AWS_ROLE_NAME}"
+
+
+def test_sync_datadog_cloud_integrations_link_to_cloud_principals(neo4j_session):
+    # Arrange
+    _reset(neo4j_session)
+    _seed_cloud_principals(neo4j_session)
+
+    # Act
+    _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
+
+    # Assert
+    assert check_nodes(
+        neo4j_session,
+        "DatadogAWSIntegration",
+        ["provider_id", "aws_account_id", "auth_type", "role_arn", "access_key_id"],
+    ) == {
+        (
+            fixtures.AWS_ROLE_INTEGRATION_ID,
+            fixtures.ROLE_AWS_ACCOUNT_ID,
+            "role",
+            ROLE_ARN,
+            None,
+        ),
+        (
+            fixtures.AWS_KEY_INTEGRATION_ID,
+            fixtures.KEY_AWS_ACCOUNT_ID,
+            "access_key",
+            None,
+            fixtures.AWS_ACCESS_KEY_ID,
+        ),
+    }
+    assert check_rels(
+        neo4j_session,
+        "DatadogAWSIntegration",
+        "provider_id",
+        "AWSPrincipal",
+        "arn",
+        "ASSUMES_ROLE",
+    ) == {(fixtures.AWS_ROLE_INTEGRATION_ID, ROLE_ARN)}
+    assert check_rels(
+        neo4j_session,
+        "DatadogAWSIntegration",
+        "provider_id",
+        "AWSAccountAccessKey",
+        "accesskeyid",
+        "USES_ACCESS_KEY",
+    ) == {(fixtures.AWS_KEY_INTEGRATION_ID, fixtures.AWS_ACCESS_KEY_ID)}
+    assert check_rels(
+        neo4j_session,
+        "DatadogAWSIntegration",
+        "provider_id",
+        "AWSAccount",
+        "id",
+        "IN_ACCOUNT",
+    ) == {
+        (fixtures.AWS_ROLE_INTEGRATION_ID, fixtures.ROLE_AWS_ACCOUNT_ID),
+        (fixtures.AWS_KEY_INTEGRATION_ID, fixtures.KEY_AWS_ACCOUNT_ID),
+    }
+    assert check_rels(
+        neo4j_session,
+        "DatadogGCPIntegration",
+        "provider_id",
+        "GCPServiceAccount",
+        "email",
+        "IMPERSONATES",
+    ) == {(fixtures.GCP_INTEGRATION_ID, fixtures.GCP_CLIENT_EMAIL)}
+    assert check_rels(
+        neo4j_session,
+        "DatadogAzureIntegration",
+        "client_id",
+        "EntraApplication",
+        "app_id",
+        "AUTHENTICATES_AS",
+    ) == {(fixtures.AZURE_CLIENT_ID, fixtures.AZURE_CLIENT_ID)}
+    assert check_rels(
+        neo4j_session,
+        "DatadogAzureIntegration",
+        "client_id",
+        "AzureTenant",
+        "id",
+        "IN_TENANT",
+    ) == {(fixtures.AZURE_CLIENT_ID, fixtures.AZURE_TENANT_ID)}
+
+
+@pytest.mark.parametrize("status", [403, 404])
+@pytest.mark.parametrize("path", OPTIONAL_PATHS)
+def test_unreadable_optional_source_is_skipped_and_kept(neo4j_session, path, status):
+    # Arrange
+    _reset(neo4j_session)
+    _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
+    before = _snapshot(neo4j_session)
+    paginated = _paginated_without("/api/v2/users", fixtures.BOB_ID)
+    for listing in (
+        "/api/v2/team",
+        "/api/v2/authn_mappings?resource_type=role",
+        "/api/v2/authn_mappings?resource_type=team",
+        "/api/v2/api_keys",
+        "/api/v2/application_keys",
+        "/api/v2/personal_access_tokens",
+    ):
+        paginated[listing] = []
+    objects = copy.deepcopy(fixtures.OBJECT_PATHS)
+    objects["/api/v2/integration/aws/accounts"] = {"data": []}
+    objects["/api/v2/integration/gcp/accounts"] = {"data": []}
+    objects["/api/v1/integration/azure"] = []
+    fake_api = FakeDatadogAPI(
+        paginated=paginated,
+        objects=objects,
+        failures={(path, 0): status},
+    )
+
+    # Act
+    _run(neo4j_session, fake_api, SECOND_UPDATE_TAG)
+
+    # Assert
+    after = _snapshot(neo4j_session)
+    assert fixtures.BOB_ID not in after["DatadogUser"]
+    skipped = {
+        "/api/v2/team": {"DatadogTeam"},
+        "/api/v2/authn_mappings?resource_type=role": {"DatadogAuthNMapping"},
+        "/api/v2/api_keys": {"DatadogAPIKey"},
+        "/api/v2/application_keys": {
+            "DatadogApplicationKey",
+            "DatadogAccessToken",
+        },
+        "/api/v2/personal_access_tokens": {"DatadogAccessToken"},
+        "/api/v2/integration/aws/accounts": {"DatadogAWSIntegration"},
+        "/api/v2/integration/gcp/accounts": {"DatadogGCPIntegration"},
+        "/api/v1/integration/azure": {"DatadogAzureIntegration"},
+    }[path]
+    for label in DATADOG_LABELS[5:]:
+        if label in skipped:
+            assert after[label] == before[label]
+            assert after[label]
+            assert _count(neo4j_session, label, SECOND_UPDATE_TAG) == 0
+        else:
+            assert after[label] == set()
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(500, id="server-error"),
+        pytest.param(requests.ReadTimeout("synthetic timeout"), id="timeout"),
+    ],
+)
+@pytest.mark.parametrize("path", OPTIONAL_PATHS)
+def test_failed_optional_read_stops_sync_before_writes(neo4j_session, path, failure):
+    # Arrange
+    _reset(neo4j_session)
+    _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
+    before = _snapshot(neo4j_session)
+    fake_api = FakeDatadogAPI(
+        paginated=_paginated_without("/api/v2/users", fixtures.BOB_ID),
+        failures={(path, 0): failure},
+    )
+
+    # Act and assert
+    with pytest.raises((requests.HTTPError, requests.ReadTimeout)):
+        _run(neo4j_session, fake_api, SECOND_UPDATE_TAG)
+
+    # Assert
+    assert _snapshot(neo4j_session) == before
+    assert _count(neo4j_session, "DatadogUser", SECOND_UPDATE_TAG) == 0
+
+
+def test_rescan_removes_revoked_credentials_and_team_memberships(neo4j_session):
+    # Arrange
+    _reset(neo4j_session)
+    _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
+    paginated = copy.deepcopy(fixtures.PAGINATED_PATHS)
+    paginated["/api/v2/application_keys"] = [
+        key
+        for key in paginated["/api/v2/application_keys"]
+        if key["id"] != fixtures.UNSCOPED_APP_KEY_ID
+    ]
+    platform_memberships = f"/api/v2/team/{fixtures.PLATFORM_TEAM_ID}/memberships"
+    paginated[platform_memberships] = [
+        membership
+        for membership in paginated[platform_memberships]
+        if membership["relationships"]["user"]["data"]["id"] != fixtures.ALICE_ID
+    ]
+
+    # Act
+    _run(neo4j_session, FakeDatadogAPI(paginated=paginated), SECOND_UPDATE_TAG)
+
+    # Assert
+    assert check_nodes(neo4j_session, "DatadogApplicationKey", ["provider_id"]) == {
+        (fixtures.SCOPED_APP_KEY_ID,),
+    }
+    assert (fixtures.ALICE_ID, fixtures.PLATFORM_TEAM_ID) not in check_rels(
+        neo4j_session,
+        "DatadogUser",
+        "provider_id",
+        "DatadogTeam",
+        "provider_id",
+        "MEMBER_OF",
+    )
+    assert (
+        check_rels(
+            neo4j_session,
+            "DatadogUser",
+            "provider_id",
+            "DatadogTeam",
+            "provider_id",
+            "ADMIN_OF",
+        )
+        == set()
+    )
+    assert (fixtures.CI_SA_ID, fixtures.PLATFORM_TEAM_ID) in check_rels(
+        neo4j_session,
+        "DatadogServiceAccount",
+        "provider_id",
+        "DatadogTeam",
+        "provider_id",
+        "MEMBER_OF",
+    )
+
+
+def test_credential_ids_are_org_scoped(neo4j_session):
+    # Arrange
+    _reset(neo4j_session)
+    _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
+    other = fixtures.other_org_api()
+    other.paginated["/api/v2/application_keys"] = copy.deepcopy(
+        fixtures.APPLICATION_KEYS,
+    )
+    other.paginated["/api/v2/application_keys"][0]["attributes"]["name"] = "Other key"
+
+    # Act
+    _run(neo4j_session, other, SECOND_UPDATE_TAG)
+
+    # Assert
+    rows = neo4j_session.run(
+        """
+        MATCH (o:DatadogOrganization)-[:RESOURCE]->(k:DatadogApplicationKey {provider_id: $id})
+        RETURN o.id AS org, k.name AS name, k.lastupdated AS tag
+        """,
+        id=fixtures.UNSCOPED_APP_KEY_ID,
+    ).data()
+    assert {(row["org"], row["name"], row["tag"]) for row in rows} == {
+        (fixtures.ORG_ID, "Alice laptop", TEST_UPDATE_TAG),
+        (fixtures.OTHER_ORG_ID, "Other key", SECOND_UPDATE_TAG),
+    }

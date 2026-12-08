@@ -218,3 +218,56 @@ def _json_response(body: dict) -> requests.Response:
     response.status_code = 200
     response._content = json.dumps(body).encode()
     return response
+
+
+def _http_error(status: int) -> requests.HTTPError:
+    response = requests.Response()
+    response.status_code = status
+    return requests.HTTPError(f"HTTP {status}", response=response)
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_optional_read_skips_unreadable_source(status, caplog):
+    # Arrange
+    def read():
+        raise _http_error(status)
+
+    # Act
+    result = util.optional_read("teams", "teams_read", read)
+
+    # Assert
+    assert result is None
+    assert "teams_read" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _http_error(401),
+        _http_error(429),
+        _http_error(500),
+        requests.ReadTimeout("synthetic timeout"),
+        DatadogIncompleteListError("changed"),
+    ],
+)
+def test_optional_read_propagates_other_failures(error):
+    # Arrange
+    def read():
+        raise error
+
+    # Act and assert
+    with pytest.raises(type(error)):
+        util.optional_read("teams", "teams_read", read)
+
+
+def test_paginated_get_reads_teams_pagination_total():
+    # Arrange
+    fake_api = FakeDatadogAPI(
+        paginated={"/api/v2/team": _items(250)},
+        objects={},
+        total_overrides={"/api/v2/team": 300},
+    )
+
+    # Act and assert
+    with pytest.raises(DatadogIncompleteListError):
+        paginated_get(fake_api, BASE_URL, "/api/v2/team")

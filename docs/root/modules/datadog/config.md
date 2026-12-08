@@ -2,13 +2,15 @@
 
 To sync a Datadog organization, give Cartography a read-only Datadog
 credential. Cartography reads the organization, its users and service
-accounts, its roles, which roles each account holds, and the permissions each
-role grants. It sends only `GET` requests.
+accounts, its roles and permissions, its teams and SAML mappings, metadata
+about its API keys, application keys, and access tokens, and its AWS, Google
+Cloud, and Azure integrations. It sends only `GET` requests.
 
-Cartography doesn't collect API keys, application keys, access tokens, or
-logs. It identifies people only by their opaque Datadog user ID and doesn't
-collect their email address or profile and sign-in details such as name,
-title, MFA state, or last sign-in.
+Cartography never stores a secret value: not a key, a token, its last four
+characters or public portion, an AWS external ID, or an Azure client secret.
+It doesn't collect logs. It identifies people only by their opaque Datadog
+user ID and doesn't collect their email address or profile and sign-in
+details such as name, title, MFA state, or last sign-in.
 
 ## Authentication
 
@@ -19,9 +21,10 @@ of the service account that owns them, limited to the credential's scopes.
 
 1. In Datadog, go to **Organization Settings > Service Accounts**, and create a
    service account, for example `cartography-readonly`. Give it a role that
-   grants `user_access_read`.
+   grants the permissions in [Required permissions](#required-permissions)
+   and any [optional permissions](#optional-permissions) you want.
 1. In the service account's side panel, create an application key, and limit
-   it to the `user_access_read` scope. Datadog shows service account keys
+   it to the same permissions as scopes. Datadog shows service account keys
    only once.
 1. Create an API key for Cartography in **Organization Settings > API Keys**.
    Datadog requires an API key with every application key request.
@@ -33,24 +36,52 @@ scope the key. Datadog only grants a scope that the owner's role also grants.
 
 A service access token (SAT) belongs to a service account, has mandatory
 scopes, can expire, and authenticates without an API key. Create one with
-the `user_access_read` scope, and pass it in place of the application key.
-Creating a SAT requires the `service_account_write` permission.
+the scopes you need, and pass it in place of the application key. Creating a
+SAT requires the `service_account_write` permission.
 
 ## Required permissions
 
-`user_access_read` is the only permission and scope that the module needs.
-Cartography calls these endpoints:
+`user_access_read` is the only required permission and scope. Cartography
+calls these endpoints with it:
 
 | API endpoint | Cartography data | Permission and scope |
 | --- | --- | --- |
 | `GET /api/v2/current_user` | `DatadogOrganization` | Any valid credential |
 | `GET /api/v2/roles` | `DatadogRole` | `user_access_read` |
-| `GET /api/v2/permissions` | `DatadogRole.permissions` | `user_access_read` |
+| `GET /api/v2/permissions` | `DatadogPermission`, `DatadogRole.permissions` | `user_access_read` |
 | `GET /api/v2/users` | `DatadogUser`, `DatadogServiceAccount`, `HAS_ROLE` | `user_access_read` |
 
-Every endpoint is required. If Datadog denies or fails a read, Cartography
-stops that organization’s sync before writing nodes or relationships. See
+If Datadog denies or fails a required read, Cartography stops that
+organization's sync before writing nodes or relationships. See
 [Sync safety](coverage.md#sync-safety) for the listing requirements.
+
+## Optional permissions
+
+Each optional source needs its own permission. Grant only the ones you want
+to sync:
+
+| API endpoint | Cartography data | Permission and scope |
+| --- | --- | --- |
+| `GET /api/v2/authn_mappings` | `DatadogAuthNMapping` | `user_access_read` |
+| `GET /api/v2/team`, `GET /api/v2/team/{team_id}/memberships` | `DatadogTeam`, `MEMBER_OF`, `ADMIN_OF` | `teams_read` |
+| `GET /api/v2/api_keys` | `DatadogAPIKey` | `api_keys_read` |
+| `GET /api/v2/application_keys` | `DatadogApplicationKey` | `org_app_keys_read` |
+| `GET /api/v2/personal_access_tokens` | `DatadogAccessToken` | `org_app_keys_read` |
+| `GET /api/v2/integration/aws/accounts` | `DatadogAWSIntegration` | `aws_configuration_read` |
+| `GET /api/v2/integration/gcp/accounts` | `DatadogGCPIntegration` | `gcp_configuration_read` |
+| `GET /api/v1/integration/azure` | `DatadogAzureIntegration` | `azure_configuration_read` |
+
+When Datadog answers an optional read with `403` or `404`, Cartography logs a
+warning that names the missing permission, skips that source, and leaves its
+existing nodes and relationships unchanged. Access tokens sync only when the
+application key read succeeds: the token listing also accepts
+`user_app_keys`, and then returns only the caller's own tokens, so
+Cartography relies on the application key read to confirm
+`org_app_keys_read`. Any other failure of an optional
+read stops the organization's sync before any write, as for a required read.
+
+Don't grant `service_account_write`, `api_keys_write`, or any other write
+permission. Cartography never needs one.
 
 ## Configure Cartography
 
@@ -73,6 +104,13 @@ cartography \
   --datadog-app-key-env-var DD_APP_KEY
 ```
 
+To link Datadog cloud integrations to the IAM roles, access keys, service
+accounts, app registrations, and tenants they use, sync the AWS, GCP, Azure,
+and Microsoft modules before Datadog. The default sync already runs them
+first. With `--selected-modules`, list them before `datadog`, for example
+`--selected-modules aws,gcp,azure,microsoft,datadog`, because selected modules
+run in the order you list them.
+
 ## Advanced configuration
 
 Each credential reads one organization. To sync several organizations, such
@@ -85,6 +123,10 @@ organization, so one organization's sync never deletes another's nodes.
 - **`403` on `/api/v2/users`, `/api/v2/roles`, or `/api/v2/permissions`**: The
   credential lacks `user_access_read`, as a role permission or as a scope. The
   sync stops without changing Datadog nodes.
+- **`Skipping Datadog <source>` warning**: The credential lacks the optional
+  permission named in the message, or the feature isn't available to the
+  organization. The sync continues, and that source's existing data stays
+  in the graph.
 - **`DatadogIncompleteListError`**: A listing changed while Cartography paged
   through it, or Datadog's reported total didn't match the items returned.
   Cartography retries the listing up to three times and then stops without
@@ -97,6 +139,10 @@ organization, so one organization's sync never deletes another's nodes.
 
 - [Datadog service accounts](https://docs.datadoghq.com/account_management/org_settings/service_accounts/)
 - [Datadog API and application keys](https://docs.datadoghq.com/account_management/api-app-keys/)
+- [Datadog service access tokens](https://docs.datadoghq.com/account_management/service-access-tokens/)
 - [Datadog role permissions](https://docs.datadoghq.com/account_management/rbac/permissions/)
 - [Datadog users API](https://docs.datadoghq.com/api/latest/users/)
 - [Datadog roles API](https://docs.datadoghq.com/api/latest/roles/)
+- [Datadog teams API](https://docs.datadoghq.com/api/latest/teams/)
+- [Datadog AuthN mappings API](https://docs.datadoghq.com/api/latest/authn-mappings/)
+- [Datadog key management API](https://docs.datadoghq.com/api/latest/key-management/)
