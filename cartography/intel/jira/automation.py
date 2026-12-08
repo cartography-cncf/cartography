@@ -188,7 +188,6 @@ def get(client: JiraClient) -> tuple[list[dict[str, Any]], bool] | None:
     return rules, is_complete
 
 
-@timeit
 def transform(rules: list[dict[str, Any]], cloud_id: str) -> list[dict[str, Any]]:
     transformed: list[dict[str, Any]] = []
     for rule in rules:
