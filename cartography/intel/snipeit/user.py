@@ -12,6 +12,7 @@ from cartography.models.snipeit.user import SnipeitUserSchema
 from cartography.util import timeit
 
 from .util import call_snipeit_api
+from .util import snipeit_scoped_id
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,17 @@ def get(base_uri: str, token: str) -> List[Dict]:
             break
 
     return results
+
+
+def transform(users: List[Dict[str, Any]], base_uri: str) -> List[Dict[str, Any]]:
+    return [
+        {
+            **user,
+            "id": snipeit_scoped_id(base_uri, "users", user["id"]),
+            "user_id": user["id"],
+        }
+        for user in users
+    ]
 
 
 @timeit
@@ -73,6 +85,6 @@ def sync(
     base_uri: str,
     token: str,
 ) -> None:
-    users = get(base_uri=base_uri, token=token)
+    users = transform(get(base_uri=base_uri, token=token), base_uri)
     load_users(neo4j_session, common_job_parameters, users)
     cleanup(neo4j_session, common_job_parameters)

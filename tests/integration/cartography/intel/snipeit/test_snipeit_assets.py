@@ -1,4 +1,5 @@
 import logging
+from unittest.mock import patch
 
 import cartography.intel.snipeit
 import tests.data.snipeit.assets
@@ -10,19 +11,24 @@ from tests.integration.util import check_rels
 logger = logging.getLogger(__name__)
 TEST_UPDATE_TAG = 1234
 TEST_SNIPEIT_TENANT_ID = tests.data.snipeit.tenants.TENANTS["simpson_corp"]["id"]
+TEST_SNIPEIT_BASE_URI = tests.data.snipeit.tenants.TENANTS["simpson_corp"]["base_uri"]
+
+
+def _load_tenant_assets(neo4j_session, tenant_name, update_tag):
+    tenant = tests.data.snipeit.tenants.TENANTS[tenant_name]
+    cartography.intel.snipeit.asset.load_assets(
+        neo4j_session,
+        {"UPDATE_TAG": update_tag, "TENANT_ID": tenant["id"]},
+        cartography.intel.snipeit.asset.transform(
+            tests.data.snipeit.assets.ASSETS[tenant_name],
+            tenant["base_uri"],
+        ),
+    )
 
 
 def _ensure_local_neo4j_has_test_snipeit_assets(neo4j_session):
     """Helper function to populate Neo4j with test SnipeIt assets."""
-    common_job_parameters = {
-        "UPDATE_TAG": TEST_UPDATE_TAG,
-        "TENANT_ID": TEST_SNIPEIT_TENANT_ID,
-    }
-    cartography.intel.snipeit.asset.load_assets(
-        neo4j_session,
-        common_job_parameters,
-        tests.data.snipeit.assets.ASSETS["simpson_corp"],
-    )
+    _load_tenant_assets(neo4j_session, "simpson_corp", TEST_UPDATE_TAG)
 
 
 def test_load_snipeit_assets_relationship(neo4j_session):
@@ -33,21 +39,17 @@ def test_load_snipeit_assets_relationship(neo4j_session):
     }
 
     # Load test users for the relationship
-    data = tests.data.snipeit.users.USERS["simpson_corp"]
     cartography.intel.snipeit.user.load_users(
         neo4j_session,
         common_job_parameters,
-        data,
+        cartography.intel.snipeit.user.transform(
+            tests.data.snipeit.users.USERS["simpson_corp"],
+            TEST_SNIPEIT_BASE_URI,
+        ),
     )
-
-    data = tests.data.snipeit.assets.ASSETS["simpson_corp"]
 
     # Act
-    cartography.intel.snipeit.asset.load_assets(
-        neo4j_session,
-        common_job_parameters,
-        data,
-    )
+    _load_tenant_assets(neo4j_session, "simpson_corp", TEST_UPDATE_TAG)
 
     # Assert
     # Make sure the expected Tenant is created
@@ -65,17 +67,25 @@ def test_load_snipeit_assets_relationship(neo4j_session):
 
     # Make sure the expected assets are created
     expected_nodes = {
-        (1373, "SIMP-MAC-HOMER-01", "Ready to Deploy"),
-        (1375, "SIMP-IOS-HOMER-01", "Ready to Deploy"),
-        (1372, "SIMP-WIN-MARGE-01", "Ready to Deploy"),
-        (1376, "SIMP-ANDROID-MARGE-01", "Ready to Deploy"),
-        (1371, "SIMP-LINUX-MARGE-017", "Ready to Deploy"),
+        (
+            f"{TEST_SNIPEIT_BASE_URI}/hardware/{asset_id}",
+            asset_id,
+            serial,
+            "Ready to Deploy",
+        )
+        for asset_id, serial in [
+            (1373, "SIMP-MAC-HOMER-01"),
+            (1375, "SIMP-IOS-HOMER-01"),
+            (1372, "SIMP-WIN-MARGE-01"),
+            (1376, "SIMP-ANDROID-MARGE-01"),
+            (1371, "SIMP-LINUX-MARGE-017"),
+        ]
     }
     assert (
         check_nodes(
             neo4j_session,
             "SnipeitAsset",
-            ["id", "serial", "status"],
+            ["id", "asset_id", "serial", "status"],
         )
         == expected_nodes
     )
@@ -134,33 +144,11 @@ def test_load_snipeit_assets_relationship(neo4j_session):
 
 def test_cleanup_snipeit_assets(neo4j_session):
     # Arrange
-    common_job_parameters = {
-        "UPDATE_TAG": TEST_UPDATE_TAG,
-        "TENANT_ID": TEST_SNIPEIT_TENANT_ID,
-    }
-    data = tests.data.snipeit.assets.ASSETS["simpson_corp"]
-
-    # Act
-    cartography.intel.snipeit.asset.load_assets(
-        neo4j_session,
-        common_job_parameters,
-        data,
-    )
+    _load_tenant_assets(neo4j_session, "simpson_corp", TEST_UPDATE_TAG)
 
     # Arrange: load in an unrelated data with different UPDATE_TAG
     UNRELATED_UPDATE_TAG = TEST_UPDATE_TAG + 1
-    TENANT_ID = tests.data.snipeit.tenants.TENANTS["south_park"]["id"]
-    common_job_parameters = {
-        "UPDATE_TAG": UNRELATED_UPDATE_TAG,
-        "TENANT_ID": TENANT_ID,
-    }
-    data = tests.data.snipeit.assets.ASSETS["south_park"]
-
-    cartography.intel.snipeit.asset.load_assets(
-        neo4j_session,
-        common_job_parameters,
-        data,
-    )
+    _load_tenant_assets(neo4j_session, "south_park", UNRELATED_UPDATE_TAG)
 
     # # [Pre-test] Assert
 
@@ -179,7 +167,7 @@ def test_cleanup_snipeit_assets(neo4j_session):
             "SnipeitTenant",
             "id",
             "SnipeitAsset",
-            "id",
+            "asset_id",
             "RESOURCE",
             rel_direction_right=True,
         )
@@ -205,7 +193,7 @@ def test_cleanup_snipeit_assets(neo4j_session):
         check_nodes(
             neo4j_session,
             "SnipeitAsset",
-            ["id"],
+            ["asset_id"],
         )
         == expected_nodes_unrelated
     )
@@ -219,3 +207,43 @@ def test_cleanup_snipeit_assets(neo4j_session):
         neo4j_session,
         common_job_parameters,
     )
+
+
+@patch.object(cartography.intel.snipeit.user, "get")
+@patch.object(cartography.intel.snipeit.asset, "get")
+def test_each_snipeit_server_holds_its_own_asset_node(
+    mock_get_assets, mock_get_users, neo4j_session
+):
+    # Arrange: two Snipe-IT servers both number an asset 1373, checked out to their user 2.
+    asset = tests.data.snipeit.assets.ASSETS["simpson_corp"][0]
+    user = tests.data.snipeit.users.USERS["simpson_corp"][1]
+    query = """
+        MATCH (t:SnipeitTenant)-[:RESOURCE]->(a:SnipeitAsset {serial: 'SIMP-MAC-HOMER-01'})
+        WHERE t.id IN ['Springfield', 'Shelbyville']
+        OPTIONAL MATCH (u:SnipeitUser)-[:HAS_CHECKED_OUT]->(a)
+        RETURN t.id, a.name, collect(u.username) ORDER BY t.id
+    """
+
+    def sync(town, assets, update_tag):
+        base_uri = f"https://snipeit.{town.lower()}.example.com"
+        mock_get_users.return_value = [{**user, "username": f"{town}-homer"}]
+        mock_get_assets.return_value = [{**a, "name": f"{town}-mac"} for a in assets]
+        params = {"UPDATE_TAG": update_tag, "TENANT_ID": town}
+        cartography.intel.snipeit.user.sync(neo4j_session, params, base_uri, "token")
+        cartography.intel.snipeit.asset.sync(neo4j_session, params, base_uri, "token")
+
+    # Act: each server syncs on its own, with its own update tag.
+    sync("Springfield", [asset], 1)
+    sync("Shelbyville", [asset], 2)
+
+    # Assert: each server holds its own asset, checked out to its own user.
+    assert neo4j_session.run(query).values() == [
+        ["Shelbyville", "Shelbyville-mac", ["Shelbyville-homer"]],
+        ["Springfield", "Springfield-mac", ["Springfield-homer"]],
+    ]
+
+    # Act and assert: dropping the asset from one server leaves the other's node.
+    sync("Springfield", [], 3)
+    assert neo4j_session.run(query).values() == [
+        ["Shelbyville", "Shelbyville-mac", ["Shelbyville-homer"]],
+    ]

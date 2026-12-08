@@ -18,8 +18,20 @@ class SnipeitAssetNodeProperties(CartographyNodeProperties):
     """
 
     # Common properties
-    id: PropertyRef = PropertyRef("id", description="Asset ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description=(
+            "Snipe-IT base URI and asset ID, such as "
+            "`https://snipeit.example.com/hardware/1`. Every Snipe-IT server numbers its "
+            "assets from 1."
+        ),
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    asset_id: PropertyRef = PropertyRef(
+        "asset_id",
+        extra_index=True,
+        description="Snipe-IT asset ID, unique within one Snipe-IT server.",
+    )
 
     # SnipeIT specific properties
     name: PropertyRef = PropertyRef(
@@ -89,7 +101,7 @@ class SnipeitUserToSnipeitAssetRel(CartographyRelSchema):
 
     target_node_label: str = "SnipeitUser"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"email": PropertyRef("assigned_to.email")},
+        {"id": PropertyRef("assigned_user_id")},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "HAS_CHECKED_OUT"

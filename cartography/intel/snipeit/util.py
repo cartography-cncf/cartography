@@ -11,6 +11,12 @@ logger = logging.getLogger(__name__)
 _TIMEOUT = (60, 60)
 
 
+def snipeit_scoped_id(base_uri: str, resource: str, resource_id: int) -> str:
+    # Each Snipe-IT server numbers its assets and users from 1, so two servers synced into one
+    # graph need the server's URI to keep their records apart.
+    return f"{base_uri.rstrip('/')}/{resource}/{resource_id}"
+
+
 @timeit
 def call_snipeit_api(
     api_and_parameters: str,
