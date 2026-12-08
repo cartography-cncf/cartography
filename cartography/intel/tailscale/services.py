@@ -7,6 +7,7 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.tailscale.utils import tailnet_scoped_id
 from cartography.models.tailscale.service import TailscaleServiceSchema
 from cartography.util import timeit
 
@@ -32,7 +33,7 @@ def sync(
     Returns the raw service data for use by other modules (e.g., grants).
     """
     raw_services = get(api_session, common_job_parameters["BASE_URL"], org)
-    transformed = transform(raw_services)
+    transformed = transform(raw_services, org)
     load_services(neo4j_session, transformed, org, common_job_parameters["UPDATE_TAG"])
     cleanup(neo4j_session, common_job_parameters)
     return raw_services
@@ -65,13 +66,14 @@ def get(
 
 def transform(
     raw_services: list[dict[str, Any]],
+    org: str,
 ) -> list[dict[str, Any]]:
     """Transform raw API data into the format expected by the data model.
 
     - Extracts IPv4/IPv6 from the addrs list
     - Serializes ports list to JSON string for storage
-    - Normalizes tags to match TailscaleTag IDs (tag:xxx)
-    - Builds the id as svc:<name> to match the grant selector format
+    - Builds tag_ids from the tags to match TailscaleTag IDs
+    - Builds tailscale_id as svc:<name> to match the grant selector format
     """
     transformed: list[dict[str, Any]] = []
     for service in raw_services:
@@ -82,14 +84,15 @@ def transform(
 
         transformed.append(
             {
-                "id": service_id,
+                "id": tailnet_scoped_id(org, service_id),
+                "tailscale_id": service_id,
                 "name": name,
                 "comment": service.get("comment"),
                 "ipv4_address": addrs[0] if len(addrs) > 0 else None,
                 "ipv6_address": addrs[1] if len(addrs) > 1 else None,
                 "ports": json.dumps(service.get("ports", []), sort_keys=True),
                 "tags": json.dumps(tags, sort_keys=True) if tags else None,
-                "tag_ids": tags,
+                "tag_ids": [tailnet_scoped_id(org, tag) for tag in tags],
             },
         )
     return transformed

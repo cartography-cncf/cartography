@@ -90,13 +90,14 @@ def test_load_tailscale_grants(mock_attrs, mock_devices, mock_acls, neo4j_sessio
 
     # Assert: 5 Grant nodes exist with stable hash IDs
     result = neo4j_session.run(
-        "MATCH (g:TailscaleGrant) RETURN g.id AS id",
+        "MATCH (g:TailscaleGrant) RETURN g.id AS id, g.tailscale_id AS tailscale_id",
     )
-    grant_ids = {r["id"] for r in result}
+    grant_ids = {(r["id"], r["tailscale_id"]) for r in result}
     assert len(grant_ids) == 5
-    for grant_id in grant_ids:
-        assert grant_id.startswith("grant:")
-        assert len(grant_id) == len("grant:") + 12
+    for grant_id, tailscale_id in grant_ids:
+        assert grant_id == f"{TEST_ORG}/{tailscale_id}"
+        assert tailscale_id.startswith("grant:")
+        assert len(tailscale_id) == len("grant:") + 12
 
     # Assert: All grants are connected to the Tailnet
     result = neo4j_session.run(
@@ -115,7 +116,7 @@ def test_load_tailscale_grants(mock_attrs, mock_devices, mock_acls, neo4j_sessio
     result = neo4j_session.run(
         """
         MATCH (g:TailscaleGroup)-[:SOURCE]->(grant:TailscaleGrant)
-        RETURN g.id AS group_id
+        RETURN g.tailscale_id AS group_id
         """,
     )
     actual_source_groups = {r["group_id"] for r in result}
@@ -125,7 +126,7 @@ def test_load_tailscale_grants(mock_attrs, mock_devices, mock_acls, neo4j_sessio
     result = neo4j_session.run(
         """
         MATCH (grant:TailscaleGrant)-[:DESTINATION]->(t:TailscaleTag)
-        RETURN t.id AS tag_id, count(grant) AS cnt
+        RETURN t.tailscale_id AS tag_id, count(grant) AS cnt
         """,
     )
     tag_rels = {(r["tag_id"], r["cnt"]) for r in result}
@@ -172,7 +173,7 @@ def test_tailscale_grants_inherited_member_of(
             "TailscaleUser",
             "id",
             "TailscaleGroup",
-            "id",
+            "tailscale_id",
             "INHERITED_MEMBER_OF",
             rel_direction_right=True,
         )
@@ -327,6 +328,7 @@ def test_tailscale_grants_granted_by_aggregation(
     granted_by = list(record["granted_by"])
     # At least 1 grant (the wildcard one; posture-gated grant is filtered)
     assert len(granted_by) >= 1
-    # All should be valid grant IDs
-    for grant_id in granted_by:
-        assert grant_id.startswith("grant:")
+    grant_ids = {
+        r["id"] for r in neo4j_session.run("MATCH (g:TailscaleGrant) RETURN g.id AS id")
+    }
+    assert set(granted_by) <= grant_ids

@@ -55,7 +55,7 @@ def test_load_tailscale_device_postures(mock_integrations, mock_api, neo4j_sessi
         ("posture:healthySentinelOneMac", "healthySentinelOneMac"),
     }
     assert (
-        check_nodes(neo4j_session, "TailscaleDevicePosture", ["id", "name"])
+        check_nodes(neo4j_session, "TailscaleDevicePosture", ["tailscale_id", "name"])
         == expected_postures
     )
 
@@ -80,7 +80,7 @@ def test_load_tailscale_device_postures(mock_integrations, mock_api, neo4j_sessi
         check_nodes(
             neo4j_session,
             "TailscaleDevicePostureCondition",
-            ["id", "name", "provider", "operator", "value"],
+            ["tailscale_id", "name", "provider", "operator", "value"],
         )
         == expected_conditions
     )
@@ -93,7 +93,7 @@ def test_load_tailscale_device_postures(mock_integrations, mock_api, neo4j_sessi
         check_rels(
             neo4j_session,
             "TailscaleDevicePosture",
-            "id",
+            "tailscale_id",
             "TailscaleTailnet",
             "id",
             "RESOURCE",
@@ -111,9 +111,9 @@ def test_load_tailscale_device_postures(mock_integrations, mock_api, neo4j_sessi
         check_rels(
             neo4j_session,
             "TailscaleDevicePosture",
-            "id",
+            "tailscale_id",
             "TailscaleDevicePostureCondition",
-            "id",
+            "tailscale_id",
             "HAS_CONDITION",
             rel_direction_right=True,
         )
@@ -128,7 +128,7 @@ def test_load_tailscale_device_postures(mock_integrations, mock_api, neo4j_sessi
         check_rels(
             neo4j_session,
             "TailscaleDevicePostureCondition",
-            "id",
+            "tailscale_id",
             "TailscalePostureIntegration",
             "id",
             "REQUIRES",

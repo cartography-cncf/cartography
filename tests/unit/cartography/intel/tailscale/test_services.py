@@ -15,11 +15,14 @@ def test_transform_preserves_prefixed_service_name() -> None:
                 "ports": ["tcp:443"],
                 "tags": ["tag:prod"],
             }
-        ]
+        ],
+        "T1",
     )
 
-    assert result[0]["id"] == "svc:web-server"
+    assert result[0]["id"] == "T1/svc:web-server"
+    assert result[0]["tailscale_id"] == "svc:web-server"
     assert result[0]["name"] == "svc:web-server"
+    assert result[0]["tag_ids"] == ["T1/tag:prod"]
 
 
 def test_transform_adds_prefix_for_bare_service_name() -> None:
@@ -31,10 +34,11 @@ def test_transform_adds_prefix_for_bare_service_name() -> None:
                 "ports": ["tcp:443"],
                 "tags": ["tag:prod"],
             }
-        ]
+        ],
+        "T1",
     )
 
-    assert result[0]["id"] == "svc:web-server"
+    assert result[0]["tailscale_id"] == "svc:web-server"
     assert result[0]["name"] == "web-server"
 
 

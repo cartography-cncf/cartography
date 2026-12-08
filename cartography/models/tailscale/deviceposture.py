@@ -17,6 +17,11 @@ from cartography.models.core.relationships import TargetNodeMatcher
 class TailscaleDevicePostureNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
+        description="The tailnet ID and the posture ID, joined by a slash, for example `T1234CNTRL/posture:healthySentinelOneMac`.",
+    )
+    tailscale_id: PropertyRef = PropertyRef(
+        "tailscale_id",
+        extra_index=True,
         description="Posture ID from the ACL, for example `posture:healthySentinelOneMac`.",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
@@ -33,7 +38,12 @@ class TailscaleDevicePostureNodeProperties(CartographyNodeProperties):
 class TailscaleDevicePostureConditionNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
-        description="Stable condition identifier derived from the posture ID and condition index.",
+        description="The tailnet ID and the condition ID, joined by a slash, for example `T1234CNTRL/posture:healthySentinelOneMac:0`.",
+    )
+    tailscale_id: PropertyRef = PropertyRef(
+        "tailscale_id",
+        extra_index=True,
+        description="Stable condition identifier derived from the posture ID and condition index, for example `posture:healthySentinelOneMac:0`.",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     name: PropertyRef = PropertyRef(
@@ -178,7 +188,10 @@ class TailscaleDeviceToPostureMatchLink(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class TailscaleDevicePostureSchema(CartographyNodeSchema):
-    """Logical posture policy blocks defined in the ACL."""
+    """Logical posture policy blocks defined in the ACL.
+
+    Every tailnet can define the same posture IDs, so the node ID starts with the tailnet ID.
+    """
 
     label: str = "TailscaleDevicePosture"
     properties: TailscaleDevicePostureNodeProperties = (
@@ -194,7 +207,10 @@ class TailscaleDevicePostureSchema(CartographyNodeSchema):
 
 @dataclass(frozen=True)
 class TailscaleDevicePostureConditionSchema(CartographyNodeSchema):
-    """Atomic posture assertions extracted from ACL posture definitions."""
+    """Atomic posture assertions extracted from ACL posture definitions.
+
+    Condition IDs derive from posture IDs, so the node ID starts with the tailnet ID.
+    """
 
     label: str = "TailscaleDevicePostureCondition"
     properties: TailscaleDevicePostureConditionNodeProperties = (
