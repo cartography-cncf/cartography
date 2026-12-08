@@ -26,7 +26,12 @@ class GitHubRulesetRuleNodeProperties(CartographyNodeProperties):
     """
 
     id: PropertyRef = PropertyRef(
-        "id", description="Deterministic identifier derived from the ruleset and rule."
+        "id",
+        description=(
+            "Deterministic identifier derived from the ruleset `id` and the rule, "
+            "in the form `<ruleset id>:rule:<index>:<digest>`. GitHub assigns rules "
+            "no ID of their own."
+        ),
     )
     type: PropertyRef = PropertyRef("type", description="GitHub ruleset rule type.")
     parameters: PropertyRef = PropertyRef(

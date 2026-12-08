@@ -118,8 +118,8 @@ Mixing branches under one entry is not rejected, it is simply wrong: `branch` is
 not part of a finding's id, so the same finding on two branches collides on one
 node and whichever report loads last wins.
 
-`owner` and `repo` are used to rebuild the `GitHubAction` identifiers that the
-GitHub module assigns, so they must match the values the GitHub module synced.
+`url` also determines which `GitHubAction` nodes findings link to, because the
+GitHub module builds `GitHubAction` IDs from the repository URL.
 
 Each entry in `reports` is resolved independently and may use a different
 scheme from the mapping file itself. A locator that resolves to zero artifacts,

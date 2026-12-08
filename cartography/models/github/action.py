@@ -21,7 +21,16 @@ from cartography.models.core.relationships import TargetNodeMatcher
 class GitHubActionNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
-        description="Organization-scoped identifier derived from the raw `uses` reference.",
+        description=(
+            "Organization URL and the raw `uses` reference, joined by a colon. A "
+            "repository-local action uses the repository URL instead, because "
+            "the action belongs to one repository."
+        ),
+    )
+    uses: PropertyRef = PropertyRef(
+        "uses",
+        extra_index=True,
+        description="Raw `uses` reference from the workflow, such as `actions/checkout@v4`.",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     owner: PropertyRef = PropertyRef(
@@ -98,7 +107,10 @@ class GitHubActionSchema(CartographyNodeSchema):
     Schema for GitHub Actions used in workflows.
 
     Uses GitHubOrganization as the sub-resource for cleanup scoping.
-    The relationship to GitHubWorkflow is in other_relationships.
+    The relationship to GitHubWorkflow is in other_relationships. Every workflow in
+    an organization that references the same action shares one node, and the node
+    ID starts with the organization URL so that organizations on different GitHub
+    hosts keep their own nodes.
     """
 
     label: str = "GitHubAction"

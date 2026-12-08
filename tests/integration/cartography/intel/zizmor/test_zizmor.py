@@ -33,26 +33,26 @@ def _ensure_github_data_exists(neo4j_session):
         SET repo.name = "sample_repo"
         MERGE (repo)-[:OWNER]->(org)
 
-        MERGE (ci:GitHubWorkflow{id: 12345678})
+        MERGE (ci:GitHubWorkflow{id: $repo_url + "/actions/workflows/12345678"})
         SET ci.name = "CI", ci.path = ".github/workflows/ci.yml", ci.repo_url = $repo_url
         MERGE (repo)-[:HAS_WORKFLOW]->(ci)
 
-        MERGE (deploy:GitHubWorkflow{id: 12345679})
+        MERGE (deploy:GitHubWorkflow{id: $repo_url + "/actions/workflows/12345679"})
         SET deploy.name = "Deploy",
             deploy.path = ".github/workflows/deploy.yml",
             deploy.repo_url = $repo_url
         MERGE (repo)-[:HAS_WORKFLOW]->(deploy)
 
-        MERGE (checkout:GitHubAction{id: "simpsoncorp:actions/checkout@v4"})
+        MERGE (checkout:GitHubAction{id: "https://github.com/simpsoncorp:actions/checkout@v4"})
         SET checkout.full_name = "actions/checkout@v4", checkout.is_pinned = false
         MERGE (ci)-[:USES_ACTION]->(checkout)
 
-        MERGE (pinned:GitHubAction{id: "simpsoncorp:actions/setup-node@0000000000000000000000000000000000000000"})
+        MERGE (pinned:GitHubAction{id: "https://github.com/simpsoncorp:actions/setup-node@0000000000000000000000000000000000000000"})
         SET pinned.full_name = "actions/setup-node@0000000000000000000000000000000000000000",
             pinned.is_pinned = true
         MERGE (deploy)-[:USES_ACTION]->(pinned)
 
-        MERGE (local:GitHubAction{id: "simpsoncorp/sample_repo:./.github/actions/build"})
+        MERGE (local:GitHubAction{id: "https://github.com/simpsoncorp/sample_repo:./.github/actions/build"})
         SET local.full_name = "./.github/actions/build", local.is_local = true
         MERGE (ci)-[:USES_ACTION]->(local)
         """,
@@ -154,11 +154,14 @@ def test_sync_zizmor_findings_attaches_to_github_nodes(neo4j_session):
         "id",
         "AFFECTS",
     ) == {
-        ("unpinned-uses", "simpsoncorp:actions/checkout@v4"),
-        ("unpinned-uses", "simpsoncorp/sample_repo:./.github/actions/build"),
+        ("unpinned-uses", "https://github.com/simpsoncorp:actions/checkout@v4"),
+        (
+            "unpinned-uses",
+            "https://github.com/simpsoncorp/sample_repo:./.github/actions/build",
+        ),
         (
             "impostor-commit",
-            "simpsoncorp:actions/setup-node@0000000000000000000000000000000000000000",
+            "https://github.com/simpsoncorp:actions/setup-node@0000000000000000000000000000000000000000",
         ),
     }
 
@@ -252,7 +255,7 @@ def test_sync_zizmor_findings_removes_stale_action_relationships(neo4j_session):
     _ensure_github_data_exists(neo4j_session)
     neo4j_session.run(
         """
-        MERGE (old:GitHubAction{id: "simpsoncorp:actions/checkout@v3"})
+        MERGE (old:GitHubAction{id: "https://github.com/simpsoncorp:actions/checkout@v3"})
         SET old.full_name = "actions/checkout@v3", old.lastupdated = $old_tag
         """,
         old_tag=TEST_UPDATE_TAG - 1,
@@ -265,13 +268,13 @@ def test_sync_zizmor_findings_removes_stale_action_relationships(neo4j_session):
     neo4j_session.run(
         """
         MATCH (f:ZizmorFinding{audit_id: "unpinned-uses"})
-        MATCH (old:GitHubAction{id: "simpsoncorp:actions/checkout@v3"})
+        MATCH (old:GitHubAction{id: "https://github.com/simpsoncorp:actions/checkout@v3"})
         MERGE (f)-[r:AFFECTS]->(old)
         SET r.lastupdated = $old_tag
         """,
         old_tag=TEST_UPDATE_TAG - 1,
     )
-    assert ("simpsoncorp:actions/checkout@v3",) in {
+    assert ("https://github.com/simpsoncorp:actions/checkout@v3",) in {
         (action_id,)
         for (_, action_id) in check_rels(
             neo4j_session,
@@ -299,11 +302,14 @@ def test_sync_zizmor_findings_removes_stale_action_relationships(neo4j_session):
         "id",
         "AFFECTS",
     ) == {
-        ("unpinned-uses", "simpsoncorp:actions/checkout@v4"),
-        ("unpinned-uses", "simpsoncorp/sample_repo:./.github/actions/build"),
+        ("unpinned-uses", "https://github.com/simpsoncorp:actions/checkout@v4"),
+        (
+            "unpinned-uses",
+            "https://github.com/simpsoncorp/sample_repo:./.github/actions/build",
+        ),
         (
             "impostor-commit",
-            "simpsoncorp:actions/setup-node@0000000000000000000000000000000000000000",
+            "https://github.com/simpsoncorp:actions/setup-node@0000000000000000000000000000000000000000",
         ),
     }
 

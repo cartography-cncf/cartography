@@ -25,7 +25,22 @@ class GitHubRulesetNodeProperties(CartographyNodeProperties):
     Maps to GitHub's repository ruleset REST response.
     """
 
-    id: PropertyRef = PropertyRef("id", description="GitHub ruleset node ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description=(
+            "Organization URL and GitHub GraphQL node ID, in the form "
+            "`<organization URL>/<node ID>`. An organization ruleset that applies "
+            "to several repositories is one node."
+        ),
+    )
+    node_id: PropertyRef = PropertyRef(
+        "node_id",
+        extra_index=True,
+        description=(
+            "GitHub GraphQL node ID. It is unique only within one GitHub host, "
+            "such as github.com or one GitHub Enterprise Server."
+        ),
+    )
     database_id: PropertyRef = PropertyRef(
         "database_id", description="GitHub numeric database ID for the ruleset."
     )

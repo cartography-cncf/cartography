@@ -921,7 +921,7 @@ def test_sync_github_branch_protection_rules(
 
     # Assert - Verify GitHubBranchProtectionRule nodes
     repo_url = "https://github.com/cartography-cncf/cartography"
-    branch_protection_rule_id = "BPR_kwDOAbc123=="
+    branch_protection_rule_id = "https://github.com/simpsoncorp/BPR_kwDOAbc123=="
 
     expected_branch_protection_rule_nodes = {
         (branch_protection_rule_id, "main", False, True, 2),
@@ -996,7 +996,7 @@ def test_sync_github_rulesets(
     )
 
     repo_url = "https://github.com/cartography-cncf/cartography"
-    ruleset_id = "RRS_lACkVXNlcs4AXenizgBRqVA"
+    ruleset_id = "https://github.com/simpsoncorp/RRS_lACkVXNlcs4AXenizgBRqVA"
 
     expected_ruleset_nodes = {
         (ruleset_id, "production-ruleset", "BRANCH", "ACTIVE"),
@@ -1037,13 +1037,18 @@ def test_sync_github_rulesets(
         ],
     )
     expected_rule_nodes = {
-        ("RRU_kwDORule001", "DELETION", None, None),
-        ("RRU_kwDORule002", "PULL_REQUEST", 2, True),
-        ("RRU_kwDORule003", "REQUIRED_STATUS_CHECKS", None, None),
+        ("https://github.com/simpsoncorp/RRU_kwDORule001", "DELETION", None, None),
+        ("https://github.com/simpsoncorp/RRU_kwDORule002", "PULL_REQUEST", 2, True),
+        (
+            "https://github.com/simpsoncorp/RRU_kwDORule003",
+            "REQUIRED_STATUS_CHECKS",
+            None,
+            None,
+        ),
     }
     assert actual_rule_nodes == expected_rule_nodes
 
-    assert (ruleset_id, "RRU_kwDORule002") in check_rels(
+    assert (ruleset_id, "https://github.com/simpsoncorp/RRU_kwDORule002") in check_rels(
         neo4j_session,
         "GitHubRuleset",
         "id",
