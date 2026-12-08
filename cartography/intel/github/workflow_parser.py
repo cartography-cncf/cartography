@@ -219,9 +219,9 @@ def merge_declared_permissions(
     """
     Merge permission blocks into one declaration inventory.
 
-    Job blocks override the workflow default, so for each scope the widest declared
-    level wins. That keeps the result independent of job order and stops a
-    workflow-level default from hiding a job's declared write access. This inventories
+    For each scope, the widest level declared in any block wins. That keeps
+    the result independent of job order and stops a narrower block from
+    hiding a wider declaration elsewhere. This inventories
     what the workflow declares, not the token a job actually receives at runtime.
 
     :param declared: Permission scopes merged so far
