@@ -73,8 +73,7 @@ def transform_container_repositories(
 def load_container_repositories(
     neo4j_session: neo4j.Session,
     repositories: list[dict[str, Any]],
-    org_id: int,
-    gitlab_url: str,
+    org_id: str,
     update_tag: int,
 ) -> None:
     """
@@ -86,7 +85,6 @@ def load_container_repositories(
         repositories,
         lastupdated=update_tag,
         org_id=org_id,
-        gitlab_url=gitlab_url,
     )
 
 
@@ -110,7 +108,7 @@ def sync_container_repositories(
     neo4j_session: neo4j.Session,
     gitlab_url: str,
     token: str,
-    org_id: int,
+    org_id: str,
     group_id: int,
     update_tag: int,
     common_job_parameters: dict[str, Any],
@@ -127,7 +125,6 @@ def sync_container_repositories(
         neo4j_session,
         transformed,
         org_id,
-        gitlab_url,
         update_tag,
     )
     cleanup_container_repositories(neo4j_session, common_job_parameters)

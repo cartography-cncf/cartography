@@ -70,7 +70,7 @@ class CircleCIGitLabProjectPackagedFromMatchLink(CartographyRelSchema):
 
     Matches Image.digest to the specific image identified by the matcher, and
     GitLabProject.web_url to the (normalized) repo URL from the CircleCI run's vcs block
-    (GitLabProject.id is numeric, so web_url is the URL-bearing key, consistent with the
+    (GitLabProject.id is not the project URL, so web_url is the URL-bearing key, consistent with the
     existing GitLab provenance matcher).
     """
 

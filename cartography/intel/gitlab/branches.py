@@ -10,6 +10,7 @@ import neo4j
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.gitlab.util import get_paginated
+from cartography.intel.gitlab.util import project_node_id
 from cartography.models.gitlab.branches import GitLabBranchSchema
 from cartography.util import timeit
 
@@ -79,8 +80,7 @@ def load_branches(
         GitLabBranchSchema(),
         branches,
         lastupdated=update_tag,
-        project_id=project_id,
-        gitlab_url=gitlab_url,
+        project_id=project_node_id(gitlab_url, project_id),
     )
 
 
@@ -97,8 +97,7 @@ def cleanup_branches(
     logger.info(f"Running GitLab branches cleanup for project {project_id}")
     cleanup_params = {
         **common_job_parameters,
-        "project_id": project_id,
-        "gitlab_url": gitlab_url,
+        "project_id": project_node_id(gitlab_url, project_id),
     }
     GraphJob.from_node_schema(GitLabBranchSchema(), cleanup_params).run(neo4j_session)
 

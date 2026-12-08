@@ -44,7 +44,7 @@ def test_scaleway_image_packaged_from_gitlab_project(_mock_dockerfiles, neo4j_se
         neo4j_session,
         "https://gitlab.com",
         "fake-token",
-        1,
+        "https://gitlab.com/groups/1",
         TEST_UPDATE_TAG,
         {"UPDATE_TAG": TEST_UPDATE_TAG},
         projects=[{"web_url": PROJECT_URL}],

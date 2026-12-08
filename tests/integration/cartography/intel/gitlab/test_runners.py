@@ -12,11 +12,14 @@ from tests.data.gitlab.runners import RUNNER_DETAILS
 from tests.data.gitlab.runners import TEST_GITLAB_URL
 from tests.data.gitlab.runners import TEST_GROUP_ID
 from tests.data.gitlab.runners import TEST_ORG_ID
+from tests.data.gitlab.runners import TEST_ORG_NODE_ID
 from tests.data.gitlab.runners import TEST_PROJECT_ID
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
+TEST_GROUP_NODE_ID = "https://gitlab.example.com/groups/42"
+TEST_PROJECT_NODE_ID = "https://gitlab.example.com/projects/123"
 
 
 def _create_org_group_project(neo4j_session):
@@ -36,9 +39,9 @@ def _create_org_group_project(neo4j_session):
         ON CREATE SET p.firstseen = timestamp()
         SET p.lastupdated = $update_tag
         """,
-        org_id=TEST_ORG_ID,
-        group_id=TEST_GROUP_ID,
-        project_id=TEST_PROJECT_ID,
+        org_id=TEST_ORG_NODE_ID,
+        group_id=TEST_GROUP_NODE_ID,
+        project_id=TEST_PROJECT_NODE_ID,
         gitlab_url=TEST_GITLAB_URL,
         update_tag=TEST_UPDATE_TAG,
     )
@@ -48,7 +51,7 @@ def _common_job_parameters():
     return {
         "UPDATE_TAG": TEST_UPDATE_TAG,
         "ORGANIZATION_ID": TEST_ORG_ID,
-        "org_id": TEST_ORG_ID,
+        "org_id": TEST_ORG_NODE_ID,
         "gitlab_url": TEST_GITLAB_URL,
     }
 
@@ -94,9 +97,24 @@ def test_sync_runners_creates_all_three_scopes(
     )
 
     expected_runners = {
-        (1001, "instance_type", True, "not_protected"),
-        (2001, "group_type", False, "ref_protected"),
-        (3001, "project_type", True, "not_protected"),
+        (
+            "https://gitlab.example.com/groups/10/runners/1001",
+            "instance_type",
+            True,
+            "not_protected",
+        ),
+        (
+            "https://gitlab.example.com/groups/10/runners/2001",
+            "group_type",
+            False,
+            "ref_protected",
+        ),
+        (
+            "https://gitlab.example.com/groups/10/runners/3001",
+            "project_type",
+            True,
+            "not_protected",
+        ),
     }
     assert (
         check_nodes(
@@ -115,7 +133,7 @@ def test_sync_runners_creates_all_three_scopes(
         "GitLabRunner",
         "id",
         "RESOURCE",
-    ) == {(TEST_ORG_ID, 1001)}
+    ) == {(TEST_ORG_NODE_ID, "https://gitlab.example.com/groups/10/runners/1001")}
 
     # Group runner -> Group
     assert check_rels(
@@ -125,7 +143,7 @@ def test_sync_runners_creates_all_three_scopes(
         "GitLabRunner",
         "id",
         "RESOURCE",
-    ) == {(TEST_GROUP_ID, 2001)}
+    ) == {(TEST_GROUP_NODE_ID, "https://gitlab.example.com/groups/10/runners/2001")}
 
     # Project runner -> Project
     assert check_rels(
@@ -135,7 +153,7 @@ def test_sync_runners_creates_all_three_scopes(
         "GitLabRunner",
         "id",
         "RESOURCE",
-    ) == {(TEST_PROJECT_ID, 3001)}
+    ) == {(TEST_PROJECT_NODE_ID, "https://gitlab.example.com/groups/10/runners/3001")}
 
 
 @patch("cartography.intel.gitlab.runners.get_single")
@@ -167,7 +185,9 @@ def test_sync_runners_tolerates_403_on_instance_scope(
     )
 
     # No instance-level runner created
-    runner_ids = {row[0] for row in check_nodes(neo4j_session, "GitLabRunner", ["id"])}
+    runner_ids = {
+        row[0] for row in check_nodes(neo4j_session, "GitLabRunner", ["gitlab_id"])
+    }
     assert 1001 not in runner_ids
     # But group + project runners are still loaded
     assert 2001 in runner_ids

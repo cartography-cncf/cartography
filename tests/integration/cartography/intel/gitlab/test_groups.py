@@ -2,7 +2,7 @@
 
 from cartography.intel.gitlab.groups import load_groups
 from tests.data.gitlab.groups import TEST_GITLAB_URL
-from tests.data.gitlab.groups import TEST_ORG_ID
+from tests.data.gitlab.groups import TEST_ORG_NODE_ID
 from tests.data.gitlab.groups import TEST_ORG_URL
 from tests.data.gitlab.groups import TRANSFORMED_GROUPS
 from tests.integration.util import check_nodes
@@ -22,7 +22,7 @@ def _create_test_organization(neo4j_session):
             org.web_url = $org_url,
             org.gitlab_url = $gitlab_url
         """,
-        org_id=TEST_ORG_ID,
+        org_id=TEST_ORG_NODE_ID,
         org_url=TEST_ORG_URL,
         gitlab_url=TEST_GITLAB_URL,
         update_tag=TEST_UPDATE_TAG,
@@ -38,16 +38,15 @@ def test_load_gitlab_groups_nodes(neo4j_session):
     load_groups(
         neo4j_session,
         TRANSFORMED_GROUPS,
-        TEST_ORG_ID,
-        TEST_GITLAB_URL,
+        TEST_ORG_NODE_ID,
         TEST_UPDATE_TAG,
     )
 
     # Assert - Check that group nodes exist
     expected_nodes = {
-        (20, "Platform"),
-        (30, "Apps"),
-        (40, "Infrastructure"),
+        ("https://gitlab.example.com/groups/20", "Platform"),
+        ("https://gitlab.example.com/groups/30", "Apps"),
+        ("https://gitlab.example.com/groups/40", "Infrastructure"),
     }
     assert check_nodes(neo4j_session, "GitLabGroup", ["id", "name"]) == expected_nodes
 
@@ -61,16 +60,15 @@ def test_load_gitlab_groups_to_organization_relationships(neo4j_session):
     load_groups(
         neo4j_session,
         TRANSFORMED_GROUPS,
-        TEST_ORG_ID,
-        TEST_GITLAB_URL,
+        TEST_ORG_NODE_ID,
         TEST_UPDATE_TAG,
     )
 
     # Assert - Check RESOURCE relationships from Organization to Group
     expected = {
-        (TEST_ORG_ID, 20),
-        (TEST_ORG_ID, 30),
-        (TEST_ORG_ID, 40),
+        (TEST_ORG_NODE_ID, "https://gitlab.example.com/groups/20"),
+        (TEST_ORG_NODE_ID, "https://gitlab.example.com/groups/30"),
+        (TEST_ORG_NODE_ID, "https://gitlab.example.com/groups/40"),
     }
     assert (
         check_rels(
@@ -94,15 +92,17 @@ def test_load_gitlab_groups_nested_relationships(neo4j_session):
     load_groups(
         neo4j_session,
         TRANSFORMED_GROUPS,
-        TEST_ORG_ID,
-        TEST_GITLAB_URL,
+        TEST_ORG_NODE_ID,
         TEST_UPDATE_TAG,
     )
 
     # Assert - Check MEMBER_OF relationships for nested groups
     # Infrastructure is nested under Platform
     expected = {
-        (40, 20),
+        (
+            "https://gitlab.example.com/groups/40",
+            "https://gitlab.example.com/groups/20",
+        ),
     }
     assert (
         check_rels(
@@ -126,29 +126,28 @@ def test_load_gitlab_groups_properties(neo4j_session):
     load_groups(
         neo4j_session,
         TRANSFORMED_GROUPS,
-        TEST_ORG_ID,
-        TEST_GITLAB_URL,
+        TEST_ORG_NODE_ID,
         TEST_UPDATE_TAG,
     )
 
     # Assert - Check all properties
     expected_nodes = {
         (
-            20,
+            "https://gitlab.example.com/groups/20",
             "Platform",
             "platform",
             "myorg/platform",
             "private",
         ),
         (
-            30,
+            "https://gitlab.example.com/groups/30",
             "Apps",
             "apps",
             "myorg/apps",
             "internal",
         ),
         (
-            40,
+            "https://gitlab.example.com/groups/40",
             "Infrastructure",
             "infrastructure",
             "myorg/platform/infrastructure",

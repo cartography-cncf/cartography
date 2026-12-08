@@ -8,6 +8,11 @@ Runners execute CI/CD jobs in GitLab. They exist at three scopes:
 
 We model all three with the same Neo4j label `GitLabRunner`, but with three
 distinct schemas so each scope's cleanup is correctly bounded to its parent.
+
+The instance-level listing returns every runner on the instance, so every
+organization synced from one instance sees the same runners. Each organization
+holds its own node for a runner, so one organization's cleanup never deletes a
+runner that another organization still has.
 """
 
 from dataclasses import dataclass
@@ -34,6 +39,15 @@ class GitLabRunnerNodeProperties(CartographyNodeProperties):
 
     id: PropertyRef = PropertyRef(
         "id",
+        description=(
+            "Organization ID and numeric GitLab runner ID, in the form "
+            "`{organization id}/runners/{gitlab_id}`. A runner that several "
+            "organizations can see has one node per organization."
+        ),
+    )
+    gitlab_id: PropertyRef = PropertyRef(
+        "gitlab_id",
+        extra_index=True,
         description="Numeric GitLab runner ID.",
     )
     description: PropertyRef = PropertyRef(
@@ -126,10 +140,7 @@ class GitLabInstanceRunnerToOrganizationRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabOrganization"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("org_id", set_in_kwargs=True),
-            "gitlab_url": PropertyRef("gitlab_url", set_in_kwargs=True),
-        },
+        {"id": PropertyRef("org_id", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"
@@ -165,10 +176,7 @@ class GitLabGroupRunnerToGroupRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabGroup"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("group_id", set_in_kwargs=True),
-            "gitlab_url": PropertyRef("gitlab_url", set_in_kwargs=True),
-        },
+        {"id": PropertyRef("group_id", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"
@@ -204,10 +212,7 @@ class GitLabProjectRunnerToProjectRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabProject"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("project_id", set_in_kwargs=True),
-            "gitlab_url": PropertyRef("gitlab_url", set_in_kwargs=True),
-        },
+        {"id": PropertyRef("project_id", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"

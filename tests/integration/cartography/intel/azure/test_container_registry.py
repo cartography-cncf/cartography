@@ -387,8 +387,7 @@ def test_an_image_read_in_an_earlier_sync_keeps_its_layers_without_a_read(
         partial(get_unmatched_container_images_with_history, organization="example"),
         partial(
             get_unmatched_gitlab_container_images_with_history,
-            organization_id=1,
-            gitlab_url="https://gitlab.example.com",
+            org_id="https://gitlab.example.com/groups/1",
         ),
     ],
     ids=["github", "gitlab"],

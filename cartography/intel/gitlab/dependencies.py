@@ -18,6 +18,7 @@ from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.gitlab.util import check_rate_limit_remaining
 from cartography.intel.gitlab.util import make_request_with_retry
+from cartography.intel.gitlab.util import project_node_id
 from cartography.intel.trivy.util import make_normalized_package_id
 from cartography.models.gitlab.dependencies import GitLabDependencySchema
 from cartography.util import timeit
@@ -528,8 +529,7 @@ def load_dependencies(
         GitLabDependencySchema(),
         dependencies,
         lastupdated=update_tag,
-        project_id=project_id,
-        gitlab_url=gitlab_url,
+        project_id=project_node_id(gitlab_url, project_id),
     )
 
 
@@ -546,8 +546,7 @@ def cleanup_dependencies(
     logger.info(f"Running GitLab dependencies cleanup for project {project_id}")
     cleanup_params = {
         **common_job_parameters,
-        "project_id": project_id,
-        "gitlab_url": gitlab_url,
+        "project_id": project_node_id(gitlab_url, project_id),
     }
     GraphJob.from_node_schema(GitLabDependencySchema(), cleanup_params).run(
         neo4j_session

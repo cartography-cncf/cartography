@@ -10,7 +10,9 @@ import neo4j
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.gitlab.util import get_single
+from cartography.intel.gitlab.util import group_node_id
 from cartography.models.gitlab.organizations import GitLabOrganizationSchema
+from cartography.util import run_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -34,7 +36,8 @@ def transform_organizations(
 
     for org in raw_orgs:
         transformed_org = {
-            "id": org.get("id"),
+            "id": group_node_id(gitlab_url, org["id"]),
+            "gitlab_id": org["id"],
             "web_url": org.get("web_url"),
             "name": org.get("name"),
             "path": org.get("path"),
@@ -48,6 +51,28 @@ def transform_organizations(
 
     logger.info(f"Transformed {len(transformed)} organizations")
     return transformed
+
+
+def migrate_organization_id(
+    neo4j_session: neo4j.Session,
+    organization_id: int,
+    gitlab_url: str,
+) -> None:
+    """
+    DEPRECATED: earlier versions keyed GitLabOrganization on the numeric group ID.
+    Give the existing node its instance-scoped ID before the load, so this sync's
+    scoped cleanups find the nodes it still owns under the old IDs and delete them.
+    Remove in v1.0.0.
+    """
+    run_analysis_job(
+        "gitlab_organization_id_migration.json",
+        neo4j_session,
+        {
+            "ORGANIZATION_ID": organization_id,
+            "gitlab_url": gitlab_url,
+            "org_id": group_node_id(gitlab_url, organization_id),
+        },
+    )
 
 
 @timeit
@@ -108,6 +133,7 @@ def sync_gitlab_organizations(
 
     transformed_orgs = transform_organizations([raw_org], gitlab_url)
 
+    migrate_organization_id(neo4j_session, organization_id, gitlab_url)
     load_organizations(neo4j_session, transformed_orgs, update_tag)
 
     logger.info(f"GitLab organization sync completed for {raw_org.get('name')}")

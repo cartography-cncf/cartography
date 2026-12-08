@@ -24,18 +24,19 @@ def _http_error(status_code: int) -> requests.exceptions.HTTPError:
 
 def test_make_variable_id_includes_environment_scope():
     """Two vars with same key but different env_scope must have different IDs."""
-    a = _make_variable_id("project", 123, "DATABASE_URL", "production")
-    b = _make_variable_id("project", 123, "DATABASE_URL", "staging")
+    project_id = "https://gitlab.example.com/projects/123"
+    a = _make_variable_id(project_id, "DATABASE_URL", "production")
+    b = _make_variable_id(project_id, "DATABASE_URL", "staging")
     assert a != b
     assert "production" in a
     assert "staging" in b
 
 
-def test_make_variable_id_distinguishes_scope_types():
+def test_transform_variables_distinguishes_scope_types():
     """A var with same key in group vs project must have different IDs."""
-    a = _make_variable_id("group", 42, "TOKEN", "*")
-    b = _make_variable_id("project", 42, "TOKEN", "*")
-    assert a != b
+    a = transform_variables([{"key": "TOKEN"}], "group", 42, TEST_GITLAB_URL)
+    b = transform_variables([{"key": "TOKEN"}], "project", 42, TEST_GITLAB_URL)
+    assert a[0]["id"] != b[0]["id"]
 
 
 def test_transform_variables_drops_value():
@@ -93,7 +94,9 @@ def test_transform_variables_id_includes_scope_id():
         TEST_PROJECT_ID,
         TEST_GITLAB_URL,
     )
-    assert transformed[0]["id"] == f"project:{TEST_PROJECT_ID}:K:*"
+    assert (
+        transformed[0]["id"] == "https://gitlab.example.com/projects/123/variables/K:*"
+    )
 
 
 @patch("cartography.intel.gitlab.ci_variables.get_paginated")

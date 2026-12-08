@@ -26,6 +26,8 @@ import requests
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.gitlab.util import get_paginated
+from cartography.intel.gitlab.util import group_node_id
+from cartography.intel.gitlab.util import project_node_id
 from cartography.models.gitlab.ci_variables import GitLabGroupCIVariableSchema
 from cartography.models.gitlab.ci_variables import GitLabProjectCIVariableSchema
 from cartography.util import timeit
@@ -34,8 +36,7 @@ logger = logging.getLogger(__name__)
 
 
 def _make_variable_id(
-    scope_type: str,
-    scope_id: int,
+    scope_node_id: str,
     key: str,
     environment_scope: str,
 ) -> str:
@@ -46,7 +47,7 @@ def _make_variable_id(
     as the `environment_scope` differs (GitLab uses `environment_scope` to
     pick which value applies to a given pipeline).
     """
-    return f"{scope_type}:{scope_id}:{key}:{environment_scope}"
+    return f"{scope_node_id}/variables/{key}:{environment_scope}"
 
 
 @timeit
@@ -109,6 +110,11 @@ def transform_variables(
     `value` is intentionally dropped — only metadata is stored.
     `environment_scope` defaults to "*" (GitLab's wildcard) when missing.
     """
+    scope_node_id = (
+        group_node_id(gitlab_url, scope_id)
+        if scope_type == "group"
+        else project_node_id(gitlab_url, scope_id)
+    )
     transformed = []
     for variable in raw_variables:
         key = variable.get("key")
@@ -117,7 +123,7 @@ def transform_variables(
         environment_scope = variable.get("environment_scope") or "*"
         transformed.append(
             {
-                "id": _make_variable_id(scope_type, scope_id, key, environment_scope),
+                "id": _make_variable_id(scope_node_id, key, environment_scope),
                 "key": key,
                 "variable_type": variable.get("variable_type"),
                 "protected": bool(variable.get("protected", False)),
@@ -146,8 +152,7 @@ def load_group_variables(
         GitLabGroupCIVariableSchema(),
         variables,
         lastupdated=update_tag,
-        group_id=group_id,
-        gitlab_url=gitlab_url,
+        group_id=group_node_id(gitlab_url, group_id),
     )
 
 
@@ -164,8 +169,7 @@ def load_project_variables(
         GitLabProjectCIVariableSchema(),
         variables,
         lastupdated=update_tag,
-        project_id=project_id,
-        gitlab_url=gitlab_url,
+        project_id=project_node_id(gitlab_url, project_id),
     )
 
 
@@ -178,8 +182,7 @@ def cleanup_group_variables(
 ) -> None:
     cleanup_params = {
         **common_job_parameters,
-        "group_id": group_id,
-        "gitlab_url": gitlab_url,
+        "group_id": group_node_id(gitlab_url, group_id),
     }
     GraphJob.from_node_schema(GitLabGroupCIVariableSchema(), cleanup_params).run(
         neo4j_session
@@ -195,8 +198,7 @@ def cleanup_project_variables(
 ) -> None:
     cleanup_params = {
         **common_job_parameters,
-        "project_id": project_id,
-        "gitlab_url": gitlab_url,
+        "project_id": project_node_id(gitlab_url, project_id),
     }
     GraphJob.from_node_schema(GitLabProjectCIVariableSchema(), cleanup_params).run(
         neo4j_session

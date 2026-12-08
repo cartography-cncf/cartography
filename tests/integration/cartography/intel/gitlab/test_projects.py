@@ -1,10 +1,18 @@
 """Integration tests for GitLab projects module."""
 
 import json
+from unittest.mock import AsyncMock
+from unittest.mock import Mock
+from unittest.mock import patch
 
+import cartography.intel.gitlab.projects
+from cartography.intel.gitlab.organizations import load_organizations
+from cartography.intel.gitlab.organizations import transform_organizations
+from cartography.intel.gitlab.projects import cleanup_projects
 from cartography.intel.gitlab.projects import load_projects
+from cartography.intel.gitlab.projects import sync_gitlab_projects
 from tests.data.gitlab.projects import TEST_GITLAB_URL
-from tests.data.gitlab.projects import TEST_ORG_ID
+from tests.data.gitlab.projects import TEST_ORG_NODE_ID
 from tests.data.gitlab.projects import TRANSFORMED_PROJECTS
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
@@ -24,7 +32,7 @@ def _create_test_organization(neo4j_session):
             org.web_url = $org_url,
             org.gitlab_url = $gitlab_url
         """,
-        org_id=TEST_ORG_ID,
+        org_id=TEST_ORG_NODE_ID,
         org_url=TEST_ORG_URL,
         gitlab_url=TEST_GITLAB_URL,
         update_tag=TEST_UPDATE_TAG,
@@ -35,11 +43,11 @@ def _create_test_groups(neo4j_session):
     """Create test GitLabGroup nodes for nested groups."""
     groups = [
         {
-            "id": 20,
+            "id": "https://gitlab.example.com/groups/20",
             "name": "Platform",
         },
         {
-            "id": 30,
+            "id": "https://gitlab.example.com/groups/30",
             "name": "Apps",
         },
     ]
@@ -68,16 +76,15 @@ def test_load_gitlab_projects_nodes(neo4j_session):
     load_projects(
         neo4j_session,
         TRANSFORMED_PROJECTS,
-        TEST_ORG_ID,
-        TEST_GITLAB_URL,
+        TEST_ORG_NODE_ID,
         TEST_UPDATE_TAG,
     )
 
     # Assert - Check that project nodes exist
     expected_nodes = {
-        (123, "awesome-project"),
-        (456, "backend-service"),
-        (789, "frontend-app"),
+        ("https://gitlab.example.com/projects/123", "awesome-project"),
+        ("https://gitlab.example.com/projects/456", "backend-service"),
+        ("https://gitlab.example.com/projects/789", "frontend-app"),
     }
     assert check_nodes(neo4j_session, "GitLabProject", ["id", "name"]) == expected_nodes
 
@@ -91,16 +98,15 @@ def test_load_gitlab_projects_to_organization_relationships(neo4j_session):
     load_projects(
         neo4j_session,
         TRANSFORMED_PROJECTS,
-        TEST_ORG_ID,
-        TEST_GITLAB_URL,
+        TEST_ORG_NODE_ID,
         TEST_UPDATE_TAG,
     )
 
     # Assert - Check RESOURCE relationships from Organization to Project
     expected = {
-        (TEST_ORG_ID, 123),
-        (TEST_ORG_ID, 456),
-        (TEST_ORG_ID, 789),
+        (TEST_ORG_NODE_ID, "https://gitlab.example.com/projects/123"),
+        (TEST_ORG_NODE_ID, "https://gitlab.example.com/projects/456"),
+        (TEST_ORG_NODE_ID, "https://gitlab.example.com/projects/789"),
     }
     assert (
         check_rels(
@@ -125,16 +131,21 @@ def test_load_gitlab_projects_to_group_relationships(neo4j_session):
     load_projects(
         neo4j_session,
         TRANSFORMED_PROJECTS,
-        TEST_ORG_ID,
-        TEST_GITLAB_URL,
+        TEST_ORG_NODE_ID,
         TEST_UPDATE_TAG,
     )
 
     # Assert - Check CAN_ACCESS relationships from Group to Project
     # Only projects in nested groups should have this relationship
     expected = {
-        (20, 456),
-        (30, 789),
+        (
+            "https://gitlab.example.com/groups/20",
+            "https://gitlab.example.com/projects/456",
+        ),
+        (
+            "https://gitlab.example.com/groups/30",
+            "https://gitlab.example.com/projects/789",
+        ),
     }
     assert (
         check_rels(
@@ -158,29 +169,28 @@ def test_load_gitlab_projects_properties(neo4j_session):
     load_projects(
         neo4j_session,
         TRANSFORMED_PROJECTS,
-        TEST_ORG_ID,
-        TEST_GITLAB_URL,
+        TEST_ORG_NODE_ID,
         TEST_UPDATE_TAG,
     )
 
     # Assert - Check that all project properties are loaded correctly
     expected_nodes = {
         (
-            123,
+            "https://gitlab.example.com/projects/123",
             "awesome-project",
             "private",
             "main",
             False,
         ),
         (
-            456,
+            "https://gitlab.example.com/projects/456",
             "backend-service",
             "internal",
             "master",
             False,
         ),
         (
-            789,
+            "https://gitlab.example.com/projects/789",
             "frontend-app",
             "public",
             "main",
@@ -206,8 +216,7 @@ def test_load_gitlab_projects_languages_property(neo4j_session):
     load_projects(
         neo4j_session,
         TRANSFORMED_PROJECTS,
-        TEST_ORG_ID,
-        TEST_GITLAB_URL,
+        TEST_ORG_NODE_ID,
         TEST_UPDATE_TAG,
     )
 
@@ -215,7 +224,7 @@ def test_load_gitlab_projects_languages_property(neo4j_session):
     result = neo4j_session.run(
         """
         MATCH (p:GitLabProject)
-        WHERE p.id = 123
+        WHERE p.gitlab_id = 123
         RETURN p.languages as languages
         """,
     )
@@ -227,10 +236,88 @@ def test_load_gitlab_projects_languages_property(neo4j_session):
     result = neo4j_session.run(
         """
         MATCH (p:GitLabProject)
-        WHERE p.id = 456
+        WHERE p.gitlab_id = 456
         RETURN p.languages as languages
         """,
     )
     record = result.single()
     languages = json.loads(record["languages"])
     assert languages == {"Go": 85.0, "Shell": 15.0}
+
+
+@patch.object(
+    cartography.intel.gitlab.projects,
+    "_fetch_all_languages",
+    new_callable=AsyncMock,
+    return_value={},
+)
+@patch.object(cartography.intel.gitlab.projects, "get_projects")
+@patch.object(cartography.intel.gitlab.projects, "get_organization")
+def test_each_instance_holds_its_own_project_node(
+    get_organization: Mock,
+    get_projects: Mock,
+    _fetch_all_languages: AsyncMock,
+    neo4j_session,
+):
+    # Arrange: two GitLab instances each number a top-level group 10 and a project 123.
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    query = """
+        MATCH (p:GitLabProject)
+        OPTIONAL MATCH (org:GitLabOrganization)-[:RESOURCE]->(p)
+        RETURN p.id, org.id, p.name ORDER BY p.id, org.id
+    """
+
+    def sync(gitlab_url, project_names, tag):
+        org = {"id": 10, "name": "myorg", "web_url": f"{gitlab_url}/myorg"}
+        get_organization.return_value = org
+        get_projects.return_value = [
+            {
+                "id": 123,
+                "name": name,
+                "web_url": f"{gitlab_url}/myorg/{name}",
+                "namespace": {"id": 10, "kind": "group", "web_url": org["web_url"]},
+            }
+            for name in project_names
+        ]
+        load_organizations(
+            neo4j_session, transform_organizations([org], gitlab_url), tag
+        )
+        sync_gitlab_projects(
+            neo4j_session,
+            gitlab_url,
+            "token",
+            tag,
+            {"UPDATE_TAG": tag, "ORGANIZATION_ID": 10},
+        )
+
+    # Act: each instance syncs on its own, with its own update tag.
+    sync("https://gitlab.example.com", ["api"], 1)
+    sync("https://gitlab.example.org", ["web"], 2)
+
+    # Assert: each instance holds its own project node with its own values.
+    assert neo4j_session.run(query).values() == [
+        [
+            "https://gitlab.example.com/projects/123",
+            "https://gitlab.example.com/groups/10",
+            "api",
+        ],
+        [
+            "https://gitlab.example.org/projects/123",
+            "https://gitlab.example.org/groups/10",
+            "web",
+        ],
+    ]
+
+    # Act and assert: when the project leaves one instance, the cleanup deletes only that
+    # instance's node.
+    sync("https://gitlab.example.com", [], 3)
+    cleanup_projects(
+        neo4j_session, {"UPDATE_TAG": 3}, "https://gitlab.example.com/groups/10"
+    )
+    assert neo4j_session.run(query).values() == [
+        [
+            "https://gitlab.example.org/projects/123",
+            "https://gitlab.example.org/groups/10",
+            "web",
+        ],
+    ]

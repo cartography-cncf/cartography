@@ -32,6 +32,26 @@ _TOKEN_EXPIRY_BUFFER_SECONDS = 60
 _session = requests.Session()
 
 
+# GitLab numbers groups, projects, users, and runners per instance, so gitlab.com and a
+# self-managed instance reuse the same numeric IDs. Node IDs carry the instance URL.
+def group_node_id(gitlab_url: str, group_id: int) -> str:
+    return f"{gitlab_url}/groups/{group_id}"
+
+
+def project_node_id(gitlab_url: str, project_id: int) -> str:
+    return f"{gitlab_url}/projects/{project_id}"
+
+
+# A user or a runner can belong to several top-level groups on one instance. Each
+# organization holds its own node, so one organization's cleanup never deletes another's.
+def user_node_id(org_id: str, user_id: int) -> str:
+    return f"{org_id}/users/{user_id}"
+
+
+def runner_node_id(org_id: str, runner_id: int) -> str:
+    return f"{org_id}/runners/{runner_id}"
+
+
 def get_registry_token(
     gitlab_url: str,
     registry_url: str,

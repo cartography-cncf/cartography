@@ -48,7 +48,7 @@ def image_graph(neo4j_session):
         (GitHubContainerImageLayerSchema(), {"org_url": "https://github.com/example"}),
         (
             GitLabContainerImageLayerSchema(),
-            {"org_id": 1, "gitlab_url": "https://gitlab.example.com"},
+            {"org_id": "https://gitlab.example.com/groups/1"},
         ),
         (ScalewayContainerRegistryImageLayerSchema(), {"PROJECT_ID": "project"}),
     ],
@@ -108,8 +108,7 @@ def test_unlimited_gitlab_images_aggregate_history_per_image(
         image_graph,
         partial(
             get_unmatched_gitlab_container_images_with_history,
-            organization_id=1,
-            gitlab_url="https://gitlab.example.com",
+            org_id="https://gitlab.example.com/groups/1",
         ),
         "ContainerRegistry",
         "ImageTag",
@@ -254,14 +253,13 @@ def _check_unlimited_image_history(
         (
             partial(
                 get_unmatched_gitlab_container_images_with_history,
-                organization_id=1,
-                gitlab_url="https://gitlab.example.com",
+                org_id="https://gitlab.example.com/groups/1",
             ),
             "ContainerRegistry",
             "ImageTag",
             "Image",
             "GitLabOrganization",
-            1,
+            "https://gitlab.example.com/groups/1",
         ),
         (
             partial(
@@ -296,9 +294,7 @@ def image_query(request):
 
 def test_image_selection_bounds_tag_fanout_and_uses_layer_index(
     image_graph: neo4j.Session,
-    image_query: tuple[
-        Callable[..., list[ContainerImage]], str, str, str, str, str | int
-    ],
+    image_query: tuple[Callable[..., list[ContainerImage]], str, str, str, str, str],
 ) -> None:
     # Arrange
     get_images, registry_label, tag_label, image_label, scope, scope_id = image_query
@@ -438,9 +434,7 @@ def test_image_selection_bounds_tag_fanout_and_uses_layer_index(
 
 def test_dockerfile_matching_skips_images_with_known_provenance(
     image_graph: neo4j.Session,
-    image_query: tuple[
-        Callable[..., list[ContainerImage]], str, str, str, str, str | int
-    ],
+    image_query: tuple[Callable[..., list[ContainerImage]], str, str, str, str, str],
 ) -> None:
     # Arrange
     get_images, registry_label, tag_label, image_label, scope, scope_id = image_query
@@ -454,7 +448,10 @@ def test_dockerfile_matching_skips_images_with_known_provenance(
     image_graph.run(
         f"""
         CREATE (:GitHubRepository {{id: 'https://github.com/example/service'}})
-        CREATE (:GitLabProject {{id: 7, web_url: 'https://gitlab.example.com/g/service'}})
+        CREATE (:GitLabProject {{
+            id: 'https://gitlab.example.com/projects/7',
+            web_url: 'https://gitlab.example.com/g/service'
+        }})
         WITH 1 AS _
         UNWIND $candidates AS candidate
         CREATE (repo:{registry_label} {{id: candidate.id, uri: candidate.id}})

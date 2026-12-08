@@ -22,6 +22,11 @@ TEST_ORG_ID = 100
 TEST_GROUP_ID = 20
 TEST_PROJECT_ID = 123
 TEST_GITLAB_URL = "https://gitlab.example.com"
+TEST_ORG_NODE_ID = "https://gitlab.example.com/groups/100"
+TEST_GROUP_NODE_ID = "https://gitlab.example.com/groups/20"
+TEST_PROJECT_NODE_ID = "https://gitlab.example.com/projects/123"
+ALICE_ID = "https://gitlab.example.com/groups/100/users/1"
+BOB_ID = "https://gitlab.example.com/groups/100/users/2"
 
 
 def _create_test_organization(neo4j_session):
@@ -35,7 +40,7 @@ def _create_test_organization(neo4j_session):
             org.web_url = $org_url,
             org.gitlab_url = $gitlab_url
         """,
-        org_id=TEST_ORG_ID,
+        org_id=TEST_ORG_NODE_ID,
         org_url=TEST_ORG_URL,
         gitlab_url=TEST_GITLAB_URL,
         update_tag=TEST_UPDATE_TAG,
@@ -53,7 +58,7 @@ def _create_test_group(neo4j_session):
             g.web_url = $group_url,
             g.gitlab_url = $gitlab_url
         """,
-        group_id=TEST_GROUP_ID,
+        group_id=TEST_GROUP_NODE_ID,
         group_url="https://gitlab.example.com/myorg/platform",
         gitlab_url=TEST_GITLAB_URL,
         update_tag=TEST_UPDATE_TAG,
@@ -71,7 +76,7 @@ def _create_test_project(neo4j_session):
             p.web_url = $project_url,
             p.gitlab_url = $gitlab_url
         """,
-        project_id=TEST_PROJECT_ID,
+        project_id=TEST_PROJECT_NODE_ID,
         project_url="https://gitlab.example.com/myorg/awesome-project",
         gitlab_url=TEST_GITLAB_URL,
         update_tag=TEST_UPDATE_TAG,
@@ -129,7 +134,7 @@ def test_sync_gitlab_users(
         TEST_UPDATE_TAG,
         {
             "ORGANIZATION_ID": TEST_ORG_ID,
-            "org_id": TEST_ORG_ID,
+            "org_id": TEST_ORG_NODE_ID,
             "gitlab_url": TEST_GITLAB_URL,
         },
         test_groups,
@@ -139,8 +144,8 @@ def test_sync_gitlab_users(
 
     # Assert - Check both user nodes exist
     expected_users = {
-        (1, "alice", "Alice Smith"),
-        (2, "bob", "Bob Jones"),
+        (ALICE_ID, "alice", "Alice Smith"),
+        (BOB_ID, "bob", "Bob Jones"),
     }
     assert (
         check_nodes(neo4j_session, "GitLabUser", ["id", "username", "name"])
@@ -156,20 +161,14 @@ def test_sync_gitlab_users(
         RETURN u.id, g.id, r.role, r.access_level
         """
         ).values()
-        == [[1, TEST_GROUP_ID, "maintainer", 40]]
+        == [[ALICE_ID, TEST_GROUP_NODE_ID, "maintainer", 40]]
     )
 
     # Assert - Check COMMITTED_TO relationship to project
     # Both Alice and Bob have commits
     expected_commits = {
-        (
-            1,
-            TEST_PROJECT_ID,
-        ),
-        (
-            2,
-            TEST_PROJECT_ID,
-        ),
+        (ALICE_ID, TEST_PROJECT_NODE_ID),
+        (BOB_ID, TEST_PROJECT_NODE_ID),
     }
     assert (
         check_rels(
@@ -192,8 +191,8 @@ def test_sync_gitlab_users(
                r.first_commit_date AS first_commit_date,
                r.last_commit_date AS last_commit_date
         """,
-        user_id=1,
-        project_id=TEST_PROJECT_ID,
+        user_id=ALICE_ID,
+        project_id=TEST_PROJECT_NODE_ID,
     ).single()
 
     assert alice_result is not None, "Alice's COMMITTED_TO relationship should exist"
@@ -214,8 +213,8 @@ def test_sync_gitlab_users(
                r.first_commit_date AS first_commit_date,
                r.last_commit_date AS last_commit_date
         """,
-        user_id=2,
-        project_id=TEST_PROJECT_ID,
+        user_id=BOB_ID,
+        project_id=TEST_PROJECT_NODE_ID,
     ).single()
 
     assert bob_result is not None, "Bob's COMMITTED_TO relationship should exist"
@@ -318,11 +317,11 @@ def test_unreadable_subgroup_or_project_is_skipped(
     # The token cannot read subgroup 814, and reading project 824 fails.
     neo4j_session.run(
         """
-        OPTIONAL MATCH (stale:GitLabUser{id: 806})
+        OPTIONAL MATCH (stale:GitLabUser{gitlab_id: 806})
         DETACH DELETE stale
-        MERGE (org:GitLabOrganization{id: 804, gitlab_url: $url})
-        MERGE (org)-[:RESOURCE]->(:GitLabGroup{id: 815, gitlab_url: $url})
-        MERGE (org)-[:RESOURCE]->(:GitLabProject{id: 825, gitlab_url: $url})
+        MERGE (org:GitLabOrganization{id: $url + '/groups/804', gitlab_url: $url})
+        MERGE (org)-[:RESOURCE]->(:GitLabGroup{id: $url + '/groups/815', gitlab_url: $url})
+        MERGE (org)-[:RESOURCE]->(:GitLabProject{id: $url + '/projects/825', gitlab_url: $url})
         """,
         url=TEST_GITLAB_URL,
     )
@@ -346,11 +345,11 @@ def test_unreadable_subgroup_or_project_is_skipped(
 
     # Assert: the sync goes on to the readable subgroup and project.
     assert neo4j_session.run(
-        "MATCH (:GitLabUser{id: 806})-[:MEMBER_OF]->(g:GitLabGroup) RETURN g.id"
-    ).value() == [815]
+        "MATCH (:GitLabUser{gitlab_id: 806})-[:MEMBER_OF]->(g:GitLabGroup) RETURN g.id"
+    ).value() == ["https://gitlab.example.com/groups/815"]
     assert neo4j_session.run(
-        "MATCH (:GitLabUser{id: 806})-[:COMMITTED_TO]->(p:GitLabProject) RETURN p.id"
-    ).value() == [825]
+        "MATCH (:GitLabUser{gitlab_id: 806})-[:COMMITTED_TO]->(p:GitLabProject) RETURN p.id"
+    ).value() == ["https://gitlab.example.com/projects/825"]
 
 
 def test_cleanup_drops_the_retired_is_admin_property(neo4j_session):
@@ -358,8 +357,8 @@ def test_cleanup_drops_the_retired_is_admin_property(neo4j_session):
     # so it was false for every user.
     neo4j_session.run(
         """
-        MERGE (org:GitLabOrganization{id: 805, gitlab_url: $url})
-        MERGE (org)-[r:RESOURCE]->(u:GitLabUser{id: 807})
+        MERGE (org:GitLabOrganization{id: $url + '/groups/805', gitlab_url: $url})
+        MERGE (org)-[r:RESOURCE]->(u:GitLabUser{id: $url + '/groups/805/users/807'})
         SET r.lastupdated = $tag, u.lastupdated = $tag, u.is_admin = false
         """,
         url=TEST_GITLAB_URL,
@@ -367,9 +366,14 @@ def test_cleanup_drops_the_retired_is_admin_property(neo4j_session):
     )
 
     # Act
-    cleanup_users(neo4j_session, {"UPDATE_TAG": TEST_UPDATE_TAG}, 805, TEST_GITLAB_URL)
+    cleanup_users(
+        neo4j_session,
+        {"UPDATE_TAG": TEST_UPDATE_TAG},
+        f"{TEST_GITLAB_URL}/groups/805",
+    )
 
     # Assert
     assert neo4j_session.run(
-        "MATCH (u:GitLabUser{id: 807}) RETURN u.is_admin"
+        "MATCH (u:GitLabUser{id: $id}) RETURN u.is_admin",
+        id=f"{TEST_GITLAB_URL}/groups/805/users/807",
     ).value() == [None]

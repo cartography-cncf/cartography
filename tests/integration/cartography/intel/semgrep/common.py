@@ -8,7 +8,7 @@ TEST_REPO_FULL_NAME = "simpsoncorp/sample_repo"
 TEST_REPO_NAME = "sample_repo"
 TEST_UPDATE_TAG = 123456789
 
-TEST_GITLAB_PROJECT_ID = 9876
+TEST_GITLAB_PROJECT_ID = "https://gitlab.example.com/projects/9876"
 TEST_GITLAB_PROJECT_WEB_URL = "https://gitlab.com/simpsoncorp/sample_repo"
 TEST_GITLAB_PROJECT_PATH_WITH_NAMESPACE = "simpsoncorp/sample_repo"
 

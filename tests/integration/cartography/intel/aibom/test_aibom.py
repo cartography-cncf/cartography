@@ -90,7 +90,7 @@ def _seed_gitlab_project(neo4j_session) -> None:
         MERGE (p:GitLabProject {id: $id})
         SET p.web_url = $web_url, p.lastupdated = $update_tag
         """,
-        id="42",
+        id="https://gitlab.example.com/projects/42",
         web_url=TEST_GITLAB_PROJECT_URL,
         update_tag=TEST_UPDATE_TAG,
     )

@@ -1,7 +1,6 @@
 import base64
 import logging
 from typing import Any
-from typing import cast
 
 import neo4j
 import requests
@@ -37,8 +36,7 @@ GITLAB_SINGLETON_DOCKERFILE_FALLBACK_CONFIDENCE = 0.2
 @timeit
 def get_unmatched_gitlab_container_images_with_history(
     neo4j_session: neo4j.Session,
-    organization_id: int,
-    gitlab_url: str,
+    org_id: str,
     update_tag: int,
     limit: int | None = None,
 ) -> list[ContainerImage]:
@@ -56,8 +54,7 @@ def get_unmatched_gitlab_container_images_with_history(
     GitLab organization already claimed are excluded.
 
     :param neo4j_session: Neo4j session
-    :param organization_id: The GitLab organization numeric ID used for scoping
-    :param gitlab_url: The GitLab instance URL used to scope GitLab registry images
+    :param org_id: The GitLabOrganization node ID used for scoping
     :param update_tag: The current sync update tag
     :param limit: Optional limit on number of images to return
     :return: List of ContainerImage objects with layer history populated
@@ -71,7 +68,7 @@ def get_unmatched_gitlab_container_images_with_history(
           AND (
               NOT repo:GitLabContainerRepository
               OR exists(
-                  (:GitLabOrganization {id: $organization_id, gitlab_url: $gitlab_url})
+                  (:GitLabOrganization {id: $org_id})
                   -[:RESOURCE]->(repo)
               )
           )
@@ -85,7 +82,7 @@ def get_unmatched_gitlab_container_images_with_history(
                   img
               )-[:PACKAGED_FROM {
                   _sub_resource_label: 'GitLabOrganization',
-                  _sub_resource_id: $organization_id
+                  _sub_resource_id: $org_id
               }]->())
           )
         // Retain one candidate per repository; DESC timestamps put nulls first.
@@ -138,8 +135,7 @@ def get_unmatched_gitlab_container_images_with_history(
         read_list_of_dicts_tx,
         query,
         update_tag=update_tag,
-        organization_id=organization_id,
-        gitlab_url=gitlab_url,
+        org_id=org_id,
     )
     images = []
 
@@ -389,7 +385,7 @@ def sync(
     neo4j_session: neo4j.Session,
     gitlab_url: str,
     token: str,
-    organization_id: int,
+    org_id: str,
     update_tag: int,
     common_job_parameters: dict[str, Any],
     projects: list[dict[str, Any]],
@@ -409,14 +405,14 @@ def sync(
     :param neo4j_session: Neo4j session for querying container images
     :param gitlab_url: The GitLab instance URL
     :param token: GitLab API token
-    :param organization_id: The GitLab organization numeric ID
+    :param org_id: The GitLabOrganization node ID
     :param update_tag: The update timestamp tag
     :param common_job_parameters: Common job parameters
     :param projects: List of project dictionaries to search for Dockerfiles
     :param image_limit: Optional limit on number of images to process
     :param min_match_confidence: Minimum confidence threshold for matches
     """
-    logger.info("Starting supply chain sync for GitLab org %s", organization_id)
+    logger.info("Starting supply chain sync for GitLab org %s", org_id)
 
     # 1. PACKAGED_FROM matchlinks (SLSA provenance — no pre-query needed)
     provenance_data = [
@@ -443,14 +439,13 @@ def sync(
             provenance_data,
             lastupdated=update_tag,
             _sub_resource_label="GitLabOrganization",
-            _sub_resource_id=organization_id,
+            _sub_resource_id=org_id,
         )
 
     # 2. Get images WITHOUT existing PACKAGED_FROM for dockerfile analysis
     unmatched = get_unmatched_gitlab_container_images_with_history(
         neo4j_session,
-        organization_id,
-        gitlab_url,
+        org_id,
         update_tag,
         limit=image_limit,
     )
@@ -461,7 +456,7 @@ def sync(
         unmatched += get_unmatched_gcp_images_with_history(
             neo4j_session,
             sub_resource_label="GitLabOrganization",
-            sub_resource_id=organization_id,
+            sub_resource_id=org_id,
             update_tag=update_tag,
             limit=remaining_limit,
         )
@@ -472,7 +467,7 @@ def sync(
         unmatched += get_unmatched_scaleway_images_with_history(
             neo4j_session,
             sub_resource_label="GitLabOrganization",
-            sub_resource_id=organization_id,
+            sub_resource_id=org_id,
             update_tag=update_tag,
             limit=remaining_limit,
         )
@@ -512,21 +507,21 @@ def sync(
                     all_dockerfile_matchlink_data,
                     lastupdated=update_tag,
                     _sub_resource_label="GitLabOrganization",
-                    _sub_resource_id=organization_id,
+                    _sub_resource_id=org_id,
                 )
 
     # 4. Cleanup stale relationships
     GraphJob.from_matchlink(
         GitLabProjectProvenancePackagedFromMatchLink(),
         "GitLabOrganization",
-        cast(Any, organization_id),
+        org_id,
         update_tag,
     ).run(neo4j_session)
 
     GraphJob.from_matchlink(
         GitLabProjectDockerfilePackagedFromMatchLink(),
         "GitLabOrganization",
-        cast(Any, organization_id),
+        org_id,
         update_tag,
     ).run(neo4j_session)
 
@@ -537,4 +532,4 @@ def sync(
         common_job_parameters,
     )
 
-    logger.info("Completed supply chain sync for GitLab org %s", organization_id)
+    logger.info("Completed supply chain sync for GitLab org %s", org_id)
