@@ -25,7 +25,9 @@ the command line.
 | Groups: Read only | `GET /v1/groups`, `GET /v1/groups/{groupId}` | Group metadata. The group detail resource does not contain members, so Cartography filters the users endpoint by group ID. |
 | Data connections: Read only | `GET /v1/data-connections` | Connection identity, type, description, and governance flags and sharing levels when available. |
 
-Connection details and credential fields, including nested fields, are not loaded.
+The connector collects configured and effective sensitivity, the reason for any
+sensitivity override, and who can refresh the schema when Hex reports them.
+It does not load connection details or credentials, including nested fields.
 Hex can return a basic data connection record without flags or sharing details;
 missing access metadata does not imply that access is denied. Do not put
 credentials in connection names or descriptions, which are collected as metadata.

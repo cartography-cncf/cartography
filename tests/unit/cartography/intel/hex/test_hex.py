@@ -296,6 +296,13 @@ def test_data_connection_transform_only_emits_allowlisted_metadata():
         "includeMagic": False,
         "allowWritebackCells": True,
         "connectionDetails": {"postgres": secrets},
+        "sensitivity": {
+            "configured": False,
+            "effective": True,
+            "overrideReason": "USER_SCOPED_OAUTH_RESULTS",
+            **secrets,
+        },
+        "schemaRefreshAccess": "ADMINS",
         "sharing": {
             "workspace": {"members": "QUERY", "public": "NONE", **secrets},
             "groups": [
@@ -327,4 +334,39 @@ def test_data_connection_transform_only_emits_allowlisted_metadata():
         "public_access": "NONE",
         "guests_access": None,
         "group_access": ["group:VIEW_RESULTS"],
+        "sensitivity_configured": False,
+        "sensitivity_effective": True,
+        "sensitivity_override_reason": "USER_SCOPED_OAUTH_RESULTS",
+        "schema_refresh_access": "ADMINS",
     }
+
+
+def test_missing_connection_governance_is_unknown():
+    # Arrange
+    record = {"id": "connection", "name": "Warehouse", "type": "postgres"}
+
+    # Act
+    result = transform_connection(record, "workspace")
+
+    # Assert
+    assert result["sensitivity_configured"] is None
+    assert result["sensitivity_effective"] is None
+    assert result["sensitivity_override_reason"] is None
+    assert result["schema_refresh_access"] is None
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("sensitivity", {"configured": "false"}),
+        ("sensitivity", {"overrideReason": "unrecognized"}),
+        ("schemaRefreshAccess", "unrecognized"),
+    ],
+)
+def test_invalid_connection_governance_is_rejected(field, value):
+    # Arrange
+    record = {"id": "connection", "name": "Warehouse", "type": "postgres", field: value}
+
+    # Act and assert
+    with pytest.raises(client.HexAPIError):
+        transform_connection(record, "workspace")

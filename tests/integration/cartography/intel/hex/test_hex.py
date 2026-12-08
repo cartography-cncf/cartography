@@ -38,6 +38,10 @@ def _page(values, after=None):
 def _routes(workspace, *, pruned=False):
     groups = GROUP_IDS[:-1] if pruned else GROUP_IDS
     connections = CONNECTION_IDS[:-1] if pruned else CONNECTION_IDS
+    group_access = {
+        "connection-kept": "NONE" if pruned else "QUERY",
+        "connection-stale": "VIEW_RESULTS",
+    }
     users = {
         user: {
             "id": user,
@@ -73,7 +77,9 @@ def _routes(workspace, *, pruned=False):
                             "guests": "NONE",
                             "members": "QUERY",
                         },
-                        "groups": [{"group": group_records[0], "access": "QUERY"}],
+                        "groups": [
+                            {"group": group_records[0], "access": group_access[conn]}
+                        ],
                     },
                     "password": TOP_LEVEL_SECRET,
                     "config": {"credentials": {"accessToken": NESTED_SECRET}},
@@ -168,6 +174,22 @@ def _assert_graph(neo4j_session, tags, scopes):
         (f"{workspace}/{group}", f"{workspace}/{user}")
         for workspace, include_stale in scopes.items()
         for group, user in (SEED_MEMBERSHIPS if include_stale else SEED_MEMBERSHIPS[:1])
+    }
+
+    grants = neo4j_session.run(
+        """
+        MATCH (g:HexGroup)-[r:CAN_ACCESS]->(c:HexDataConnection)
+        RETURN g.id, c.id, r.access, r.lastupdated
+        """
+    )
+    assert {tuple(record) for record in grants} == {
+        (f"{workspace}/group-kept", f"{workspace}/{conn}", access, tags[workspace])
+        for workspace, include_stale in scopes.items()
+        if include_stale
+        for conn, access in (
+            ("connection-kept", "QUERY"),
+            ("connection-stale", "VIEW_RESULTS"),
+        )
     }
 
 

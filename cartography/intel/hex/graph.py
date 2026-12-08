@@ -1,14 +1,32 @@
 from collections.abc import Iterable
+from collections.abc import Iterator
+from collections.abc import Sequence
 from typing import Any
 
 import neo4j
 
 from cartography.client.core.tx import load
+from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
 from cartography.models.hex.data_connection import HexDataConnectionSchema
 from cartography.models.hex.group import HexGroupSchema
+from cartography.models.hex.group_grant import HexGroupGrantMatchLink
 from cartography.models.hex.user import HexUserSchema
 from cartography.models.hex.workspace import HexWorkspaceSchema
+
+
+def _group_grants(
+    workspace_id: str, connections: Iterable[dict[str, Any]]
+) -> Iterator[dict[str, str]]:
+    for connection in connections:
+        for entry in connection["group_access"] or ():
+            group_id, access = entry.rsplit(":", 1)
+            if access in ("QUERY", "VIEW_RESULTS"):
+                yield {
+                    "group_id": f"{workspace_id}/{group_id}",
+                    "connection_id": connection["id"],
+                    "access": access,
+                }
 
 
 def persist_snapshot(
@@ -17,7 +35,7 @@ def persist_snapshot(
     update_tag: int,
     users: Iterable[dict[str, Any]],
     groups: Iterable[dict[str, Any]],
-    connections: Iterable[dict[str, Any]],
+    connections: Sequence[dict[str, Any]],
 ) -> None:
     """Load a validated Hex workspace snapshot, then remove its stale resources and edges."""
     load(
@@ -41,6 +59,18 @@ def persist_snapshot(
             WORKSPACE_ID=workspace_id,
         )
 
+    grant = HexGroupGrantMatchLink()
+    load_matchlinks(
+        neo4j_session,
+        grant,
+        _group_grants(workspace_id, connections),
+        lastupdated=update_tag,
+        _sub_resource_label="HexWorkspace",
+        _sub_resource_id=workspace_id,
+    )
+    GraphJob.from_matchlink(grant, "HexWorkspace", workspace_id, update_tag).run(
+        neo4j_session
+    )
     cleanup_parameters = {"UPDATE_TAG": update_tag, "WORKSPACE_ID": workspace_id}
     for schema, _ in resources:
         GraphJob.from_node_schema(schema, cleanup_parameters).run(neo4j_session)

@@ -77,8 +77,20 @@ def _sharing(value: Any) -> dict[str, Any]:
 
 
 def transform_connection(record: dict[str, Any], workspace_id: str) -> dict[str, Any]:
+    reported = record.get("sensitivity")
+    sensitivity = object_value(reported, "sensitivity") if reported is not None else {}
+    reason = _text(sensitivity, "overrideReason")
+    if reason not in (None, "USER_SCOPED_OAUTH_RESULTS"):
+        raise HexAPIError("Hex returned an invalid sensitivity override reason")
+    refresh_access = _text(record, "schemaRefreshAccess")
+    if refresh_access not in (None, "ADMINS", "USERS_WITH_QUERY_ACCESS"):
+        raise HexAPIError("Hex returned an invalid schema refresh access level")
     return {
         **_id_properties(record, workspace_id),
+        "sensitivity_configured": _boolean(sensitivity, "configured"),
+        "sensitivity_effective": _boolean(sensitivity, "effective"),
+        "sensitivity_override_reason": reason,
+        "schema_refresh_access": refresh_access,
         "name": _text(record, "name", required=True),
         "type": _text(record, "type", required=True),
         "description": _text(record, "description"),

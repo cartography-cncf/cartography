@@ -21,6 +21,22 @@ class HexDataConnectionNodeProperties(HexResourceNodeProperties):
     include_magic: PropertyRef = PropertyRef(
         "include_magic", description="Whether the connection is available to Hex Magic."
     )
+    sensitivity_configured: PropertyRef = PropertyRef(
+        "sensitivity_configured",
+        description="Whether the connection is explicitly marked sensitive.",
+    )
+    sensitivity_effective: PropertyRef = PropertyRef(
+        "sensitivity_effective",
+        description="Whether Hex treats the connection as sensitive after applying overrides.",
+    )
+    sensitivity_override_reason: PropertyRef = PropertyRef(
+        "sensitivity_override_reason",
+        description="Reason Hex overrides the configured sensitivity, when reported.",
+    )
+    schema_refresh_access: PropertyRef = PropertyRef(
+        "schema_refresh_access",
+        description="Who can refresh the connection schema, when reported.",
+    )
     public_access: PropertyRef = PropertyRef(
         "public_access", description="Access level for the public."
     )
