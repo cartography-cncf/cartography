@@ -39,8 +39,10 @@ class _FixComputationHandler(BaseHTTPRequestHandler):
         type(self).requests.append(("GET", self.path))
         if self.path != _POLL_PATH:
             self._send(404, {})
-        else:
+        elif len(type(self).poll_responses) > 1:
             self._send(200, type(self).poll_responses.pop(0))
+        else:
+            self._send(200, type(self).poll_responses[0])
 
     def _send(self, status: int, payload: dict) -> None:
         body = json.dumps(payload).encode()
@@ -144,7 +146,7 @@ def test_get_polls_fix_computation_until_it_succeeds(mocker):
             600,
             RuntimeError,
         ),
-        ([], 0, TimeoutError),
+        ([{"id": "computation-1", "status": "running"}], 0.05, TimeoutError),
     ],
     ids=["failed", "timed-out"],
 )
@@ -162,6 +164,8 @@ def test_get_raises_when_fix_computation_does_not_succeed(
     with _socket_api(_FixComputationHandler, mocker) as session:
         with pytest.raises(error, match="computation-1"):
             fixes.get(session, "example-org", "example-repo", "CVE-2026-0001")
+
+    assert ("GET", _POLL_PATH) in _FixComputationHandler.requests
 
 
 def test_get_bounds_rate_limit_retry_delay(mocker):
