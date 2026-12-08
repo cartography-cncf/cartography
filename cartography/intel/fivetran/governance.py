@@ -206,12 +206,15 @@ def read_snapshot(client: FivetranClient, account_id: str) -> Snapshot:
             user_id = _provider_id(row)
             if user_id in members or user_id not in user_ids:
                 raise FivetranError("Duplicate or unknown Fivetran group member")
+            role = row.get("role")
+            if role is not None and not isinstance(role, str):
+                raise FivetranError("Invalid Fivetran group member role")
             members.add(user_id)
             snapshot.memberships.append(
                 {
                     "user_id": _scoped(account_id, user_id),
                     "group_id": group["id"],
-                    "role": _required_text(row, "role"),
+                    "role": role if role and role.strip() else None,
                 }
             )
         destination = client.get(f"/destinations/{group_id}")

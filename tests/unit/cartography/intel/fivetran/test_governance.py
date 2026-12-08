@@ -58,3 +58,29 @@ def test_preflight_stops_before_fanout(
     # Assert
     assert api.call_count == calls
     assert not neo4j.mock_calls
+
+
+@pytest.mark.parametrize("fields", [{}, {"role": None}, {"role": ""}, {"role": "  "}])
+def test_membership_without_reported_role(mocker, fields):
+    payloads = account_payloads("tenant")
+    payloads["/v1/groups/group/users"]["items"] = [{"id": "user", **fields}]
+    mock_api(mocker, payloads)
+
+    with FivetranClient("key", "secret") as client:
+        snapshot = governance.read_snapshot(client, "tenant")
+
+    assert snapshot.memberships == [
+        {"user_id": "tenant/user", "group_id": "tenant/group", "role": None}
+    ]
+
+
+def test_invalid_membership_role_fails_before_writes(mocker):
+    payloads = account_payloads("tenant")
+    payloads["/v1/groups/group/users"]["items"][0]["role"] = {"unexpected": True}
+    mock_api(mocker, payloads)
+    neo4j = mocker.Mock()
+
+    with pytest.raises(FivetranError, match="group member role"):
+        governance.sync(neo4j, "tenant", "key", "secret", 1)
+
+    assert not neo4j.mock_calls
