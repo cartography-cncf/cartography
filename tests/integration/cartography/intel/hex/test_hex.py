@@ -310,6 +310,51 @@ def test_hex_sync_reconciles_only_complete_workspaces(
     _assert_no_secrets(neo4j_session)
 
 
+@pytest.mark.parametrize("revoked_access", [None, "NONE"], ids=["empty-list", "none"])
+def test_hex_sync_preserves_grants_only_when_not_reported(
+    neo4j_session, revoked_access
+):
+    # Arrange
+    neo4j_session.run("MATCH (n) DETACH DELETE n").consume()
+    _sync(neo4j_session, WORKSPACE_A, 1, _routes(WORKSPACE_A))
+    _sync(neo4j_session, WORKSPACE_B, 1, _routes(WORKSPACE_B))
+    _assert_graph(
+        neo4j_session,
+        {WORKSPACE_A: 1, WORKSPACE_B: 1},
+        {WORKSPACE_A: True, WORKSPACE_B: True},
+    )
+    b_before = _snapshot(neo4j_session, WORKSPACE_B)
+    routes = _routes(WORKSPACE_A)
+    unknown, revoked = routes["data-connections", None, None]["values"]
+    del unknown["sharing"]
+    if revoked_access is None:
+        revoked["sharing"]["groups"] = []
+    else:
+        revoked["sharing"]["groups"][0]["access"] = revoked_access
+
+    # Act
+    _sync(neo4j_session, WORKSPACE_A, 2, routes)
+
+    # Assert
+    assert check_nodes(neo4j_session, "HexDataConnection", ["id", "lastupdated"]) == {
+        (f"{workspace}/{conn}", tag)
+        for workspace, tag in ((WORKSPACE_A, 2), (WORKSPACE_B, 1))
+        for conn in CONNECTION_IDS
+    }
+    grants = neo4j_session.run(
+        """
+        MATCH (g:HexGroup)-[r:CAN_ACCESS]->(c:HexDataConnection)
+        WHERE r._sub_resource_id = $workspace
+        RETURN g.id, c.id, r.access, r.lastupdated
+        """,
+        workspace=WORKSPACE_A,
+    )
+    assert {tuple(record) for record in grants} == {
+        (f"{WORKSPACE_A}/group-kept", f"{WORKSPACE_A}/connection-kept", "QUERY", 1)
+    }
+    assert _snapshot(neo4j_session, WORKSPACE_B) == b_before
+
+
 def test_hex_accounts_project_into_the_standard_user_ontology(neo4j_session):
     # Arrange
     neo4j_session.run("MATCH (n) DETACH DELETE n").consume()
