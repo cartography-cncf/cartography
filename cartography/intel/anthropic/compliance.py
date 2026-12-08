@@ -90,13 +90,7 @@ def sync(
         settings = get_settings(api_session, base_url, org_uuid)
         if settings is None:
             continue
-        try:
-            properties = transform(settings)
-        except ValueError as exc:
-            logger.warning(
-                "Invalid Anthropic settings for %s; skipping: %s", org_uuid, exc
-            )
-            continue
+        properties = transform(settings)
         if properties:
             organizations.append({"id": org_uuid, "properties": properties})
     fingerprint = sha256(compliance_key.encode()).hexdigest()

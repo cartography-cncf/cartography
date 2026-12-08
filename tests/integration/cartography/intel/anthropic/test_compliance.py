@@ -283,13 +283,6 @@ def test_each_organization_gets_its_own_settings(neo4j_session):
         _response(
             200, {"settings": [{"name": "hipaa_compliance_enabled", "value": True}]}
         ),
-        _response(
-            200,
-            {
-                "organization_id": ORG_A,
-                "settings": [{"name": "hipaa_compliance_enabled", "value": "true"}],
-            },
-        ),
         _settings(ORG_B, True),
     ],
     ids=[
@@ -298,7 +291,6 @@ def test_each_organization_gets_its_own_settings(neo4j_session):
         "malformed-settings",
         "empty-settings",
         "missing-org",
-        "malformed-value",
         "other-org",
     ],
 )
@@ -332,12 +324,24 @@ def test_an_organization_whose_settings_fail_keeps_its_last_values(
     assert _user_edges(neo4j_session) == edges
 
 
-def test_a_settings_timeout_fails_the_sync_and_keeps_every_organization(
-    neo4j_session,
-):
-    """
-    Ensure a timeout raises without loading a partial set of organizations.
-    """
+@pytest.mark.parametrize(
+    ("failed_settings", "error"),
+    [
+        (requests.exceptions.Timeout(), requests.exceptions.Timeout),
+        (
+            _response(
+                200,
+                {
+                    "organization_id": ORG_B,
+                    "settings": [{"name": "hipaa_compliance_enabled", "value": "true"}],
+                },
+            ),
+            ValueError,
+        ),
+    ],
+    ids=["timeout", "invalid-setting-value"],
+)
+def test_settings_error_aborts_before_writing(neo4j_session, failed_settings, error):
     # Arrange
     neo4j_session.run("MATCH (n:AnthropicOrganization) DETACH DELETE n")
     neo4j_session.run("MATCH (n:AnthropicUser) DETACH DELETE n")
@@ -349,11 +353,11 @@ def test_a_settings_timeout_fails_the_sync_and_keeps_every_organization(
     edges = _user_edges(neo4j_session)
 
     # Act
-    with pytest.raises(requests.exceptions.Timeout):
+    with pytest.raises(error):
         _sync(
             neo4j_session,
             2,
-            _api_session(_settings(ORG_A, True), requests.exceptions.Timeout()),
+            _api_session(_settings(ORG_A, True), failed_settings),
         )
 
     # Assert

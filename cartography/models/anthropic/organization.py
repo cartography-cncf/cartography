@@ -229,4 +229,3 @@ class AnthropicOrganizationComplianceSettingsSchema(CartographyNodeSchema):
         AnthropicOrganizationComplianceSettingsNodeProperties()
     )
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([TENANT])
-    scoped_cleanup: bool = False

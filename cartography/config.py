@@ -960,7 +960,6 @@ class Config:
         anthropic_organization_id: str | None = None,
         anthropic_service_account_id: str | None = None,
         anthropic_workspace_id: str | None = None,
-        anthropic_compliance_apikey: str | None = None,
         fireworks_apikey: str | None = None,
         fireworks_account_id: str | None = None,
         pylon_api_token: str | None = None,
@@ -985,6 +984,7 @@ class Config:
         trufflehog_source: str | None = None,
         baseten_api_key: str | None = None,
         baseten_skip_cleanup: bool = False,
+        anthropic_compliance_apikey: str | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user

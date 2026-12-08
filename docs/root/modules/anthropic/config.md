@@ -79,10 +79,11 @@ retains its last observed value, if any; an explicit empty list or supported
 null value replaces the old value. Verified domains and identity providers are
 reported only to a key for the parent organization.
 
-A 404, empty settings list, or malformed settings response leaves that
-organization's settings unchanged. A malformed organization list or other
-request failures, such as a 403 or timeout, abort the compliance sync before
-it changes any settings. A complete organization list, including an empty
+Cartography skips an organization if its settings endpoint returns a 404 or
+an incomplete or mismatched response. It keeps that organization's previous
+settings. An invalid setting entry, a malformed organization list, or a
+request failure such as a 403 or timeout aborts the compliance sync before
+it writes any settings. A complete organization list, including an empty
 one, clears compliance settings for absent organizations last updated by
 that key. Cartography doesn't delete the organization nodes or their
 relationships. Rotating a key does not clear data attributed to the old key.
