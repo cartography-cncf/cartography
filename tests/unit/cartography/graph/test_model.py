@@ -425,8 +425,6 @@ GLOBAL_NODE_LABELS: Set[str] = {
     # that workspace's cleanup DETACH DELETE a user still referenced by another, so the
     # workspace link is an ordinary relationship instead (same reasoning as GitHubUser).
     "RailwayUser",
-    # Workday canonical human (mirrors the ontology pattern).
-    "WorkdayHuman",
 }
 
 ADDITIONAL_TOP_LEVEL_TENANT_LABELS: Set[str] = {

@@ -31,11 +31,18 @@ def test_transform_people_data_basic():
     }
 
     # Act
-    people_data, manager_relationships = _transform_people_data(directory_data)
+    people_data, manager_relationships = _transform_people_data(
+        directory_data, "example"
+    )
 
     # Assert
     assert len(people_data) == 1
     person = people_data[0]
+
+    # Check node ids and relationship targets are scoped to the tenant
+    assert person["id"] == "example/emp001"
+    assert person["organization_id"] == "example/Engineering Dept"
+    assert person["manager_human_id"] == "example/emp002"
 
     # Check original fields preserved
     assert person["Employee_ID"] == "emp001"
@@ -73,7 +80,9 @@ def test_transform_people_data_prevents_self_reporting():
     }
 
     # Act
-    people_data, manager_relationships = _transform_people_data(directory_data)
+    people_data, manager_relationships = _transform_people_data(
+        directory_data, "example"
+    )
 
     # Assert
     assert len(people_data) == 1
@@ -97,7 +106,9 @@ def test_transform_people_data_handles_no_manager():
     }
 
     # Act
-    people_data, manager_relationships = _transform_people_data(directory_data)
+    people_data, manager_relationships = _transform_people_data(
+        directory_data, "example"
+    )
 
     # Assert
     assert len(people_data) == 1
@@ -111,7 +122,9 @@ def test_transform_people_data_handles_empty_report():
     directory_data = {"Report_Entry": []}
 
     # Act
-    people_data, manager_relationships = _transform_people_data(directory_data)
+    people_data, manager_relationships = _transform_people_data(
+        directory_data, "example"
+    )
 
     # Assert
     assert people_data == []
@@ -134,7 +147,9 @@ def test_transform_people_data_handles_missing_optional_fields():
     }
 
     # Act
-    people_data, manager_relationships = _transform_people_data(directory_data)
+    people_data, manager_relationships = _transform_people_data(
+        directory_data, "example"
+    )
 
     # Assert
     assert len(people_data) == 1
@@ -182,7 +197,9 @@ def test_transform_people_data_multiple_employees_same_manager():
     }
 
     # Act
-    people_data, manager_relationships = _transform_people_data(directory_data)
+    people_data, manager_relationships = _transform_people_data(
+        directory_data, "example"
+    )
 
     # Assert
     assert len(people_data) == 3
@@ -218,7 +235,7 @@ def test_transform_people_data_preserves_workday_field_names():
     }
 
     # Act
-    people_data, _ = _transform_people_data(directory_data)
+    people_data, _ = _transform_people_data(directory_data, "example")
 
     # Assert
     person = people_data[0]
@@ -258,7 +275,9 @@ def test_transform_people_data_handles_multiple_manager_entries():
     }
 
     # Act
-    people_data, manager_relationships = _transform_people_data(directory_data)
+    people_data, manager_relationships = _transform_people_data(
+        directory_data, "example"
+    )
 
     # Assert
     assert people_data[0]["Manager_ID"] == "mgr001"

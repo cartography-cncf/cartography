@@ -3,6 +3,7 @@ from unittest.mock import patch
 from cartography.intel.workday.people import _load_manager_relationships
 from cartography.intel.workday.people import _load_organizations
 from cartography.intel.workday.people import _load_people
+from cartography.intel.workday.people import _load_tenant
 from cartography.intel.workday.people import _transform_people_data
 from cartography.intel.workday.people import sync_workday_people
 from tests.data.workday.people import GET_WORKDAY_DIRECTORY_RESPONSE
@@ -10,25 +11,27 @@ from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
-TEST_WORKDAY_API_URL = "https://example.workday.com/api"
+TEST_WORKDAY_API_URL = "https://wd5-services1.myworkday.com/ccx/service/customreport2/example/ISU/directory"
 TEST_WORKDAY_LOGIN = "test_user"
 TEST_WORKDAY_PASSWORD = "test_password"
+TEST_TENANT_ID = "example"
 
 
 def _ensure_local_neo4j_has_test_data(neo4j_session):
     """Helper to load test data into Neo4j"""
     people_data, manager_relationships = _transform_people_data(
-        GET_WORKDAY_DIRECTORY_RESPONSE
+        GET_WORKDAY_DIRECTORY_RESPONSE, TEST_TENANT_ID
     )
-    _load_organizations(neo4j_session, people_data, TEST_UPDATE_TAG)
-    _load_people(neo4j_session, people_data, TEST_UPDATE_TAG)
+    _load_tenant(neo4j_session, TEST_TENANT_ID, TEST_UPDATE_TAG)
+    _load_organizations(neo4j_session, people_data, TEST_TENANT_ID, TEST_UPDATE_TAG)
+    _load_people(neo4j_session, people_data, TEST_TENANT_ID, TEST_UPDATE_TAG)
     _load_manager_relationships(neo4j_session, manager_relationships, TEST_UPDATE_TAG)
 
 
 def test_transform_people_data():
     """Test that people data is transformed correctly"""
     people_data, manager_relationships = _transform_people_data(
-        GET_WORKDAY_DIRECTORY_RESPONSE
+        GET_WORKDAY_DIRECTORY_RESPONSE, TEST_TENANT_ID
     )
 
     # Check that we have 4 people
@@ -57,10 +60,10 @@ def test_load_workday_people(neo4j_session):
         "WorkdayHuman",
         ["id", "employee_id", "name", "email"],
     ) == {
-        ("emp001", "emp001", "Alice Johnson", "alice.johnson@example.com"),
-        ("emp002", "emp002", "Bob Smith", "bob.smith@example.com"),
-        ("emp003", "emp003", "Carol Williams", "carol.williams@example.com"),
-        ("emp004", "emp004", "David Brown", "david.brown@example.com"),
+        ("example/emp001", "emp001", "Alice Johnson", "alice.johnson@example.com"),
+        ("example/emp002", "emp002", "Bob Smith", "bob.smith@example.com"),
+        ("example/emp003", "emp003", "Carol Williams", "carol.williams@example.com"),
+        ("example/emp004", "emp004", "David Brown", "david.brown@example.com"),
     }
 
     # Check that all humans have the Human label
@@ -82,8 +85,8 @@ def test_load_workday_organizations(neo4j_session):
         "WorkdayOrganization",
         ["id", "name"],
     ) == {
-        ("Engineering Department", "Engineering Department"),
-        ("Executive Department", "Executive Department"),
+        ("example/Engineering Department", "Engineering Department"),
+        ("example/Executive Department", "Executive Department"),
     }
 
 
@@ -102,10 +105,10 @@ def test_load_organization_relationships(neo4j_session):
         "MEMBER_OF_ORGANIZATION",
         rel_direction_right=True,
     ) == {
-        ("emp001", "Engineering Department"),
-        ("emp002", "Engineering Department"),
-        ("emp003", "Engineering Department"),
-        ("emp004", "Executive Department"),
+        ("example/emp001", "example/Engineering Department"),
+        ("example/emp002", "example/Engineering Department"),
+        ("example/emp003", "example/Engineering Department"),
+        ("example/emp004", "example/Executive Department"),
     }
 
 
@@ -124,9 +127,9 @@ def test_load_manager_relationships(neo4j_session):
         "REPORTS_TO",
         rel_direction_right=True,
     ) == {
-        ("emp001", "emp003"),  # Alice reports to Carol
-        ("emp002", "emp003"),  # Bob reports to Carol
-        ("emp003", "emp004"),  # Carol reports to David
+        ("example/emp001", "example/emp003"),  # Alice reports to Carol
+        ("example/emp002", "example/emp003"),  # Bob reports to Carol
+        ("example/emp003", "example/emp004"),  # Carol reports to David
     }
 
 
@@ -135,6 +138,13 @@ def test_sync_workday_people(mock_get_workday_directory, neo4j_session):
     """Test the full sync_workday_people function"""
     # Arrange
     mock_get_workday_directory.return_value = GET_WORKDAY_DIRECTORY_RESPONSE
+    # A person and an organization loaded before they belonged to a tenant
+    neo4j_session.run(
+        """
+        CREATE (:WorkdayHuman:Human {id: 'emp001', lastupdated: 1})
+        CREATE (:WorkdayOrganization {id: 'Engineering Department', lastupdated: 1})
+        """
+    )
 
     # Act
     sync_workday_people(
@@ -153,13 +163,97 @@ def test_sync_workday_people(mock_get_workday_directory, neo4j_session):
     )
 
     # Verify data was loaded correctly
-    assert check_nodes(
+    assert check_rels(
         neo4j_session,
+        "WorkdayTenant",
+        "id",
         "WorkdayHuman",
-        ["id", "name"],
+        "id",
+        "RESOURCE",
+        rel_direction_right=True,
     ) == {
-        ("emp001", "Alice Johnson"),
-        ("emp002", "Bob Smith"),
-        ("emp003", "Carol Williams"),
-        ("emp004", "David Brown"),
+        (TEST_TENANT_ID, "example/emp001"),
+        (TEST_TENANT_ID, "example/emp002"),
+        (TEST_TENANT_ID, "example/emp003"),
+        (TEST_TENANT_ID, "example/emp004"),
     }
+    assert check_rels(
+        neo4j_session,
+        "WorkdayTenant",
+        "id",
+        "WorkdayOrganization",
+        "id",
+        "RESOURCE",
+        rel_direction_right=True,
+    ) == {
+        (TEST_TENANT_ID, "example/Engineering Department"),
+        (TEST_TENANT_ID, "example/Executive Department"),
+    }
+
+    # Verify the nodes that belong to no tenant were removed
+    legacy_nodes = neo4j_session.run(
+        """
+        MATCH (n) WHERE n.id IN ['emp001', 'Engineering Department']
+        RETURN count(n) AS count
+        """
+    ).single()["count"]
+    assert legacy_nodes == 0
+
+
+@patch("cartography.intel.workday.people.get_workday_directory")
+def test_each_tenant_holds_its_own_people(mock_get_workday_directory, neo4j_session):
+    # Arrange: two Workday tenants both have an employee shared-001 in an Engineering
+    # organization, reporting to their shared-002.
+    query = """
+        MATCH (h:WorkdayHuman {employee_id: 'shared-001'})
+        OPTIONAL MATCH (t:WorkdayTenant)-[:RESOURCE]->(h)
+        OPTIONAL MATCH (h)-[:MEMBER_OF_ORGANIZATION]->(o:WorkdayOrganization)
+        OPTIONAL MATCH (h)-[:REPORTS_TO]->(m:WorkdayHuman)
+        RETURN t.id, h.title, collect(DISTINCT o.id), collect(DISTINCT m.name)
+        ORDER BY t.id
+    """
+
+    def sync(tenant, employee_ids, update_tag):
+        mock_get_workday_directory.return_value = {
+            "Report_Entry": [
+                {
+                    "Employee_ID": employee_id,
+                    "Name": f"{tenant} {employee_id}",
+                    "businessTitle": f"{tenant} engineer",
+                    "Supervisory_Organization": "Engineering",
+                    "Worker_s_Manager_group": [{"Manager_ID": "shared-002"}],
+                }
+                for employee_id in employee_ids
+            ],
+        }
+        sync_workday_people(
+            neo4j_session,
+            f"https://wd5-services1.myworkday.com/ccx/service/customreport2/{tenant}/ISU/directory",
+            TEST_WORKDAY_LOGIN,
+            TEST_WORKDAY_PASSWORD,
+            update_tag,
+        )
+
+    shelbyville = [
+        "shelbyville",
+        "shelbyville engineer",
+        ["shelbyville/Engineering"],
+        ["shelbyville shared-002"],
+    ]
+    springfield = [
+        "springfield",
+        "springfield engineer",
+        ["springfield/Engineering"],
+        ["springfield shared-002"],
+    ]
+
+    # Act: each tenant syncs on its own, with its own update tag.
+    sync("springfield", ["shared-001", "shared-002"], 1)
+    sync("shelbyville", ["shared-001", "shared-002"], 2)
+
+    # Assert: each tenant holds its own person, in its own organization, with its own manager.
+    assert neo4j_session.run(query).values() == [shelbyville, springfield]
+
+    # Act and assert: dropping the person from one tenant leaves the other's node.
+    sync("springfield", ["shared-002"], 3)
+    assert neo4j_session.run(query).values() == [shelbyville]
