@@ -12,8 +12,19 @@ from cartography.models.core.relationships import TargetNodeMatcher
 
 @dataclass(frozen=True)
 class BigfixComputerNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("ID", description="Internal BigFix ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description=(
+            "BigFix root server URL and computer ID, in the form of the computer's REST API "
+            "resource URL, such as `https://bigfix.example.com/api/computer/1234`."
+        ),
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    computer_id: PropertyRef = PropertyRef(
+        "ID",
+        extra_index=True,
+        description="BigFix computer ID, unique within one BigFix root server.",
+    )
     activedirectorypath: PropertyRef = PropertyRef(
         "ActiveDirectoryPath",
         description="Active Directory path.",
