@@ -15,6 +15,7 @@ from cartography.graph.job import GraphJob
 from cartography.models.azure.subscription import AzureSubscriptionSchema
 from cartography.util import timeit
 
+from .util.common import tenant_scoped_management_group_id
 from .util.credentials import Credentials
 
 logger = logging.getLogger(__name__)
@@ -126,7 +127,7 @@ def get_existing_subscription_parent_mappings(
 ) -> Dict[str, str]:
     query = """
     MATCH (:AzureTenant{id: $TENANT_ID})-[:RESOURCE]->(s:AzureSubscription)-[:PARENT]->(mg:AzureManagementGroup)
-    RETURN s.id AS subscriptionId, mg.id AS parent_management_group_id
+    RETURN s.id AS subscriptionId, mg.resource_id AS parent_management_group_id
     """
     rows = neo4j_session.execute_read(
         read_list_of_dicts_tx,
@@ -143,6 +144,7 @@ def get_existing_subscription_parent_mappings(
 def transform_azure_subscriptions(
     subscriptions: List[Dict],
     management_group_subscriptions: List[Dict],
+    tenant_id: str,
     existing_parent_management_group_id_by_subscription_id: Optional[
         Dict[str, str]
     ] = None,
@@ -193,6 +195,9 @@ def transform_azure_subscriptions(
         if parent_management_group_id:
             transformed_subscription["parent_management_group_id"] = (
                 parent_management_group_id
+            )
+            transformed_subscription["_parent_management_group_id"] = (
+                tenant_scoped_management_group_id(tenant_id, parent_management_group_id)
             )
         transformed.append(transformed_subscription)
 
@@ -255,6 +260,7 @@ def sync(
         transformed_subscriptions = transform_azure_subscriptions(
             subscriptions,
             management_group_subscriptions,
+            tenant_id,
             existing_parent_management_group_id_by_subscription_id,
             failed_management_group_ids,
         )
@@ -278,6 +284,7 @@ def sync(
         transformed_subscriptions = transform_azure_subscriptions(
             subscriptions,
             [],
+            tenant_id,
             existing_parent_management_group_id_by_subscription_id,
             set(existing_parent_management_group_id_by_subscription_id.values()),
         )

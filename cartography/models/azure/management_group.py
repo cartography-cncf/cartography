@@ -15,7 +15,19 @@ from cartography.models.core.relationships import TargetNodeMatcher
 class AzureManagementGroupProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
-        description="Azure Resource Manager ID of the management group.",
+        description=(
+            "Microsoft tenant ID and the management group's Azure Resource Manager ID, "
+            "as `/tenants/{tenant ID}/providers/Microsoft.Management/managementGroups/{name}`."
+        ),
+    )
+    resource_id: PropertyRef = PropertyRef(
+        "resource_id",
+        extra_index=True,
+        description=(
+            "Azure Resource Manager ID of the management group, "
+            "`/providers/Microsoft.Management/managementGroups/{name}`. "
+            "Unique only within its tenant."
+        ),
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     name: PropertyRef = PropertyRef(
@@ -109,7 +121,7 @@ class AzureManagementGroupToParentManagementGroupRel(CartographyRelSchema):
 
     target_node_label: str = "AzureManagementGroup"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("parent_management_group_id")},
+        {"id": PropertyRef("_parent_management_group_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "PARENT"
@@ -119,7 +131,13 @@ class AzureManagementGroupToParentManagementGroupRel(CartographyRelSchema):
 
 
 class AzureManagementGroupSchema(CartographyNodeSchema):
-    """An Azure management group used to organize subscriptions and resources."""
+    """
+    An Azure management group used to organize subscriptions and resources.
+
+    Every tenant has a root management group named after the tenant ID, and other
+    group names are unique only within a tenant, so the node ID starts with the tenant.
+    `resource_id` holds the Azure Resource Manager ID.
+    """
 
     label: str = "AzureManagementGroup"
     properties: AzureManagementGroupProperties = AzureManagementGroupProperties()

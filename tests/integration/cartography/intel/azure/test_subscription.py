@@ -31,7 +31,7 @@ def cleanup_test_data(neo4j_session):
             MATCH (n)
             WHERE (
                 (n:AzureTenant AND n.id = $tenant_id)
-                OR (n:AzureManagementGroup AND n.id IN $management_group_ids)
+                OR (n:AzureManagementGroup AND n.resource_id IN $management_group_ids)
                 OR (n:AzureSubscription AND n.id IN $subscription_ids)
                 OR (
                     n:AzureResourceGroup
@@ -143,7 +143,7 @@ def test_sync_subscriptions_from_a_management_group(
         "AzureSubscription",
         "id",
         "AzureManagementGroup",
-        "id",
+        "resource_id",
         "PARENT",
     )
     assert subscription_parent_rels == {
@@ -239,7 +239,7 @@ def test_cleanup_stale_management_group_hierarchy_and_subscription_parentage(
     management_group_nodes = check_nodes(
         neo4j_session,
         "AzureManagementGroup",
-        ["id", "name"],
+        ["resource_id", "name"],
     )
     assert management_group_nodes == {
         (TEST_PARENT_MANAGEMENT_GROUP_ID, "test-management-group"),
@@ -248,9 +248,9 @@ def test_cleanup_stale_management_group_hierarchy_and_subscription_parentage(
     management_group_parent_rels = check_rels(
         neo4j_session,
         "AzureManagementGroup",
-        "id",
+        "resource_id",
         "AzureManagementGroup",
-        "id",
+        "resource_id",
         "PARENT",
     )
     assert management_group_parent_rels == set()
@@ -286,7 +286,7 @@ def test_cleanup_stale_management_group_hierarchy_and_subscription_parentage(
         "AzureSubscription",
         "id",
         "AzureManagementGroup",
-        "id",
+        "resource_id",
         "PARENT",
     )
     assert subscription_parent_rels == set()
@@ -333,8 +333,8 @@ def test_sync_subscriptions_preserves_existing_parent_only_for_failed_groups(
     neo4j_session.run(
         """
         MATCH (t:AzureTenant{id: $tenant_id})
-        MATCH (childMg:AzureManagementGroup{id: $child_management_group_id})
-        MATCH (parentMg:AzureManagementGroup{id: $parent_management_group_id})
+        MATCH (childMg:AzureManagementGroup{resource_id: $child_management_group_id})
+        MATCH (parentMg:AzureManagementGroup{resource_id: $parent_management_group_id})
         MERGE (preserved:AzureSubscription{id: $preserved_subscription_id})
         SET preserved.lastupdated = $previous_update_tag
         MERGE (stale:AzureSubscription{id: $stale_subscription_id})
@@ -383,7 +383,7 @@ def test_sync_subscriptions_preserves_existing_parent_only_for_failed_groups(
         "AzureSubscription",
         "id",
         "AzureManagementGroup",
-        "id",
+        "resource_id",
         "PARENT",
     )
     assert subscription_parent_rels == {
@@ -479,7 +479,7 @@ def test_sync_subscriptions_continues_when_management_group_enrichment_fails(
         "AzureSubscription",
         "id",
         "AzureManagementGroup",
-        "id",
+        "resource_id",
         "PARENT",
     )
     assert subscription_parent_rels == set()
@@ -576,7 +576,7 @@ def test_sync_subscriptions_preserves_existing_parent_when_global_enrichment_fai
     neo4j_session.run(
         """
         MATCH (t:AzureTenant{id: $tenant_id})
-        MATCH (childMg:AzureManagementGroup{id: $child_management_group_id})
+        MATCH (childMg:AzureManagementGroup{resource_id: $child_management_group_id})
         MERGE (s:AzureSubscription{id: $subscription_id})
         SET s.lastupdated = $previous_update_tag
         MERGE (t)-[:RESOURCE {lastupdated: $previous_update_tag}]->(s)
@@ -613,7 +613,7 @@ def test_sync_subscriptions_preserves_existing_parent_when_global_enrichment_fai
         "AzureSubscription",
         "id",
         "AzureManagementGroup",
-        "id",
+        "resource_id",
         "PARENT",
     )
     assert subscription_parent_rels == {
