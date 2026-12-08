@@ -19,10 +19,14 @@ With a Console admin key, Cartography also records each workspace's data
 residency, customer-managed encryption key ID (`external_key_id`), and user
 profile ID (`user_profile_id`). For organizations enabled for
 [Enterprise Frontier Safeguards](https://platform.claude.com/docs/en/manage-claude/enterprise-frontier-safeguards/overview),
-Cartography records human review and storage settings. If Anthropic rejects the
-beta header, Cartography keeps the last recorded settings. These settings alone
-don't establish whether a workspace uses zero data retention (ZDR). Cartography
-doesn't ingest or interpret the workspace's `inference_data_retention` field.
+Cartography records human review and storage settings. If Anthropic rejects
+the EFS beta header on the first workspace request, Cartography retries without
+the header and keeps the last recorded human review and storage settings. A
+rejection on a later page stops the workspace sync before it writes any changes.
+
+These settings alone don't establish whether a workspace uses zero data retention
+(ZDR). Cartography doesn't ingest or interpret the workspace's
+`inference_data_retention` field.
 
 Store the key in an environment variable, and pass the variable's name to
 Cartography:
