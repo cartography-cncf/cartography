@@ -64,6 +64,7 @@ to sync:
 | --- | --- | --- |
 | `GET /api/v2/authn_mappings` | `DatadogAuthNMapping` | `user_access_read` |
 | `GET /api/v2/team`, `GET /api/v2/team/{team_id}/memberships` | `DatadogTeam`, `MEMBER_OF`, `ADMIN_OF` | `teams_read` |
+| `GET /api/v2/team-hierarchy-links` | Direct `HAS_SUBTEAM` links | `teams_read` |
 | `GET /api/v2/api_keys` | `DatadogAPIKey` | `api_keys_read` |
 | `GET /api/v2/application_keys` | `DatadogApplicationKey` | `org_app_keys_read` |
 | `GET /api/v2/personal_access_tokens` | `DatadogAccessToken` | `org_app_keys_read` |
@@ -72,8 +73,9 @@ to sync:
 | `GET /api/v1/integration/azure` | `DatadogAzureIntegration` | `azure_configuration_read` |
 
 When Datadog answers an optional read with `403` or `404`, Cartography logs a
-warning that names the missing permission, skips that source, and leaves its
-existing nodes and relationships unchanged. Access tokens sync only when the
+warning and skips that source’s writes and cleanup. A separately confirmed
+team deletion still removes its incident edges. Team hierarchy syncs only when
+the team and membership reads succeed. Access tokens sync only when the
 application key read succeeds: the token listing also accepts
 `user_app_keys`, and then returns only the caller's own tokens, so
 Cartography relies on the application key read to confirm

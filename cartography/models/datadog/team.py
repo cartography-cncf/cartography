@@ -134,6 +134,7 @@ class DatadogTeamSchema(CartographyNodeSchema):
     Members link to the team with `MEMBER_OF`, and members with the team admin
     role also link with `ADMIN_OF`. Teams can own resources and receive
     access through restriction policies, which Cartography doesn't read.
+    `HAS_SUBTEAM` represents a direct hierarchy link, not inherited membership.
     """
 
     label: str = "DatadogTeam"

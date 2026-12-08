@@ -464,6 +464,11 @@ AWS_ACCOUNTS = {
                     "external_id": "external-id-sentinel",
                 },
                 "aws_account_id": ROLE_AWS_ACCOUNT_ID,
+                "resources_config": {
+                    "extended_collection": True,
+                    "cloud_security_posture_management_collection": False,
+                },
+                "aws_regions": {"include_only": ["us-west-2", "us-east-1"]},
                 "aws_partition": "aws",
             },
         },
@@ -474,6 +479,7 @@ AWS_ACCOUNTS = {
                 "auth_config": {"access_key_id": AWS_ACCESS_KEY_ID},
                 "aws_account_id": KEY_AWS_ACCOUNT_ID,
                 "aws_partition": "aws-us-gov",
+                "aws_regions": {"include_all": True},
             },
         },
     ],
@@ -489,8 +495,12 @@ GCP_ACCOUNTS = {
             "attributes": {
                 "client_email": GCP_CLIENT_EMAIL,
                 "is_cspm_enabled": True,
+                "resource_collection_enabled": False,
+                "is_org_folder_resource_collection_enabled": True,
+                "is_security_command_center_enabled": False,
                 "automute": False,
             },
+            "meta": {"accessible_projects": ["project-b", "project-a"]},
         },
     ],
 }
@@ -503,6 +513,7 @@ AZURE_ACCOUNTS = [
         "client_id": AZURE_CLIENT_ID,
         "client_secret": "azure-client-secret-sentinel",
         "secretless_auth_enabled": False,
+        "resource_collection_enabled": False,
         "cspm_enabled": False,
         "errors": [],
     },
@@ -512,6 +523,7 @@ PAGINATED_PATHS = {
     "/api/v2/roles": ROLES,
     "/api/v2/users": USERS,
     "/api/v2/team": TEAMS,
+    "/api/v2/team-hierarchy-links": [],
     **{
         f"/api/v2/team/{team_id}/memberships": memberships
         for team_id, memberships in TEAM_MEMBERSHIPS.items()
@@ -626,7 +638,16 @@ class FakeDatadogAPI:
             body["included"] = INCLUDED_PATHS[path]
         if path not in self.omit_totals:
             total = self.total_overrides.get(path, len(items))
-            if path.startswith("/api/v2/team"):
+            if path == "/api/v2/team-hierarchy-links":
+                body["meta"] = {
+                    "page": {
+                        "total": total,
+                        "next_number": (
+                            page_number + 1 if start + len(page) < len(items) else None
+                        ),
+                    }
+                }
+            elif path.startswith("/api/v2/team"):
                 body["meta"] = {"pagination": {"total": total, "size": page_size}}
             else:
                 body["meta"] = {

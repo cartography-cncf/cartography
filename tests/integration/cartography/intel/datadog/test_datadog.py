@@ -261,6 +261,7 @@ def test_sync_datadog(neo4j_session):
             "/api/v2/team",
             f"/api/v2/team/{fixtures.PLATFORM_TEAM_ID}/memberships",
             f"/api/v2/team/{fixtures.SECURITY_TEAM_ID}/memberships",
+            "/api/v2/team-hierarchy-links",
             "/api/v2/authn_mappings",
             "/api/v2/api_keys",
             "/api/v2/application_keys",
@@ -930,6 +931,7 @@ def _seed_cloud_principals(neo4j_session) -> None:
             fixtures.ROLE_AWS_ACCOUNT_ID,
             fixtures.KEY_AWS_ACCOUNT_ID,
             fixtures.AZURE_TENANT_ID,
+            "decoy-azure-tenant",
         ],
         role_arn=ROLE_ARN,
         key_id=fixtures.AWS_ACCESS_KEY_ID,
@@ -944,7 +946,10 @@ def _seed_cloud_principals(neo4j_session) -> None:
         CREATE (:AWSAccountAccessKey {id: $key_id, accesskeyid: $key_id})
         CREATE (:GCPServiceAccount {id: $email, email: $email})
         CREATE (:EntraApplication {id: 'entra-app-object-0001', app_id: $client_id})
-        CREATE (:AzureTenant {id: $tenant})
+        CREATE (tenant:AzureTenant {id: $tenant})
+        CREATE (decoy:AzureTenant {id: 'decoy-azure-tenant'})
+        CREATE (tenant)-[:RESOURCE]->(:EntraServicePrincipal {id: 'entra-local-sp', app_id: $client_id})
+        CREATE (decoy)-[:RESOURCE]->(:EntraServicePrincipal {id: 'entra-decoy-sp', app_id: $client_id})
         """,
         role_account=fixtures.ROLE_AWS_ACCOUNT_ID,
         key_account=fixtures.KEY_AWS_ACCOUNT_ID,
@@ -964,8 +969,29 @@ def test_sync_datadog_cloud_integrations_link_to_cloud_principals(neo4j_session)
     _reset(neo4j_session)
     _seed_cloud_principals(neo4j_session)
 
-    # Act
     _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
+    neo4j_session.run(
+        """
+        MATCH (i:DatadogAzureIntegration), (app:EntraApplication {id: 'entra-app-object-0001'})
+        CREATE (i)-[:AUTHENTICATES_AS]->(app)
+    """
+    )
+    _run(
+        neo4j_session,
+        FakeDatadogAPI(failures={("/api/v1/integration/azure", 0): 403}),
+        SECOND_UPDATE_TAG,
+    )
+    assert check_rels(
+        neo4j_session,
+        "DatadogAzureIntegration",
+        "client_id",
+        "EntraApplication",
+        "id",
+        "AUTHENTICATES_AS",
+    )
+
+    # Act
+    _run(neo4j_session, FakeDatadogAPI(), SECOND_UPDATE_TAG)
 
     # Assert
     assert check_nodes(
@@ -1027,10 +1053,18 @@ def test_sync_datadog_cloud_integrations_link_to_cloud_principals(neo4j_session)
         neo4j_session,
         "DatadogAzureIntegration",
         "client_id",
-        "EntraApplication",
-        "app_id",
+        "EntraServicePrincipal",
+        "id",
         "AUTHENTICATES_AS",
-    ) == {(fixtures.AZURE_CLIENT_ID, fixtures.AZURE_CLIENT_ID)}
+    ) == {(fixtures.AZURE_CLIENT_ID, "entra-local-sp")}
+    assert not check_rels(
+        neo4j_session,
+        "DatadogAzureIntegration",
+        "client_id",
+        "EntraApplication",
+        "id",
+        "AUTHENTICATES_AS",
+    )
     assert check_rels(
         neo4j_session,
         "DatadogAzureIntegration",
@@ -1039,6 +1073,93 @@ def test_sync_datadog_cloud_integrations_link_to_cloud_principals(neo4j_session)
         "id",
         "IN_TENANT",
     ) == {(fixtures.AZURE_CLIENT_ID, fixtures.AZURE_TENANT_ID)}
+
+    assert check_nodes(
+        neo4j_session,
+        "DatadogAWSIntegration",
+        [
+            "provider_id",
+            "extended_resource_collection_enabled",
+            "cspm_enabled",
+            "regions_include_all",
+        ],
+    ) == {
+        (fixtures.AWS_ROLE_INTEGRATION_ID, True, False, None),
+        (fixtures.AWS_KEY_INTEGRATION_ID, None, None, True),
+    }
+    assert neo4j_session.run(
+        "MATCH (i:DatadogAWSIntegration {provider_id: $id}) RETURN i.regions_include_only AS regions",
+        id=fixtures.AWS_ROLE_INTEGRATION_ID,
+    ).single()["regions"] == ["us-east-1", "us-west-2"]
+    assert (
+        neo4j_session.run(
+            """
+        MATCH (i:DatadogGCPIntegration)
+        RETURN i.resource_collection_enabled, i.is_org_folder_resource_collection_enabled,
+               i.is_security_command_center_enabled, i.accessible_project_ids
+        """,
+        )
+        .single()
+        .values()
+        == [False, True, False, ["project-a", "project-b"]]
+    )
+    assert check_nodes(
+        neo4j_session,
+        "DatadogAzureIntegration",
+        ["client_id", "resource_collection_enabled"],
+    ) == {(fixtures.AZURE_CLIENT_ID, False)}
+
+    neo4j_session.run(
+        """
+        MATCH (:AzureTenant)-[rel:RESOURCE]->(:EntraServicePrincipal {id: 'entra-local-sp'})
+        DELETE rel
+    """
+    )
+    refreshed = FakeDatadogAPI()
+    refreshed.objects["/api/v2/integration/gcp/accounts"]["data"][0]["meta"] = {
+        "accessible_projects": [],
+    }
+    del refreshed.objects["/api/v1/integration/azure"][0]["resource_collection_enabled"]
+    _run(neo4j_session, refreshed, SECOND_UPDATE_TAG + 1)
+    assert (
+        neo4j_session.run(
+            "MATCH (i:DatadogGCPIntegration) RETURN i.accessible_project_ids AS projects",
+        ).single()["projects"]
+        == []
+    )
+    assert check_nodes(
+        neo4j_session,
+        "DatadogAzureIntegration",
+        ["client_id", "resource_collection_enabled"],
+    ) == {(fixtures.AZURE_CLIENT_ID, None)}
+    assert not check_rels(
+        neo4j_session,
+        "DatadogAzureIntegration",
+        "client_id",
+        "EntraServicePrincipal",
+        "id",
+        "AUTHENTICATES_AS",
+    )
+
+
+def test_incomplete_cloud_listing_keeps_existing_graph(neo4j_session):
+    # Arrange
+    _reset(neo4j_session)
+    _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
+    before = _snapshot(neo4j_session)
+    objects = {
+        **fixtures.OBJECT_PATHS,
+        "/api/v2/integration/gcp/accounts": {
+            "data": [],
+            "links": {"next": "unexpected"},
+        },
+    }
+
+    # Act and assert
+    with pytest.raises(DatadogIncompleteListError, match="integration list envelope"):
+        _run(neo4j_session, FakeDatadogAPI(objects=objects), SECOND_UPDATE_TAG)
+    assert _snapshot(neo4j_session) == before
+    assert _count(neo4j_session, "DatadogAWSIntegration", SECOND_UPDATE_TAG) == 0
 
 
 @pytest.mark.parametrize("status", [403, 404])
@@ -1201,3 +1322,95 @@ def test_credential_ids_are_org_scoped(neo4j_session):
         (fixtures.ORG_ID, "Alice laptop", TEST_UPDATE_TAG),
         (fixtures.OTHER_ORG_ID, "Other key", SECOND_UPDATE_TAG),
     }
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "denied",
+        "membership-denied",
+        "missing-total",
+        "malformed-link",
+        "missing-team",
+        "complete",
+    ],
+)
+def test_team_hierarchy_requires_complete_paginated_read(
+    neo4j_session, monkeypatch, failure
+):
+    # Arrange
+    _reset(neo4j_session)
+    monkeypatch.setattr(cartography.intel.datadog.util, "PAGE_SIZE", 1)
+    path = "/api/v2/team-hierarchy-links"
+    parent, child, third = (
+        fixtures.PLATFORM_TEAM_ID,
+        fixtures.SECURITY_TEAM_ID,
+        "team-third",
+    )
+    paginated = copy.deepcopy(fixtures.PAGINATED_PATHS)
+    paginated["/api/v2/team"].append(fixtures._team(third, "Third", "third", 0))
+    paginated[f"/api/v2/team/{third}/memberships"] = []
+    paginated[path] = [
+        {
+            "id": f"link-{subteam}",
+            "relationships": {
+                "parent_team": {"data": {"id": parent}},
+                "sub_team": {"data": {"id": subteam}},
+            },
+        }
+        for subteam in (child, third)
+    ]
+    initial = FakeDatadogAPI(paginated=paginated)
+    _run(neo4j_session, initial, TEST_UPDATE_TAG)
+    assert [
+        params["page[number]"]
+        for _, url, params in initial.requests
+        if url.endswith(path)
+    ] == [0, 1]
+    before = {(parent, child), (parent, third)}
+    assert (
+        check_rels(
+            neo4j_session,
+            "DatadogTeam",
+            "provider_id",
+            "DatadogTeam",
+            "provider_id",
+            "HAS_SUBTEAM",
+        )
+        == before
+    )
+
+    # Act
+    if failure == "complete":
+        paginated[path] = []
+    elif failure == "malformed-link":
+        del paginated[path][1]["relationships"]
+    elif failure == "missing-team":
+        paginated[path][1]["relationships"]["sub_team"]["data"]["id"] = "missing"
+    second = FakeDatadogAPI(
+        paginated=paginated,
+        failures={
+            "denied": {(path, 1): 403},
+            "membership-denied": {(f"/api/v2/team/{parent}/memberships", 1): 403},
+        }.get(failure),
+        omit_totals={path} if failure == "missing-total" else None,
+    )
+    if failure in {"denied", "membership-denied", "complete"}:
+        _run(neo4j_session, second, SECOND_UPDATE_TAG)
+    else:
+        with pytest.raises(DatadogIncompleteListError):
+            _run(neo4j_session, second, SECOND_UPDATE_TAG)
+        assert _count(neo4j_session, "DatadogTeam", SECOND_UPDATE_TAG) == 0
+
+    # Assert
+    if failure == "membership-denied":
+        assert not any(url.endswith(path) for _, url, _ in second.requests)
+        assert _count(neo4j_session, "DatadogTeam", SECOND_UPDATE_TAG) == 0
+    assert check_rels(
+        neo4j_session,
+        "DatadogTeam",
+        "provider_id",
+        "DatadogTeam",
+        "provider_id",
+        "HAS_SUBTEAM",
+    ) == (set() if failure == "complete" else before)

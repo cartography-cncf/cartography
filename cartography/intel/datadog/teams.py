@@ -6,11 +6,13 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.datadog.util import DatadogIncompleteListError
 from cartography.intel.datadog.util import paginated_get
 from cartography.intel.datadog.util import relationship_id
 from cartography.intel.datadog.util import scoped_id
 from cartography.intel.datadog.util import scoped_ids
 from cartography.models.datadog.team import DatadogTeamSchema
+from cartography.util import run_scoped_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -103,4 +105,43 @@ def cleanup(
 ) -> None:
     GraphJob.from_node_schema(DatadogTeamSchema(), common_job_parameters).run(
         neo4j_session,
+    )
+
+
+@timeit
+def get_hierarchy(api_session: requests.Session, base_url: str) -> list[dict[str, Any]]:
+    return paginated_get(
+        api_session, base_url, "/api/v2/team-hierarchy-links", require_page_total=True
+    )
+
+
+def transform_hierarchy(raw_links: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    links = []
+    for item in raw_links:
+        try:
+            parent_id = relationship_id(item, "parent_team")
+            child_id = relationship_id(item, "sub_team")
+        except (AttributeError, KeyError, TypeError):
+            raise DatadogIncompleteListError(
+                "Invalid Datadog team hierarchy endpoints."
+            ) from None
+        if not all(isinstance(value, str) and value for value in (parent_id, child_id)):
+            raise DatadogIncompleteListError(
+                "Missing Datadog team hierarchy endpoints."
+            )
+        links.append({"parent_id": parent_id, "child_id": child_id})
+    return links
+
+
+@timeit
+def load_hierarchy(
+    neo4j_session: neo4j.Session,
+    data: list[dict[str, Any]],
+    org_id: str,
+    update_tag: int,
+) -> None:
+    run_scoped_analysis_job(
+        "datadog_team_hierarchy.json",
+        neo4j_session,
+        {"ORG_ID": org_id, "UPDATE_TAG": update_tag, "LINKS": data},
     )

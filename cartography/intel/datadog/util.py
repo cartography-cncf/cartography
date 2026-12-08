@@ -104,6 +104,7 @@ def _list_once(
     api_session: requests.Session,
     url: str,
     params: dict[str, Any],
+    require_page_total: bool,
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
@@ -118,7 +119,23 @@ def _list_once(
         response.raise_for_status()
         body = response.json()
         items = body["data"]
-        total = _total_count(body)
+        if require_page_total:
+            page = (body.get("meta") or {}).get("page") or {}
+            total = page.get("total")
+            if type(total) is not int or total < 0 or not isinstance(items, list):
+                raise DatadogIncompleteListError(
+                    f"Invalid or missing Datadog page total for {url}."
+                )
+            following = page_number + 1 if len(results) + len(items) < total else None
+            links = body.get("links") or {}
+            if ("next_number" in page and page["next_number"] != following) or (
+                "next" in links and bool(links["next"]) != (following is not None)
+            ):
+                raise DatadogIncompleteListError(
+                    f"Conflicting Datadog pagination for {url}."
+                )
+        else:
+            total = _total_count(body)
         if page_number == 0:
             expected_total = total
         elif total != expected_total:
@@ -127,6 +144,14 @@ def _list_once(
                 f"{total} while Cartography was paging through it.",
             )
         for item in items:
+            if (
+                not isinstance(item, dict)
+                or not isinstance(item.get("id"), str)
+                or not item["id"]
+            ):
+                raise DatadogIncompleteListError(
+                    f"Invalid Datadog list item for {url}."
+                )
             if item["id"] in seen_ids:
                 raise DatadogIncompleteListError(
                     f"Datadog returned {url} item {item['id']} on more than one page.",
@@ -155,20 +180,23 @@ def paginated_get(
     base_url: str,
     path: str,
     params: dict[str, Any] | None = None,
+    *,
+    require_page_total: bool = False,
 ) -> list[dict[str, Any]]:
     """Fetch every page of a Datadog v2 list endpoint.
 
     Datadog pages with `page[size]` and `page[number]` and reports the total in
     `meta.page`. Cartography only returns a listing that it can prove complete:
     any reported total must be consistent and match the number of unique items.
-    Without a total, a short page ends the listing. Inconsistent listings are
+    Without a total, a short page ends the listing unless `require_page_total`
+    requires the endpoint-specific `meta.page.total`. Inconsistent listings are
     retried and then raise `DatadogIncompleteListError`. HTTP errors propagate
     unchanged.
     """
     url = f"{base_url}{path}"
     for attempt in range(1, LIST_ATTEMPTS + 1):
         try:
-            return _list_once(api_session, url, dict(params or {}))
+            return _list_once(api_session, url, dict(params or {}), require_page_total)
         except DatadogIncompleteListError:
             if attempt == LIST_ATTEMPTS:
                 raise

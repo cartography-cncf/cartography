@@ -71,6 +71,22 @@ class DatadogAWSIntegrationNodeProperties(CartographyNodeProperties):
         extra_index=True,
         description="ID of the IAM access key that Datadog uses, for access key authentication.",
     )
+    extended_resource_collection_enabled: PropertyRef = PropertyRef(
+        "extended_resource_collection_enabled",
+        description="Configured AWS extended resource collection.",
+    )
+    cspm_enabled: PropertyRef = PropertyRef(
+        "cspm_enabled",
+        description="Configured AWS Cloud Security Posture Management collection.",
+    )
+    regions_include_all: PropertyRef = PropertyRef(
+        "regions_include_all",
+        description="Whether the AWS integration is configured to include all regions.",
+    )
+    regions_include_only: PropertyRef = PropertyRef(
+        "regions_include_only",
+        description="Explicit allowlist of AWS regions in the integration configuration.",
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
 
@@ -159,7 +175,23 @@ class DatadogGCPIntegrationNodeProperties(CartographyNodeProperties):
     )
     is_cspm_enabled: PropertyRef = PropertyRef(
         "is_cspm_enabled",
-        description="Whether Datadog Cloud Security scans resources through the integration.",
+        description="Whether Cloud Security collection is configured for the integration.",
+    )
+    resource_collection_enabled: PropertyRef = PropertyRef(
+        "resource_collection_enabled",
+        description="Configured project-level Google Cloud resource collection.",
+    )
+    is_org_folder_resource_collection_enabled: PropertyRef = PropertyRef(
+        "is_org_folder_resource_collection_enabled",
+        description="Configured Google Cloud organization- and folder-level resource collection.",
+    )
+    is_security_command_center_enabled: PropertyRef = PropertyRef(
+        "is_security_command_center_enabled",
+        description="Configured attempt to collect Security Command Center findings.",
+    )
+    accessible_project_ids: PropertyRef = PropertyRef(
+        "accessible_project_ids",
+        description="Project IDs reported as accessible to the service account; not proof of collection.",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
@@ -232,19 +264,22 @@ class DatadogAzureIntegrationNodeProperties(CartographyNodeProperties):
     )
     cspm_enabled: PropertyRef = PropertyRef(
         "cspm_enabled",
-        description="Whether Datadog Cloud Security scans resources through the integration.",
+        description="Whether Cloud Security collection is configured for the integration.",
+    )
+    resource_collection_enabled: PropertyRef = PropertyRef(
+        "resource_collection_enabled",
+        description="Configured Azure resource collection.",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
 
 @dataclass(frozen=True)
-# (:DatadogAzureIntegration)-[:AUTHENTICATES_AS]->(:EntraApplication)
-class DatadogAzureIntegrationToApplicationRel(CartographyRelSchema):
-    """Datadog authenticates as the Entra app registration."""
+class DatadogAzureIntegrationToServicePrincipalRel(CartographyRelSchema):
+    """Datadog authenticates as the service principal in the configured tenant."""
 
-    target_node_label: str = "EntraApplication"
+    target_node_label: str = "EntraServicePrincipal"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"app_id": PropertyRef("client_id")},
+        {"id": PropertyRef("principal_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "AUTHENTICATES_AS"
@@ -269,9 +304,9 @@ class DatadogAzureIntegrationToTenantRel(CartographyRelSchema):
 class DatadogAzureIntegrationSchema(CartographyNodeSchema):
     """A Datadog Azure integration, read from `GET /api/v1/integration/azure`.
 
-    Cartography links the integration to its Entra app registration and tenant
-    when the Microsoft modules have synced them. The API can return the app's
-    client secret, which Cartography never stores.
+    Cartography links the integration to its tenant and a uniquely matching
+    Entra service principal in that tenant when the Microsoft modules have
+    synced them. Cartography never stores the client secret.
     """
 
     label: str = "DatadogAzureIntegration"
@@ -283,7 +318,7 @@ class DatadogAzureIntegrationSchema(CartographyNodeSchema):
     )
     other_relationships: OtherRelationships = OtherRelationships(
         [
-            DatadogAzureIntegrationToApplicationRel(),
+            DatadogAzureIntegrationToServicePrincipalRel(),
             DatadogAzureIntegrationToTenantRel(),
         ],
     )

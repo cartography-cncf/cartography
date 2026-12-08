@@ -17,6 +17,7 @@ from cartography.intel.datadog import teams
 from cartography.intel.datadog import users
 from cartography.intel.datadog.util import build_base_url
 from cartography.intel.datadog.util import build_session
+from cartography.intel.datadog.util import DatadogIncompleteListError
 from cartography.intel.datadog.util import optional_read
 from cartography.util import timeit
 
@@ -41,7 +42,7 @@ class OptionalSource:
     get: Callable[[requests.Session, str], Any]
     transform: Callable[[Any], list[dict[str, Any]]]
     load: Loader
-    cleanup: Cleanup
+    cleanup: Cleanup | None
     requires: str | None = None
 
 
@@ -53,6 +54,15 @@ OPTIONAL_SOURCES = (
         teams.transform,
         teams.load_teams,
         teams.cleanup,
+    ),
+    OptionalSource(
+        "team hierarchy",
+        "teams_read",
+        teams.get_hierarchy,
+        teams.transform_hierarchy,
+        teams.load_hierarchy,
+        None,
+        requires="teams",
     ),
     OptionalSource(
         "AuthN mappings",
@@ -166,6 +176,17 @@ def start_datadog_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
         if raw is not None:
             transformed.append((source, source.transform(raw)))
 
+    sources = {source.name: data for source, data in transformed}
+    if "team hierarchy" in sources:
+        team_ids = {team["id"] for team in sources["teams"]}
+        if any(
+            link["parent_id"] not in team_ids or link["child_id"] not in team_ids
+            for link in sources["team hierarchy"]
+        ):
+            raise DatadogIncompleteListError(
+                "Datadog team hierarchy references a team outside the listing."
+            )
+
     org_id = tenant["id"]
     update_tag = config.update_tag
     common_job_parameters = {"ORG_ID": org_id, "UPDATE_TAG": update_tag}
@@ -180,4 +201,5 @@ def start_datadog_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
     roles.cleanup(neo4j_session, common_job_parameters)
     users.cleanup(neo4j_session, common_job_parameters)
     for source, _ in transformed:
-        source.cleanup(neo4j_session, common_job_parameters)
+        if source.cleanup is not None:
+            source.cleanup(neo4j_session, common_job_parameters)
