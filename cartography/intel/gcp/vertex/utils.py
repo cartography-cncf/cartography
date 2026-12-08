@@ -25,12 +25,10 @@ from cartography.intel.gcp.util import GCP_API_BACKOFF_MAX
 from cartography.intel.gcp.util import gcp_api_giveup_handler
 from cartography.intel.gcp.util import GCP_API_MAX_RETRIES
 from cartography.intel.gcp.util import proto_message_to_dict
+from cartography.util import DEFAULT_HTTP_TIMEOUT
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
-
-# Vertex AI regional endpoints can stall; bound each call so pagination cannot hang.
-_TIMEOUT = (60, 60)
 
 DEFAULT_VERTEX_AI_LOCATION_WORKERS = 8
 # Per-request deadline (seconds) for Vertex AI GAPIC list calls. The generated
@@ -388,14 +386,29 @@ def paginate_vertex_api(
         if page_token:
             params["pageToken"] = page_token
 
-        if session is not None:
-            response = session.get(
-                url, headers=request_headers, params=params, timeout=_TIMEOUT
+        try:
+            if session is not None:
+                response = session.get(
+                    url,
+                    headers=request_headers,
+                    params=params,
+                    timeout=DEFAULT_HTTP_TIMEOUT,
+                )
+            else:
+                response = requests.get(
+                    url,
+                    headers=request_headers,
+                    params=params,
+                    timeout=DEFAULT_HTTP_TIMEOUT,
+                )
+        except requests.Timeout:
+            logger.error(
+                "Error getting Vertex AI %s in %s for project %s: request timed out.",
+                resource_type,
+                location,
+                project_id,
             )
-        else:
-            response = requests.get(
-                url, headers=request_headers, params=params, timeout=_TIMEOUT
-            )
+            return []
 
         # Handle response with common error patterns
         data, should_continue = handle_vertex_api_response(

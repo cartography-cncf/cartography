@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+import requests
 from google.api_core.exceptions import DeadlineExceeded
 from google.api_core.exceptions import GoogleAPICallError
 from google.api_core.exceptions import MethodNotImplemented
@@ -189,15 +190,22 @@ def test_paginate_vertex_api_passes_a_timeout_to_every_request():
     """A stalled regional endpoint must not hang the pagination loop."""
     from unittest.mock import MagicMock
 
-    from cartography.intel.gcp.vertex.utils import _TIMEOUT
     from cartography.intel.gcp.vertex.utils import paginate_vertex_api
+    from cartography.util import DEFAULT_HTTP_TIMEOUT
 
     session = MagicMock()
-    session.get.return_value = SimpleNamespace(
-        status_code=200,
-        json=lambda: {"models": [{"name": "m1"}]},
-        reason="OK",
-    )
+    session.get.side_effect = [
+        SimpleNamespace(
+            status_code=200,
+            json=lambda: {"models": [{"name": "m1"}], "nextPageToken": "next"},
+            reason="OK",
+        ),
+        SimpleNamespace(
+            status_code=200,
+            json=lambda: {"models": [{"name": "m2"}]},
+            reason="OK",
+        ),
+    ]
 
     resources = paginate_vertex_api(
         url="https://example.invalid/v1/models",
@@ -209,14 +217,19 @@ def test_paginate_vertex_api_passes_a_timeout_to_every_request():
         session=session,
     )
 
-    assert resources == [{"name": "m1"}]
-    assert session.get.call_args.kwargs["timeout"] == _TIMEOUT
+    assert resources == [{"name": "m1"}, {"name": "m2"}]
+    assert session.get.call_count == 2
+    assert all(
+        call.kwargs["timeout"] == DEFAULT_HTTP_TIMEOUT
+        for call in session.get.call_args_list
+    )
+    assert session.get.call_args_list[1].kwargs["params"] == {"pageToken": "next"}
 
 
 def test_paginate_vertex_api_passes_a_timeout_without_a_session():
     """The plain requests path needs the same bound."""
-    from cartography.intel.gcp.vertex.utils import _TIMEOUT
     from cartography.intel.gcp.vertex.utils import paginate_vertex_api
+    from cartography.util import DEFAULT_HTTP_TIMEOUT
 
     response = SimpleNamespace(
         status_code=200, json=lambda: {"models": []}, reason="OK"
@@ -233,4 +246,26 @@ def test_paginate_vertex_api_passes_a_timeout_without_a_session():
             project_id="p",
         )
 
-    assert mock_get.call_args.kwargs["timeout"] == _TIMEOUT
+    assert mock_get.call_args.kwargs["timeout"] == DEFAULT_HTTP_TIMEOUT
+
+
+def test_paginate_vertex_api_timeout_returns_no_resources():
+    """One stalled page must not raise out and abort the whole sync."""
+    from unittest.mock import MagicMock
+
+    from cartography.intel.gcp.vertex.utils import paginate_vertex_api
+
+    session = MagicMock()
+    session.get.side_effect = requests.Timeout("timed out")
+
+    resources = paginate_vertex_api(
+        url="https://example.invalid/v1/models",
+        headers={},
+        resource_type="models",
+        response_key="models",
+        location="us-central1",
+        project_id="p",
+        session=session,
+    )
+
+    assert resources == []
