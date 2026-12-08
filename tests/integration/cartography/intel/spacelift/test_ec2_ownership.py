@@ -161,7 +161,7 @@ def test_ec2_ownership_preserves_multiple_events(
         "SpaceliftCloudTrailEvent",
         "id",
         "SpaceliftRun",
-        "id",
+        "spacelift_id",
         "FROM_RUN",
         rel_direction_right=True,
     )

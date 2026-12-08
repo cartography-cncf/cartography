@@ -6,6 +6,7 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.spacelift.util import account_scoped_id
 from cartography.intel.spacelift.util import call_spacelift_api
 from cartography.models.spacelift.worker import SpaceliftWorkerSchema
 from cartography.util import timeit
@@ -61,12 +62,19 @@ def transform_workers(
 
     for worker in workers_data:
         worker_id = worker["id"]
+        worker_pool_id = worker.get("workerPool")
 
         transformed_worker = {
-            "id": worker_id,
+            "id": account_scoped_id(account_id, worker_id),
+            "spacelift_id": worker_id,
             "name": worker_id,  # Use ID as name since Worker type doesn't have a name field
             "status": worker.get("status"),
-            "worker_pool_id": worker.get("workerPool"),
+            "worker_pool_id": worker_pool_id,
+            "_worker_pool_id": (
+                account_scoped_id(account_id, worker_pool_id)
+                if worker_pool_id
+                else None
+            ),
             "spacelift_account_id": account_id,
         }
 

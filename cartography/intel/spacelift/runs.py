@@ -7,6 +7,7 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.spacelift.util import account_scoped_id
 from cartography.intel.spacelift.util import call_spacelift_api
 from cartography.models.spacelift.run import SpaceliftRunSchema
 from cartography.models.spacelift.spaceliftgitcommit import SpaceliftGitCommitSchema
@@ -212,16 +213,23 @@ def transform_runs(
         # Extract commit hash from nested commit object
         commit = run.get("commit", {})
         commit_hash = commit.get("hash") if commit else None
+        stack_id = run.get("stack")
+        triggered_by = run.get("triggeredBy")
 
         transformed_run = {
-            "id": run_id,
+            "id": account_scoped_id(account_id, run_id),
+            "spacelift_id": run_id,
             "run_type": run.get("type"),
             "state": run.get("state"),
             "commit_sha": commit_hash,
             "branch": run.get("branch"),
             "created_at": run.get("createdAt"),
-            "stack_id": run.get("stack"),
-            "triggered_by_user_id": run.get("triggeredBy"),
+            "stack_id": stack_id,
+            "_stack_id": account_scoped_id(account_id, stack_id) if stack_id else None,
+            "triggered_by_user_id": triggered_by,
+            "_triggered_by_user_id": (
+                account_scoped_id(account_id, triggered_by) if triggered_by else None
+            ),
             "affected_instance_ids": affected_instance_ids,
             "spacelift_account_id": account_id,
         }
@@ -234,7 +242,9 @@ def transform_runs(
     return result
 
 
-def extract_users_from_runs(runs_data: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def extract_users_from_runs(
+    runs_data: list[dict[str, Any]], account_id: str
+) -> list[dict[str, Any]]:
     """
     Extract unique user information from runs' triggeredBy field.
     """
@@ -254,7 +264,7 @@ def extract_users_from_runs(runs_data: list[dict[str, Any]]) -> list[dict[str, A
         is_email = "@" in user_id
         users.append(
             {
-                "id": user_id,
+                "id": account_scoped_id(account_id, user_id),
                 "username": user_id,
                 "email": user_id if is_email else None,
                 "name": user_id.split("@")[0] if is_email else user_id,
@@ -293,13 +303,16 @@ def extract_commits_from_runs(
             continue
 
         commits_by_sha[sha] = {
+            "id": account_scoped_id(account_id, sha),
             "sha": sha,
             "message": commit.get("message"),
             "timestamp": commit.get("timestamp"),
             "url": commit.get("url"),
             "author_login": commit.get("authorLogin"),
             "author_name": commit.get("authorName"),
-            "author_user_id": triggered_by,
+            "_author_user_id": (
+                account_scoped_id(account_id, triggered_by) if triggered_by else None
+            ),
             "spacelift_account_id": account_id,
         }
 
@@ -432,7 +445,7 @@ def sync_runs(
     run_to_instances_map = transform_entities_to_run_map(entities_raw_data)
     transformed_runs = transform_runs(runs_raw_data, run_to_instances_map, account_id)
 
-    extracted_users = extract_users_from_runs(runs_raw_data)
+    extracted_users = extract_users_from_runs(runs_raw_data, account_id)
 
     extracted_commits = extract_commits_from_runs(runs_raw_data, account_id)
 

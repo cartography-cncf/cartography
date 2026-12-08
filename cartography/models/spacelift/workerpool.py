@@ -17,7 +17,12 @@ class SpaceliftWorkerPoolNodeProperties(CartographyNodeProperties):
     Properties for a Spacelift Worker Pool node.
     """
 
-    id: PropertyRef = PropertyRef("id", description="Spacelift worker pool ID.")
+    id: PropertyRef = PropertyRef(
+        "id", description="Spacelift account ID and worker pool ID, joined by a slash."
+    )
+    spacelift_id: PropertyRef = PropertyRef(
+        "spacelift_id", extra_index=True, description="Spacelift worker pool ID."
+    )
     name: PropertyRef = PropertyRef(
         "name", extra_index=True, description="Worker pool name."
     )
@@ -71,7 +76,7 @@ class SpaceliftWorkerPoolToSpaceRel(CartographyRelSchema):
 
     target_node_label: str = "SpaceliftSpace"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("space_id")},
+        {"id": PropertyRef("_space_id")},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "CONTAINS"

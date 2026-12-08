@@ -28,7 +28,7 @@ def test_transform_leaves_error_code_null_for_successful_calls():
     cloudtrail_data = [_start_instances_record()]
 
     # Act
-    events = transform_ec2_ownership(cloudtrail_data)
+    events = transform_ec2_ownership(cloudtrail_data, "test-account")
 
     # Assert
     assert len(events) == 1
@@ -48,7 +48,7 @@ def test_transform_keeps_failed_calls_and_records_the_error():
     ]
 
     # Act
-    events = transform_ec2_ownership(cloudtrail_data)
+    events = transform_ec2_ownership(cloudtrail_data, "test-account")
 
     # Assert
     # The failed call is still a CloudTrail fact, so the event is kept with the same

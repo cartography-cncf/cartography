@@ -89,7 +89,7 @@ class CloudTrailSpaceliftEventToRunRel(CartographyRelSchema):
     target_node_label: str = "SpaceliftRun"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {
-            "id": PropertyRef("run_id"),
+            "id": PropertyRef("_run_id"),
         }
     )
     direction: LinkDirection = LinkDirection.OUTWARD

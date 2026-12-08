@@ -17,7 +17,12 @@ class SpaceliftRunNodeProperties(CartographyNodeProperties):
     Properties for a Spacelift Run node.
     """
 
-    id: PropertyRef = PropertyRef("id", description="Spacelift run ID.")
+    id: PropertyRef = PropertyRef(
+        "id", description="Spacelift account ID and run ID, joined by a slash."
+    )
+    spacelift_id: PropertyRef = PropertyRef(
+        "spacelift_id", extra_index=True, description="Spacelift run ID."
+    )
     run_type: PropertyRef = PropertyRef(
         "run_type", description="Type of Spacelift run."
     )
@@ -87,7 +92,7 @@ class SpaceliftRunToStackRel(CartographyRelSchema):
 
     target_node_label: str = "SpaceliftStack"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("stack_id")},
+        {"id": PropertyRef("_stack_id")},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "GENERATED"
@@ -109,7 +114,7 @@ class SpaceliftRunToUserRel(CartographyRelSchema):
 
     target_node_label: str = "SpaceliftUser"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("triggered_by_user_id")},
+        {"id": PropertyRef("_triggered_by_user_id")},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "TRIGGERED"

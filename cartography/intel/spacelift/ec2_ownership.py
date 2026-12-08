@@ -9,6 +9,7 @@ import neo4j
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.spacelift.label_migrations import migrate_cloudtrail_event_label
+from cartography.intel.spacelift.util import account_scoped_id
 from cartography.models.spacelift.cloudtrailevent import CloudTrailSpaceliftEventSchema
 from cartography.util import aws_handle_regions
 from cartography.util import timeit
@@ -157,6 +158,7 @@ def extract_instance_ids(record: dict[str, Any]) -> list[str]:
 @timeit
 def transform_ec2_ownership(
     cloudtrail_data: list[dict[str, Any]],
+    account_id: str,
 ) -> list[dict[str, Any]]:
     """
     Transform CloudTrail data to create SpaceliftCloudTrailEvent nodes.
@@ -194,6 +196,7 @@ def transform_ec2_ownership(
         event = {
             "id": event_id,
             "run_id": run_id,
+            "_run_id": account_scoped_id(account_id, run_id),
             "instance_ids": instance_ids,
             "event_time": record.get("eventtime"),
             "event_name": record.get("eventname"),
@@ -273,7 +276,7 @@ def sync_ec2_ownership(
 
     if bucket_name:
         cloudtrail_data = get_ec2_ownership(aws_session, bucket_name, object_prefix)
-        events = transform_ec2_ownership(cloudtrail_data)
+        events = transform_ec2_ownership(cloudtrail_data, account_id)
         if events:
             load_cloudtrail_events(neo4j_session, events, update_tag, account_id)
         else:
