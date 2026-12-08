@@ -11,6 +11,7 @@ from cartography.intel.jamf.tenant import load_tenant
 from cartography.intel.jamf.util import call_jamf_api
 from cartography.intel.jamf.util import get_http_status_code
 from cartography.intel.jamf.util import get_paginated_jamf_results
+from cartography.intel.jamf.util import jamf_scoped_id
 from cartography.intel.jamf.util import normalize_group_id
 from cartography.models.jamf.computergroup import JamfComputerGroupSchema
 from cartography.models.jamf.mobiledevicegroup import JamfMobileDeviceGroupSchema
@@ -80,18 +81,26 @@ def get(
 
 def transform(
     api_result: list[dict[str, Any]],
+    jamf_base_uri: str,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     computer_groups: list[dict[str, Any]] = []
     mobile_device_groups: list[dict[str, Any]] = []
     for group in api_result:
+        group_id = normalize_group_id(group["groupJamfProId"])
+        is_mobile = group.get("groupType") == "MOBILE"
         transformed_group = {
-            "id": normalize_group_id(group["groupJamfProId"]),
+            "id": jamf_scoped_id(
+                jamf_base_uri,
+                "mobiledevicegroups" if is_mobile else "computergroups",
+                group_id,
+            ),
+            "group_id": group_id,
             "name": group.get("groupName"),
             "description": group.get("groupDescription"),
             "membership_count": group.get("membershipCount"),
             "is_smart": group.get("smart"),
         }
-        if group.get("groupType") == "MOBILE":
+        if is_mobile:
             mobile_device_groups.append(transformed_group)
         else:
             computer_groups.append(transformed_group)
@@ -160,7 +169,7 @@ def sync(
     common_job_parameters: dict[str, Any],
 ) -> None:
     raw_data = get(api_session, jamf_base_uri)
-    computer_groups, mobile_device_groups = transform(raw_data)
+    computer_groups, mobile_device_groups = transform(raw_data, jamf_base_uri)
     load_groups(
         neo4j_session,
         computer_groups,

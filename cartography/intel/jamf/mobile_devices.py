@@ -9,6 +9,7 @@ from cartography.graph.job import GraphJob
 from cartography.intel.jamf.tenant import load_tenant
 from cartography.intel.jamf.util import get_http_status_code
 from cartography.intel.jamf.util import get_paginated_jamf_results
+from cartography.intel.jamf.util import jamf_scoped_id
 from cartography.intel.jamf.util import normalize_group_id
 from cartography.models.jamf.mobiledevice import JamfMobileDeviceSchema
 from cartography.util import timeit
@@ -74,7 +75,10 @@ def get(
         return []
 
 
-def transform(api_result: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def transform(
+    api_result: list[dict[str, Any]],
+    jamf_base_uri: str,
+) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     for device in api_result:
         general = device.get("general") or {}
@@ -84,7 +88,10 @@ def transform(api_result: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
         result.append(
             {
-                "id": device["mobileDeviceId"],
+                "id": jamf_scoped_id(
+                    jamf_base_uri, "mobiledevices", device["mobileDeviceId"]
+                ),
+                "mobile_device_id": device["mobileDeviceId"],
                 "display_name": general.get("displayName"),
                 "managed": general.get("managed"),
                 "supervised": general.get("supervised"),
@@ -109,7 +116,7 @@ def transform(api_result: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "user_real_name": user_and_location.get("realName"),
                 "email": user_and_location.get("emailAddress"),
                 "group_ids": [
-                    group_id
+                    jamf_scoped_id(jamf_base_uri, "mobiledevicegroups", group_id)
                     for group_id in (
                         normalize_group_id(group.get("groupId"))
                         for group in (device.get("groups") or [])
@@ -157,6 +164,6 @@ def sync(
     common_job_parameters: dict[str, Any],
 ) -> None:
     raw_data = get(api_session, jamf_base_uri)
-    mobile_devices = transform(raw_data)
+    mobile_devices = transform(raw_data, jamf_base_uri)
     load_mobile_devices(neo4j_session, mobile_devices, jamf_base_uri, update_tag)
     cleanup(neo4j_session, common_job_parameters)
