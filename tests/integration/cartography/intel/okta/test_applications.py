@@ -37,7 +37,7 @@ def _create_raw_application(app_id: str, name: str, label: str) -> dict:
 
 @patch.object(
     cartography.intel.okta.applications,
-    "_get_okta_applications",
+    "collect_raw_paginated",
     new_callable=AsyncMock,
 )
 @patch.object(
@@ -117,7 +117,7 @@ def test_sync_okta_applications(
 
 @patch.object(
     cartography.intel.okta.applications,
-    "_get_okta_applications",
+    "collect_raw_paginated",
     new_callable=AsyncMock,
 )
 @patch.object(
@@ -191,7 +191,7 @@ def test_sync_okta_applications_with_users(
 
 @patch.object(
     cartography.intel.okta.applications,
-    "_get_okta_applications",
+    "collect_raw_paginated",
     new_callable=AsyncMock,
 )
 @patch.object(
@@ -265,7 +265,7 @@ def test_sync_okta_applications_with_groups(
 
 @patch.object(
     cartography.intel.okta.applications,
-    "_get_okta_applications",
+    "collect_raw_paginated",
     new_callable=AsyncMock,
 )
 @patch.object(
@@ -337,7 +337,7 @@ def test_sync_okta_applications_updates_existing(
 
 @patch.object(
     cartography.intel.okta.applications,
-    "_get_okta_applications",
+    "collect_raw_paginated",
     new_callable=AsyncMock,
 )
 @patch.object(

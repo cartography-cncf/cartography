@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 from unittest.mock import patch
 
 import pytest
+from okta.models.application import Application as OktaApplication
 from okta.models.application_json_converter import ApplicationJsonConverter
 
 from cartography.intel.okta import applications
@@ -233,7 +234,7 @@ def test_transform_okta_applications_reraises_other_okta_errors_on_groups(
     "collect_raw_paginated",
     new_callable=AsyncMock,
 )
-def test_get_okta_applications_calls_collect_raw_paginated(
+def test_get_okta_applications_with_raw_returns_models_and_raw_dicts(
     mock_collect_raw: AsyncMock,
 ) -> None:
     # Arrange
@@ -241,13 +242,36 @@ def test_get_okta_applications_calls_collect_raw_paginated(
     mock_collect_raw.return_value = [SLACK_SAML_APPLICATION]
 
     # Act
-    result = asyncio.run(applications._get_okta_applications(okta_client))
+    models, raw = asyncio.run(applications._get_okta_applications_with_raw(okta_client))
 
     # Assert
     mock_collect_raw.assert_awaited_once_with(
         okta_client, "/api/v1/apps", params={"limit": "200"}
     )
-    assert result == [SLACK_SAML_APPLICATION]
+    assert raw == [SLACK_SAML_APPLICATION]
+    assert [m.id for m in models] == [SLACK_SAML_APPLICATION["id"]]
+    assert all(isinstance(m, OktaApplication) for m in models)
+
+
+@patch.object(
+    applications,
+    "collect_paginated",
+    new_callable=AsyncMock,
+)
+def test_get_okta_applications_keeps_returning_sdk_models(
+    mock_collect: AsyncMock,
+) -> None:
+    # Arrange
+    okta_client = MagicMock()
+    sdk_app = MagicMock(spec=OktaApplication)
+    mock_collect.return_value = [sdk_app]
+
+    # Act
+    result = asyncio.run(applications._get_okta_applications(okta_client))
+
+    # Assert
+    mock_collect.assert_awaited_once_with(okta_client.list_applications, limit=200)
+    assert result == [sdk_app]
 
 
 def test_transform_okta_applications_extracts_allowlisted_settings_app(

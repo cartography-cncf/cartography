@@ -50,8 +50,9 @@ def sync_okta_applications(
     """
 
     logger.info("Syncing Okta applications")
-    raw_applications = asyncio.run(_get_okta_applications(okta_client))
-    applications = [ApplicationJsonConverter.from_dict(raw) for raw in raw_applications]
+    applications, raw_applications = asyncio.run(
+        _get_okta_applications_with_raw(okta_client)
+    )
     transformed_applications = _transform_okta_applications(
         okta_client, applications, raw_applications=raw_applications
     )
@@ -66,15 +67,31 @@ def sync_okta_applications(
 
 
 @timeit
-async def _get_okta_applications(okta_client: OktaClient) -> list[dict[str, Any]]:
+async def _get_okta_applications(okta_client: OktaClient) -> list[OktaApplication]:
     """
-    Get Okta applications list from Okta as raw JSON dicts
+    Get Okta applications list from Okta
     :param okta_client: An Okta client object
-    :return: List of raw Okta application dicts
+    :return: List of Okta applications
     """
-    return await collect_raw_paginated(
+    return await collect_paginated(okta_client.list_applications, limit=200)
+
+
+@timeit
+async def _get_okta_applications_with_raw(
+    okta_client: OktaClient,
+) -> tuple[list[OktaApplication], list[dict[str, Any]]]:
+    """
+    Get Okta applications with the raw JSON they were built from, in one API pass.
+    The SDK models drop catalog-specific `settings.app` keys (see _SETTINGS_APP_ALLOWLIST),
+    so the raw dicts are kept for those values.
+    :param okta_client: An Okta client object
+    :return: The Okta application models and their raw dicts, in the same order
+    """
+    raw_applications = await collect_raw_paginated(
         okta_client, "/api/v1/apps", params={"limit": "200"}
     )
+    applications = [ApplicationJsonConverter.from_dict(raw) for raw in raw_applications]
+    return applications, raw_applications
 
 
 @timeit
