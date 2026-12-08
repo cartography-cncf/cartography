@@ -175,16 +175,25 @@ class FakeAnthropicSession:
         return response
 
 
-def _api_session(settings_a: object, settings_b: object) -> FakeAnthropicSession:
+def _api_session(
+    settings_a: object,
+    settings_b: object,
+    *,
+    listing: dict | None = None,
+) -> FakeAnthropicSession:
     return FakeAnthropicSession(
         {
             f"{BASE_URL}/compliance/organizations": _response(
                 200,
-                {
-                    "data": [{"uuid": ORG_A}, {"uuid": ORG_B}],
-                    "has_more": False,
-                    "next_page": None,
-                },
+                (
+                    listing
+                    if listing is not None
+                    else {
+                        "data": [{"uuid": ORG_A}, {"uuid": ORG_B}],
+                        "has_more": False,
+                        "next_page": None,
+                    }
+                ),
             ),
             f"{BASE_URL}/compliance/organizations/{ORG_A}/settings": settings_a,
             f"{BASE_URL}/compliance/organizations/{ORG_B}/settings": settings_b,
@@ -192,12 +201,17 @@ def _api_session(settings_a: object, settings_b: object) -> FakeAnthropicSession
     )
 
 
-def _sync(neo4j_session, update_tag: int, api_session: FakeAnthropicSession) -> None:
+def _sync(
+    neo4j_session,
+    update_tag: int,
+    api_session: FakeAnthropicSession,
+    key: str = "sk-ant-api01-test",
+) -> None:
     config = Config(
         neo4j_uri="bolt://unused",
         update_tag=update_tag,
         anthropic_apikey="sk-ant-admin01-test",
-        anthropic_compliance_apikey="sk-ant-api01-test",
+        anthropic_compliance_apikey=key,
     )
     with (
         patch.object(
@@ -265,9 +279,28 @@ def test_each_organization_gets_its_own_settings(neo4j_session):
         _response(404, {}),
         _response(200, {"organization_id": ORG_A}),
         _response(200, {"organization_id": ORG_A, "settings": "unavailable"}),
+        _response(200, {"organization_id": ORG_A, "settings": []}),
+        _response(
+            200, {"settings": [{"name": "hipaa_compliance_enabled", "value": True}]}
+        ),
+        _response(
+            200,
+            {
+                "organization_id": ORG_A,
+                "settings": [{"name": "hipaa_compliance_enabled", "value": "true"}],
+            },
+        ),
         _settings(ORG_B, True),
     ],
-    ids=["not-found", "missing-settings", "malformed-settings", "other-org"],
+    ids=[
+        "not-found",
+        "missing-settings",
+        "malformed-settings",
+        "empty-settings",
+        "missing-org",
+        "malformed-value",
+        "other-org",
+    ],
 )
 def test_an_organization_whose_settings_fail_keeps_its_last_values(
     neo4j_session,
@@ -329,3 +362,116 @@ def test_a_settings_timeout_fails_the_sync_and_keeps_every_organization(
         (ORG_B, True, False),
     }
     assert _user_edges(neo4j_session) == edges
+
+
+def test_sparse_settings_update_only_reported_properties(neo4j_session):
+    # Arrange
+    neo4j_session.run("MATCH (n:AnthropicOrganization) DETACH DELETE n")
+    initial = tests.data.anthropic.compliance.ANTHROPIC_COMPLIANCE_SETTINGS
+    _sync(
+        neo4j_session,
+        1,
+        _api_session(
+            _response(200, {"organization_id": ORG_A, "settings": initial}),
+            _settings(ORG_B, False),
+        ),
+    )
+    updated = [
+        {"name": "hipaa_compliance_enabled", "value": True},
+        {"name": "account_session_duration_seconds", "value": None},
+        {"name": "ip_allowlist_ip_ranges", "value": []},
+    ]
+
+    # Act
+    _sync(
+        neo4j_session,
+        2,
+        _api_session(
+            _response(200, {"organization_id": ORG_A, "settings": updated}),
+            _settings(ORG_B, False),
+        ),
+    )
+
+    # Assert
+    assert check_nodes(
+        neo4j_session,
+        "AnthropicOrganization",
+        [
+            "id",
+            "api_zero_data_retention_enabled",
+            "hipaa_compliance_enabled",
+            "account_session_duration_seconds",
+        ],
+    ) == {(ORG_A, True, True, None), (ORG_B, True, False, None)}
+    record = neo4j_session.run(
+        "MATCH (o:AnthropicOrganization {id: $id}) RETURN o",
+        id=ORG_A,
+    ).single()["o"]
+    assert record["ip_allowlist_ip_ranges"] == []
+    assert record["data_retention_periods"] == ["all:30 day"]
+
+
+def test_a_malformed_listing_cannot_remove_coverage(neo4j_session):
+    # Arrange
+    neo4j_session.run("MATCH (n:AnthropicOrganization) DETACH DELETE n")
+    _sync(
+        neo4j_session, 1, _api_session(_settings(ORG_A, False), _settings(ORG_B, False))
+    )
+    incomplete = {"data": [{"uuid": ORG_A}, {}], "has_more": False}
+
+    # Act
+    with pytest.raises(ValueError, match="invalid UUID"):
+        _sync(
+            neo4j_session,
+            2,
+            _api_session(
+                _settings(ORG_A, True), _settings(ORG_B, True), listing=incomplete
+            ),
+        )
+
+    # Assert
+    assert _organizations(neo4j_session) == {(ORG_A, True, False), (ORG_B, True, False)}
+
+
+@pytest.mark.parametrize("remaining", [[], [{"uuid": ORG_B}]], ids=["empty", "removed"])
+def test_authoritative_coverage_removes_settings_but_not_admin_data(
+    neo4j_session, remaining
+):
+    # Arrange
+    neo4j_session.run("MATCH (n:AnthropicOrganization) DETACH DELETE n")
+    neo4j_session.run("MATCH (n:AnthropicUser) DETACH DELETE n")
+    _sync(
+        neo4j_session, 1, _api_session(_settings(ORG_A, False), _settings(ORG_B, False))
+    )
+    edges = _user_edges(neo4j_session)
+    listing = {"data": remaining, "has_more": False}
+
+    # Act
+    _sync(neo4j_session, 2, _api_session(None, _settings(ORG_B, True), listing=listing))
+
+    # Assert
+    assert _organizations(neo4j_session) == {
+        (ORG_A, None, None),
+        (ORG_B, True, True) if remaining else (ORG_B, None, None),
+    }
+    assert len(edges) == 2
+    assert _user_edges(neo4j_session) == edges
+
+
+def test_empty_coverage_from_a_different_key_does_not_clear_settings(neo4j_session):
+    # Arrange
+    neo4j_session.run("MATCH (n:AnthropicOrganization) DETACH DELETE n")
+    _sync(
+        neo4j_session, 1, _api_session(_settings(ORG_A, False), _settings(ORG_B, False))
+    )
+
+    # Act
+    _sync(
+        neo4j_session,
+        2,
+        _api_session(None, None, listing={"data": [], "has_more": False}),
+        key="sk-ant-api01-other-test",
+    )
+
+    # Assert
+    assert _organizations(neo4j_session) == {(ORG_A, True, False), (ORG_B, True, False)}

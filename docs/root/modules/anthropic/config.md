@@ -74,12 +74,18 @@ retention periods, verified domains, and identity providers. Compliance Access
 Keys are available to organizations in a Claude Enterprise tenant.
 
 The API omits a setting that the organization's administrators can't change,
-so Cartography leaves that property null rather than false. Verified domains
-and identity providers are reported only to a key for the parent organization.
-If an organization's settings return 404 or an incomplete response,
-Cartography skips that organization and keeps the values from its last good
-sync. Other errors, such as 403 or a timeout, fail the sync without changing
-any organization.
+so Cartography updates only settings the API reports. An omitted setting
+retains its last observed value, if any; an explicit empty list or supported
+null value replaces the old value. Verified domains and identity providers are
+reported only to a key for the parent organization.
+
+A 404, empty settings list, or malformed settings response leaves that
+organization's settings unchanged. A malformed organization list or other
+request failures, such as a 403 or timeout, abort the compliance sync before
+it changes any settings. A complete organization list, including an empty
+one, clears compliance settings for absent organizations last updated by
+that key. Cartography doesn't delete the organization nodes or their
+relationships. Rotating a key does not clear data attributed to the old key.
 
 1. In claude.ai, go to **Organization settings > API** and create a key with
    only the `read:compliance_org_data` scope. Don't add

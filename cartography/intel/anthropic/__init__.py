@@ -74,6 +74,7 @@ def start_anthropic_ingestion(neo4j_session: neo4j.Session, config: Config) -> N
             compliance_session,
             common_job_parameters["BASE_URL"],
             config.update_tag,
+            config.anthropic_compliance_apikey,
         )
 
 

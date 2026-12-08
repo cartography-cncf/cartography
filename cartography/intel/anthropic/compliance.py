@@ -1,14 +1,14 @@
 import logging
+from hashlib import sha256
 from typing import Any
+from typing import TypeGuard
+from uuid import UUID
 
 import neo4j
 import requests
 
-from cartography.client.core.tx import load
+from cartography.client.core.tx import run_write_query
 from cartography.intel.anthropic.util import TIMEOUT
-from cartography.models.anthropic.organization import (
-    AnthropicOrganizationComplianceSettingsSchema,
-)
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -82,14 +82,26 @@ def sync(
     api_session: requests.Session,
     base_url: str,
     update_tag: int,
+    compliance_key: str,
 ) -> None:
+    covered_ids = [org["uuid"] for org in get_organizations(api_session, base_url)]
     organizations = []
-    for org in get_organizations(api_session, base_url):
-        settings = get_settings(api_session, base_url, org["uuid"])
+    for org_uuid in covered_ids:
+        settings = get_settings(api_session, base_url, org_uuid)
         if settings is None:
             continue
-        organizations.append(transform(org["uuid"], settings))
-    load_organizations(neo4j_session, organizations, update_tag)
+        try:
+            properties = transform(settings)
+        except ValueError as exc:
+            logger.warning(
+                "Invalid Anthropic settings for %s; skipping: %s", org_uuid, exc
+            )
+            continue
+        if properties:
+            organizations.append({"id": org_uuid, "properties": properties})
+    fingerprint = sha256(compliance_key.encode()).hexdigest()
+    load_organizations(neo4j_session, organizations, update_tag, fingerprint)
+    clear_removed_coverage(neo4j_session, covered_ids, fingerprint)
 
 
 @timeit
@@ -105,6 +117,7 @@ def get_organizations(
     organizations: list[dict[str, Any]] = []
     params: dict[str, str | int] = {"limit": PAGE_SIZE}
     seen_pages: set[str] = set()
+    seen_orgs: set[str] = set()
     for _ in range(MAX_PAGES):
         response = api_session.get(
             f"{base_url}/compliance/organizations",
@@ -116,13 +129,21 @@ def get_organizations(
         data = body.get("data") if isinstance(body, dict) else None
         if not isinstance(data, list):
             raise ValueError("Anthropic organization list has no data array.")
-        organizations.extend(
-            org for org in data if isinstance(org, dict) and org.get("uuid")
-        )
-        if not body.get("has_more"):
+        has_more = body.get("has_more")
+        if not isinstance(has_more, bool):
+            raise ValueError("Anthropic organization list has no boolean has_more.")
+        for org in data:
+            org_uuid = org.get("uuid") if isinstance(org, dict) else None
+            if not _valid_uuid(org_uuid):
+                raise ValueError("Anthropic organization list has an invalid UUID.")
+            if org_uuid in seen_orgs:
+                raise ValueError("Anthropic organization list repeated a UUID.")
+            seen_orgs.add(org_uuid)
+            organizations.append(org)
+        if not has_more:
             return organizations
         next_page = body.get("next_page")
-        if not next_page:
+        if not isinstance(next_page, str) or not next_page.strip():
             raise ValueError(
                 "Anthropic organization list has more pages but no cursor."
             )
@@ -133,6 +154,15 @@ def get_organizations(
     raise ValueError(
         f"Anthropic organization list exceeded {MAX_PAGES} pages.",
     )
+
+
+def _valid_uuid(value: object) -> TypeGuard[str]:
+    if not isinstance(value, str):
+        return False
+    try:
+        return str(UUID(value)) == value
+    except ValueError:
+        return False
 
 
 @timeit
@@ -157,89 +187,127 @@ def get_settings(
         )
         return None
     response.raise_for_status()
-    body = response.json()
+    try:
+        body = response.json()
+    except requests.exceptions.JSONDecodeError:
+        body = None
+    organization_id = body.get("organization_id") if isinstance(body, dict) else None
     settings = body.get("settings") if isinstance(body, dict) else None
-    if not isinstance(settings, list) or not all(
-        isinstance(setting, dict) for setting in settings
+    if (
+        not _valid_uuid(organization_id)
+        or organization_id != org_uuid
+        or not isinstance(settings, list)
+        or not settings
+        or not all(isinstance(setting, dict) for setting in settings)
     ):
         logger.warning(
-            "Anthropic organization settings for %s are incomplete; skipping.",
-            org_uuid,
-        )
-        return None
-    if body.get("organization_id", org_uuid) != org_uuid:
-        logger.warning(
-            "Anthropic organization settings for %s belong to another "
-            "organization; skipping.",
+            "Anthropic organization settings for %s are incomplete or mismatched; skipping.",
             org_uuid,
         )
         return None
     return settings
 
 
-def transform(org_uuid: str, settings: list[dict[str, Any]]) -> dict[str, Any]:
-    """Flatten effective settings into organization properties.
-
-    A setting the API omits is not controllable by the organization's
-    administrators, so its property stays null rather than false.
-    """
-    organization: dict[str, Any] = {"id": org_uuid}
-    organization.update({prop: None for prop in PROPERTIES})
+def transform(settings: list[dict[str, Any]]) -> dict[str, Any]:
+    """Validate reported settings and flatten them into a sparse property update."""
+    properties: dict[str, Any] = {}
+    seen: set[str] = set()
     for setting in settings:
-        name = setting.get("name", "")
-        value = setting.get("value")
+        name = setting.get("name")
+        if (
+            not isinstance(name, str)
+            or not name
+            or name in seen
+            or "value" not in setting
+        ):
+            raise ValueError("Missing or duplicate setting name, or missing value.")
+        seen.add(name)
+        value = setting["value"]
         if name in SETTINGS:
-            organization[SETTINGS[name]] = value
+            if name == "account_session_duration_seconds":
+                valid = value is None or type(value) is int
+            elif name == "sso_provisioning_mode":
+                valid = isinstance(value, str) and bool(value)
+            elif name in ("allowed_invite_domains", "ip_allowlist_ip_ranges"):
+                valid = isinstance(value, list) and all(
+                    isinstance(item, str) for item in value
+                )
+            else:
+                valid = isinstance(value, bool)
+            if not valid:
+                raise ValueError(f"Invalid value for {name}.")
+            properties[SETTINGS[name]] = value
         elif name == "data_retention_periods":
-            organization[DATA_RETENTION_PROPERTY] = _retention_periods(
-                value if isinstance(value, dict) else {}
-            )
+            properties[DATA_RETENTION_PROPERTY] = _retention_periods(value)
         elif name == "verified_domains":
-            domains = value if isinstance(value, list) else []
-            organization["verified_domains"] = _values(domains, "domain")
-            organization["sso_claude_ai_enforced_domains"] = _values(
-                domains, "domain", "sso_claude_ai_enforced"
-            )
-            organization["sso_console_enforced_domains"] = _values(
-                domains, "domain", "sso_console_enforced"
+            properties.update(
+                _flatten_items(
+                    name,
+                    value,
+                    "domain",
+                    VERIFIED_DOMAIN_PROPERTIES,
+                    ("sso_claude_ai_enforced", "sso_console_enforced"),
+                )
             )
         elif name == "identity_providers":
-            providers = value if isinstance(value, list) else []
-            organization["identity_provider_ids"] = _values(providers, "id")
-            organization["sso_identity_provider_ids"] = _values(
-                providers, "id", "sso_enabled"
+            properties.update(
+                _flatten_items(
+                    name,
+                    value,
+                    "id",
+                    IDENTITY_PROVIDER_PROPERTIES,
+                    ("sso_enabled", "directory_sync_enabled"),
+                )
             )
-            organization["directory_sync_identity_provider_ids"] = _values(
-                providers, "id", "directory_sync_enabled"
-            )
-    return organization
+    return properties
 
 
-def _values(
-    items: list[dict[str, Any]],
+def _flatten_items(
+    name: str,
+    items: Any,
     key: str,
-    flag: str | None = None,
-) -> list[str]:
-    """Return each item's `key`, keeping only items whose `flag` is true."""
-    return [
-        item[key]
+    properties: tuple[str, str, str],
+    flags: tuple[str, str],
+) -> dict[str, list[str]]:
+    if not isinstance(items, list) or not all(
+        isinstance(item, dict)
+        and isinstance(item.get(key), str)
+        and item[key]
+        and all(isinstance(item.get(flag), bool) for flag in flags)
         for item in items
-        if isinstance(item, dict) and item.get(key) and (flag is None or item.get(flag))
-    ]
+    ):
+        raise ValueError(f"Invalid value for {name}.")
+    return {
+        properties[0]: [item[key] for item in items],
+        **{
+            prop: [item[key] for item in items if item[flag]]
+            for prop, flag in zip(properties[1:], flags)
+        },
+    }
 
 
-def _retention_periods(periods: dict[str, dict[str, Any]]) -> list[str]:
-    """Render retention periods as `<data type>:<duration> <timescale>` strings."""
+def _retention_periods(periods: Any) -> list[str]:
+    """Render each retention period as a string."""
+    if not isinstance(periods, dict):
+        raise ValueError("Invalid value for data_retention_periods.")
     rendered = []
     for data_type, period in sorted(periods.items()):
-        if not isinstance(period, dict):
-            continue
-        if period.get("type") == "indefinite":
-            rendered.append(f"{data_type}:indefinite")
-        else:
-            rendered.append(
-                f"{data_type}:{period.get('duration')} {period.get('timescale')}"
-            )
+        if isinstance(period, dict):
+            if period.get("type") == "indefinite":
+                rendered.append(f"{data_type}:indefinite")
+                continue
+            duration = period.get("duration")
+            timescale = period.get("timescale")
+            if (
+                period.get("type", "fixed") == "fixed"
+                and isinstance(duration, (int, float))
+                and not isinstance(duration, bool)
+                and 0 < duration < float("inf")
+                and timescale in ("day", "month")
+            ):
+                rendered.append(f"{data_type}:{duration} {timescale}")
+                continue
+        raise ValueError("Invalid entry in data_retention_periods.")
     return rendered
 
 
@@ -248,10 +316,39 @@ def load_organizations(
     neo4j_session: neo4j.Session,
     data: list[dict[str, Any]],
     update_tag: int,
+    fingerprint: str,
 ) -> None:
-    load(
+    """Patch supplied properties only; the schema loader clears omitted values."""
+    run_write_query(
         neo4j_session,
-        AnthropicOrganizationComplianceSettingsSchema(),
-        data,
-        lastupdated=update_tag,
+        """
+        UNWIND $rows AS row
+        MERGE (org:AnthropicOrganization {id: row.id})
+        SET org:Tenant, org.lastupdated = $update_tag,
+            org._compliance_key_fingerprint = $fingerprint
+        SET org += row.properties
+        """,
+        rows=data,
+        update_tag=update_tag,
+        fingerprint=fingerprint,
+    )
+
+
+def clear_removed_coverage(
+    neo4j_session: neo4j.Session,
+    covered_ids: list[str],
+    fingerprint: str,
+) -> None:
+    """Clear settings for absent organizations last updated by this key only."""
+    run_write_query(
+        neo4j_session,
+        """
+        MATCH (org:AnthropicOrganization {_compliance_key_fingerprint: $fingerprint})
+        WHERE NOT org.id IN $covered_ids
+        SET org += $removed_properties
+        REMOVE org._compliance_key_fingerprint
+        """,
+        fingerprint=fingerprint,
+        covered_ids=covered_ids,
+        removed_properties=dict.fromkeys(PROPERTIES),
     )
