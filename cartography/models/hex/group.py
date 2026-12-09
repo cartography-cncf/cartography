@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from cartography.models.core.common import PropertyRef
 from cartography.models.core.nodes import CartographyNodeSchema
+from cartography.models.core.nodes import ExtraNodeLabels
 from cartography.models.core.relationships import CartographyRelSchema
 from cartography.models.core.relationships import LinkDirection
 from cartography.models.core.relationships import make_target_node_matcher
@@ -10,6 +11,7 @@ from cartography.models.core.relationships import TargetNodeMatcher
 from cartography.models.hex.workspace import HexResourceNodeProperties
 from cartography.models.hex.workspace import HexResourceRelProperties
 from cartography.models.hex.workspace import HexResourceToWorkspaceRel
+from cartography.models.ontology.labels import USER_GROUP
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,7 @@ class HexGroupSchema(CartographyNodeSchema):
     """A group of users in one Hex workspace."""
 
     label: str = "HexGroup"
+    extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([USER_GROUP])
     properties: HexGroupNodeProperties = HexGroupNodeProperties()
     sub_resource_relationship: HexResourceToWorkspaceRel = HexResourceToWorkspaceRel()
     other_relationships: OtherRelationships = OtherRelationships([HexGroupToUserRel()])

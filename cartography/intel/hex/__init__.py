@@ -70,7 +70,9 @@ def sync(
             )
             if detail["provider_id"] != group_id:
                 raise client.HexAPIError("Hex returned details for a different group")
-            group.update(detail)
+            group.update(
+                {key: value for key, value in detail.items() if value is not None}
+            )
             member_ids = []
             member_user_ids = []
             for row in client.list_records(session, url, "users", group_id=group_id):
@@ -88,8 +90,9 @@ def sync(
                 member_user_ids.append(member["id"])
             group["member_ids"] = member_ids
             group["member_user_ids"] = member_user_ids
+        group_ids = {group["provider_id"] for group in groups}
         connections = [
-            transform_connection(row, workspace_id)
+            transform_connection(row, workspace_id, group_ids)
             for row in client.list_records(session, url, "data-connections")
         ]
 

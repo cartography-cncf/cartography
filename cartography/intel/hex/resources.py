@@ -7,9 +7,9 @@ from cartography.intel.hex.client import object_value
 _ACCESS_LEVELS = ("NONE", "QUERY", "VIEW_RESULTS")
 
 
-def _text(record: dict[str, Any], field: str, *, required: bool = False) -> str | None:
+def _text(record: dict[str, Any], field: str) -> str | None:
     value = record.get(field)
-    if isinstance(value, str) or (value is None and not required):
+    if isinstance(value, str) or value is None:
         return value
     raise HexAPIError(f"Hex returned an invalid {field} field")
 
@@ -30,8 +30,8 @@ def transform_user(record: dict[str, Any], workspace_id: str) -> dict[str, Any]:
     return {
         **_id_properties(record, workspace_id),
         "name": _text(record, "name"),
-        "email": _text(record, "email", required=True),
-        "role": _text(record, "role", required=True),
+        "email": _text(record, "email"),
+        "role": _text(record, "role"),
         "last_login_date": _text(record, "lastLoginDate"),
     }
 
@@ -39,8 +39,8 @@ def transform_user(record: dict[str, Any], workspace_id: str) -> dict[str, Any]:
 def transform_group(record: dict[str, Any], workspace_id: str) -> dict[str, Any]:
     return {
         **_id_properties(record, workspace_id),
-        "name": _text(record, "name", required=True),
-        "created_at": _text(record, "createdAt", required=True),
+        "name": _text(record, "name"),
+        "created_at": _text(record, "createdAt"),
     }
 
 
@@ -52,7 +52,7 @@ def _access(value: Any, *, optional: bool = False) -> str | None:
     return value
 
 
-def _sharing(value: Any) -> dict[str, Any]:
+def _sharing(value: Any, group_ids: set[str]) -> dict[str, Any]:
     sharing = object_value(value, "sharing") if value is not None else {}
     workspace = object_value(sharing.get("workspace", {}), "workspace sharing")
     groups = sharing.get("groups")
@@ -67,6 +67,10 @@ def _sharing(value: Any) -> dict[str, Any]:
             grant = object_value(entry, "group grant")
             group = object_value(grant.get("group"), "grant group")
             group_id = identifier(group.get("id"))
+            if group_id not in group_ids:
+                raise HexAPIError(
+                    "Hex grant references a group missing from the workspace listing"
+                )
             group_access.append(f"{group_id}:{_access(grant.get('access'))}")
     return {
         "public_access": _access(workspace.get("public"), optional=True),
@@ -76,7 +80,9 @@ def _sharing(value: Any) -> dict[str, Any]:
     }
 
 
-def transform_connection(record: dict[str, Any], workspace_id: str) -> dict[str, Any]:
+def transform_connection(
+    record: dict[str, Any], workspace_id: str, group_ids: set[str]
+) -> dict[str, Any]:
     reported = record.get("sensitivity")
     sensitivity = object_value(reported, "sensitivity") if reported is not None else {}
     reason = _text(sensitivity, "overrideReason")
@@ -91,11 +97,11 @@ def transform_connection(record: dict[str, Any], workspace_id: str) -> dict[str,
         "sensitivity_effective": _boolean(sensitivity, "effective"),
         "sensitivity_override_reason": reason,
         "schema_refresh_access": refresh_access,
-        "name": _text(record, "name", required=True),
-        "type": _text(record, "type", required=True),
+        "name": _text(record, "name"),
+        "type": _text(record, "type"),
         "description": _text(record, "description"),
         "connect_via_ssh": _boolean(record, "connectViaSsh"),
         "allow_writeback_cells": _boolean(record, "allowWritebackCells"),
         "include_magic": _boolean(record, "includeMagic"),
-        **_sharing(record.get("sharing")),
+        **_sharing(record.get("sharing"), group_ids),
     }

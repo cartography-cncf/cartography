@@ -12,8 +12,9 @@ for plan availability.
 
 ## Authentication
 
-In Hex, open **Settings** > **Workspace API tokens** and create a workspace
-token (`hxtw_…`). Grant only the read scopes listed below. Store the token in
+As a Hex workspace admin, open your user settings and go to **Account** >
+**API keys**. Select **New Token** and create a workspace token (`hxtw_…`).
+Grant only the read scopes listed below. Store the token in
 an environment variable such as `HEX_API_TOKEN`. Do not pass the token itself on
 the command line.
 

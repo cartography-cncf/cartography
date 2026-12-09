@@ -74,13 +74,14 @@ def test_hex_origin_and_session(host):
     assert not session.trust_env
 
 
-def test_retry_statuses_and_delay(mocker):
+@pytest.mark.parametrize("failure", [_response(status=503), requests.Timeout()])
+def test_retry_statuses_and_delay(mocker, failure):
     # Arrange
     get = mocker.patch(
         "requests.Session.get",
         side_effect=[
             _response(status=429, retry_after="7"),
-            _response(status=503),
+            failure,
             _page(),
         ],
     )
@@ -318,7 +319,7 @@ def test_data_connection_transform_only_emits_allowlisted_metadata():
     }
 
     # Act
-    transformed = transform_connection(payload, "workspace")
+    transformed = transform_connection(payload, "workspace", {"group"})
 
     # Assert
     assert transformed == {
@@ -343,12 +344,14 @@ def test_data_connection_transform_only_emits_allowlisted_metadata():
 
 def test_missing_connection_governance_is_unknown():
     # Arrange
-    record = {"id": "connection", "name": "Warehouse", "type": "postgres"}
+    record = {"id": "connection"}
 
     # Act
-    result = transform_connection(record, "workspace")
+    result = transform_connection(record, "workspace", set())
 
     # Assert
+    assert result["name"] is None
+    assert result["type"] is None
     assert result["sensitivity_configured"] is None
     assert result["sensitivity_effective"] is None
     assert result["sensitivity_override_reason"] is None
@@ -369,4 +372,4 @@ def test_invalid_connection_governance_is_rejected(field, value):
 
     # Act and assert
     with pytest.raises(client.HexAPIError):
-        transform_connection(record, "workspace")
+        transform_connection(record, "workspace", set())

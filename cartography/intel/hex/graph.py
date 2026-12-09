@@ -7,7 +7,7 @@ import neo4j
 
 from cartography.client.core.tx import load
 from cartography.client.core.tx import load_matchlinks
-from cartography.client.core.tx import run_write_query
+from cartography.client.core.tx import run_autocommit_query_with_retry
 from cartography.graph.job import GraphJob
 from cartography.models.hex.data_connection import HexDataConnectionSchema
 from cartography.models.hex.group import HexGroupSchema
@@ -69,7 +69,7 @@ def persist_snapshot(
         _sub_resource_label="HexWorkspace",
         _sub_resource_id=workspace_id,
     )
-    run_write_query(
+    run_autocommit_query_with_retry(
         neo4j_session,
         """
         MATCH (:HexGroup)-[r:CAN_ACCESS]->(c:HexDataConnection)
@@ -77,13 +77,15 @@ def persist_snapshot(
           AND r._sub_resource_label = 'HexWorkspace'
           AND r._sub_resource_id = $workspace_id
           AND r.lastupdated <> $update_tag
-        DELETE r
+        CALL (r) { DELETE r } IN TRANSACTIONS OF 1000 ROWS
         """,
-        reported_connection_ids=[
-            c["id"] for c in connections if c["group_access"] is not None
-        ],
-        workspace_id=workspace_id,
-        update_tag=update_tag,
+        {
+            "reported_connection_ids": [
+                c["id"] for c in connections if c["group_access"] is not None
+            ],
+            "workspace_id": workspace_id,
+            "update_tag": update_tag,
+        },
     )
     cleanup_parameters = {"UPDATE_TAG": update_tag, "WORKSPACE_ID": workspace_id}
     for schema, _ in resources:

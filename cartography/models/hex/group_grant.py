@@ -11,7 +11,7 @@ from cartography.models.hex.workspace import HexResourceRelProperties
 
 
 @dataclass(frozen=True)
-class HexGroupGrantProperties(HexResourceRelProperties):
+class HexGroupGrantMatchLinkProperties(HexResourceRelProperties):
     _sub_resource_label: PropertyRef = PropertyRef(
         "_sub_resource_label", set_in_kwargs=True
     )
@@ -35,4 +35,4 @@ class HexGroupGrantMatchLink(CartographyRelSchema):
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "CAN_ACCESS"
-    properties: HexGroupGrantProperties = HexGroupGrantProperties()
+    properties: HexGroupGrantMatchLinkProperties = HexGroupGrantMatchLinkProperties()

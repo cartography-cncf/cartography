@@ -488,6 +488,19 @@ GROUPS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "gitlab": gitlab_mapping,
     "googleworkspace": googleworkspace_mapping,
     "gsuite": gsuite_mapping,
+    "hex": OntologyMapping(
+        module_name="hex",
+        nodes=[
+            OntologyNodeMapping(
+                node_label="HexGroup",
+                fields=[
+                    OntologyFieldMapping(
+                        ontology_field="name", node_field="name", required=True
+                    )
+                ],
+            ),
+        ],
+    ),
     "keycloak": keycloak_mapping,
     "oci": oci_mapping,
     "okta": okta_mapping,

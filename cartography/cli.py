@@ -4170,7 +4170,9 @@ class CLI:
                 fireworks_apikey = os.environ.get(fireworks_apikey_env_var)
 
             hex_api_token = (
-                os.environ.get(hex_api_token_env_var) if hex_api_token_env_var else None
+                _read_access_token_env_var("Hex", hex_api_token_env_var)
+                if hex_api_token_env_var
+                else None
             )
 
             # Read Pylon API token

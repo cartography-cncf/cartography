@@ -67,9 +67,12 @@ def get_object(
                 allow_redirects=False,
             )
         except requests.RequestException:
-            raise HexAPIError(
-                "Hex GET failed before a complete response was received"
-            ) from None
+            if attempt + 1 == MAX_ATTEMPTS:
+                raise HexAPIError(
+                    "Hex GET failed before a complete response was received"
+                ) from None
+            time.sleep(2**attempt)
+            continue
         if response.status_code == 200:
             try:
                 return object_value(response.json(), "response")

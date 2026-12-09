@@ -240,6 +240,11 @@ def _assert_no_secrets(neo4j_session):
         pytest.param(
             "malformed-listing", "resource ID is invalid", id="malformed-listing"
         ),
+        pytest.param(
+            "unknown-grant-group",
+            "group missing from the workspace listing",
+            id="unknown-grant-group",
+        ),
         pytest.param("malformed-members", "invalid listing", id="malformed-members"),
     ],
 )
@@ -271,6 +276,10 @@ def test_hex_sync_reconciles_only_complete_workspaces(
         routes["data-connections", None, "connection-page-2"] = requests.Timeout(
             "fixture timeout",
         )
+    elif outcome == "unknown-grant-group":
+        routes[connection_route]["values"][0]["sharing"]["groups"][0]["group"] = {
+            "id": "absent"
+        }
     elif outcome == "malformed-listing":
         routes[connection_route]["values"].append({"name": "missing an ID"})
     else:
@@ -355,10 +364,13 @@ def test_hex_sync_preserves_grants_only_when_not_reported(
     assert _snapshot(neo4j_session, WORKSPACE_B) == b_before
 
 
-def test_hex_accounts_project_into_the_standard_user_ontology(neo4j_session):
+def test_hex_users_and_groups_project_into_the_ontology(neo4j_session):
     # Arrange
     neo4j_session.run("MATCH (n) DETACH DELETE n").consume()
-    _sync(neo4j_session, WORKSPACE_A, 1, _routes(WORKSPACE_A))
+    routes = _routes(WORKSPACE_A)
+    del routes["users", None, None]["values"][-1]["email"]
+    routes["groups/group-kept", None, None] = {"id": "group-kept"}
+    _sync(neo4j_session, WORKSPACE_A, 1, routes)
 
     # Act
     cartography.intel.ontology.users.sync(neo4j_session, ["hex"], 1, {"UPDATE_TAG": 1})
@@ -366,12 +378,11 @@ def test_hex_accounts_project_into_the_standard_user_ontology(neo4j_session):
     # Assert
     expected_accounts = {
         (f"{WORKSPACE_A}-{user}@example.com", f"{WORKSPACE_A}/{user}")
-        for user in USER_IDS
+        for user in USER_IDS[:-1]
     }
-    assert (
-        check_nodes(neo4j_session, "HexUser:UserAccount", ["_ont_email", "id"])
-        == expected_accounts
-    )
+    assert check_nodes(
+        neo4j_session, "HexUser:UserAccount", ["_ont_email", "id"]
+    ) == expected_accounts | {(None, f"{WORKSPACE_A}/{USER_IDS[-1]}")}
     assert (
         check_rels(
             neo4j_session,
@@ -383,3 +394,6 @@ def test_hex_accounts_project_into_the_standard_user_ontology(neo4j_session):
         )
         == expected_accounts
     )
+    assert check_nodes(neo4j_session, "HexGroup:UserGroup", ["id", "_ont_name"]) == {
+        (f"{WORKSPACE_A}/{group}", f"{WORKSPACE_A} {group}") for group in GROUP_IDS
+    }
