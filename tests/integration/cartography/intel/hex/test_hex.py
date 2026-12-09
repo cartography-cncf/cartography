@@ -165,13 +165,13 @@ def _assert_graph(neo4j_session, tags, scopes):
         }
     assert check_rels(
         neo4j_session,
-        "HexGroup",
-        "id",
         "HexUser",
         "id",
-        "HAS_MEMBER",
+        "HexGroup",
+        "id",
+        "MEMBER_OF",
     ) == {
-        (f"{workspace}/{group}", f"{workspace}/{user}")
+        (f"{workspace}/{user}", f"{workspace}/{group}")
         for workspace, include_stale in scopes.items()
         for group, user in (SEED_MEMBERSHIPS if include_stale else SEED_MEMBERSHIPS[:1])
     }

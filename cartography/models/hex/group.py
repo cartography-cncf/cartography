@@ -32,8 +32,8 @@ class HexGroupToUserRel(CartographyRelSchema):
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {"id": PropertyRef("member_user_ids", one_to_many=True)}
     )
-    direction: LinkDirection = LinkDirection.OUTWARD
-    rel_label: str = "HAS_MEMBER"
+    direction: LinkDirection = LinkDirection.INWARD
+    rel_label: str = "MEMBER_OF"
     properties: HexResourceRelProperties = HexResourceRelProperties()
 
 
