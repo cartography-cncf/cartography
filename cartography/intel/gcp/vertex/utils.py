@@ -364,7 +364,7 @@ def paginate_vertex_api(
     location: str,
     project_id: str,
     session: Any | None = None,
-) -> list[dict]:
+) -> list[dict] | None:
     """
     Handle paginated requests to Vertex AI regional endpoints.
 
@@ -375,7 +375,8 @@ def paginate_vertex_api(
     :param location: GCP location/region
     :param project_id: GCP project ID
     :param session: Optional authorized session used to execute requests
-    :return: List of all resources across all pages
+    :return: List of all resources across all pages, or None when a request
+        timed out, in which case the caller must not clean up this location's data
     """
     resources = []
     page_token = None
@@ -408,7 +409,7 @@ def paginate_vertex_api(
                 location,
                 project_id,
             )
-            return []
+            return None
 
         # Handle response with common error patterns
         data, should_continue = handle_vertex_api_response(

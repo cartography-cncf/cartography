@@ -249,8 +249,8 @@ def test_paginate_vertex_api_passes_a_timeout_without_a_session():
     assert mock_get.call_args.kwargs["timeout"] == DEFAULT_HTTP_TIMEOUT
 
 
-def test_paginate_vertex_api_timeout_returns_no_resources():
-    """One stalled page must not raise out and abort the whole sync."""
+def test_paginate_vertex_api_timeout_returns_none():
+    """One stalled page must not raise out, and None tells the caller to keep existing data."""
     from unittest.mock import MagicMock
 
     from cartography.intel.gcp.vertex.utils import paginate_vertex_api
@@ -268,4 +268,4 @@ def test_paginate_vertex_api_timeout_returns_no_resources():
         session=session,
     )
 
-    assert resources == []
+    assert resources is None
