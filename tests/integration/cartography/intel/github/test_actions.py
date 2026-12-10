@@ -1,8 +1,12 @@
+import json
 from unittest.mock import patch
 
 import pytest
+import requests
 
 import cartography.intel.github.actions
+import cartography.intel.github.util
+from cartography.intel.github.actions import get_repo_workflows
 from tests.data.github.actions import GET_ENV_SECRETS_PRODUCTION
 from tests.data.github.actions import GET_ENV_SECRETS_STAGING
 from tests.data.github.actions import GET_ENV_VARIABLES_PRODUCTION
@@ -397,6 +401,85 @@ def test_sync_github_actions_workflows(
         (12345679, "https://fake.github.net/simpsoncorp"),
         (12345680, "https://fake.github.net/simpsoncorp"),
     }
+
+    # Arrange - a later sync where sample_repo's workflows endpoint answers 500
+    # on every request, while a second repo reads fine.
+    neo4j_session.run(
+        """
+        MATCH (org:GitHubOrganization {id: "https://fake.github.net/simpsoncorp"})
+        MERGE (repo:GitHubRepository {id: "https://fake.github.net/simpsoncorp/service_repo"})
+        SET repo.name = "service_repo"
+        MERGE (repo)-[:OWNER]->(org)
+        """,
+    )
+    build_workflow = {
+        "id": 22345678,
+        "name": "Build",
+        "path": ".github/workflows/build.yml",
+        "state": "active",
+        "created_at": "2024-01-01T00:00:00Z",
+        "updated_at": "2024-06-15T10:30:00Z",
+        "html_url": "https://github.com/simpsoncorp/service_repo/blob/main/.github/workflows/build.yml",
+    }
+    failing_requests = []
+
+    def fake_rest_get(url, **kwargs):
+        response = requests.Response()
+        response.url = url
+        if url.endswith("/repos/simpsoncorp/sample_repo/actions/workflows"):
+            failing_requests.append(url)
+            response.status_code = 500
+            response._content = b""
+        else:
+            response.status_code = 200
+            response._content = json.dumps({"workflows": [build_workflow]}).encode()
+        return response
+
+    mock_repo_workflows.side_effect = get_repo_workflows
+
+    # Act
+    with (
+        patch.object(cartography.intel.github.util, "handle_rest_rate_limit_sleep"),
+        patch.object(cartography.intel.github.util.time, "sleep"),
+        patch.object(
+            cartography.intel.github.util.requests,
+            "get",
+            side_effect=fake_rest_get,
+        ),
+    ):
+        cartography.intel.github.actions.sync(
+            neo4j_session,
+            {"UPDATE_TAG": TEST_UPDATE_TAG + 1},
+            FAKE_API_KEY,
+            TEST_GITHUB_URL,
+            TEST_ORGANIZATION,
+        )
+
+    # Assert - the failing endpoint was retried, the other repo's workflow loaded,
+    # and cleanup kept the workflows an earlier sync loaded for sample_repo.
+    assert len(failing_requests) > 1
+    assert check_rels(
+        neo4j_session,
+        "GitHubWorkflow",
+        "id",
+        "GitHubRepository",
+        "id",
+        "HAS_WORKFLOW",
+        rel_direction_right=False,
+    ) == {
+        (12345678, "https://fake.github.net/simpsoncorp/sample_repo"),
+        (12345679, "https://fake.github.net/simpsoncorp/sample_repo"),
+        (12345680, "https://fake.github.net/simpsoncorp/sample_repo"),
+        (22345678, "https://fake.github.net/simpsoncorp/service_repo"),
+    }
+
+    # Cleanup - later tests in this module expect sample_repo to be the only repo.
+    neo4j_session.run(
+        """
+        MATCH (repo:GitHubRepository {id: "https://fake.github.net/simpsoncorp/service_repo"})
+        DETACH DELETE repo
+        """,
+    )
 
 
 @patch.object(

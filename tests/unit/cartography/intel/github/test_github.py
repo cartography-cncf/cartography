@@ -963,14 +963,14 @@ def test_get_repo_secrets_skips_ghes_without_actions(
 @patch("cartography.intel.github.util.time.sleep")
 @patch("cartography.intel.github.util.handle_rest_rate_limit_sleep")
 @patch("cartography.intel.github.util.requests.get", return_value=_server_error())
-def test_get_repo_secrets_retries_github_dotcom_server_errors(
+def test_get_repo_secrets_skips_github_dotcom_server_errors_after_retries(
     mock_requests_get: Mock,
     mock_handle_rest_rate_limit_sleep: Mock,
     mock_sleep: Mock,
 ) -> None:
-    with pytest.raises(HTTPError):
-        get_repo_secrets("token", "https://api.github.com/graphql", "org", "repo")
+    secrets = get_repo_secrets("token", "https://api.github.com/graphql", "org", "repo")
 
+    assert secrets is None
     assert mock_requests_get.call_count == 5
 
 

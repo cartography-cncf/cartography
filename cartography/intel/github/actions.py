@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import quote
 
 import neo4j
+import requests
 
 from cartography.client.core.tx import load
 from cartography.client.core.tx import read_list_of_values_tx
@@ -76,20 +77,59 @@ def get_org_variables(
     return fetch_all_rest_api_pages(token, base_url, endpoint, "variables")
 
 
+def _get_repo_listing(
+    token: str,
+    api_url: str,
+    endpoint: str,
+    result_key: str,
+    description: str,
+    unavailable: tuple[int, ...] = (),
+) -> list[dict[str, Any]] | None:
+    """
+    Fetch a per-repo Actions listing, or None when it is unknown.
+
+    One repo's endpoint can answer 5xx on every request while the rest of the
+    org reads fine. Once the retries in `fetch_all_rest_api_pages` run out, the
+    listing is unknown rather than empty: the caller skips the repo and keeps
+    cleanup from reaping what an earlier sync loaded for it.
+    """
+    try:
+        return fetch_all_rest_api_pages_or_none(
+            token,
+            _get_rest_api_base_url(api_url),
+            endpoint,
+            result_key,
+            description,
+            unavailable=unavailable,
+        )
+    except requests.exceptions.HTTPError as err:
+        status = err.response.status_code if err.response is not None else None
+        if status is None or status < 500:
+            raise
+        logger.warning(
+            "Skipping GitHub %s (%s): HTTP %s after retries.",
+            description,
+            endpoint,
+            status,
+        )
+        return None
+
+
 @timeit
 def get_repo_workflows(
     token: str,
     api_url: str,
     organization: str,
     repo_name: str,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, Any]] | None:
     """
-    Fetch repository workflows.
+    Fetch repository workflows, or None when the listing is unknown.
     GET /repos/{owner}/{repo}/actions/workflows
     """
-    base_url = _get_rest_api_base_url(api_url)
     endpoint = f"/repos/{organization}/{repo_name}/actions/workflows"
-    return fetch_all_rest_api_pages(token, base_url, endpoint, "workflows")
+    return _get_repo_listing(
+        token, api_url, endpoint, "workflows", "repository Actions workflows"
+    )
 
 
 @timeit
@@ -98,14 +138,15 @@ def get_repo_environments(
     api_url: str,
     organization: str,
     repo_name: str,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, Any]] | None:
     """
-    Fetch repository deployment environments.
+    Fetch repository deployment environments, or None when the listing is unknown.
     GET /repos/{owner}/{repo}/environments
     """
-    base_url = _get_rest_api_base_url(api_url)
     endpoint = f"/repos/{organization}/{repo_name}/environments"
-    return fetch_all_rest_api_pages(token, base_url, endpoint, "environments")
+    return _get_repo_listing(
+        token, api_url, endpoint, "environments", "repository environments"
+    )
 
 
 @timeit
@@ -116,22 +157,22 @@ def get_repo_secrets(
     repo_name: str,
 ) -> list[dict[str, Any]] | None:
     """
-    Fetch repository-level Actions secrets, or None when GHES reports them unavailable.
+    Fetch repository-level Actions secrets, or None when the listing is unknown.
     GET /repos/{owner}/{repo}/actions/secrets
     """
-    base_url = _get_rest_api_base_url(api_url)
     endpoint = f"/repos/{organization}/{repo_name}/actions/secrets"
-    if is_github_dotcom_api_url(api_url):
-        return fetch_all_rest_api_pages(token, base_url, endpoint, "secrets")
     # GHES answers 500, not 404, when Actions is not enabled on the appliance,
     # which is its default. Retrying would only stall every repo in the org.
-    return fetch_all_rest_api_pages_or_none(
+    unavailable = (
+        () if is_github_dotcom_api_url(api_url) else (*UNAVAILABLE_STATUSES, 500)
+    )
+    return _get_repo_listing(
         token,
-        base_url,
+        api_url,
         endpoint,
         "secrets",
         "repository Actions secrets",
-        unavailable=(*UNAVAILABLE_STATUSES, 500),
+        unavailable=unavailable,
     )
 
 
@@ -141,14 +182,15 @@ def get_repo_variables(
     api_url: str,
     organization: str,
     repo_name: str,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, Any]] | None:
     """
-    Fetch repository-level Actions variables.
+    Fetch repository-level Actions variables, or None when the listing is unknown.
     GET /repos/{owner}/{repo}/actions/variables
     """
-    base_url = _get_rest_api_base_url(api_url)
     endpoint = f"/repos/{organization}/{repo_name}/actions/variables"
-    return fetch_all_rest_api_pages(token, base_url, endpoint, "variables")
+    return _get_repo_listing(
+        token, api_url, endpoint, "variables", "repository Actions variables"
+    )
 
 
 @timeit
@@ -158,16 +200,17 @@ def get_env_secrets(
     organization: str,
     repo_name: str,
     env_name: str,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, Any]] | None:
     """
-    Fetch environment-level Actions secrets.
+    Fetch environment-level Actions secrets, or None when the listing is unknown.
     GET /repos/{owner}/{repo}/environments/{environment_name}/secrets
     """
-    base_url = _get_rest_api_base_url(api_url)
     # Environment names may contain special characters, so URL-encode them
     encoded_env = quote(env_name, safe="")
     endpoint = f"/repos/{organization}/{repo_name}/environments/{encoded_env}/secrets"
-    return fetch_all_rest_api_pages(token, base_url, endpoint, "secrets")
+    return _get_repo_listing(
+        token, api_url, endpoint, "secrets", "environment Actions secrets"
+    )
 
 
 @timeit
@@ -177,16 +220,17 @@ def get_env_variables(
     organization: str,
     repo_name: str,
     env_name: str,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, Any]] | None:
     """
-    Fetch environment-level Actions variables.
+    Fetch environment-level Actions variables, or None when the listing is unknown.
     GET /repos/{owner}/{repo}/environments/{environment_name}/variables
     """
-    base_url = _get_rest_api_base_url(api_url)
     # Environment names may contain special characters, so URL-encode them
     encoded_env = quote(env_name, safe="")
     endpoint = f"/repos/{organization}/{repo_name}/environments/{encoded_env}/variables"
-    return fetch_all_rest_api_pages(token, base_url, endpoint, "variables")
+    return _get_repo_listing(
+        token, api_url, endpoint, "variables", "environment Actions variables"
+    )
 
 
 # =============================================================================
@@ -666,6 +710,10 @@ def cleanup_org_level(
     neo4j_session: neo4j.Session,
     common_job_parameters: dict[str, Any],
     secrets_complete: bool = True,
+    *,
+    workflows_complete: bool = True,
+    environments_complete: bool = True,
+    variables_complete: bool = True,
 ) -> None:
     """
     Clean up stale GitHub Actions nodes scoped to the organization.
@@ -674,31 +722,37 @@ def cleanup_org_level(
     All GitHub Actions resources (workflows, environments, secrets, variables, actions)
     use org as their sub_resource, so they are all cleaned up here. This ensures
     resources are properly cleaned up even when their parent repo/environment is deleted.
+
+    Each node kind's cleanup covers the whole org, so when a repo's listing of
+    that kind was unknown, nothing was loaded for the repo and cleaning up would
+    delete nodes that still exist. The matching `*_complete` flag skips that
+    kind's cleanup for this run.
     """
-    # Workflows and environments
-    GraphJob.from_node_schema(GitHubWorkflowSchema(), common_job_parameters).run(
-        neo4j_session,
-    )
-    GraphJob.from_node_schema(GitHubEnvironmentSchema(), common_job_parameters).run(
-        neo4j_session,
-    )
-    # Actions used in workflows
-    GraphJob.from_node_schema(GitHubActionSchema(), common_job_parameters).run(
-        neo4j_session,
-    )
-    # Variables
-    for variable_schema in (
-        GitHubOrgActionsVariableSchema(),
-        GitHubEnvActionsVariableSchema(),
-        GitHubRepoActionsVariableSchema(),
-    ):
-        GraphJob.from_node_schema(variable_schema, common_job_parameters).run(
+    if workflows_complete:
+        GraphJob.from_node_schema(GitHubWorkflowSchema(), common_job_parameters).run(
             neo4j_session,
         )
-    # Every secret schema shares the GitHubActionsSecret label and the org as
-    # sub_resource, so any of these jobs also reaps repo secrets. When a repo
-    # listing was unavailable nothing was loaded for it, and cleaning up would
-    # delete secrets that still exist.
+        # Actions come from workflow content, so they are known only when
+        # every repo's workflows are.
+        GraphJob.from_node_schema(GitHubActionSchema(), common_job_parameters).run(
+            neo4j_session,
+        )
+    if environments_complete:
+        GraphJob.from_node_schema(GitHubEnvironmentSchema(), common_job_parameters).run(
+            neo4j_session,
+        )
+    # Every variable schema shares the GitHubActionsVariable label and the org
+    # as sub_resource, so any of these jobs reaps all variables. The same holds
+    # for secrets below.
+    if variables_complete:
+        for variable_schema in (
+            GitHubOrgActionsVariableSchema(),
+            GitHubEnvActionsVariableSchema(),
+            GitHubRepoActionsVariableSchema(),
+        ):
+            GraphJob.from_node_schema(variable_schema, common_job_parameters).run(
+                neo4j_session,
+            )
     if not secrets_complete:
         return
     for secret_schema in (
@@ -782,13 +836,18 @@ def sync(
     repo_names = _get_repos_from_graph(neo4j_session, org_url)
     logger.info(f"Syncing GitHub Actions for {len(repo_names)} repositories")
 
+    workflows_complete = True
+    environments_complete = True
     secrets_complete = True
+    variables_complete = True
     for repo_name in repo_names:
         # Sync workflows
         workflows = get_repo_workflows(
             github_api_key, github_url, organization, repo_name
         )
-        if workflows:
+        if workflows is None:
+            workflows_complete = False
+        elif workflows:
             transformed_workflows = transform_workflows(workflows, org_url, repo_name)
 
             # Fetch and parse workflow content for each workflow
@@ -840,7 +899,13 @@ def sync(
         environments = get_repo_environments(
             github_api_key, github_url, organization, repo_name
         )
-        if environments:
+        if environments is None:
+            # Without the repo's environments, its environment secrets and
+            # variables are unknown too.
+            environments_complete = False
+            secrets_complete = False
+            variables_complete = False
+        elif environments:
             transformed_environments = transform_environments(
                 environments, org_url, repo_name
             )
@@ -866,7 +931,9 @@ def sync(
         repo_variables = get_repo_variables(
             github_api_key, github_url, organization, repo_name
         )
-        if repo_variables:
+        if repo_variables is None:
+            variables_complete = False
+        elif repo_variables:
             transformed_repo_variables = transform_repo_variables(
                 repo_variables, org_url, repo_name
             )
@@ -882,7 +949,9 @@ def sync(
             env_secrets = get_env_secrets(
                 github_api_key, github_url, organization, repo_name, env_name
             )
-            if env_secrets:
+            if env_secrets is None:
+                secrets_complete = False
+            elif env_secrets:
                 transformed_env_secrets = transform_env_secrets(
                     env_secrets,
                     org_url,
@@ -897,7 +966,9 @@ def sync(
             env_variables = get_env_variables(
                 github_api_key, github_url, organization, repo_name, env_name
             )
-            if env_variables:
+            if env_variables is None:
+                variables_complete = False
+            elif env_variables:
                 transformed_env_variables = transform_env_variables(
                     env_variables,
                     org_url,
@@ -921,6 +992,13 @@ def sync(
         neo4j_session,
         org_cleanup_params,
     )
-    cleanup_org_level(neo4j_session, org_cleanup_params, secrets_complete)
+    cleanup_org_level(
+        neo4j_session,
+        org_cleanup_params,
+        secrets_complete,
+        workflows_complete=workflows_complete,
+        environments_complete=environments_complete,
+        variables_complete=variables_complete,
+    )
 
     return all_workflows
