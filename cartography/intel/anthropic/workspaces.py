@@ -9,6 +9,7 @@ from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.anthropic.util import is_continuation_page
 from cartography.intel.anthropic.util import is_unavailable_to_organization
+from cartography.intel.anthropic.util import org_scoped_user_id
 from cartography.intel.anthropic.util import paginated_get
 from cartography.intel.anthropic.util import TIMEOUT
 from cartography.models.anthropic.workspace import AnthropicWorkspaceBaseProperties
@@ -49,9 +50,10 @@ def sync(
             common_job_parameters["BASE_URL"],
             workspace["id"],
         ):
-            workspace["users"].append(user["user_id"])
+            user_id = org_scoped_user_id(org_id, user["user_id"])
+            workspace["users"].append(user_id)
             if user["workspace_role"] == "workspace_admin":
-                workspace["admins"].append(user["user_id"])
+                workspace["admins"].append(user_id)
     load_workspaces(
         neo4j_session,
         workspaces,
