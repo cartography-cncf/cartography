@@ -22,7 +22,7 @@ INSTANCE_ID_PATTERN = re.compile(r"\b(i-[0-9a-f]{8,17})\b")
 @aws_handle_regions
 @timeit
 def get_ec2_ownership(
-    aws_session: boto3.Session, bucket_name: str, object_prefix: str
+    aws_session: boto3.Session, bucket_name: str, object_prefix: str | None
 ) -> list[dict[str, Any]]:
     """
     Fetch EC2 ownership data from all JSON files under an S3 prefix containing Athena query results.
@@ -257,25 +257,31 @@ def cleanup_cloudtrail_events(
 def sync_ec2_ownership(
     neo4j_session: neo4j.Session,
     aws_session: boto3.Session,
-    bucket_name: str,
-    object_prefix: str,
+    bucket_name: str | None,
+    object_prefix: str | None,
     update_tag: int,
     account_id: str,
 ) -> None:
     """
     Sync EC2 ownership data from CloudTrail into Neo4j as SpaceliftCloudTrailEvent nodes.
+
+    Without a bucket nothing is read, and the cleanup removes the events an
+    earlier sync loaded, so turning the feed off does not leave them behind.
     """
     logger.info("Starting EC2 ownership sync")
     migrate_cloudtrail_event_label(neo4j_session, account_id)
 
-    cloudtrail_data = get_ec2_ownership(aws_session, bucket_name, object_prefix)
-
-    events = transform_ec2_ownership(cloudtrail_data)
-
-    if events:
-        load_cloudtrail_events(neo4j_session, events, update_tag, account_id)
+    if bucket_name:
+        cloudtrail_data = get_ec2_ownership(aws_session, bucket_name, object_prefix)
+        events = transform_ec2_ownership(cloudtrail_data)
+        if events:
+            load_cloudtrail_events(neo4j_session, events, update_tag, account_id)
+        else:
+            logger.warning("No CloudTrail events found - no nodes created")
     else:
-        logger.warning("No CloudTrail events found - no nodes created")
+        logger.info(
+            "No EC2 ownership S3 bucket configured - removing previously loaded CloudTrail events"
+        )
 
     common_job_parameters = {
         "UPDATE_TAG": update_tag,

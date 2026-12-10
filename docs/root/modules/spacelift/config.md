@@ -85,3 +85,5 @@ The EC2 ownership parameters are:
 - `--spacelift-ec2-ownership-s3-bucket`: S3 bucket containing CloudTrail data exports
 - `--spacelift-ec2-ownership-s3-prefix`: S3 prefix where JSON files are stored
 - `--spacelift-ec2-ownership-aws-profile`: (Optional) AWS profile to use for S3 access
+
+Without `--spacelift-ec2-ownership-s3-bucket`, Cartography reads no CloudTrail data and removes any `SpaceliftCloudTrailEvent` nodes an earlier sync loaded.
