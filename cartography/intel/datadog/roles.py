@@ -32,7 +32,13 @@ def get_permissions(
     api_session: requests.Session,
     base_url: str,
 ) -> list[dict[str, Any]]:
-    return get_object(api_session, base_url, "/api/v2/permissions")["data"]
+    body = get_object(api_session, base_url, "/api/v2/permissions")
+    data = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(data, list):
+        raise DatadogIncompleteListError(
+            "Datadog returned a permissions response without a data list."
+        )
+    return data
 
 
 def transform(

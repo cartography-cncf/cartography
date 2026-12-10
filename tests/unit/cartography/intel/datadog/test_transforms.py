@@ -84,6 +84,16 @@ def test_get_permissions_reads_unpaginated_catalog(count):
         assert standard["permissions"] == ["perm-0001", "perm-0006"]
 
 
+@pytest.mark.parametrize("body", [{"data": {}}, {"data": ""}, {}, []])
+def test_get_permissions_rejects_a_body_without_a_data_list(body):
+    # Arrange
+    fake_api = fixtures.FakeDatadogAPI(objects={"/api/v2/permissions": body})
+
+    # Act and assert
+    with pytest.raises(DatadogIncompleteListError, match="without a data list"):
+        roles.get_permissions(fake_api, fake_api.base_url)
+
+
 def test_roles_transform_resolves_permission_names():
     # Act
     result = {

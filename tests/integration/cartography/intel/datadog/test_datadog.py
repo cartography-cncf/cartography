@@ -1214,14 +1214,23 @@ def test_failed_optional_read_stops_sync_before_writes(neo4j_session, path, fail
     assert _count(neo4j_session, "DatadogUser", SECOND_UPDATE_TAG) == 0
 
 
-def test_listing_page_without_data_list_stops_sync_before_writes(neo4j_session):
+@pytest.mark.parametrize(
+    ("path", "label", "count"),
+    [
+        ("/api/v2/api_keys", "DatadogAPIKey", len(fixtures.API_KEYS)),
+        ("/api/v2/permissions", "DatadogPermission", len(fixtures.PERMISSIONS)),
+    ],
+)
+def test_listing_page_without_data_list_stops_sync_before_writes(
+    neo4j_session, path, label, count
+):
     # Arrange
     _reset(neo4j_session)
     _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
     before = _snapshot(neo4j_session)
     fake_api = FakeDatadogAPI(
         paginated=_paginated_without("/api/v2/users", fixtures.BOB_ID),
-        objects={**fixtures.OBJECT_PATHS, "/api/v2/api_keys": {"data": {}}},
+        objects={**fixtures.OBJECT_PATHS, path: {"data": {}}},
     )
 
     # Act and assert
@@ -1230,9 +1239,7 @@ def test_listing_page_without_data_list_stops_sync_before_writes(neo4j_session):
 
     # Assert
     assert _snapshot(neo4j_session) == before
-    assert _count(neo4j_session, "DatadogAPIKey", TEST_UPDATE_TAG) == len(
-        fixtures.API_KEYS
-    )
+    assert _count(neo4j_session, label, TEST_UPDATE_TAG) == count
     assert _count(neo4j_session, "DatadogUser", SECOND_UPDATE_TAG) == 0
 
 
