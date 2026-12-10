@@ -15,9 +15,14 @@ from cartography.models.core.relationships import TargetNodeMatcher
 
 @dataclass(frozen=True)
 class NameServerNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="The address of the nameserver")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description=(
+            "The AWS account ID and the name server's hostname, joined with `/`."
+        ),
+    )
     name: PropertyRef = PropertyRef(
-        "id", extra_index=True, description="The name or address of the nameserver"
+        "name", extra_index=True, description="The name server's hostname"
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
@@ -59,10 +64,12 @@ class NameServerToAWSAccountRel(CartographyRelSchema):
 @dataclass(frozen=True)
 class NameServerSchema(CartographyNodeSchema):
     """
-    A DNS name server that one or more AWS Route53 hosted zones use.
+    A DNS name server that one or more AWS Route53 hosted zones in one AWS account use.
 
     Several hosted zones can share a name server, so each zone links to it through its own
-    NAMESERVER relationship.
+    NAMESERVER relationship. AWS reuses delegation-set name servers across accounts, so each
+    account holds its own node for a name server: a node that two accounts share would
+    disappear from both when either one stops using it.
     """
 
     label: str = "AWSNameServer"
