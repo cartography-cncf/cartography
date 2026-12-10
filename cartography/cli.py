@@ -715,6 +715,20 @@ class CLI:
                     hidden=PANEL_AWS not in visible_panels,
                 ),
             ] = 1000,
+            aws_inspector_ecr_in_use_days: Annotated[
+                int | None,
+                typer.Option(
+                    "--aws-inspector-ecr-in-use-days",
+                    help=(
+                        "Sync AWS Inspector findings on an ECR image only when an ECS task or EKS pod "
+                        "used the image within this many days. Findings on other resources are unaffected. "
+                        "Default: findings on every image."
+                    ),
+                    min=1,
+                    rich_help_panel=PANEL_AWS,
+                    hidden=PANEL_AWS not in visible_panels,
+                ),
+            ] = None,
             aws_tagging_api_cleanup_batch: Annotated[
                 int,
                 typer.Option(
@@ -4687,6 +4701,7 @@ class CLI:
                 aws_best_effort_mode=aws_best_effort_mode,
                 aws_cloudtrail_management_events_lookback_hours=aws_cloudtrail_management_events_lookback_hours,
                 experimental_aws_inspector_batch=experimental_aws_inspector_batch,
+                aws_inspector_ecr_in_use_days=aws_inspector_ecr_in_use_days,
                 aws_tagging_api_cleanup_batch=aws_tagging_api_cleanup_batch,
                 aws_ssm_public_parameter_prefix_allowlist=aws_ssm_public_parameter_prefix_allowlist,
                 azure_sync_all_subscriptions=azure_sync_all_subscriptions,

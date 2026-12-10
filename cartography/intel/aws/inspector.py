@@ -4,6 +4,9 @@ from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from dataclasses import field
+from datetime import datetime
+from datetime import timedelta
+from datetime import timezone
 from functools import lru_cache
 from typing import Any
 from typing import Dict
@@ -103,6 +106,8 @@ FINDING_ID_SHARDS = "0123456789abcdef"
 # Bounds the findings held in memory when fetching outpaces loading.
 MAX_BUFFERED_PAGES = 2 * len(FINDING_ID_SHARDS)
 
+ECR_CONTAINER_IMAGE = "AWS_ECR_CONTAINER_IMAGE"
+
 # Connection-level failures that indicate a regional inspector2 endpoint could not
 # be reached (e.g. an opt-in region listed in AWS_INSPECTOR_REGIONS but not enabled
 # on the account). These are NOT botocore ClientError subclasses.
@@ -153,26 +158,55 @@ async def _get_inspector_findings_shard(
         f"arn:{client.meta.partition}:inspector2:{client.meta.region_name}:"
         f"{account_id}:finding/{shard}"
     )
-    params: Dict[str, Any] = {
-        "filterCriteria": {
-            "awsAccountId": [{"comparison": "EQUALS", "value": account_id}],
-            # There may be millions of CLOSED findings that never go away, so only
-            # fetch those in ACTIVE or SUPPRESSED statuses.
-            "findingStatus": [{"comparison": "NOT_EQUALS", "value": "CLOSED"}],
-            "findingArn": [{"comparison": "PREFIX", "value": finding_arn_prefix}],
-        },
-    }
-    while True:
-        page = await _list_findings_page(client, params)
-        # Counted here rather than when the page loads: a failing shard cancels the
-        # loader, which could otherwise miss a page another shard already returned.
-        state.responses_received += 1
-        await pages.put(page["findings"])
-        next_token = page.get("nextToken")
-        if not next_token:
-            break
-        params["nextToken"] = next_token
+    for finding_filter in state.finding_filters:
+        params: Dict[str, Any] = {
+            "filterCriteria": {
+                "awsAccountId": [{"comparison": "EQUALS", "value": account_id}],
+                # There may be millions of CLOSED findings that never go away, so only
+                # fetch those in ACTIVE or SUPPRESSED statuses.
+                "findingStatus": [{"comparison": "NOT_EQUALS", "value": "CLOSED"}],
+                "findingArn": [{"comparison": "PREFIX", "value": finding_arn_prefix}],
+                **finding_filter,
+            },
+        }
+        while True:
+            page = await _list_findings_page(client, params)
+            # Counted here rather than when the page loads: a failing shard cancels
+            # the loader, which could otherwise miss a page another shard already
+            # returned.
+            state.responses_received += 1
+            await pages.put(page["findings"])
+            next_token = page.get("nextToken")
+            if not next_token:
+                break
+            params["nextToken"] = next_token
     await pages.put(None)
+
+
+def finding_filters(
+    ecr_in_use_days: int | None,
+    now: datetime,
+) -> List[Dict[str, Any]]:
+    """
+    Returns the filter criteria of each ListFindings query that together read an
+    account's findings.
+
+    With `ecr_in_use_days`, findings on ECR images come only from images that an ECS
+    task or EKS pod used within that many days. ListFindings ANDs its criteria and an
+    image that never ran has no `ecrImageLastInUseAt`, so narrowing ECR images takes a
+    query of its own, and a second query reads every other resource type.
+    """
+    if ecr_in_use_days is None:
+        return [{}]
+    return [
+        {"resourceType": [{"comparison": "NOT_EQUALS", "value": ECR_CONTAINER_IMAGE}]},
+        {
+            "resourceType": [{"comparison": "EQUALS", "value": ECR_CONTAINER_IMAGE}],
+            "ecrImageLastInUseAt": [
+                {"startInclusive": now - timedelta(days=ecr_in_use_days)},
+            ],
+        },
+    ]
 
 
 def _is_retryable_findings_error(error: botocore.exceptions.ClientError) -> bool:
@@ -212,6 +246,9 @@ class _SyncState:
     loaded_package_ids: Set[str] = field(default_factory=set)
     loaded_content_ids: Set[str] = field(default_factory=set)
     finding_sets: InstanceFindingSets = field(default_factory=InstanceFindingSets)
+    # The filter criteria of each ListFindings query a shard pages through, from
+    # finding_filters().
+    finding_filters: List[Dict[str, Any]] = field(default_factory=lambda: [{}])
     # ListFindings responses for the account being read, so a read that fails after
     # some of them is not mistaken for an account where Inspector is not enabled.
     responses_received: int = 0
@@ -1020,6 +1057,7 @@ async def _sync_findings(
     current_aws_account_id: str,
     update_tag: int,
     batch_size: int,
+    filters: List[Dict[str, Any]],
 ) -> bool:
     """
     Syncs the findings delegated to the current account in every region.
@@ -1027,7 +1065,7 @@ async def _sync_findings(
     Returns whether every regional endpoint was reached, which makes cleanup safe.
     """
     cleanup_safe = True
-    state = _SyncState()
+    state = _SyncState(finding_filters=filters)
     for region in regions:
         logger.info(
             f"Syncing AWS Inspector findings delegated to account {current_aws_account_id} and region {region}",
@@ -1096,6 +1134,18 @@ def sync(
             f"experimental_aws_inspector_batch must be at least 1, got {batch_size}",
         )
 
+    ecr_in_use_days = common_job_parameters.get("aws_inspector_ecr_in_use_days")
+    if ecr_in_use_days is not None:
+        if ecr_in_use_days < 1:
+            raise ValueError(
+                f"aws_inspector_ecr_in_use_days must be at least 1, got {ecr_in_use_days}",
+            )
+        logger.info(
+            "Syncing Inspector findings only on ECR images that ECS or EKS used in "
+            "the last %d days.",
+            ecr_in_use_days,
+        )
+
     inspector_regions = [
         region for region in regions if region in AWS_INSPECTOR_REGIONS
     ]
@@ -1111,6 +1161,7 @@ def sync(
             current_aws_account_id,
             update_tag,
             batch_size,
+            finding_filters(ecr_in_use_days, datetime.now(timezone.utc)),
         ),
     )
 

@@ -230,6 +230,33 @@ RETURN eks.arn AS cluster, eks.name AS cluster_name, v.cve_id AS cve,
 ORDER BY cluster, severity DESC, running_pods DESC
 ```
 
+## Skip findings on images that nobody runs
+
+Inspector reports findings on every ECR image that it monitors, which can include
+thousands of old builds that no workload runs. To sync findings on an ECR image only when
+an Amazon ECS task or Amazon EKS pod used the image recently, set
+`--aws-inspector-ecr-in-use-days`, or `aws_inspector_ecr_in_use_days` in `Config`:
+
+```bash
+cartography --neo4j-uri bolt://localhost:7687 --aws-inspector-ecr-in-use-days 30
+```
+
+With this option, Cartography skips the findings on an image that ECS or EKS last used
+more than that many days ago, or never used. Findings on other resources, such as EC2
+instances and Lambda functions, are unaffected. The sync's cleanup deletes the findings
+it skipped from the graph.
+
+Keep the following in mind when you choose a window:
+
+- Inspector updates an image's in-use data once a day, and records an image's first
+  use up to 36 hours after it, so use a window of at least 2 days.
+- Only ECS tasks and EKS pods count as use, including those on AWS Fargate. Inspector
+  records no use of an image that runs elsewhere, such as on Kubernetes that you run on
+  EC2 yourself, or of a multi-architecture image, so Cartography skips those images'
+  findings.
+- The findings on a newly pushed image appear after a workload runs it and Inspector
+  records the use.
+
 ## Upgrade an existing graph
 
 The first sync after upgrading loads EC2 package findings as finding sets, and its
