@@ -505,6 +505,66 @@ def test_sync_org_iam_role_scope_and_owning_organization(
     )
 
 
+ORG_A = "organizations/111111111111"
+ORG_B = "organizations/222222222222"
+
+
+def _custom_org_role(org_id):
+    return {
+        "name": f"{org_id}/roles/auditor",
+        "title": "Auditor",
+        "includedPermissions": ["resourcemanager.organizations.get"],
+        "stage": "GA",
+        "etag": f"etag_{org_id}",
+        "deleted": False,
+        "version": 1,
+    }
+
+
+def _sync_org_roles(neo4j_session, org_id, update_tag, custom_roles):
+    _create_test_organization(neo4j_session, org_id, update_tag)
+    job_params = {"UPDATE_TAG": update_tag, "ORG_RESOURCE_NAME": org_id}
+    with (
+        patch.object(
+            cartography.intel.gcp.iam,
+            "get_gcp_predefined_roles",
+            return_value=tests.data.gcp.iam.LIST_PREDEFINED_ROLES_RESPONSE["roles"],
+        ),
+        patch.object(
+            cartography.intel.gcp.iam, "get_gcp_org_roles", return_value=custom_roles
+        ),
+    ):
+        cartography.intel.gcp.iam.sync_org_iam(
+            neo4j_session, MagicMock(), org_id, update_tag, job_params
+        )
+    cartography.intel.gcp.iam.cleanup_org_roles(neo4j_session, job_params)
+
+
+def test_each_organization_keeps_its_custom_roles_and_shares_predefined_ones(
+    neo4j_session,
+):
+    # Arrange: an older version named the organization that synced last on predefined roles.
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    neo4j_session.run(
+        "MERGE (r:GCPRole{id: 'roles/viewer'}) SET r.organization_id = $org_id",
+        org_id=ORG_B,
+    )
+    _sync_org_roles(neo4j_session, ORG_A, 1, [_custom_org_role(ORG_A)])
+    _sync_org_roles(neo4j_session, ORG_B, 2, [_custom_org_role(ORG_B)])
+
+    # Act: organization A deletes its custom role.
+    _sync_org_roles(neo4j_session, ORG_A, 3, [])
+
+    # Assert
+    assert check_nodes(neo4j_session, "GCPRole", ["id", "organization_id"]) == {
+        ("roles/owner", None),
+        ("roles/editor", None),
+        ("roles/viewer", None),
+        ("roles/iam.securityAdmin", None),
+        (f"{ORG_B}/roles/auditor", ORG_B),
+    }
+
+
 @patch.object(
     cartography.intel.gcp.iam,
     "get_gcp_service_accounts",

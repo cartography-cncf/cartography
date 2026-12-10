@@ -18,7 +18,6 @@ from cartography.models.aws.route53.nameserver import NameServerSchema
 from cartography.models.aws.route53.subzone import AWSDNSZoneSubzoneMatchLink
 from cartography.models.aws.route53.zone import AWSDNSZoneSchema
 from cartography.util import aws_handle_regions
-from cartography.util import run_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -617,9 +616,3 @@ def sync(
     )
     link_sub_zones(neo4j_session, update_tag, current_aws_account_id)
     cleanup_route53(neo4j_session, current_aws_account_id, update_tag)
-    # DEPRECATED: compatibility migration for the AWSNameServer.zoneid property. Remove in v1.0.0.
-    run_analysis_job(
-        "aws_route53_nameserver_zoneid_migration.json",
-        neo4j_session,
-        common_job_parameters,
-    )

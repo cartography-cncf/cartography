@@ -36,7 +36,7 @@ class GitHubContainerImageNodeProperties(CartographyNodeProperties):
     uri: PropertyRef = PropertyRef(
         "uri",
         extra_index=True,
-        description="Digest-qualified pullable URI in one package that holds the image. An image is keyed by its digest, so when several packages hold it, this is the one synced last; the tags that point to it record each package.",
+        description="Digest-qualified pullable URI in one package that holds the image. An image is keyed by its digest, so when several packages hold it, this is the one synced last; its HAS_IMAGE relationships from GitHubPackage record each package.",
     )
     media_type: PropertyRef = PropertyRef(
         "media_type", description="OCI or Docker manifest media type."

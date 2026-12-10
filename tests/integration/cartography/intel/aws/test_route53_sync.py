@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+import cartography.intel.aws
 import cartography.intel.aws.route53
 from cartography.intel.aws.route53 import sync
 from tests.data.aws.ec2.load_balancer_v2s import MIXED_CASE_LB_DNS_NAME
@@ -53,13 +54,6 @@ def test_sync_route53(mock_get_zones, neo4j_session):
         """,
         ip_addresses=["1.2.3.4", "5.6.7.8", "9.10.11.12", "2001:db8::1", "2001:db8::2"],
         update_tag=TEST_UPDATE_TAG,
-    )
-    # An older version stored one zone's ID on the name server, which several zones can share.
-    neo4j_session.run(
-        """
-        MERGE (ns:AWSNameServer{id: 'ec2-1-2-3-4.us-east-2.compute.amazonaws.com'})
-        SET ns.zoneid = '/hostedzone/OTHER_ZONE'
-        """
     )
 
     # Act
@@ -174,7 +168,7 @@ def test_sync_route53(mock_get_zones, neo4j_session):
             "ec2-1-2-3-4.us-east-2.compute.amazonaws.com",
             None,
         ),
-    }, "Name servers don't exist, or still hold one zone's ID"
+    }, "Name servers don't exist, or store one zone's ID"
 
     # DNS records -- Name servers
     assert check_rels(
@@ -517,4 +511,130 @@ def test_sync_route53_decodes_wildcard_escapes_for_ontology(
             "*.static.example.com",
             None,
         ),
+    }
+
+
+SHARED_NAME_SERVER = "ns-1536.awsdns-00.co.uk"
+
+
+def _zone_delegated_to(zone_id, name, name_servers):
+    return (
+        {
+            "CallerReference": f"{name}-reference",
+            "Config": {"PrivateZone": False},
+            "Id": zone_id,
+            "Name": f"{name}.",
+            "ResourceRecordSetCount": 1,
+        },
+        [
+            {
+                "Name": f"{name}.",
+                "ResourceRecords": [{"Value": f"{server}."} for server in name_servers],
+                "TTL": 172800,
+                "Type": "NS",
+            },
+        ],
+    )
+
+
+def _sync_zones(neo4j_session, zones, update_tag):
+    with patch.object(cartography.intel.aws.route53, "get_zones", return_value=zones):
+        sync(
+            neo4j_session,
+            MagicMock(),
+            [TEST_REGION],
+            TEST_ACCOUNT_ID,
+            update_tag,
+            {"UPDATE_TAG": update_tag, "AWS_ID": TEST_ACCOUNT_ID},
+        )
+
+
+def _zones_using(neo4j_session, name_server):
+    return set(
+        neo4j_session.run(
+            """
+            MATCH (z:AWSDNSZone)-[:NAMESERVER]->(:AWSNameServer{id: $name_server})
+            RETURN z.zoneid
+            """,
+            name_server=name_server,
+        ).value()
+    )
+
+
+def test_zones_that_share_a_name_server_each_link_to_it(neo4j_session):
+    # Arrange
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
+
+    # Act
+    _sync_zones(
+        neo4j_session,
+        [
+            _zone_delegated_to(
+                "/hostedzone/ZONE_A", "a.example.net", [SHARED_NAME_SERVER]
+            ),
+            _zone_delegated_to(
+                "/hostedzone/ZONE_B", "b.example.net", [SHARED_NAME_SERVER]
+            ),
+        ],
+        TEST_UPDATE_TAG,
+    )
+
+    # Assert
+    assert _zones_using(neo4j_session, SHARED_NAME_SERVER) == {
+        "/hostedzone/ZONE_A",
+        "/hostedzone/ZONE_B",
+    }
+    assert check_nodes(neo4j_session, "AWSNameServer", ["id", "zoneid"]) == {
+        (SHARED_NAME_SERVER, None),
+    }
+
+
+def test_deleting_one_zone_keeps_the_name_server_of_the_other(neo4j_session):
+    # Arrange
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
+    zone_a = _zone_delegated_to(
+        "/hostedzone/ZONE_A", "a.example.net", [SHARED_NAME_SERVER]
+    )
+    zone_b = _zone_delegated_to(
+        "/hostedzone/ZONE_B", "b.example.net", [SHARED_NAME_SERVER]
+    )
+    _sync_zones(neo4j_session, [zone_a, zone_b], TEST_UPDATE_TAG)
+
+    # Act
+    _sync_zones(neo4j_session, [zone_a], TEST_UPDATE_TAG + 1)
+
+    # Assert
+    assert _zones_using(neo4j_session, SHARED_NAME_SERVER) == {"/hostedzone/ZONE_A"}
+
+
+def test_aws_analysis_removes_the_zoneid_an_older_version_stored(neo4j_session):
+    # Arrange: an older version stored one zone's ID on each name server.
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
+    _sync_zones(
+        neo4j_session,
+        [
+            _zone_delegated_to(
+                "/hostedzone/ZONE_A", "a.example.net", [SHARED_NAME_SERVER]
+            )
+        ],
+        TEST_UPDATE_TAG,
+    )
+    neo4j_session.run(
+        "MATCH (ns:AWSNameServer{id: $id}) SET ns.zoneid = '/hostedzone/OTHER_ZONE'",
+        id=SHARED_NAME_SERVER,
+    )
+
+    # Act
+    cartography.intel.aws._perform_aws_analysis(
+        ["route53"],
+        neo4j_session,
+        {"UPDATE_TAG": TEST_UPDATE_TAG},
+    )
+
+    # Assert
+    assert check_nodes(neo4j_session, "AWSNameServer", ["id", "zoneid"]) == {
+        (SHARED_NAME_SERVER, None),
     }

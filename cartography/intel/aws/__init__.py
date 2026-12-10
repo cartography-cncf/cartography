@@ -894,6 +894,17 @@ def _perform_aws_analysis(
         neo4j_session,
     )
 
+    # DEPRECATED: compatibility migration for the AWSNameServer.zoneid property. It
+    # runs once per sync rather than once per account because it reads every name
+    # server. Remove in v1.0.0.
+    run_analysis_and_ensure_deps(
+        "aws_route53_nameserver_zoneid_migration.json",
+        {"route53"},
+        requested_syncs_as_set,
+        common_job_parameters,
+        neo4j_session,
+    )
+
     # DEPRECATED: cleanup for pre-data-model AWS nodes with no sub-resource edge,
     # which no module's cleanup reaches; remove in v1.0.0 with AWS_LABEL_MIGRATIONS.
     run_analysis_and_ensure_deps(
