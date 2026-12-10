@@ -832,6 +832,7 @@ def test_two_org_resync_only_cleans_up_after_complete_listing(pages, neo4j_sessi
     )
 
 
+@responses.activate
 def test_each_organization_holds_its_own_user_node(neo4j_session):
     # Arrange: one user belongs to both organizations, with a different role in each.
     neo4j_session.run("MATCH (n) DETACH DELETE n")
@@ -862,28 +863,32 @@ def test_each_organization_holds_its_own_user_node(neo4j_session):
         }
 
     def sync(org_id, workspace_id, users, members, tag):
-        workspace = _make_workspace(workspace_id, workspace_id)
-        with (
-            patch.object(
-                cartography.intel.anthropic.users, "get", return_value=(org_id, users)
-            ),
-            patch.object(
-                cartography.intel.anthropic.workspaces,
-                "get",
-                return_value=(org_id, [workspace], True),
-            ),
-            patch.object(
-                cartography.intel.anthropic.workspaces,
-                "get_workspace_users",
-                return_value=members,
-            ),
-        ):
-            params = {"UPDATE_TAG": tag, "BASE_URL": "https://api.anthropic.com/v1"}
-            cartography.intel.anthropic.users.sync(
-                neo4j_session, requests.Session(), params
-            )
+        # Each organization's admin key gets its organization ID back in a response header.
+        responses.reset()
+        headers = {"anthropic-organization-id": org_id}
+        responses.get(
+            "https://api.anthropic.com/v1/organizations/users",
+            json={"data": users, "has_more": False},
+            headers=headers,
+        )
+        responses.get(
+            ORGANIZATIONS_URL,
+            json={
+                "data": [_make_workspace(workspace_id, workspace_id)],
+                "has_more": False,
+            },
+            headers=headers,
+        )
+        responses.get(
+            f"{ORGANIZATIONS_URL}/{workspace_id}/members",
+            json={"data": members, "has_more": False},
+            headers=headers,
+        )
+        params = {"UPDATE_TAG": tag, "BASE_URL": "https://api.anthropic.com/v1"}
+        with requests.Session() as api_session:
+            cartography.intel.anthropic.users.sync(neo4j_session, api_session, params)
             cartography.intel.anthropic.workspaces.sync(
-                neo4j_session, requests.Session(), params
+                neo4j_session, api_session, params
             )
 
     # Act: each organization syncs on its own, with its own update tag.
