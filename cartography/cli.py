@@ -78,6 +78,8 @@ PANEL_TAILSCALE = "Tailscale Options"
 PANEL_OPENAI = "OpenAI Options"
 PANEL_ANTHROPIC = "Anthropic Options"
 PANEL_FIREWORKS = "Fireworks AI Options"
+PANEL_HEX = "Hex Options"
+PANEL_FIVETRAN = "Fivetran Options"
 PANEL_PYLON = "Pylon Options"
 PANEL_BASETEN = "Baseten Options"
 PANEL_AIRBYTE = "Airbyte Options"
@@ -164,6 +166,8 @@ MODULE_PANELS = {
     "openai": PANEL_OPENAI,
     "anthropic": PANEL_ANTHROPIC,
     "fireworks": PANEL_FIREWORKS,
+    "hex": PANEL_HEX,
+    "fivetran": PANEL_FIVETRAN,
     "pylon": PANEL_PYLON,
     "baseten": PANEL_BASETEN,
     "airbyte": PANEL_AIRBYTE,
@@ -2060,6 +2064,15 @@ class CLI:
                     hidden=PANEL_ANTHROPIC not in visible_panels,
                 ),
             ] = None,
+            anthropic_compliance_apikey_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--anthropic-compliance-apikey-env-var",
+                    help="Environment variable name containing an Anthropic Compliance Access Key with the read:compliance_org_data scope, used to read organization settings such as zero data retention.",
+                    rich_help_panel=PANEL_ANTHROPIC,
+                    hidden=PANEL_ANTHROPIC not in visible_panels,
+                ),
+            ] = None,
             # =================================================================
             # Fireworks AI Options
             # =================================================================
@@ -2079,6 +2092,63 @@ class CLI:
                     help="Fireworks AI account ID to sync.",
                     rich_help_panel=PANEL_FIREWORKS,
                     hidden=PANEL_FIREWORKS not in visible_panels,
+                ),
+            ] = None,
+            fivetran_account_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--fivetran-account-id",
+                    help="Stable Fivetran account ID to scope the sync.",
+                    rich_help_panel=PANEL_FIVETRAN,
+                    hidden=PANEL_FIVETRAN not in visible_panels,
+                ),
+            ] = None,
+            fivetran_api_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--fivetran-api-key-env-var",
+                    help="Environment variable name containing the Fivetran API key.",
+                    rich_help_panel=PANEL_FIVETRAN,
+                    hidden=PANEL_FIVETRAN not in visible_panels,
+                ),
+            ] = None,
+            fivetran_api_secret_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--fivetran-api-secret-env-var",
+                    help="Environment variable name containing the Fivetran API secret.",
+                    rich_help_panel=PANEL_FIVETRAN,
+                    hidden=PANEL_FIVETRAN not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
+            # Hex Options
+            # =================================================================
+            hex_api_token_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--hex-api-token-env-var",
+                    help="Environment variable name containing a read-only Hex workspace token.",
+                    rich_help_panel=PANEL_HEX,
+                    hidden=PANEL_HEX not in visible_panels,
+                ),
+            ] = None,
+            hex_workspace_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--hex-workspace-id",
+                    help="Expected Hex workspace ID. Defaults to the token's workspace.",
+                    rich_help_panel=PANEL_HEX,
+                    hidden=PANEL_HEX not in visible_panels,
+                ),
+            ] = None,
+            hex_api_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--hex-api-url",
+                    help="Hex HTTPS origin, without /api/v1. Defaults to https://app.hex.tech.",
+                    rich_help_panel=PANEL_HEX,
+                    hidden=PANEL_HEX not in visible_panels,
                 ),
             ] = None,
             # =================================================================
@@ -4170,6 +4240,15 @@ class CLI:
                     anthropic_apikey_env_var,
                 )
                 anthropic_apikey = os.environ.get(anthropic_apikey_env_var)
+            anthropic_compliance_apikey = None
+            if anthropic_compliance_apikey_env_var:
+                logger.debug(
+                    "Reading Anthropic Compliance Access Key from environment variable %s",
+                    anthropic_compliance_apikey_env_var,
+                )
+                anthropic_compliance_apikey = os.environ.get(
+                    anthropic_compliance_apikey_env_var
+                )
 
             # Read Fireworks AI API key
             fireworks_apikey = None
@@ -4179,6 +4258,22 @@ class CLI:
                     fireworks_apikey_env_var,
                 )
                 fireworks_apikey = os.environ.get(fireworks_apikey_env_var)
+
+            hex_api_token = (
+                _read_access_token_env_var("Hex", hex_api_token_env_var)
+                if hex_api_token_env_var
+                else None
+            )
+            fivetran_api_key = (
+                os.environ.get(fivetran_api_key_env_var)
+                if fivetran_api_key_env_var
+                else None
+            )
+            fivetran_api_secret = (
+                os.environ.get(fivetran_api_secret_env_var)
+                if fivetran_api_secret_env_var
+                else None
+            )
 
             # Read Pylon API token
             pylon_api_token = None
@@ -4757,8 +4852,15 @@ class CLI:
                 anthropic_organization_id=anthropic_organization_id,
                 anthropic_service_account_id=anthropic_service_account_id,
                 anthropic_workspace_id=anthropic_workspace_id,
+                anthropic_compliance_apikey=anthropic_compliance_apikey,
                 fireworks_apikey=fireworks_apikey,
                 fireworks_account_id=fireworks_account_id,
+                hex_api_token=hex_api_token,
+                hex_workspace_id=hex_workspace_id,
+                hex_api_url=hex_api_url,
+                fivetran_account_id=fivetran_account_id,
+                fivetran_api_key=fivetran_api_key,
+                fivetran_api_secret=fivetran_api_secret,
                 pylon_api_token=pylon_api_token,
                 pylon_base_url=pylon_base_url,
                 baseten_api_key=baseten_api_key,

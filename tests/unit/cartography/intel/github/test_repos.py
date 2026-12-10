@@ -56,6 +56,7 @@ def _make_dep(
         "ecosystem": ecosystem,
         "repo_url": repo_url,
         "manifest_path": manifest_path,
+        "manifest_repo_relative_path": manifest_path.lstrip("/"),
         "version": version,
         "type": pkg_type,
         "purl": purl,
@@ -193,13 +194,14 @@ def test_transform_dependency_manifests_converts_to_expected_format():
     assert pom_manifest["blob_path"] == "/pom.xml"
 
 
-def test_transform_dependency_manifests_uses_default_branch_for_blob_paths():
+def test_transform_dependency_manifests_uses_filename_for_repo_relative_path():
     # Arrange
     repo_url = "https://github.com/test-org/test-repo"
     dependency_manifests = {
         "nodes": [
             {
                 "blobPath": "/test-org/test-repo/blob/release/2026/services/api/go.mod",
+                "filename": "services/api/go.mod",
                 "dependencies": {"nodes": []},
             },
         ],
@@ -207,12 +209,7 @@ def test_transform_dependency_manifests_uses_default_branch_for_blob_paths():
     output_list = []
 
     # Act
-    _transform_dependency_manifests(
-        dependency_manifests,
-        repo_url,
-        output_list,
-        default_branch="release/2026",
-    )
+    _transform_dependency_manifests(dependency_manifests, repo_url, output_list)
 
     # Assert
     assert output_list == [
@@ -298,6 +295,7 @@ def test_transform_dependency_version_confidence_range():
         "nodes": [
             {
                 "blobPath": "/package.json",
+                "filename": "package.json",
                 "dependencies": {
                     "nodes": [
                         {
@@ -923,25 +921,54 @@ def test_enrich_dependencies_with_lockfile_versions():
     assert by_name["lodash"]["source"] == "lockfile"
 
 
-def test_enrich_dependencies_uses_colocated_lockfile():
+@pytest.mark.parametrize(
+    "default_branch, blob_prefix",
+    [
+        ("release/v1", "/test-org/monorepo/blob/release/v1"),
+        ("main", "/Test-Org/MonoRepo/blob/main"),
+        ("main", "/test-org/monorepo/blob/release/v1"),
+    ],
+    ids=["slashed-default-branch", "owner-repo-casing", "slashed-other-ref"],
+)
+def test_enrich_dependencies_uses_colocated_lockfile(default_branch, blob_prefix):
     """
     In a monorepo each dependency is enriched only from the lockfile co-located
     with its own manifest. The root lockfile must not leak its version into a
-    dependency declared under a subdirectory manifest.
+    dependency declared under a subdirectory manifest. GitHub reports each
+    manifest's `blobPath` as a web path whose owner, repo, and ref need not
+    match the repo URL or default branch, so the lockfile is fetched next to
+    the manifest's repo-relative `filename`.
     """
-    repo_url = "https://github.com/test-org/monorepo"
-    dependencies = [
-        # Root project: lodash@^4.0.0 locked to 4.17.21 in /package-lock.json.
-        _make_dep("lodash|^4.0.0", "lodash", repo_url=repo_url),
-        # Sub-project: lodash@^3.0.0 (distinct id, distinct node) locked to 3.10.1
-        # in /services/api/package-lock.json.
-        _make_dep(
-            "lodash|^3.0.0",
-            "lodash",
-            repo_url=repo_url,
-            manifest_path="/services/api/package.json",
-        ),
-    ]
+    repo = deepcopy(GET_REPOS[0])
+    repo["url"] = "https://github.com/test-org/monorepo"
+    repo["defaultBranchRef"] = {"name": default_branch, "id": "branch_ref_id=="}
+    lodash = {"packageName": "lodash", "packageUrl": "pkg:npm/lodash"}
+    repo["dependencyGraphManifests"] = {
+        "nodes": [
+            # Root project: lodash@^4.0.0 locked to 4.17.21 in package-lock.json.
+            {
+                "blobPath": f"{blob_prefix}/package.json",
+                "filename": "package.json",
+                "dependencies": {
+                    "nodes": [
+                        {**lodash, "requirements": "^4.0.0", "packageManager": "NPM"}
+                    ]
+                },
+            },
+            # Sub-project: lodash@^3.0.0 (distinct id, distinct node) locked to
+            # 3.10.1 in services/api/package-lock.json.
+            {
+                "blobPath": f"{blob_prefix}/services/api/package.json",
+                "filename": "services/api/package.json",
+                "dependencies": {
+                    "nodes": [
+                        {**lodash, "requirements": "^3.0.0", "packageManager": "NPM"}
+                    ]
+                },
+            },
+        ]
+    }
+    dependencies = transform([repo], {}, {})["dependencies"]
 
     lockfiles = {
         "package-lock.json": '{"packages": {"node_modules/lodash": {"version": "4.17.21"}}}',
@@ -970,13 +997,12 @@ def test_enrich_dependencies_uses_colocated_lockfile():
     }
 
     by_manifest = {dep["manifest_path"]: dep for dep in dependencies}
-    assert by_manifest["/package.json"]["version"] == "4.17.21"
-    assert by_manifest["/package.json"]["normalized_id"] == "npm|lodash|4.17.21"
-    assert by_manifest["/services/api/package.json"]["version"] == "3.10.1"
-    assert (
-        by_manifest["/services/api/package.json"]["normalized_id"]
-        == "npm|lodash|3.10.1"
-    )
+    root = by_manifest[f"{blob_prefix}/package.json"]
+    assert root["version"] == "4.17.21"
+    assert root["normalized_id"] == "npm|lodash|4.17.21"
+    api = by_manifest[f"{blob_prefix}/services/api/package.json"]
+    assert api["version"] == "3.10.1"
+    assert api["normalized_id"] == "npm|lodash|3.10.1"
 
 
 def test_enrich_declines_conflicting_versions_for_shared_id():

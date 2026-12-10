@@ -1033,8 +1033,24 @@ datadog_mapping = OntologyMapping(
 )
 
 
+fivetran_mapping = OntologyMapping(
+    module_name="fivetran",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="FivetranAccount",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+            ],
+        ),
+    ],
+)
+
+
 TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "datadog": datadog_mapping,
+    "fivetran": fivetran_mapping,
     "baseten": baseten_mapping,
     "fireworks": fireworks_mapping,
     "jira": OntologyMapping(
@@ -1066,6 +1082,10 @@ TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     ),
     "zendesk": zendesk_mapping,
     "airbyte": airbyte_mapping,
+    "hex": OntologyMapping(
+        module_name="hex",
+        nodes=[OntologyNodeMapping(node_label="HexWorkspace", fields=[])],
+    ),
     "aws": aws_mapping,
     "circleci": circleci_mapping,
     "azure": azure_mapping,

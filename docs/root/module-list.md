@@ -26,11 +26,13 @@ modules/digitalocean/index
 modules/docker_scout/index
 modules/duo/index
 modules/fireworks/index
+modules/fivetran/index
 modules/gcp/index
 modules/github/index
 modules/gitlab/index
 modules/googleworkspace/index
 modules/gsuite/index
+modules/hex/index
 modules/huntress/index
 modules/jamf/index
 modules/jira/index

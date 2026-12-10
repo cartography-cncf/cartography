@@ -970,8 +970,51 @@ baseten_mapping = OntologyMapping(
 )
 
 
+fivetran_mapping = OntologyMapping(
+    module_name="fivetran",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="FivetranUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="email", node_field="email", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="firstname", node_field="given_name"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="lastname", node_field="family_name"
+                ),
+                OntologyFieldMapping(ontology_field="active", node_field="active"),
+                OntologyFieldMapping(
+                    ontology_field="lastactivity", node_field="logged_in_at"
+                ),
+            ],
+        ),
+    ],
+)
+
+
 USERACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
+    "fivetran": fivetran_mapping,
     "baseten": baseten_mapping,
+    "hex": OntologyMapping(
+        module_name="hex",
+        nodes=[
+            OntologyNodeMapping(
+                node_label="HexUser",
+                fields=[
+                    OntologyFieldMapping(
+                        ontology_field="email", node_field="email", required=True
+                    ),
+                    OntologyFieldMapping(ontology_field="fullname", node_field="name"),
+                    OntologyFieldMapping(
+                        ontology_field="lastactivity", node_field="last_login_date"
+                    ),
+                ],
+            ),
+        ],
+    ),
     "fireworks": fireworks_mapping,
     "jira": OntologyMapping(
         module_name="jira",
