@@ -109,9 +109,12 @@ def _is_efs_beta_rejection(response: requests.Response | None, url: str) -> bool
     ):
         return False
     message = error.get("message")
-    return isinstance(message, str) and message.startswith(
-        f"Unexpected value(s) `{EFS_BETA}` for the `anthropic-beta` header."
-    )
+    if not isinstance(message, str):
+        return False
+    # Match on what the request sent rather than on the API's wording, which can
+    # change without notice.
+    message = message.lower()
+    return "anthropic-beta" in message or EFS_BETA in message
 
 
 def transform(workspaces: list[dict[str, Any]]) -> list[dict[str, Any]]:

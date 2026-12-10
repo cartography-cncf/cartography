@@ -175,26 +175,38 @@ def test_get_sends_efs_beta_header_across_pages():
     assert api.seen_betas == [EFS_BETA, EFS_BETA]
 
 
-def _beta_rejection(status_code: int) -> dict:
+BETA_REJECTION_MESSAGE = (
+    f"Unexpected value(s) `{EFS_BETA}` for the `anthropic-beta` header. "
+    "Please consult our documentation or try again without the header."
+)
+
+
+def _beta_rejection(status_code: int, message: str = BETA_REJECTION_MESSAGE) -> dict:
     return {
         "type": "error",
         "error": {
             "type": (
                 "invalid_request_error" if status_code == 400 else "permission_error"
             ),
-            "message": (
-                f"Unexpected value(s) `{EFS_BETA}` for the `anthropic-beta` header. "
-                "Please consult our documentation or try again without the header."
-            ),
+            "message": message,
         },
     }
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        BETA_REJECTION_MESSAGE,
+        f"The {EFS_BETA} beta is not available to this organization.",
+        "Unsupported value in the Anthropic-Beta header.",
+    ],
+    ids=["current-wording", "names-the-beta", "names-the-header"],
+)
 @pytest.mark.parametrize("status_code", [400, 403])
-def test_get_retries_without_beta_header_when_rejected(status_code):
+def test_get_retries_without_beta_header_when_rejected(status_code, message):
     session, api = _session(
         [
-            (status_code, _beta_rejection(status_code), None),
+            (status_code, _beta_rejection(status_code, message), None),
             (
                 200,
                 {"data": [{"id": "wrkspc_1"}], "has_more": True, "last_id": "wrkspc_1"},
@@ -228,6 +240,11 @@ def test_get_retries_without_beta_header_when_rejected(status_code):
         (400, _beta_rejection(400), TOKEN_URL),
         (403, _beta_rejection(403), TOKEN_URL),
         (400, {"type": "error"}, None),
+        (
+            400,
+            _beta_rejection(400, "limit: Input should be less than or equal to 1000"),
+            None,
+        ),
         (
             403,
             {
