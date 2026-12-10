@@ -48,7 +48,6 @@ class FivetranClient:
 
     def __init__(self, api_key: str, api_secret: str) -> None:
         self._session = requests.Session()
-        self._session.trust_env = False
         self._session.auth = (api_key, api_secret)
         self._session.headers["Accept"] = "application/json"
 

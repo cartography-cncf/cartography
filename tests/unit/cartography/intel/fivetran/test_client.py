@@ -36,10 +36,8 @@ def _page(items, **data):
     return _response(200, {"code": "Success", "data": {"items": items, **data}})
 
 
-def test_get_uses_basic_auth_and_fixed_https_origin(send, mocker, monkeypatch):
+def test_get_uses_basic_auth_and_fixed_https_origin(send, mocker):
     # Arrange
-    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:1234")
-    monkeypatch.setenv("REQUESTS_CA_BUNDLE", "/not/a/ca-bundle")
     close = mocker.spy(requests.Session, "close")
     send.side_effect = [_response(200, {"code": "Success", "data": {"id": "d_1"}})]
 
@@ -55,8 +53,6 @@ def test_get_uses_basic_auth_and_fixed_https_origin(send, mocker, monkeypatch):
     assert request.method == "GET"
     assert request.headers["Authorization"] == "Basic a2V5OnNlY3JldA=="
     assert request.headers["Accept"] == "application/json;version=2"
-    assert not send.call_args.kwargs["proxies"]
-    assert send.call_args.kwargs["verify"] is True
     assert send.call_args.kwargs["timeout"] == (10, 60)
 
 
