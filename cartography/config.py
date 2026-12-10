@@ -431,6 +431,8 @@ class Config:
     :param anthropic_service_account_id: Anthropic service account ID (svac_...). Optional.
     :type anthropic_workspace_id: string
     :param anthropic_workspace_id: Anthropic workspace ID, needed when the federation rule covers several workspaces. Optional.
+    :type anthropic_compliance_apikey: string
+    :param anthropic_compliance_apikey: Anthropic Compliance Access Key used to read organization settings. Optional.
     :type fireworks_apikey: string
     :param fireworks_apikey: Fireworks AI API key. Optional.
     :type fireworks_account_id: string
@@ -991,6 +993,7 @@ class Config:
         fivetran_account_id: str | None = None,
         fivetran_api_key: str | None = None,
         fivetran_api_secret: str | None = None,
+        anthropic_compliance_apikey: str | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1192,6 +1195,7 @@ class Config:
         self.anthropic_organization_id = anthropic_organization_id
         self.anthropic_service_account_id = anthropic_service_account_id
         self.anthropic_workspace_id = anthropic_workspace_id
+        self.anthropic_compliance_apikey = anthropic_compliance_apikey
         self.fireworks_apikey = fireworks_apikey
         self.fireworks_account_id = fireworks_account_id
         self.fivetran_account_id = fivetran_account_id
