@@ -1015,20 +1015,23 @@ baseten_mapping = OntologyMapping(
 )
 
 
+fivetran_mapping = OntologyMapping(
+    module_name="fivetran",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="FivetranAccount",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+            ],
+        ),
+    ],
+)
+
+
 TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
-    "fivetran": OntologyMapping(
-        module_name="fivetran",
-        nodes=[
-            OntologyNodeMapping(
-                node_label="FivetranAccount",
-                fields=[
-                    OntologyFieldMapping(
-                        ontology_field="name", node_field="name", required=True
-                    ),
-                ],
-            ),
-        ],
-    ),
+    "fivetran": fivetran_mapping,
     "baseten": baseten_mapping,
     "fireworks": fireworks_mapping,
     "jira": OntologyMapping(
