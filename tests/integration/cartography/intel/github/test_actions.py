@@ -1,8 +1,10 @@
 from unittest.mock import patch
 
 import pytest
+import requests
 
 import cartography.intel.github.actions
+import cartography.intel.github.util
 from tests.data.github.actions import GET_ENV_SECRETS_PRODUCTION
 from tests.data.github.actions import GET_ENV_SECRETS_STAGING
 from tests.data.github.actions import GET_ENV_VARIABLES_PRODUCTION
@@ -23,6 +25,24 @@ TEST_JOB_PARAMS = {"UPDATE_TAG": TEST_UPDATE_TAG}
 TEST_GITHUB_URL = "https://fake.github.net/graphql/"
 TEST_ORGANIZATION = "simpsoncorp"
 FAKE_API_KEY = "asdf"
+
+
+def _rest_response(status):
+    response = requests.Response()
+    response.status_code = status
+    response._content = b"{}"
+    return response
+
+
+@pytest.fixture(autouse=True)
+def actions_permissions_get():
+    """Answers GET /orgs/{org}/actions/permissions; every other read is mocked."""
+    with patch.object(
+        cartography.intel.github.util.requests,
+        "get",
+        return_value=_rest_response(200),
+    ) as mock_get:
+        yield mock_get
 
 
 def _ensure_repo_exists(neo4j_session):
@@ -93,6 +113,11 @@ def _ensure_repo_exists(neo4j_session):
     "get_workflow_content",
     return_value=None,
 )
+@pytest.mark.parametrize(
+    "permissions_status",
+    [200, 403],
+    ids=["permissions-readable", "permissions-forbidden"],
+)
 def test_sync_github_actions_org_secrets(
     mock_workflow_content,
     mock_env_variables,
@@ -104,10 +129,16 @@ def test_sync_github_actions_org_secrets(
     mock_org_variables,
     mock_org_secrets,
     neo4j_session,
+    actions_permissions_get,
+    permissions_status,
 ):
-    """Test that organization-level secrets are synced correctly."""
+    """
+    Test that organization-level secrets are synced correctly, including when the
+    credential may not read the organization's Actions permissions.
+    """
     # Arrange
     _ensure_repo_exists(neo4j_session)
+    actions_permissions_get.return_value = _rest_response(permissions_status)
 
     # Act
     cartography.intel.github.actions.sync(
@@ -117,6 +148,20 @@ def test_sync_github_actions_org_secrets(
         TEST_GITHUB_URL,
         TEST_ORGANIZATION,
     )
+
+    # Assert - the permissions answer leaves every Actions read in place
+    for getter in (
+        mock_workflow_content,
+        mock_env_variables,
+        mock_env_secrets,
+        mock_repo_variables,
+        mock_repo_secrets,
+        mock_repo_environments,
+        mock_repo_workflows,
+        mock_org_variables,
+        mock_org_secrets,
+    ):
+        getter.assert_called()
 
     # Assert - Verify org-level secrets were created with correct properties
     assert check_nodes(
@@ -345,6 +390,7 @@ def test_sync_github_actions_workflows(
     mock_org_variables,
     mock_org_secrets,
     neo4j_session,
+    actions_permissions_get,
 ):
     """Test that repository workflows are synced correctly."""
     # Arrange
@@ -397,6 +443,46 @@ def test_sync_github_actions_workflows(
         (12345679, "https://fake.github.net/simpsoncorp"),
         (12345680, "https://fake.github.net/simpsoncorp"),
     }
+
+    # Act - a later sync against a server without Actions
+    getters = (
+        mock_workflow_content,
+        mock_env_variables,
+        mock_env_secrets,
+        mock_repo_variables,
+        mock_repo_secrets,
+        mock_repo_environments,
+        mock_repo_workflows,
+        mock_org_variables,
+        mock_org_secrets,
+    )
+    for getter in getters:
+        getter.reset_mock()
+    actions_permissions_get.return_value = _rest_response(404)
+    workflows = cartography.intel.github.actions.sync(
+        neo4j_session,
+        {"UPDATE_TAG": TEST_UPDATE_TAG + 1},
+        FAKE_API_KEY,
+        TEST_GITHUB_URL,
+        TEST_ORGANIZATION,
+    )
+
+    # Assert - nothing else is read, and the earlier sync's Actions data is gone
+    assert workflows == []
+    for getter in getters:
+        getter.assert_not_called()
+    for label in (
+        "GitHubWorkflow",
+        "GitHubEnvironment",
+        "GitHubActionsSecret",
+        "GitHubActionsVariable",
+        "GitHubAction",
+    ):
+        assert not check_nodes(neo4j_session, label, ["id"])
+    assert (
+        actions_permissions_get.call_args.args[0]
+        == "https://fake.github.net/v3/orgs/simpsoncorp/actions/permissions"
+    )
 
 
 @patch.object(
