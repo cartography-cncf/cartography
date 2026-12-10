@@ -1,10 +1,15 @@
 import json
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer
+from threading import Thread
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
 import pytest
 import requests
 
+import cartography.intel.anthropic
 import cartography.intel.anthropic.compliance
 from cartography.intel.anthropic.compliance import get_organizations
 from cartography.intel.anthropic.compliance import get_settings
@@ -134,6 +139,75 @@ def test_get_settings_skips_an_incomplete_or_mismatched_response(body):
 
     # Assert
     assert settings is None
+
+
+@pytest.fixture  # type: ignore[misc]
+def redirecting_api() -> Iterator[tuple[str, list[str]]]:
+    """Serve a redirect for every API path, and a valid body at its target."""
+    received: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            received.append(self.path)
+            if self.path.startswith("/v1/"):
+                self.send_response(302)
+                self.send_header(
+                    "Location", f"http://127.0.0.1:{server.server_port}/elsewhere"
+                )
+                body = b""
+            else:
+                self.send_response(200)
+                body = json.dumps(
+                    {
+                        "data": [],
+                        "has_more": False,
+                        "organization_id": ORG_A,
+                        "settings": [{"name": "sso_enabled", "value": True}],
+                    }
+                ).encode()
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/v1", received
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+@pytest.mark.parametrize(
+    ("read", "path"),
+    [
+        (lambda session, url: get_organizations(session, url), "/v1/compliance"),
+        (
+            lambda session, url: get_settings(session, url, ORG_A),
+            f"/v1/compliance/organizations/{ORG_A}/settings",
+        ),
+    ],
+    ids=["organizations", "settings"],
+)
+def test_a_redirect_raises_without_sending_the_key_to_its_target(
+    redirecting_api, read, path
+):
+    # Arrange
+    base_url, received = redirecting_api
+    session = cartography.intel.anthropic._api_session()
+    session.headers["X-Api-Key"] = "sk-ant-api01-test"
+
+    # Act / Assert
+    with pytest.raises(requests.HTTPError, match="unexpectedly redirected"):
+        read(session, base_url)
+    assert len(received) == 1
+    assert received[0].startswith(path)
 
 
 @pytest.mark.parametrize("status_code", [401, 403, 500])

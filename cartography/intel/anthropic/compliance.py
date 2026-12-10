@@ -103,11 +103,7 @@ def get_organizations(
     seen_pages: set[str] = set()
     seen_orgs: set[str] = set()
     for _ in range(MAX_PAGES):
-        response = api_session.get(
-            f"{base_url}/compliance/organizations",
-            params=params,
-            timeout=TIMEOUT,
-        )
+        response = _get(api_session, f"{base_url}/compliance/organizations", params)
         response.raise_for_status()
         body = response.json()
         data = body.get("data") if isinstance(body, dict) else None
@@ -140,6 +136,27 @@ def get_organizations(
     )
 
 
+def _get(
+    api_session: requests.Session,
+    url: str,
+    params: dict[str, str | int] | None = None,
+) -> requests.Response:
+    # requests drops only the Authorization header when a redirect changes host,
+    # so following one would forward the X-Api-Key header to the new host.
+    response = api_session.get(
+        url,
+        params=params,
+        timeout=TIMEOUT,
+        allow_redirects=False,
+    )
+    if 300 <= response.status_code < 400:
+        raise requests.HTTPError(
+            f"Anthropic Compliance API unexpectedly redirected ({response.status_code}).",
+            response=response,
+        )
+    return response
+
+
 def _valid_uuid(value: object) -> TypeGuard[str]:
     if not isinstance(value, str):
         return False
@@ -160,9 +177,9 @@ def get_settings(
     A 404 or an incomplete response returns None so the organization keeps
     the values from its last good sync. Other HTTP errors raise.
     """
-    response = api_session.get(
+    response = _get(
+        api_session,
         f"{base_url}/compliance/organizations/{org_uuid}/settings",
-        timeout=TIMEOUT,
     )
     if response.status_code == 404:
         logger.warning(

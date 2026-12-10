@@ -82,8 +82,8 @@ organization, so a key for a single organization sets those properties to null.
 Cartography skips an organization if its settings endpoint returns a 404 or
 an incomplete or mismatched response, and logs a warning. The organization
 keeps the settings from its last successful read. An invalid setting entry, a
-malformed organization list, or a request failure such as a 403 or timeout
-stops the compliance sync before it writes any settings. An
+malformed organization list, a redirect, or a request failure such as a 403 or
+timeout stops the compliance sync before it writes any settings. An
 organization that the key no longer covers keeps its last settings.
 Cartography doesn't delete organization nodes or their relationships.
 
