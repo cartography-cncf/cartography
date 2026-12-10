@@ -15,9 +15,11 @@ The kind of key depends on your organization:
   anything. Enterprise organizations have no workspaces or API keys, so
   Cartography syncs the organization and its users and skips the rest.
 
-With a Console admin key, Cartography also records each workspace's data
-residency, customer-managed encryption key ID (`external_key_id`), and user
-profile ID (`user_profile_id`). For organizations enabled for
+With a Console admin key, Cartography also records the data residency,
+customer-managed encryption key ID (`external_key_id`), and user profile ID
+(`user_profile_id`) of each workspace that the Admin API lists. That list leaves
+out the organization's default workspace and archived workspaces, so Cartography
+doesn't sync them or their settings. For organizations enabled for
 [Enterprise Frontier Safeguards](https://platform.claude.com/docs/en/manage-claude/enterprise-frontier-safeguards/overview),
 Cartography records human review and storage settings. If Anthropic rejects
 the EFS beta header on the first workspace request, Cartography retries without

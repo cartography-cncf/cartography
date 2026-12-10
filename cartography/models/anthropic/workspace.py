@@ -162,6 +162,9 @@ class AnthropicWorkspaceToUserAdminRel(CartographyRelSchema):
 class AnthropicWorkspaceSchema(CartographyNodeSchema):
     """A workspace in an Anthropic organization.
 
+    Cartography syncs the workspaces that the Admin API lists. That list leaves
+    out the organization's default workspace and archived workspaces.
+
     Human review and storage properties reflect the last successful EFS beta
     listing. A sync that falls back to the standard API preserves those values.
     """
