@@ -1639,7 +1639,7 @@ def _transform_dependency_manifests(
                 "blob_path": blob_path,
                 # `blobPath` is the web path (`/OWNER/REPO/blob/REF/...`);
                 # `filename` is the manifest's path within the repo.
-                "repo_relative_path": manifest.get("filename"),
+                "repo_relative_path": manifest["filename"],
                 "filename": filename,
                 "dependencies_count": dependencies_count,
                 "repo_url": repo_url,
@@ -1680,7 +1680,7 @@ def _transform_dependency_graph(
         manifest_path = manifest.get("blobPath", "")
         # The lockfile fallback fetches next to this path, so it must be the
         # manifest's path within the repo, not the `blobPath` web path.
-        manifest_repo_relative_path = manifest.get("filename")
+        manifest_repo_relative_path = manifest["filename"]
 
         for dep in dependencies["nodes"]:
             package_name = dep.get("packageName")

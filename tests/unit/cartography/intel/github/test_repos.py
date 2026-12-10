@@ -295,6 +295,7 @@ def test_transform_dependency_version_confidence_range():
         "nodes": [
             {
                 "blobPath": "/package.json",
+                "filename": "package.json",
                 "dependencies": {
                     "nodes": [
                         {
