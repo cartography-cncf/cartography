@@ -13,7 +13,6 @@ from cartography.models.core.nodes import CartographyNodeSchema
 from cartography.models.datadog.cloud_integration import DatadogAWSIntegrationSchema
 from cartography.models.datadog.cloud_integration import DatadogAzureIntegrationSchema
 from cartography.models.datadog.cloud_integration import DatadogGCPIntegrationSchema
-from cartography.util import run_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -252,11 +251,6 @@ def load_azure(
         [dict(item, principal_id=principal_ids.get(item["id"])) for item in data],
         org_id,
         update_tag,
-    )
-    run_analysis_job(
-        "datadog_azure_authentication_edge_migration.json",
-        neo4j_session,
-        {"ORG_ID": org_id},
     )
 
 

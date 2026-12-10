@@ -945,7 +945,6 @@ def _seed_cloud_principals(neo4j_session) -> None:
         CREATE (:AWSRole:AWSPrincipal {id: $role_arn, arn: $role_arn})
         CREATE (:AWSAccountAccessKey {id: $key_id, accesskeyid: $key_id})
         CREATE (:GCPServiceAccount {id: $email, email: $email})
-        CREATE (:EntraApplication {id: 'entra-app-object-0001', app_id: $client_id})
         CREATE (tenant:AzureTenant {id: $tenant})
         CREATE (decoy:AzureTenant {id: 'decoy-azure-tenant'})
         CREATE (tenant)-[:RESOURCE]->(:EntraServicePrincipal {id: 'entra-local-sp', app_id: $client_id})
@@ -969,29 +968,8 @@ def test_sync_datadog_cloud_integrations_link_to_cloud_principals(neo4j_session)
     _reset(neo4j_session)
     _seed_cloud_principals(neo4j_session)
 
-    _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
-    neo4j_session.run(
-        """
-        MATCH (i:DatadogAzureIntegration), (app:EntraApplication {id: 'entra-app-object-0001'})
-        CREATE (i)-[:AUTHENTICATES_AS]->(app)
-    """
-    )
-    _run(
-        neo4j_session,
-        FakeDatadogAPI(failures={("/api/v1/integration/azure", 0): 403}),
-        SECOND_UPDATE_TAG,
-    )
-    assert check_rels(
-        neo4j_session,
-        "DatadogAzureIntegration",
-        "client_id",
-        "EntraApplication",
-        "id",
-        "AUTHENTICATES_AS",
-    )
-
     # Act
-    _run(neo4j_session, FakeDatadogAPI(), SECOND_UPDATE_TAG)
+    _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
 
     # Assert
     assert check_nodes(
@@ -1057,14 +1035,6 @@ def test_sync_datadog_cloud_integrations_link_to_cloud_principals(neo4j_session)
         "id",
         "AUTHENTICATES_AS",
     ) == {(fixtures.AZURE_CLIENT_ID, "entra-local-sp")}
-    assert not check_rels(
-        neo4j_session,
-        "DatadogAzureIntegration",
-        "client_id",
-        "EntraApplication",
-        "id",
-        "AUTHENTICATES_AS",
-    )
     assert check_rels(
         neo4j_session,
         "DatadogAzureIntegration",
@@ -1120,7 +1090,7 @@ def test_sync_datadog_cloud_integrations_link_to_cloud_principals(neo4j_session)
         "accessible_projects": [],
     }
     del refreshed.objects["/api/v1/integration/azure"][0]["resource_collection_enabled"]
-    _run(neo4j_session, refreshed, SECOND_UPDATE_TAG + 1)
+    _run(neo4j_session, refreshed, SECOND_UPDATE_TAG)
     assert (
         neo4j_session.run(
             "MATCH (i:DatadogGCPIntegration) RETURN i.accessible_project_ids AS projects",
