@@ -23,7 +23,6 @@ from packaging.utils import canonicalize_name
 from cartography.client.core.tx import load as load_data
 from cartography.graph.job import GraphJob
 from cartography.helpers import backoff_handler
-from cartography.intel.github.codeowners import normalize_repo_relative_path
 from cartography.intel.github.label_migrations import (
     migrate_dependency_graph_manifest_label,
 )
@@ -252,6 +251,7 @@ GITHUB_REPO_DEP_MANIFESTS_PAGINATED_GRAPHQL = """
                     }
                     nodes {
                         blobPath
+                        filename
                         dependencies(first: 50, after: $depCursor) {
                             pageInfo {
                                 endCursor
@@ -1334,11 +1334,6 @@ def transform(
             dependency_manifests,
             repo_url,
             transformed_manifests,
-            (
-                repo_object["defaultBranchRef"]["name"]
-                if repo_object["defaultBranchRef"]
-                else None
-            ),
         )
         _transform_dependency_graph(
             dependency_manifests,
@@ -1610,7 +1605,6 @@ def _transform_dependency_manifests(
     dependency_manifests: Optional[Dict],
     repo_url: str,
     out_manifests_list: List[Dict],
-    default_branch: Optional[str] = None,
 ) -> None:
     """
     Transform GitHub dependency graph manifests into cartography manifest format.
@@ -1643,11 +1637,9 @@ def _transform_dependency_manifests(
             {
                 "id": manifest_id,
                 "blob_path": blob_path,
-                "repo_relative_path": normalize_repo_relative_path(
-                    blob_path,
-                    repo_url,
-                    default_branch,
-                ),
+                # `blobPath` is the web path (`/OWNER/REPO/blob/REF/...`);
+                # `filename` is the manifest's path within the repo.
+                "repo_relative_path": manifest["filename"],
                 "filename": filename,
                 "dependencies_count": dependencies_count,
                 "repo_url": repo_url,
@@ -1686,6 +1678,9 @@ def _transform_dependency_graph(
             continue
 
         manifest_path = manifest.get("blobPath", "")
+        # The lockfile fallback fetches next to this path, so it must be the
+        # manifest's path within the repo, not the `blobPath` web path.
+        manifest_repo_relative_path = manifest["filename"]
 
         for dep in dependencies["nodes"]:
             package_name = dep.get("packageName")
@@ -1745,6 +1740,7 @@ def _transform_dependency_graph(
                     "ecosystem": ecosystem,
                     "package_manager": package_manager,
                     "manifest_path": manifest_path,
+                    "manifest_repo_relative_path": manifest_repo_relative_path,
                     "manifest_id": manifest_id,
                     "repo_url": repo_url,
                     "manifest_file": (
@@ -1872,7 +1868,9 @@ def enrich_dependencies_with_lockfile_versions(
         repo_url = dep.get("repo_url")
         if ecosystem not in _LOCKFILE_BY_ECOSYSTEM or not repo_url:
             continue
-        manifest_path = dep.get("manifest_path") or ""
+        manifest_path = dep.get("manifest_repo_relative_path")
+        if not manifest_path:
+            continue
         manifest_dir = manifest_path.rsplit("/", 1)[0] if "/" in manifest_path else ""
         targets[(repo_url, ecosystem, manifest_dir)].append(dep)
 

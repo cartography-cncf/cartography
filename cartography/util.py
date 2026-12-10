@@ -43,6 +43,9 @@ from cartography.stats import ScopedStatsClient
 
 logger = logging.getLogger(__name__)
 
+# Connect and read timeouts in seconds.
+DEFAULT_HTTP_TIMEOUT = (60, 60)
+
 
 def is_service_control_policy_explicit_deny(
     error: botocore.exceptions.ClientError,

@@ -58,9 +58,17 @@ class AzureFunctionAppProperties(CartographyNodeProperties):
         "image_digest",
         description="Digest parsed from the configured container image reference.",
     )
+    image_tag_uri: PropertyRef = PropertyRef(
+        "image_tag_uri",
+        description="Tag the configured container image reference pulls, as `<registry>/<repository>:<tag>` with an omitted tag written as `latest`; `None` when the reference is pinned by digest or the app isn't a container.",
+    )
     architecture_normalized: PropertyRef = PropertyRef(
         "architecture_normalized",
         description="Normalized architecture for a container deployment.",
+    )
+    os_normalized: PropertyRef = PropertyRef(
+        "os_normalized",
+        description="Operating system for a container deployment. `linux` when the app runs a container, because a container-based Function App runs a Linux container, otherwise `null`. `RESOLVED_IMAGE` uses it with `architecture_normalized` to pick the platform image from a manifest list.",
     )
     identity_principal_ids: PropertyRef = PropertyRef(
         "identity_principal_ids",
@@ -171,6 +179,28 @@ class AzureFunctionAppToGitHubContainerImageRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class AzureFunctionAppToAzureContainerRegistryImageRelProperties(
+    CartographyRelProperties
+):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class AzureFunctionAppToAzureContainerRegistryImageRel(CartographyRelSchema):
+    """An Azure Function App uses an Azure Container Registry image with the same digest."""
+
+    target_node_label: str = "AzureContainerRegistryImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"digest": PropertyRef("image_digest")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "HAS_IMAGE"
+    properties: AzureFunctionAppToAzureContainerRegistryImageRelProperties = (
+        AzureFunctionAppToAzureContainerRegistryImageRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class AzureFunctionAppToServicePrincipalRelProperties(CartographyRelProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
@@ -226,7 +256,6 @@ class AzureFunctionAppToRoleAssumesMatchLink(CartographyRelSchema):
     )
 
 
-# --- Main Schema ---
 @dataclass(frozen=True)
 class AzureFunctionAppSchema(CartographyNodeSchema):
     """A serverless application hosted by Azure Functions."""
@@ -243,6 +272,7 @@ class AzureFunctionAppSchema(CartographyNodeSchema):
             AzureFunctionAppToGitLabContainerImageRel(),
             AzureFunctionAppToGCPArtifactRegistryImageRel(),
             AzureFunctionAppToGitHubContainerImageRel(),
+            AzureFunctionAppToAzureContainerRegistryImageRel(),
             AzureFunctionAppToServicePrincipalRel(),
         ],
     )

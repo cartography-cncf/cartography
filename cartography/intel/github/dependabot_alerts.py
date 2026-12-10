@@ -346,9 +346,11 @@ def sync(
     github_api_key: str,
     github_url: str,
     organization: str,
+    *,
+    org_url: str | None = None,
 ) -> None:
     logger.info("Syncing GitHub Dependabot alerts for organization: %s", organization)
-    org_url = github_org_url(github_url, organization)
+    org_url = org_url or github_org_url(github_url, organization)
     update_tag = common_job_parameters["UPDATE_TAG"]
 
     fetch_result = get(github_api_key, github_url, organization)

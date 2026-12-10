@@ -11,6 +11,7 @@ modules/airbyte/index
 modules/anthropic/index
 modules/aws/index
 modules/azure/index
+modules/baseten/index
 modules/bbot/index
 modules/bigfix/index
 modules/bitbucket/index
@@ -20,14 +21,18 @@ modules/crowdstrike/index
 modules/cve/index
 modules/cve_metadata/index
 modules/databricks/index
+modules/datadog/index
 modules/digitalocean/index
 modules/docker_scout/index
 modules/duo/index
+modules/fireworks/index
+modules/fivetran/index
 modules/gcp/index
 modules/github/index
 modules/gitlab/index
 modules/googleworkspace/index
 modules/gsuite/index
+modules/hex/index
 modules/huntress/index
 modules/jamf/index
 modules/jira/index
@@ -71,6 +76,7 @@ modules/syft/index
 modules/tailscale/index
 modules/tenable/index
 modules/trivy/index
+modules/trufflehog/index
 modules/ubuntu/index
 modules/vercel/index
 modules/wiz/index

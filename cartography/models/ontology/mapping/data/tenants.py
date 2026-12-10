@@ -953,7 +953,106 @@ pylon_mapping = OntologyMapping(
 )
 
 
+# Fireworks AI account suspension state
+_FIREWORKS_ACCOUNT_SUSPEND_STATE = {
+    "UNSUSPENDED": "active",
+    "FAILED_PAYMENTS": "suspended",
+    "CREDIT_DEPLETED": "suspended",
+    "MONTHLY_SPEND_LIMIT_EXCEEDED": "suspended",
+    "BLOCKED_BY_ABUSE_RULE": "suspended",
+}
+
+# Fireworks AI
+fireworks_mapping = OntologyMapping(
+    module_name="fireworks",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="FireworksAccount",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name",
+                    node_field="display_name",
+                    special_handling="coalesce",
+                    extra={"fields": ["id"]},
+                    required=True,
+                ),
+                OntologyFieldMapping(
+                    ontology_field="status",
+                    node_field="suspend_state",
+                    special_handling="mapping",
+                    extra={"map": _FIREWORKS_ACCOUNT_SUSPEND_STATE},
+                ),
+                # domain: Not available
+            ],
+        ),
+    ],
+)
+
+
+baseten_mapping = OntologyMapping(
+    module_name="baseten",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="BasetenOrganization",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # status: Baseten exposes no organization lifecycle state.
+                # domain: Baseten does not report the organization's domains.
+            ],
+        ),
+        OntologyNodeMapping(
+            node_label="BasetenTeam",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # status: Baseten exposes no team lifecycle state.
+            ],
+        ),
+    ],
+)
+
+
+datadog_mapping = OntologyMapping(
+    module_name="datadog",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="DatadogOrganization",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # status: Not ingested; the current-user response doesn't
+                # reliably include organization state.
+                # domain: Not available
+            ],
+        ),
+    ],
+)
+
+
+fivetran_mapping = OntologyMapping(
+    module_name="fivetran",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="FivetranAccount",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+            ],
+        ),
+    ],
+)
+
+
 TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
+    "datadog": datadog_mapping,
+    "fivetran": fivetran_mapping,
+    "baseten": baseten_mapping,
+    "fireworks": fireworks_mapping,
     "jira": OntologyMapping(
         module_name="jira",
         nodes=[
@@ -983,6 +1082,10 @@ TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     ),
     "zendesk": zendesk_mapping,
     "airbyte": airbyte_mapping,
+    "hex": OntologyMapping(
+        module_name="hex",
+        nodes=[OntologyNodeMapping(node_label="HexWorkspace", fields=[])],
+    ),
     "aws": aws_mapping,
     "circleci": circleci_mapping,
     "azure": azure_mapping,

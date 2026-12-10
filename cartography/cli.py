@@ -77,15 +77,21 @@ PANEL_CLOUDFLARE = "Cloudflare Options"
 PANEL_TAILSCALE = "Tailscale Options"
 PANEL_OPENAI = "OpenAI Options"
 PANEL_ANTHROPIC = "Anthropic Options"
+PANEL_FIREWORKS = "Fireworks AI Options"
+PANEL_HEX = "Hex Options"
+PANEL_FIVETRAN = "Fivetran Options"
 PANEL_PYLON = "Pylon Options"
+PANEL_BASETEN = "Baseten Options"
 PANEL_AIRBYTE = "Airbyte Options"
 PANEL_LANGSMITH = "LangSmith Options"
+PANEL_DATADOG = "Datadog Options"
 PANEL_DATABRICKS = "Databricks Options"
 PANEL_BBOT = "BBOT Options"
 PANEL_DOCKER_SCOUT = "Docker Scout Options"
 PANEL_TRIVY = "Trivy Options"
 PANEL_SYFT = "Syft Options"
 PANEL_AIBOM = "AIBOM Options"
+PANEL_TRUFFLEHOG = "TruffleHog Options"
 PANEL_ZIZMOR = "Zizmor Options"
 PANEL_ONEPASSWORD = "1Password Options"
 PANEL_UBUNTU = "Ubuntu Security Options"
@@ -159,15 +165,21 @@ MODULE_PANELS = {
     "tailscale": PANEL_TAILSCALE,
     "openai": PANEL_OPENAI,
     "anthropic": PANEL_ANTHROPIC,
+    "fireworks": PANEL_FIREWORKS,
+    "hex": PANEL_HEX,
+    "fivetran": PANEL_FIVETRAN,
     "pylon": PANEL_PYLON,
+    "baseten": PANEL_BASETEN,
     "airbyte": PANEL_AIRBYTE,
     "langsmith": PANEL_LANGSMITH,
+    "datadog": PANEL_DATADOG,
     "databricks": PANEL_DATABRICKS,
     "bbot": PANEL_BBOT,
     "docker_scout": PANEL_DOCKER_SCOUT,
     "trivy": PANEL_TRIVY,
     "syft": PANEL_SYFT,
     "aibom": PANEL_AIBOM,
+    "trufflehog": PANEL_TRUFFLEHOG,
     "zizmor": PANEL_ZIZMOR,
     "onepassword": PANEL_ONEPASSWORD,
     "ubuntu": PANEL_UBUNTU,
@@ -1487,7 +1499,7 @@ class CLI:
                     "--cve-metadata-src",
                     help=(
                         "CVE metadata sources to enable. Valid values: nvd, epss, kev, "
-                        "vulnrichment. All enabled by default."
+                        "vulnrichment, euvd. All enabled by default."
                     ),
                     rich_help_panel=PANEL_CVE_METADATA,
                     hidden=PANEL_CVE_METADATA not in visible_panels,
@@ -2052,6 +2064,93 @@ class CLI:
                     hidden=PANEL_ANTHROPIC not in visible_panels,
                 ),
             ] = None,
+            anthropic_compliance_apikey_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--anthropic-compliance-apikey-env-var",
+                    help="Environment variable name containing an Anthropic Compliance Access Key with the read:compliance_org_data scope, used to read organization settings such as zero data retention.",
+                    rich_help_panel=PANEL_ANTHROPIC,
+                    hidden=PANEL_ANTHROPIC not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
+            # Fireworks AI Options
+            # =================================================================
+            fireworks_apikey_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--fireworks-apikey-env-var",
+                    help="Environment variable name containing a Fireworks AI API key. Use a key owned by an admin user or service account to read every API key.",
+                    rich_help_panel=PANEL_FIREWORKS,
+                    hidden=PANEL_FIREWORKS not in visible_panels,
+                ),
+            ] = None,
+            fireworks_account_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--fireworks-account-id",
+                    help="Fireworks AI account ID to sync.",
+                    rich_help_panel=PANEL_FIREWORKS,
+                    hidden=PANEL_FIREWORKS not in visible_panels,
+                ),
+            ] = None,
+            fivetran_account_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--fivetran-account-id",
+                    help="Stable Fivetran account ID to scope the sync.",
+                    rich_help_panel=PANEL_FIVETRAN,
+                    hidden=PANEL_FIVETRAN not in visible_panels,
+                ),
+            ] = None,
+            fivetran_api_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--fivetran-api-key-env-var",
+                    help="Environment variable name containing the Fivetran API key.",
+                    rich_help_panel=PANEL_FIVETRAN,
+                    hidden=PANEL_FIVETRAN not in visible_panels,
+                ),
+            ] = None,
+            fivetran_api_secret_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--fivetran-api-secret-env-var",
+                    help="Environment variable name containing the Fivetran API secret.",
+                    rich_help_panel=PANEL_FIVETRAN,
+                    hidden=PANEL_FIVETRAN not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
+            # Hex Options
+            # =================================================================
+            hex_api_token_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--hex-api-token-env-var",
+                    help="Environment variable name containing a read-only Hex workspace token.",
+                    rich_help_panel=PANEL_HEX,
+                    hidden=PANEL_HEX not in visible_panels,
+                ),
+            ] = None,
+            hex_workspace_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--hex-workspace-id",
+                    help="Expected Hex workspace ID. Defaults to the token's workspace.",
+                    rich_help_panel=PANEL_HEX,
+                    hidden=PANEL_HEX not in visible_panels,
+                ),
+            ] = None,
+            hex_api_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--hex-api-url",
+                    help="Hex HTTPS origin, without /api/v1. Defaults to https://app.hex.tech.",
+                    rich_help_panel=PANEL_HEX,
+                    hidden=PANEL_HEX not in visible_panels,
+                ),
+            ] = None,
             # =================================================================
             # Pylon Options
             # =================================================================
@@ -2077,6 +2176,27 @@ class CLI:
                     hidden=PANEL_PYLON not in visible_panels,
                 ),
             ] = None,
+            # =================================================================
+            # Baseten Options
+            # =================================================================
+            baseten_api_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--baseten-api-key-env-var",
+                    help="Environment variable name containing a Baseten API key.",
+                    rich_help_panel=PANEL_BASETEN,
+                    hidden=PANEL_BASETEN not in visible_panels,
+                ),
+            ] = None,
+            baseten_skip_cleanup: Annotated[
+                bool,
+                typer.Option(
+                    "--baseten-skip-cleanup",
+                    help="Load Baseten data without removing stale nodes. Use when the API key can't see the full organization.",
+                    rich_help_panel=PANEL_BASETEN,
+                    hidden=PANEL_BASETEN not in visible_panels,
+                ),
+            ] = False,
             # =================================================================
             # Sentry Options
             # =================================================================
@@ -2218,6 +2338,47 @@ class CLI:
                     hidden=PANEL_LANGSMITH not in visible_panels,
                 ),
             ] = None,
+            # =================================================================
+            # Datadog Options
+            # =================================================================
+            datadog_api_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--datadog-api-key-env-var",
+                    help=(
+                        "Environment variable name containing a Datadog API key. "
+                        "Required with an application key; not needed with a "
+                        "service access token."
+                    ),
+                    rich_help_panel=PANEL_DATADOG,
+                    hidden=PANEL_DATADOG not in visible_panels,
+                ),
+            ] = None,
+            datadog_app_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--datadog-app-key-env-var",
+                    help=(
+                        "Environment variable name containing a Datadog application "
+                        "key or service access token. Enables the Datadog module."
+                    ),
+                    rich_help_panel=PANEL_DATADOG,
+                    hidden=PANEL_DATADOG not in visible_panels,
+                ),
+            ] = None,
+            datadog_site: Annotated[
+                str,
+                typer.Option(
+                    "--datadog-site",
+                    help=(
+                        "Datadog site of the organization, for example datadoghq.com, "
+                        "us3.datadoghq.com, us5.datadoghq.com, datadoghq.eu, "
+                        "ap1.datadoghq.com, or ddog-gov.com."
+                    ),
+                    rich_help_panel=PANEL_DATADOG,
+                    hidden=PANEL_DATADOG not in visible_panels,
+                ),
+            ] = "datadoghq.com",
             # =================================================================
             # Databricks Options
             # =================================================================
@@ -2594,6 +2755,18 @@ class CLI:
                     help="DEPRECATED: use --aibom-source with a local path. Will be removed in Cartography v1.0.0.",
                     rich_help_panel=PANEL_AIBOM,
                     hidden=True,
+                ),
+            ] = None,
+            # =================================================================
+            # TruffleHog Options
+            # =================================================================
+            trufflehog_source: Annotated[
+                str | None,
+                typer.Option(
+                    "--trufflehog-source",
+                    help="TruffleHog image scan results source. Accepts a local path, s3://bucket/prefix, gs://bucket/prefix, or azblob://account/container/prefix.",
+                    rich_help_panel=PANEL_TRUFFLEHOG,
+                    hidden=PANEL_TRUFFLEHOG not in visible_panels,
                 ),
             ] = None,
             # =================================================================
@@ -4067,6 +4240,40 @@ class CLI:
                     anthropic_apikey_env_var,
                 )
                 anthropic_apikey = os.environ.get(anthropic_apikey_env_var)
+            anthropic_compliance_apikey = None
+            if anthropic_compliance_apikey_env_var:
+                logger.debug(
+                    "Reading Anthropic Compliance Access Key from environment variable %s",
+                    anthropic_compliance_apikey_env_var,
+                )
+                anthropic_compliance_apikey = os.environ.get(
+                    anthropic_compliance_apikey_env_var
+                )
+
+            # Read Fireworks AI API key
+            fireworks_apikey = None
+            if fireworks_apikey_env_var:
+                logger.debug(
+                    "Reading Fireworks AI API key from environment variable %s",
+                    fireworks_apikey_env_var,
+                )
+                fireworks_apikey = os.environ.get(fireworks_apikey_env_var)
+
+            hex_api_token = (
+                _read_access_token_env_var("Hex", hex_api_token_env_var)
+                if hex_api_token_env_var
+                else None
+            )
+            fivetran_api_key = (
+                os.environ.get(fivetran_api_key_env_var)
+                if fivetran_api_key_env_var
+                else None
+            )
+            fivetran_api_secret = (
+                os.environ.get(fivetran_api_secret_env_var)
+                if fivetran_api_secret_env_var
+                else None
+            )
 
             # Read Pylon API token
             pylon_api_token = None
@@ -4076,6 +4283,15 @@ class CLI:
                     pylon_api_token_env_var,
                 )
                 pylon_api_token = os.environ.get(pylon_api_token_env_var)
+
+            # Read Baseten API key
+            baseten_api_key = None
+            if baseten_api_key_env_var:
+                logger.debug(
+                    "Reading Baseten API key from environment variable %s",
+                    baseten_api_key_env_var,
+                )
+                baseten_api_key = os.environ.get(baseten_api_key_env_var)
 
             # Read Sentry token
             sentry_token = None
@@ -4120,6 +4336,18 @@ class CLI:
                     langsmith_pat_env_var,
                 )
                 langsmith_pat = os.environ.get(langsmith_pat_env_var)
+
+            # Read Datadog credentials
+            datadog_api_key = (
+                _read_access_token_env_var("Datadog", datadog_api_key_env_var)
+                if datadog_api_key_env_var
+                else None
+            )
+            datadog_app_key = (
+                _read_access_token_env_var("Datadog", datadog_app_key_env_var)
+                if datadog_app_key_env_var
+                else None
+            )
 
             # Read Databricks credentials
             databricks_token = None
@@ -4624,8 +4852,19 @@ class CLI:
                 anthropic_organization_id=anthropic_organization_id,
                 anthropic_service_account_id=anthropic_service_account_id,
                 anthropic_workspace_id=anthropic_workspace_id,
+                anthropic_compliance_apikey=anthropic_compliance_apikey,
+                fireworks_apikey=fireworks_apikey,
+                fireworks_account_id=fireworks_account_id,
+                hex_api_token=hex_api_token,
+                hex_workspace_id=hex_workspace_id,
+                hex_api_url=hex_api_url,
+                fivetran_account_id=fivetran_account_id,
+                fivetran_api_key=fivetran_api_key,
+                fivetran_api_secret=fivetran_api_secret,
                 pylon_api_token=pylon_api_token,
                 pylon_base_url=pylon_base_url,
+                baseten_api_key=baseten_api_key,
+                baseten_skip_cleanup=baseten_skip_cleanup,
                 sentry_token=sentry_token,
                 sentry_org=sentry_org,
                 sentry_host=sentry_host,
@@ -4640,6 +4879,9 @@ class CLI:
                 langsmith_api_url=langsmith_api_url,
                 langsmith_host_api_url=langsmith_host_api_url,
                 langsmith_org_id=langsmith_org_id,
+                datadog_api_key=datadog_api_key,
+                datadog_app_key=datadog_app_key,
+                datadog_site=datadog_site,
                 databricks_workspace_url=databricks_workspace_url,
                 databricks_token=databricks_token,
                 databricks_client_id=databricks_client_id,
@@ -4683,6 +4925,7 @@ class CLI:
                 aibom_results_dir=aibom_results_dir,
                 aibom_s3_bucket=aibom_s3_bucket,
                 aibom_s3_prefix=aibom_s3_prefix,
+                trufflehog_source=trufflehog_source,
                 zizmor_source=zizmor_source,
                 onepassword_source=onepassword_source,
                 sweet_api_key=sweet_api_key,

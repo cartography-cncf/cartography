@@ -70,6 +70,7 @@ ONTOLOGY_REL_CONSTRAINTS: tuple[RelConstraint, ...] = (
     # A workload assumes a permission role to obtain its privileges.
     RelConstraint(src="ComputeInstance", dst="PermissionRole", label="ASSUMES"),
     RelConstraint(src="Function", dst="PermissionRole", label="ASSUMES"),
+    RelConstraint(src="ComputeService", dst="PermissionRole", label="ASSUMES"),
     # A vulnerability finding (CVE) or a rule-based security issue affects a
     # specific version of a software package. Both finding shapes point at the same
     # canonical PackageVersion.
@@ -86,6 +87,8 @@ ONTOLOGY_REL_CONSTRAINTS: tuple[RelConstraint, ...] = (
     RelConstraint(src="SecurityIssue", dst="ObjectStorage", label="AFFECTS"),
     RelConstraint(src="SecurityIssue", dst="Device", label="AFFECTS"),
     RelConstraint(src="SecurityIssue", dst="PermissionRole", label="AFFECTS"),
+    # A leaked credential finding names the key it leaks.
+    RelConstraint(src="SecurityIssue", dst="APIKey", label="AFFECTS"),
     # A container/function resolves to the concrete single-platform image it
     # runs. Materialized by the RESOLVED_IMAGE_JOBS analysis jobs from the raw
     # HAS_IMAGE references, which constraints_whitelist.py exempts as a distinct
@@ -100,6 +103,7 @@ ONTOLOGY_REL_CONSTRAINTS: tuple[RelConstraint, ...] = (
     RelConstraint(src="CVE", dst="Image", label="AFFECTS"),
     RelConstraint(src="CVE", dst="ComputeInstance", label="AFFECTS"),
     RelConstraint(src="CVE", dst="Function", label="AFFECTS"),
+    RelConstraint(src="CVE", dst="Device", label="AFFECTS"),
     RelConstraint(src="PackageVersion", dst="FilesystemSnapshot", label="DEPLOYED"),
     # A source snapshot identifies the repository whose exact revision it represents.
     RelConstraint(src="FilesystemSnapshot", dst="CodeRepository", label="SNAPSHOT_OF"),

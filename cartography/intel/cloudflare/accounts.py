@@ -29,7 +29,18 @@ def sync(
 
 @timeit
 def get(client: Cloudflare) -> List[Dict[str, Any]]:
-    return [account.to_dict() for account in client.accounts.list()]
+    # An account API token gets its own account back for every page number, and
+    # the SDK paginator only stops on an empty page, so it would request pages
+    # forever. A page that adds no new account ends the listing instead.
+    # See https://github.com/cloudflare/cloudflare-python/issues/2584
+    accounts: Dict[str, Dict[str, Any]] = {}
+    for page in client.accounts.list().iter_pages():
+        known = len(accounts)
+        for account in page.result or []:
+            accounts.setdefault(account.id, account.to_dict())
+        if len(accounts) == known:
+            break
+    return list(accounts.values())
 
 
 def load_accounts(

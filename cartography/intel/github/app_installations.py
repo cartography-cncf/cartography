@@ -122,11 +122,13 @@ def sync(
     token: Any,
     api_url: str,
     organization: str,
+    *,
+    org_url: str | None = None,
 ) -> None:
     raw_installations = get(token, api_url, organization)
     if raw_installations is None:
         return
-    org_url = github_org_url(api_url, organization)
+    org_url = org_url or github_org_url(api_url, organization)
     update_tag = common_job_parameters["UPDATE_TAG"]
     load_installations(
         neo4j_session,

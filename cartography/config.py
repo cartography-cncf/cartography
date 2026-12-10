@@ -431,10 +431,32 @@ class Config:
     :param anthropic_service_account_id: Anthropic service account ID (svac_...). Optional.
     :type anthropic_workspace_id: string
     :param anthropic_workspace_id: Anthropic workspace ID, needed when the federation rule covers several workspaces. Optional.
+    :type anthropic_compliance_apikey: string
+    :param anthropic_compliance_apikey: Anthropic Compliance Access Key used to read organization settings. Optional.
+    :type fireworks_apikey: string
+    :param fireworks_apikey: Fireworks AI API key. Optional.
+    :type fireworks_account_id: string
+    :param fireworks_account_id: Fireworks AI account ID to sync. Optional.
+    :type hex_api_token: str
+    :param hex_api_token: Read-only Hex workspace token. Optional.
+    :type hex_workspace_id: str
+    :param hex_workspace_id: Expected Hex workspace ID. Optional.
+    :type hex_api_url: str
+    :param hex_api_url: Hex HTTPS origin. Optional.
+    :type fivetran_account_id: str
+    :param fivetran_account_id: Stable Fivetran account ID used to scope the sync. Optional.
+    :type fivetran_api_key: str
+    :param fivetran_api_key: Fivetran API key for HTTP Basic authentication. Optional.
+    :type fivetran_api_secret: str
+    :param fivetran_api_secret: Fivetran API secret for HTTP Basic authentication. Optional.
     :type pylon_api_token: string
     :param pylon_api_token: Pylon API token. Optional.
     :type pylon_base_url: string
     :param pylon_base_url: Pylon API base URL. Defaults to the region in the token prefix. Optional.
+    :type baseten_api_key: str
+    :param baseten_api_key: Baseten API key used to read the Management API. Optional.
+    :type baseten_skip_cleanup: bool
+    :param baseten_skip_cleanup: Load Baseten data without removing stale nodes, for API keys that can't see the full organization.
     :type socketdev_token: str
     :param socketdev_token: Socket.dev API token. Optional.
     :type airbyte_client_id: str
@@ -460,6 +482,12 @@ class Config:
         key's user belongs to is synced. Optional.
     :type neon_base_url: str
     :param neon_base_url: Neon API base URL. Optional.
+    :type datadog_api_key: str
+    :param datadog_api_key: Datadog API key. Required with an application key; optional with a service access token.
+    :type datadog_app_key: str
+    :param datadog_app_key: Datadog application key or service access token. Optional.
+    :type datadog_site: str
+    :param datadog_site: Datadog site, for example datadoghq.com or datadoghq.eu. Optional.
     :type databricks_workspace_url: str
     :param databricks_workspace_url: Databricks workspace URL, e.g. https://dbc-xxxx.cloud.databricks.com. Optional.
     :type databricks_token: str
@@ -628,6 +656,10 @@ class Config:
     :type bbot_source: str
     :param bbot_source: Report source locator for BBOT JSON event streams. Accepts local paths,
         s3://bucket/prefix, gs://bucket/prefix, or azblob://account/container/prefix. Optional.
+    :type trufflehog_source: str
+    :param trufflehog_source: Report source locator for TruffleHog image scan results.
+        Accepts local paths, s3://bucket/prefix, gs://bucket/prefix, or
+        azblob://account/container/prefix. Optional.
     :type zizmor_source: str
     :param zizmor_source: Report source locator for the Zizmor repository mapping file.
         Accepts a local file, s3://bucket/key, gs://bucket/object, or
@@ -946,6 +978,8 @@ class Config:
         anthropic_organization_id: str | None = None,
         anthropic_service_account_id: str | None = None,
         anthropic_workspace_id: str | None = None,
+        fireworks_apikey: str | None = None,
+        fireworks_account_id: str | None = None,
         pylon_api_token: str | None = None,
         pylon_base_url: str | None = None,
         onepassword_source: str | None = None,
@@ -965,6 +999,19 @@ class Config:
         neon_api_key: str | None = None,
         neon_org_ids: str | None = None,
         neon_base_url: str | None = None,
+        trufflehog_source: str | None = None,
+        baseten_api_key: str | None = None,
+        baseten_skip_cleanup: bool = False,
+        datadog_api_key: str | None = None,
+        datadog_app_key: str | None = None,
+        datadog_site: str | None = None,
+        hex_api_token: str | None = None,
+        hex_workspace_id: str | None = None,
+        hex_api_url: str | None = None,
+        fivetran_account_id: str | None = None,
+        fivetran_api_key: str | None = None,
+        fivetran_api_secret: str | None = None,
+        anthropic_compliance_apikey: str | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1166,8 +1213,19 @@ class Config:
         self.anthropic_organization_id = anthropic_organization_id
         self.anthropic_service_account_id = anthropic_service_account_id
         self.anthropic_workspace_id = anthropic_workspace_id
+        self.anthropic_compliance_apikey = anthropic_compliance_apikey
+        self.fireworks_apikey = fireworks_apikey
+        self.fireworks_account_id = fireworks_account_id
+        self.hex_api_token = hex_api_token
+        self.hex_workspace_id = hex_workspace_id
+        self.hex_api_url = hex_api_url
+        self.fivetran_account_id = fivetran_account_id
+        self.fivetran_api_key = fivetran_api_key
+        self.fivetran_api_secret = fivetran_api_secret
         self.pylon_api_token = pylon_api_token
         self.pylon_base_url = pylon_base_url
+        self.baseten_api_key = baseten_api_key
+        self.baseten_skip_cleanup = baseten_skip_cleanup
         self.subimage_client_id = subimage_client_id
         self.subimage_client_secret = subimage_client_secret
         self.subimage_tenant_url = subimage_tenant_url
@@ -1182,6 +1240,9 @@ class Config:
         self.neon_api_key = neon_api_key
         self.neon_org_ids = neon_org_ids
         self.neon_base_url = neon_base_url
+        self.datadog_api_key = datadog_api_key
+        self.datadog_app_key = datadog_app_key
+        self.datadog_site = datadog_site
         self.databricks_workspace_url = databricks_workspace_url
         self.databricks_token = databricks_token
         self.databricks_client_id = databricks_client_id
@@ -1294,6 +1355,7 @@ class Config:
         self.aibom_results_dir = aibom_results_dir
         self.aibom_s3_bucket = aibom_s3_bucket
         self.aibom_s3_prefix = aibom_s3_prefix
+        self.trufflehog_source = trufflehog_source
         self.zizmor_source = zizmor_source
         self.onepassword_source = onepassword_source
         self.sweet_api_key = sweet_api_key

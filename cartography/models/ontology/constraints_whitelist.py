@@ -57,6 +57,24 @@ from cartography.models.aws.lambda_function.lambda_function import (
 from cartography.models.aws.lambda_function.lambda_function import (
     AWSLambdaToPrincipalRel,
 )
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToAzureContainerRegistryImageRel,
+)
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToECRImageRel,
+)
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToGCPArtifactRegistryImageRel,
+)
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToGitHubContainerImageRel,
+)
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToGitLabContainerImageRel,
+)
+from cartography.models.azure.container_instance import (
+    AzureContainerInstanceToAzureContainerRegistryImageRel,
+)
 from cartography.models.azure.container_instance import (
     AzureContainerInstanceToECRImageRel,
 )
@@ -72,6 +90,9 @@ from cartography.models.azure.container_instance import (
 from cartography.models.azure.container_instance import (
     AzureGroupContainerToContainerInstanceRel,
 )
+from cartography.models.azure.function_app import (
+    AzureFunctionAppToAzureContainerRegistryImageRel,
+)
 from cartography.models.azure.function_app import AzureFunctionAppToECRImageRel
 from cartography.models.azure.function_app import (
     AzureFunctionAppToGCPArtifactRegistryImageRel,
@@ -82,6 +103,7 @@ from cartography.models.azure.function_app import (
 from cartography.models.azure.function_app import (
     AzureFunctionAppToGitLabContainerImageRel,
 )
+from cartography.models.datadog.credential import DatadogServiceAccountCreatedAPIKeyRel
 from cartography.models.duo.user import DuoGroupToDuoUserRel
 from cartography.models.gcp.cloudrun.job import CloudRunJobToServiceAccountRel
 from cartography.models.gcp.cloudrun.job_container import (
@@ -145,6 +167,9 @@ from cartography.models.keycloak.inheritance import (
     KeycloakUserInheritedMemberOfGroupMatchLink,
 )
 from cartography.models.keycloak.role import KeycloakRoleToUserRel
+from cartography.models.kubernetes.containers import (
+    KubernetesContainerToAzureContainerRegistryImageRel,
+)
 from cartography.models.kubernetes.containers import KubernetesContainerToECRImageRel
 from cartography.models.kubernetes.containers import (
     KubernetesContainerToGCPArtifactRegistryImageRel,
@@ -325,6 +350,10 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         # CREATED records who created a Zendesk API token, a historical audit
         # fact distinct from the canonical OWNED_BY assignee edge.
         ZendeskAPITokenToCreatorRel,
+        # CREATED records which service account created a Datadog API key, a
+        # historical audit fact. Datadog API keys belong to the organization
+        # and have no OWNED_BY assignee.
+        DatadogServiceAccountCreatedAPIKeyRel,
         # MAPS_TO is identity federation (a Kubernetes group maps to an AWS
         # user), not group membership. Distinct from MEMBER_OF.
         KubernetesGroupToAWSUserRel,
@@ -366,6 +395,7 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         KubernetesContainerToGitLabContainerImageRel,
         KubernetesContainerToGCPArtifactRegistryImageRel,
         KubernetesContainerToGitHubContainerImageRel,
+        KubernetesContainerToAzureContainerRegistryImageRel,
         ECSContainerToECRImageRel,
         ECSContainerToGitLabContainerImageRel,
         ECSContainerToGCPArtifactRegistryImageRel,
@@ -382,6 +412,12 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         AzureContainerInstanceToGitLabContainerImageRel,
         AzureContainerInstanceToGCPArtifactRegistryImageRel,
         AzureContainerInstanceToGitHubContainerImageRel,
+        AzureContainerInstanceToAzureContainerRegistryImageRel,
+        AzureContainerAppContainerToECRImageRel,
+        AzureContainerAppContainerToGitLabContainerImageRel,
+        AzureContainerAppContainerToGCPArtifactRegistryImageRel,
+        AzureContainerAppContainerToGitHubContainerImageRel,
+        AzureContainerAppContainerToAzureContainerRegistryImageRel,
         RailwayDeploymentToECRImageRel,
         RailwayDeploymentToGitLabImageRel,
         RailwayDeploymentToGCPArtifactRegistryImageRel,
@@ -396,6 +432,7 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         AzureFunctionAppToGitLabContainerImageRel,
         AzureFunctionAppToGCPArtifactRegistryImageRel,
         AzureFunctionAppToGitHubContainerImageRel,
+        AzureFunctionAppToAzureContainerRegistryImageRel,
         # USES_WAREHOUSE is a Snowflake service's data-plane dependency on the
         # warehouse its container code runs SQL against, not the workload's
         # scheduling parent: that is the compute pool, which the service reaches

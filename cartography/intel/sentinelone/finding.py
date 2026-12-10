@@ -74,7 +74,7 @@ def transform(
             "mitigation_status_change_time": cve.get("mitigationStatusChangeTime"),
             "marked_by": cve.get("markedBy"),
             "marked_date": cve.get("markedDate"),
-            "mark_type_description": (cve.get("markType") or {}).get("description"),
+            "mark_type_description": _mark_type_description(cve.get("markType")),
             "reason": cve.get("reason"),
             "endpoint_id": cve.get("endpointId"),
         }
@@ -82,6 +82,14 @@ def transform(
         transformed_cves.append(transformed_cve)
 
     return transformed_cves
+
+
+# SentinelOne returns markType as an object on some tenants and as a plain string
+# on others.
+def _mark_type_description(mark_type: dict[str, Any] | str | None) -> str | None:
+    if isinstance(mark_type, dict):
+        return mark_type.get("description")
+    return mark_type
 
 
 # Accounts are cleaned up separately, so a node shared across accounts would be

@@ -4,6 +4,8 @@ import requests
 
 import cartography.intel.openai.users
 import tests.data.openai.users
+from cartography.client.core.tx import load
+from cartography.models.openai.organization import OpenAIOrganizationSchema
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
@@ -12,6 +14,12 @@ TEST_ORG_ID = "org-iwai3meew4phaeNgu8ae"
 
 
 def _ensure_local_neo4j_has_test_users(neo4j_session):
+    load(
+        neo4j_session,
+        OpenAIOrganizationSchema(),
+        [{"id": TEST_ORG_ID}],
+        lastupdated=TEST_UPDATE_TAG,
+    )
     cartography.intel.openai.users.load_users(
         neo4j_session,
         cartography.intel.openai.users.transform(
@@ -39,6 +47,13 @@ def test_load_openai_users(mock_api, neo4j_session):
         "ORG_ID": TEST_ORG_ID,
     }
 
+    load(
+        neo4j_session,
+        OpenAIOrganizationSchema(),
+        [{"id": TEST_ORG_ID}],
+        lastupdated=TEST_UPDATE_TAG,
+    )
+
     # Act
     cartography.intel.openai.users.sync(
         neo4j_session,
@@ -46,9 +61,6 @@ def test_load_openai_users(mock_api, neo4j_session):
         common_job_parameters,
         TEST_ORG_ID,
     )
-
-    # Assert Organization exists
-    assert check_nodes(neo4j_session, "OpenAIOrganization", ["id"]) == {(TEST_ORG_ID,)}
 
     # Assert Users exist
     expected_nodes = {
@@ -103,6 +115,13 @@ def test_each_organization_holds_its_own_user_node(get_users, neo4j_session):
         OPTIONAL MATCH (org:OpenAIOrganization)-[:RESOURCE]->(u)
         RETURN u.id, org.id, u.role ORDER BY u.id
     """
+
+    load(
+        neo4j_session,
+        OpenAIOrganizationSchema(),
+        [{"id": "org-a"}, {"id": "org-b"}],
+        lastupdated=1,
+    )
 
     def sync(org, users, tag):
         get_users.return_value = users
