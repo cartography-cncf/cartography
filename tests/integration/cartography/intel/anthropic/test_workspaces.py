@@ -818,27 +818,42 @@ def test_two_org_resync_only_cleans_up_after_complete_listing(pages, neo4j_sessi
 
 
 @responses.activate
-def test_workspace_edges_ignore_same_id_user_in_another_organization(neo4j_session):
-    # Arrange
+def test_workspace_edges_survive_another_organization_syncing_the_same_user(
+    neo4j_session,
+):
+    # Arrange: org B also has user_a1, and its users sync runs after org A's.
     _seed_two_orgs(neo4j_session)
-    neo4j_session.run(
-        """
-        MATCH (org:AnthropicOrganization {id: $org_id})
-        CREATE (org)-[:RESOURCE]->(:AnthropicUser {
-            id: 'user_a1', email: 'decoy@orgb.example', organization_id: $org_id
-        })
-        """,
-        org_id=ORG_B_ID,
-    ).consume()
+    cartography.intel.anthropic.users.load_users(
+        neo4j_session,
+        [_make_user("user_a1", "a1@orga.example")],
+        ORG_B_ID,
+        TEST_UPDATE_TAG + 1,
+    )
     responses.get(
         ORGANIZATIONS_URL,
-        json={"data": [_make_workspace("wrkspc_a2", "Org A New")], "has_more": False},
+        json={
+            "data": [_make_workspace("wrkspc_a1", "Org A Primary")],
+            "has_more": False,
+        },
         headers={"anthropic-organization-id": ORG_A_ID},
     )
     responses.get(
-        f"{ORGANIZATIONS_URL}/wrkspc_a2/members",
+        f"{ORGANIZATIONS_URL}/wrkspc_a1/members",
         json={
-            "data": [{"user_id": "user_a1", "workspace_role": "workspace_admin"}],
+            "data": [
+                {
+                    "type": "workspace_member",
+                    "user_id": "user_a1",
+                    "workspace_id": "wrkspc_a1",
+                    "workspace_role": "workspace_admin",
+                },
+                {
+                    "type": "workspace_member",
+                    "user_id": "user_a2",
+                    "workspace_id": "wrkspc_a1",
+                    "workspace_role": "workspace_user",
+                },
+            ],
             "has_more": False,
         },
     )
@@ -850,14 +865,31 @@ def test_workspace_edges_ignore_same_id_user_in_another_organization(neo4j_sessi
         )
 
     # Assert
-    records = neo4j_session.run(
-        """
-        MATCH (source)-[rel:RESOURCE|MEMBER_OF|ADMIN_OF]->(:AnthropicWorkspace {id: 'wrkspc_a2'})
-        RETURN type(rel) AS rel, coalesce(source.email, source.id) AS source
-        """
-    )
-    assert sorted((record["rel"], record["source"]) for record in records) == [
-        ("ADMIN_OF", "a1@orga.example"),
-        ("MEMBER_OF", "a1@orga.example"),
-        ("RESOURCE", ORG_A_ID),
-    ]
+    assert check_rels(
+        neo4j_session,
+        "AnthropicUser",
+        "id",
+        "AnthropicWorkspace",
+        "id",
+        "MEMBER_OF",
+        rel_direction_right=True,
+    ) == {
+        ("user_a1", "wrkspc_a1"),
+        ("user_a2", "wrkspc_a1"),
+        ("user_b1", "wrkspc_b1"),
+        ("user_b2", "wrkspc_b1"),
+        ("user_b2", "wrkspc_b2"),
+    }
+    assert check_rels(
+        neo4j_session,
+        "AnthropicUser",
+        "id",
+        "AnthropicWorkspace",
+        "id",
+        "ADMIN_OF",
+        rel_direction_right=True,
+    ) == {
+        ("user_a1", "wrkspc_a1"),
+        ("user_b1", "wrkspc_b1"),
+        ("user_b2", "wrkspc_b1"),
+    }
