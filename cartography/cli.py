@@ -78,6 +78,7 @@ PANEL_TAILSCALE = "Tailscale Options"
 PANEL_OPENAI = "OpenAI Options"
 PANEL_ANTHROPIC = "Anthropic Options"
 PANEL_FIREWORKS = "Fireworks AI Options"
+PANEL_FIVETRAN = "Fivetran Options"
 PANEL_PYLON = "Pylon Options"
 PANEL_BASETEN = "Baseten Options"
 PANEL_AIRBYTE = "Airbyte Options"
@@ -163,6 +164,7 @@ MODULE_PANELS = {
     "openai": PANEL_OPENAI,
     "anthropic": PANEL_ANTHROPIC,
     "fireworks": PANEL_FIREWORKS,
+    "fivetran": PANEL_FIVETRAN,
     "pylon": PANEL_PYLON,
     "baseten": PANEL_BASETEN,
     "airbyte": PANEL_AIRBYTE,
@@ -2086,6 +2088,33 @@ class CLI:
                     help="Fireworks AI account ID to sync.",
                     rich_help_panel=PANEL_FIREWORKS,
                     hidden=PANEL_FIREWORKS not in visible_panels,
+                ),
+            ] = None,
+            fivetran_account_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--fivetran-account-id",
+                    help="Stable Fivetran account ID to scope the sync.",
+                    rich_help_panel=PANEL_FIVETRAN,
+                    hidden=PANEL_FIVETRAN not in visible_panels,
+                ),
+            ] = None,
+            fivetran_api_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--fivetran-api-key-env-var",
+                    help="Environment variable name containing the Fivetran API key.",
+                    rich_help_panel=PANEL_FIVETRAN,
+                    hidden=PANEL_FIVETRAN not in visible_panels,
+                ),
+            ] = None,
+            fivetran_api_secret_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--fivetran-api-secret-env-var",
+                    help="Environment variable name containing the Fivetran API secret.",
+                    rich_help_panel=PANEL_FIVETRAN,
+                    hidden=PANEL_FIVETRAN not in visible_panels,
                 ),
             ] = None,
             # =================================================================
@@ -4155,6 +4184,17 @@ class CLI:
                 )
                 fireworks_apikey = os.environ.get(fireworks_apikey_env_var)
 
+            fivetran_api_key = (
+                os.environ.get(fivetran_api_key_env_var)
+                if fivetran_api_key_env_var
+                else None
+            )
+            fivetran_api_secret = (
+                os.environ.get(fivetran_api_secret_env_var)
+                if fivetran_api_secret_env_var
+                else None
+            )
+
             # Read Pylon API token
             pylon_api_token = None
             if pylon_api_token_env_var:
@@ -4723,6 +4763,9 @@ class CLI:
                 anthropic_compliance_apikey=anthropic_compliance_apikey,
                 fireworks_apikey=fireworks_apikey,
                 fireworks_account_id=fireworks_account_id,
+                fivetran_account_id=fivetran_account_id,
+                fivetran_api_key=fivetran_api_key,
+                fivetran_api_secret=fivetran_api_secret,
                 pylon_api_token=pylon_api_token,
                 pylon_base_url=pylon_base_url,
                 baseten_api_key=baseten_api_key,
