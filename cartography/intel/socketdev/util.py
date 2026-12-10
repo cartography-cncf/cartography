@@ -21,7 +21,8 @@ def _create_session(api_token: str) -> requests.Session:
         status=3,
         other=0,
         # Socket's dependency search is a read that takes its query as a POST body,
-        # so retrying it is as safe as retrying a GET.
+        # and starting a fix computation joins an identical one still in flight,
+        # so retrying either is as safe as retrying a GET.
         allowed_methods=["GET", "POST"],
         status_forcelist=_RETRY_STATUS_CODES,
         backoff_factor=1,
