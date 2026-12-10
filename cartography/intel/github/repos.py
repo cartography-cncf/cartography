@@ -1330,20 +1330,22 @@ def transform(
                 transformed_requirements_files,
             )
 
+        default_branch = (
+            repo_object["defaultBranchRef"]["name"]
+            if repo_object["defaultBranchRef"]
+            else None
+        )
         _transform_dependency_manifests(
             dependency_manifests,
             repo_url,
             transformed_manifests,
-            (
-                repo_object["defaultBranchRef"]["name"]
-                if repo_object["defaultBranchRef"]
-                else None
-            ),
+            default_branch,
         )
         _transform_dependency_graph(
             dependency_manifests,
             repo_url,
             transformed_dependencies,
+            default_branch,
         )
         branch_protection_rules = repo_object.get("branchProtectionRules") or {}
         _warn_if_github_connection_truncated(
@@ -1664,12 +1666,15 @@ def _transform_dependency_graph(
     dependency_manifests: Optional[Dict],
     repo_url: str,
     out_dependencies_list: List[Dict],
+    default_branch: Optional[str] = None,
 ) -> None:
     """
     Transform GitHub dependency graph manifests into cartography dependency format.
     :param dependency_manifests: dependencyGraphManifests from GitHub GraphQL API
     :param repo_url: The URL of the GitHub repo
     :param out_dependencies_list: Output array to append transformed results to
+    :param default_branch: The repo's default branch, used to strip the
+        `/OWNER/REPO/blob/BRANCH/` prefix from `blobPath`
     :return: Nothing
     """
     if not dependency_manifests or not dependency_manifests.get("nodes"):
@@ -1685,7 +1690,14 @@ def _transform_dependency_graph(
         if not dependencies or not dependencies.get("nodes"):
             continue
 
+        # `blobPath` is the manifest's web path (`/OWNER/REPO/blob/REF/...`), so
+        # derive the repo-relative path the lockfile fallback fetches against.
         manifest_path = manifest.get("blobPath", "")
+        manifest_repo_relative_path = normalize_repo_relative_path(
+            manifest_path,
+            repo_url,
+            default_branch,
+        )
 
         for dep in dependencies["nodes"]:
             package_name = dep.get("packageName")
@@ -1745,6 +1757,7 @@ def _transform_dependency_graph(
                     "ecosystem": ecosystem,
                     "package_manager": package_manager,
                     "manifest_path": manifest_path,
+                    "manifest_repo_relative_path": manifest_repo_relative_path,
                     "manifest_id": manifest_id,
                     "repo_url": repo_url,
                     "manifest_file": (
@@ -1872,7 +1885,9 @@ def enrich_dependencies_with_lockfile_versions(
         repo_url = dep.get("repo_url")
         if ecosystem not in _LOCKFILE_BY_ECOSYSTEM or not repo_url:
             continue
-        manifest_path = dep.get("manifest_path") or ""
+        manifest_path = dep.get("manifest_repo_relative_path")
+        if not manifest_path:
+            continue
         manifest_dir = manifest_path.rsplit("/", 1)[0] if "/" in manifest_path else ""
         targets[(repo_url, ecosystem, manifest_dir)].append(dep)
 
