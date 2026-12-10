@@ -1015,6 +1015,24 @@ baseten_mapping = OntologyMapping(
 )
 
 
+datadog_mapping = OntologyMapping(
+    module_name="datadog",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="DatadogOrganization",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # status: Not ingested; the current-user response doesn't
+                # reliably include organization state.
+                # domain: Not available
+            ],
+        ),
+    ],
+)
+
+
 fivetran_mapping = OntologyMapping(
     module_name="fivetran",
     nodes=[
@@ -1031,6 +1049,7 @@ fivetran_mapping = OntologyMapping(
 
 
 TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
+    "datadog": datadog_mapping,
     "fivetran": fivetran_mapping,
     "baseten": baseten_mapping,
     "fireworks": fireworks_mapping,
