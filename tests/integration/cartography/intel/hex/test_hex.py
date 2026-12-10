@@ -1,4 +1,5 @@
 import json
+import logging
 from unittest.mock import patch
 from urllib.parse import parse_qs
 from urllib.parse import urlsplit
@@ -319,9 +320,16 @@ def test_hex_sync_reconciles_only_complete_workspaces(
     _assert_no_secrets(neo4j_session)
 
 
-@pytest.mark.parametrize("revoked_access", [None, "NONE"], ids=["empty-list", "none"])
-def test_hex_sync_preserves_grants_only_when_not_reported(
-    neo4j_session, revoked_access
+@pytest.mark.parametrize(
+    "unreported, revoked_access",
+    [
+        pytest.param(False, None, id="empty-list"),
+        pytest.param(False, "NONE", id="none"),
+        pytest.param(True, None, id="unreported"),
+    ],
+)
+def test_hex_sync_cleans_grants_only_when_every_connection_reports_them(
+    neo4j_session, caplog, unreported, revoked_access
 ):
     # Arrange
     neo4j_session.run("MATCH (n) DETACH DELETE n").consume()
@@ -334,15 +342,17 @@ def test_hex_sync_preserves_grants_only_when_not_reported(
     )
     b_before = _snapshot(neo4j_session, WORKSPACE_B)
     routes = _routes(WORKSPACE_A)
-    unknown, revoked = routes["data-connections", None, None]["values"]
-    del unknown["sharing"]
+    kept, revoked = routes["data-connections", None, None]["values"]
+    if unreported:
+        del kept["sharing"]
     if revoked_access is None:
         revoked["sharing"]["groups"] = []
     else:
         revoked["sharing"]["groups"][0]["access"] = revoked_access
 
     # Act
-    _sync(neo4j_session, WORKSPACE_A, 2, routes)
+    with caplog.at_level(logging.WARNING, logger="cartography.intel.hex.graph"):
+        _sync(neo4j_session, WORKSPACE_A, 2, routes)
 
     # Assert
     assert check_nodes(neo4j_session, "HexDataConnection", ["id", "lastupdated"]) == {
@@ -358,9 +368,16 @@ def test_hex_sync_preserves_grants_only_when_not_reported(
         """,
         workspace=WORKSPACE_A,
     )
-    assert {tuple(record) for record in grants} == {
-        (f"{WORKSPACE_A}/group-kept", f"{WORKSPACE_A}/connection-kept", "QUERY", 1)
-    }
+    group = f"{WORKSPACE_A}/group-kept"
+    if unreported:
+        expected_grants = {
+            (group, f"{WORKSPACE_A}/connection-kept", "QUERY", 1),
+            (group, f"{WORKSPACE_A}/connection-stale", "VIEW_RESULTS", 1),
+        }
+    else:
+        expected_grants = {(group, f"{WORKSPACE_A}/connection-kept", "QUERY", 2)}
+    assert {tuple(record) for record in grants} == expected_grants
+    assert ("skipping stale group grant cleanup" in caplog.text) is unreported
     assert _snapshot(neo4j_session, WORKSPACE_B) == b_before
 
 

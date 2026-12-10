@@ -30,8 +30,12 @@ The connector collects configured and effective sensitivity, the reason for any
 sensitivity override, and who can refresh the schema when Hex reports them.
 It does not load connection details or credentials, including nested fields.
 Hex can return a basic data connection record without flags or sharing details;
-missing access metadata does not imply that access is denied. Do not put
-credentials in connection names or descriptions, which are collected as metadata.
+missing access metadata does not imply that access is denied. If Hex omits group
+access for any data connection, Cartography keeps the workspace's existing group
+grants for that sync and logs a warning. A revoked grant then stays in the graph
+until a sync in which Hex reports group access for every data connection. Do not
+put credentials in connection names or descriptions, which are collected as
+metadata.
 
 ## Configure Cartography
 

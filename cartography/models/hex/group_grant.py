@@ -23,7 +23,12 @@ class HexGroupGrantMatchLinkProperties(HexResourceRelProperties):
 
 @dataclass(frozen=True)
 class HexGroupGrantMatchLink(CartographyRelSchema):
-    """Hex grants the group access to this data connection in its workspace."""
+    """Hex grants the group access to this data connection in its workspace.
+
+    Cleanup removes stale grants only when Hex reports group access for every
+    data connection in the workspace. Otherwise, the sync keeps the workspace's
+    existing grants, because a missing report does not mean that Hex revoked them.
+    """
 
     source_node_label: str = "HexGroup"
     source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
