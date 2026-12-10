@@ -79,8 +79,9 @@ can't change, and Cartography sets an omitted setting to null. The API reports
 verified domains and identity providers only to a key for the parent
 organization, so a key for a single organization sets those properties to null.
 
-Cartography skips an organization if its settings endpoint returns a 404 or
-an incomplete or mismatched response, and logs a warning. The organization
+Cartography skips an organization if its settings endpoint returns a 404, an
+incomplete or mismatched response, or only settings that Cartography doesn't
+know, and logs a warning. The organization
 keeps the settings from its last successful read. An invalid setting entry, a
 malformed organization list, a redirect, or a request failure such as a 403 or
 timeout stops the compliance sync before it writes any settings. An

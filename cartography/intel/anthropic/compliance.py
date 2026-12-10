@@ -84,7 +84,16 @@ def sync(
         settings = get_settings(api_session, base_url, org["uuid"])
         if settings is None:
             continue
-        organizations.append({"id": org["uuid"], **transform(settings)})
+        properties = transform(settings)
+        if not properties:
+            # Only settings this version doesn't know: keep the last good values
+            # rather than nulling every known setting.
+            logger.warning(
+                "Anthropic organization settings for %s have no known settings; skipping.",
+                org["uuid"],
+            )
+            continue
+        organizations.append({"id": org["uuid"], **properties})
     load_organizations(neo4j_session, organizations, update_tag)
 
 

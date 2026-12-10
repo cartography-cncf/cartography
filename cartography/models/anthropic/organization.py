@@ -221,8 +221,8 @@ class AnthropicOrganizationComplianceSettingsSchema(CartographyNodeSchema):
 
     Each successful settings read writes every settings property, and a
     setting that the Compliance API omits becomes null. When the settings
-    read for an organization returns a 404 or an incomplete response, the
-    sync skips that organization and its properties keep the values from the
+    read for an organization returns a 404, an incomplete response, or only
+    unknown settings, the sync skips that organization and its properties keep the values from the
     last successful read. An organization that the key no longer covers keeps
     its last values too. The Admin API sync doesn't change these properties.
     """

@@ -284,6 +284,13 @@ def test_each_organization_gets_its_own_settings(neo4j_session):
         _response(200, {"organization_id": ORG_A, "settings": "unavailable"}),
         _response(200, {"organization_id": ORG_A, "settings": []}),
         _response(
+            200,
+            {
+                "organization_id": ORG_A,
+                "settings": [{"name": "future_setting", "value": True}],
+            },
+        ),
+        _response(
             200, {"settings": [{"name": "hipaa_compliance_enabled", "value": True}]}
         ),
         _settings(ORG_B, True),
@@ -293,6 +300,7 @@ def test_each_organization_gets_its_own_settings(neo4j_session):
         "missing-settings",
         "malformed-settings",
         "empty-settings",
+        "unknown-settings-only",
         "missing-org",
         "other-org",
     ],
