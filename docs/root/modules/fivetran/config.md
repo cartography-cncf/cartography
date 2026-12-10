@@ -13,8 +13,8 @@ Basic authentication and sends requests only to `https://api.fivetran.com/v1`.
 
 ## Required permissions
 
-Use a key that can list all account users, roles, and groups, and read all user
-memberships, destinations, and connections in those groups. See
+Use a key that can list all account users, roles, groups, and destinations, and
+read all user memberships and connections in those groups. See
 [Coverage and permissions](coverage.md) for endpoint details and plan limitations.
 
 ## Configure Cartography
