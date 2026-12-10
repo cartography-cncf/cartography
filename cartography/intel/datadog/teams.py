@@ -5,14 +5,15 @@ import neo4j
 import requests
 
 from cartography.client.core.tx import load
+from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
 from cartography.intel.datadog.util import DatadogIncompleteListError
 from cartography.intel.datadog.util import paginated_get
 from cartography.intel.datadog.util import relationship_id
 from cartography.intel.datadog.util import scoped_id
 from cartography.intel.datadog.util import scoped_ids
+from cartography.models.datadog.team import DatadogTeamHasSubteamMatchLink
 from cartography.models.datadog.team import DatadogTeamSchema
-from cartography.util import run_scoped_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -145,8 +146,35 @@ def load_hierarchy(
     org_id: str,
     update_tag: int,
 ) -> None:
-    run_scoped_analysis_job(
-        "datadog_team_hierarchy.json",
-        neo4j_session,
-        {"ORG_ID": org_id, "UPDATE_TAG": update_tag, "LINKS": data},
+    logger.info(
+        "Loading %d Datadog team hierarchy links for organization %s",
+        len(data),
+        org_id,
     )
+    load_matchlinks(
+        neo4j_session,
+        DatadogTeamHasSubteamMatchLink(),
+        (
+            {
+                "parent_node_id": scoped_id(org_id, link["parent_id"]),
+                "child_node_id": scoped_id(org_id, link["child_id"]),
+            }
+            for link in data
+        ),
+        lastupdated=update_tag,
+        _sub_resource_label="DatadogOrganization",
+        _sub_resource_id=org_id,
+    )
+
+
+@timeit
+def cleanup_hierarchy(
+    neo4j_session: neo4j.Session,
+    common_job_parameters: dict[str, Any],
+) -> None:
+    GraphJob.from_matchlink(
+        DatadogTeamHasSubteamMatchLink(),
+        "DatadogOrganization",
+        common_job_parameters["ORG_ID"],
+        common_job_parameters["UPDATE_TAG"],
+    ).run(neo4j_session)

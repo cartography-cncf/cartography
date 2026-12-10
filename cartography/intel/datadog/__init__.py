@@ -42,7 +42,7 @@ class OptionalSource:
     get: Callable[[requests.Session, str], Any]
     transform: Callable[[Any], list[dict[str, Any]]]
     load: Loader
-    cleanup: Cleanup | None
+    cleanup: Cleanup
     requires: str | None = None
 
 
@@ -61,7 +61,7 @@ OPTIONAL_SOURCES = (
         teams.get_hierarchy,
         teams.transform_hierarchy,
         teams.load_hierarchy,
-        None,
+        teams.cleanup_hierarchy,
         requires="teams",
     ),
     OptionalSource(
@@ -201,5 +201,4 @@ def start_datadog_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
     roles.cleanup(neo4j_session, common_job_parameters)
     users.cleanup(neo4j_session, common_job_parameters)
     for source, _ in transformed:
-        if source.cleanup is not None:
-            source.cleanup(neo4j_session, common_job_parameters)
+        source.cleanup(neo4j_session, common_job_parameters)

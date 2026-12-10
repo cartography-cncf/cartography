@@ -6,8 +6,11 @@ from cartography.models.core.nodes import CartographyNodeSchema
 from cartography.models.core.relationships import CartographyRelProperties
 from cartography.models.core.relationships import CartographyRelSchema
 from cartography.models.core.relationships import LinkDirection
+from cartography.models.core.relationships import make_source_node_matcher
 from cartography.models.core.relationships import make_target_node_matcher
+from cartography.models.core.relationships import MatchLinkSubResource
 from cartography.models.core.relationships import OtherRelationships
+from cartography.models.core.relationships import SourceNodeMatcher
 from cartography.models.core.relationships import TargetNodeMatcher
 
 
@@ -149,4 +152,55 @@ class DatadogTeamSchema(CartographyNodeSchema):
             DatadogUserAdminOfTeamRel(),
             DatadogServiceAccountAdminOfTeamRel(),
         ],
+    )
+
+
+@dataclass(frozen=True)
+class DatadogTeamHasSubteamRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    _sub_resource_label: PropertyRef = PropertyRef(
+        "_sub_resource_label",
+        set_in_kwargs=True,
+    )
+    _sub_resource_id: PropertyRef = PropertyRef("_sub_resource_id", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+# (:DatadogTeam)-[:HAS_SUBTEAM]->(:DatadogTeam)
+class DatadogTeamHasSubteamMatchLink(CartographyRelSchema):
+    """The parent team directly contains the subteam.
+
+    Read from `GET /api/v2/team-hierarchy-links`. The link is a direct
+    hierarchy link, not inherited membership or effective access. Both teams
+    must belong to the synced organization.
+    """
+
+    source_node_label: str = "DatadogTeam"
+    source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
+        {"id": PropertyRef("parent_node_id")},
+    )
+    target_node_label: str = "DatadogTeam"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("child_node_id")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "HAS_SUBTEAM"
+    properties: DatadogTeamHasSubteamRelProperties = (
+        DatadogTeamHasSubteamRelProperties()
+    )
+    source_node_sub_resource: MatchLinkSubResource = MatchLinkSubResource(
+        target_node_label="DatadogOrganization",
+        target_node_matcher=make_target_node_matcher(
+            {"id": PropertyRef("_sub_resource_id", set_in_kwargs=True)},
+        ),
+        direction=LinkDirection.INWARD,
+        rel_label="RESOURCE",
+    )
+    target_node_sub_resource: MatchLinkSubResource = MatchLinkSubResource(
+        target_node_label="DatadogOrganization",
+        target_node_matcher=make_target_node_matcher(
+            {"id": PropertyRef("_sub_resource_id", set_in_kwargs=True)},
+        ),
+        direction=LinkDirection.INWARD,
+        rel_label="RESOURCE",
     )

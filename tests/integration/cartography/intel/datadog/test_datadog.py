@@ -1406,3 +1406,67 @@ def test_team_hierarchy_requires_complete_paginated_read(
         "provider_id",
         "HAS_SUBTEAM",
     ) == (set() if failure == "complete" else before)
+
+
+def _subteam_links(neo4j_session) -> set[tuple[str, str, str, int]]:
+    return {
+        (record["org"], record["parent"], record["child"], record["tag"])
+        for record in neo4j_session.run(
+            """
+            MATCH (o:DatadogOrganization)-[:RESOURCE]->(p:DatadogTeam)
+                  -[r:HAS_SUBTEAM]->(c:DatadogTeam)<-[:RESOURCE]-(o)
+            RETURN o.id AS org, p.provider_id AS parent, c.provider_id AS child,
+                   r.lastupdated AS tag
+            """,
+        )
+    }
+
+
+def test_team_hierarchy_cleanup_is_scoped_to_the_organization(neo4j_session):
+    # Arrange
+    _reset(neo4j_session)
+    path = "/api/v2/team-hierarchy-links"
+    link = {
+        "id": "link-security",
+        "relationships": {
+            "parent_team": {"data": {"id": fixtures.PLATFORM_TEAM_ID}},
+            "sub_team": {"data": {"id": fixtures.SECURITY_TEAM_ID}},
+        },
+    }
+    paginated = copy.deepcopy(fixtures.PAGINATED_PATHS)
+    paginated[path] = [link]
+    _run(neo4j_session, FakeDatadogAPI(paginated=paginated), TEST_UPDATE_TAG)
+    other = fixtures.other_org_api()
+    other.paginated["/api/v2/team"] = copy.deepcopy(fixtures.TEAMS)
+    for team in fixtures.TEAMS:
+        other.paginated[f"/api/v2/team/{team['id']}/memberships"] = []
+    other.paginated[path] = [copy.deepcopy(link)]
+    _run(neo4j_session, other, SECOND_UPDATE_TAG)
+    assert _subteam_links(neo4j_session) == {
+        (
+            fixtures.ORG_ID,
+            fixtures.PLATFORM_TEAM_ID,
+            fixtures.SECURITY_TEAM_ID,
+            TEST_UPDATE_TAG,
+        ),
+        (
+            fixtures.OTHER_ORG_ID,
+            fixtures.PLATFORM_TEAM_ID,
+            fixtures.SECURITY_TEAM_ID,
+            SECOND_UPDATE_TAG,
+        ),
+    }
+    other.paginated[path] = []
+
+    # Act
+    _run(neo4j_session, other, SECOND_UPDATE_TAG + 1)
+
+    # Assert
+    assert _subteam_links(neo4j_session) == {
+        (
+            fixtures.ORG_ID,
+            fixtures.PLATFORM_TEAM_ID,
+            fixtures.SECURITY_TEAM_ID,
+            TEST_UPDATE_TAG,
+        ),
+    }
