@@ -117,6 +117,18 @@ def test_paginated_get_raises_when_total_changes_between_pages():
         paginated_get(api_session, BASE_URL, "/x")
 
 
+@pytest.mark.parametrize("second_page", [{"data": {}}, {}, {"data": None}, []])
+def test_paginated_get_rejects_a_later_page_without_a_data_list(second_page):
+    # Arrange
+    responses = [{"data": _items(util.PAGE_SIZE)}, second_page] * util.LIST_ATTEMPTS
+    api_session = MagicMock()
+    api_session.get.side_effect = [_json_response(body) for body in responses]
+
+    # Act and assert
+    with pytest.raises(DatadogIncompleteListError, match="without a data list"):
+        paginated_get(api_session, BASE_URL, "/x")
+
+
 def test_paginated_get_retries_a_listing_that_changed():
     # Arrange
     responses = [
