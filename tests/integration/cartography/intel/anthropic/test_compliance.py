@@ -136,6 +136,7 @@ def test_compliance_key_alone_syncs_organization_settings(
     assert record["firstseen"] is not None
     assert record["_module_name"] == "cartography:anthropic"
     assert record["_module_version"] is not None
+    assert "Tenant" in record.labels
 
 
 ORG_A = TEST_ORG_ID
