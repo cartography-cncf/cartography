@@ -6,6 +6,22 @@ ANTHROPIC_WORKSPACES = [
         "created_at": "2024-10-30T23:58:27.427722Z",
         "archived_at": "2024-11-01T23:59:27.427722Z",
         "display_color": "#6C5BB9",
+        "data_residency": {
+            "allowed_inference_geos": ["us"],
+            "default_inference_geo": "us",
+            "workspace_geo": "us",
+        },
+        "external_key_id": "ekey_01SDCCSbTxrXDpWc1phhtcfK",
+        "user_profile_id": None,
+        "tags": {"team": "reactor"},
+        "inference_data_privacy": {
+            "human_review": {"type": "disabled"},
+            "safeguards_storage": {
+                "type": "external",
+                "external_storage_id": "estrg_01SDCCSbTxrXDpWc1phhtcfK",
+            },
+            "transcripts_storage": {"type": "internal"},
+        },
     }
 ]
 
