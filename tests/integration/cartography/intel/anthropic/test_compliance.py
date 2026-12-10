@@ -33,7 +33,9 @@ TEST_ORG_ID = "8834c225-ea27-405a-aea9-5ed5f07f4858"
     cartography.intel.anthropic.apikeys, "get", return_value=(TEST_ORG_ID, [])
 )
 @patch.object(
-    cartography.intel.anthropic.workspaces, "get", return_value=(TEST_ORG_ID, [])
+    cartography.intel.anthropic.workspaces,
+    "get",
+    return_value=(TEST_ORG_ID, [], True),
 )
 @patch.object(
     cartography.intel.anthropic.users,
@@ -223,7 +225,9 @@ def _sync(
             return_value=(ORG_A, tests.data.anthropic.users.ANTHROPIC_USERS),
         ),
         patch.object(
-            cartography.intel.anthropic.workspaces, "get", return_value=(ORG_A, [])
+            cartography.intel.anthropic.workspaces,
+            "get",
+            return_value=(ORG_A, [], True),
         ),
         patch.object(
             cartography.intel.anthropic.apikeys, "get", return_value=(ORG_A, [])
