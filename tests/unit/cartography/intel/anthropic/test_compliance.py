@@ -147,7 +147,7 @@ def test_get_settings_raises_on_other_errors(status_code):
         get_settings(session, BASE_URL, ORG_A)
 
 
-def test_transform_maps_known_settings_without_writing_omitted_ones():
+def test_transform_maps_known_settings_and_ignores_unknown_ones():
     # Act
     organization = transform(
         [

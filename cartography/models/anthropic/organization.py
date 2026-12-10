@@ -40,8 +40,8 @@ class AnthropicOrganizationComplianceSettingsNodeProperties(
     account_session_duration_seconds: PropertyRef = PropertyRef(
         "account_session_duration_seconds",
         description=(
-            "Maximum session length in seconds; an explicit null means no limit is in "
-            "force."
+            "Maximum session length in seconds. Null when no limit is in force or "
+            "when the API doesn't report the setting."
         ),
     )
     allowed_invite_domains: PropertyRef = PropertyRef(
@@ -141,8 +141,9 @@ class AnthropicOrganizationComplianceSettingsNodeProperties(
     identity_provider_ids: PropertyRef = PropertyRef(
         "identity_provider_ids",
         description=(
-            "IDs of the parent organization's identity provider connections. Reported "
-            "only to keys not restricted to a single organization."
+            "IDs of the parent organization's identity provider connections. The API "
+            "reports them only to a key that isn't restricted to a single "
+            "organization, so this is null for other keys."
         ),
     )
     ip_allowlist_enabled: PropertyRef = PropertyRef(
@@ -201,8 +202,9 @@ class AnthropicOrganizationComplianceSettingsNodeProperties(
     verified_domains: PropertyRef = PropertyRef(
         "verified_domains",
         description=(
-            "Domains verified for the parent organization. Reported only to keys not "
-            "restricted to a single organization."
+            "Domains verified for the parent organization. The API reports them only "
+            "to a key that isn't restricted to a single organization, so this is null "
+            "for other keys."
         ),
     )
     web_search_enabled: PropertyRef = PropertyRef(
@@ -217,11 +219,12 @@ class AnthropicOrganizationComplianceSettingsSchema(CartographyNodeSchema):
     Effective settings of an Anthropic organization, read with a Compliance
     Access Key.
 
-    Settings properties hold values last observed in the Compliance API.
-    Compliance sync updates only reported settings; Admin API syncs and
-    incomplete settings responses leave prior values intact. A complete
-    organization list clears settings for absent organizations last updated
-    by that key, without deleting the organization or its relationships.
+    Each successful settings read writes every settings property, and a
+    setting that the Compliance API omits becomes null. When the settings
+    read for an organization returns a 404 or an incomplete response, the
+    sync skips that organization and its properties keep the values from the
+    last successful read. An organization that the key no longer covers keeps
+    its last values too. The Admin API sync doesn't change these properties.
     """
 
     label: str = "AnthropicOrganization"

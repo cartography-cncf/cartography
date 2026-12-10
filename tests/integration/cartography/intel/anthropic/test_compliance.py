@@ -133,6 +133,9 @@ def test_compliance_key_alone_syncs_organization_settings(
     assert record["sso_claude_ai_enforced_domains"] == ["springfield.example"]
     assert record["sso_console_enforced_domains"] == []
     assert record["sso_identity_provider_ids"] == ["idp_1"]
+    assert record["firstseen"] is not None
+    assert record["_module_name"] == "cartography:anthropic"
+    assert record["_module_version"] is not None
 
 
 ORG_A = TEST_ORG_ID
@@ -205,13 +208,12 @@ def _sync(
     neo4j_session,
     update_tag: int,
     api_session: FakeAnthropicSession,
-    key: str = "sk-ant-api01-test",
 ) -> None:
     config = Config(
         neo4j_uri="bolt://unused",
         update_tag=update_tag,
         anthropic_apikey="sk-ant-admin01-test",
-        anthropic_compliance_apikey=key,
+        anthropic_compliance_apikey="sk-ant-api01-test",
     )
     with (
         patch.object(
@@ -368,7 +370,11 @@ def test_settings_error_aborts_before_writing(neo4j_session, failed_settings, er
     assert _user_edges(neo4j_session) == edges
 
 
-def test_sparse_settings_update_only_reported_properties(neo4j_session):
+def test_a_setting_the_api_omits_becomes_null(neo4j_session):
+    """
+    Ensure each successful read replaces every setting, so a setting the API
+    stops reporting doesn't keep its old value.
+    """
     # Arrange
     neo4j_session.run("MATCH (n:AnthropicOrganization) DETACH DELETE n")
     initial = tests.data.anthropic.compliance.ANTHROPIC_COMPLIANCE_SETTINGS
@@ -405,17 +411,19 @@ def test_sparse_settings_update_only_reported_properties(neo4j_session):
             "api_zero_data_retention_enabled",
             "hipaa_compliance_enabled",
             "account_session_duration_seconds",
+            "sso_provisioning_mode",
         ],
-    ) == {(ORG_A, True, True, None), (ORG_B, True, False, None)}
+    ) == {(ORG_A, None, True, None, None), (ORG_B, True, False, None, None)}
     record = neo4j_session.run(
         "MATCH (o:AnthropicOrganization {id: $id}) RETURN o",
         id=ORG_A,
     ).single()["o"]
     assert record["ip_allowlist_ip_ranges"] == []
-    assert record["data_retention_periods"] == ["all:30 day"]
+    assert record["data_retention_periods"] is None
+    assert record["verified_domains"] is None
 
 
-def test_a_malformed_listing_cannot_remove_coverage(neo4j_session):
+def test_a_malformed_listing_aborts_before_writing(neo4j_session):
     # Arrange
     neo4j_session.run("MATCH (n:AnthropicOrganization) DETACH DELETE n")
     _sync(
@@ -438,9 +446,14 @@ def test_a_malformed_listing_cannot_remove_coverage(neo4j_session):
 
 
 @pytest.mark.parametrize("remaining", [[], [{"uuid": ORG_B}]], ids=["empty", "removed"])
-def test_authoritative_coverage_removes_settings_but_not_admin_data(
+def test_an_organization_the_key_does_not_cover_keeps_its_settings(
     neo4j_session, remaining
 ):
+    """
+    Ensure a sync whose key doesn't cover an organization, such as a key for
+    another organization, leaves that organization's settings and Admin API
+    edges alone.
+    """
     # Arrange
     neo4j_session.run("MATCH (n:AnthropicOrganization) DETACH DELETE n")
     neo4j_session.run("MATCH (n:AnthropicUser) DETACH DELETE n")
@@ -455,27 +468,8 @@ def test_authoritative_coverage_removes_settings_but_not_admin_data(
 
     # Assert
     assert _organizations(neo4j_session) == {
-        (ORG_A, None, None),
-        (ORG_B, True, True) if remaining else (ORG_B, None, None),
+        (ORG_A, True, False),
+        (ORG_B, True, True) if remaining else (ORG_B, True, False),
     }
     assert len(edges) == 2
     assert _user_edges(neo4j_session) == edges
-
-
-def test_empty_coverage_from_a_different_key_does_not_clear_settings(neo4j_session):
-    # Arrange
-    neo4j_session.run("MATCH (n:AnthropicOrganization) DETACH DELETE n")
-    _sync(
-        neo4j_session, 1, _api_session(_settings(ORG_A, False), _settings(ORG_B, False))
-    )
-
-    # Act
-    _sync(
-        neo4j_session,
-        2,
-        _api_session(None, None, listing={"data": [], "has_more": False}),
-        key="sk-ant-api01-other-test",
-    )
-
-    # Assert
-    assert _organizations(neo4j_session) == {(ORG_A, True, False), (ORG_B, True, False)}

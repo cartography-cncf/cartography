@@ -1,5 +1,4 @@
 import logging
-from hashlib import sha256
 from typing import Any
 from typing import TypeGuard
 from uuid import UUID
@@ -7,8 +6,11 @@ from uuid import UUID
 import neo4j
 import requests
 
-from cartography.client.core.tx import run_write_query
+from cartography.client.core.tx import load
 from cartography.intel.anthropic.util import TIMEOUT
+from cartography.models.anthropic.organization import (
+    AnthropicOrganizationComplianceSettingsSchema,
+)
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -68,12 +70,6 @@ IDENTITY_PROVIDER_PROPERTIES = (
     "sso_identity_provider_ids",
     "directory_sync_identity_provider_ids",
 )
-PROPERTIES = (
-    *SETTINGS.values(),
-    DATA_RETENTION_PROPERTY,
-    *VERIFIED_DOMAIN_PROPERTIES,
-    *IDENTITY_PROVIDER_PROPERTIES,
-)
 
 
 @timeit
@@ -82,20 +78,14 @@ def sync(
     api_session: requests.Session,
     base_url: str,
     update_tag: int,
-    compliance_key: str,
 ) -> None:
-    covered_ids = [org["uuid"] for org in get_organizations(api_session, base_url)]
     organizations = []
-    for org_uuid in covered_ids:
-        settings = get_settings(api_session, base_url, org_uuid)
+    for org in get_organizations(api_session, base_url):
+        settings = get_settings(api_session, base_url, org["uuid"])
         if settings is None:
             continue
-        properties = transform(settings)
-        if properties:
-            organizations.append({"id": org_uuid, "properties": properties})
-    fingerprint = sha256(compliance_key.encode()).hexdigest()
-    load_organizations(neo4j_session, organizations, update_tag, fingerprint)
-    clear_removed_coverage(neo4j_session, covered_ids, fingerprint)
+        organizations.append({"id": org["uuid"], **transform(settings)})
+    load_organizations(neo4j_session, organizations, update_tag)
 
 
 @timeit
@@ -203,7 +193,11 @@ def get_settings(
 
 
 def transform(settings: list[dict[str, Any]]) -> dict[str, Any]:
-    """Validate reported settings and flatten them into a sparse property update."""
+    """Validate reported settings and flatten them into node properties.
+
+    The result holds only the settings the API reports. load() writes null for
+    every other property of the schema.
+    """
     properties: dict[str, Any] = {}
     seen: set[str] = set()
     for setting in settings:
@@ -310,39 +304,10 @@ def load_organizations(
     neo4j_session: neo4j.Session,
     data: list[dict[str, Any]],
     update_tag: int,
-    fingerprint: str,
 ) -> None:
-    """Patch supplied properties only; the schema loader clears omitted values."""
-    run_write_query(
+    load(
         neo4j_session,
-        """
-        UNWIND $rows AS row
-        MERGE (org:AnthropicOrganization {id: row.id})
-        SET org:Tenant, org.lastupdated = $update_tag,
-            org._compliance_key_fingerprint = $fingerprint
-        SET org += row.properties
-        """,
-        rows=data,
-        update_tag=update_tag,
-        fingerprint=fingerprint,
-    )
-
-
-def clear_removed_coverage(
-    neo4j_session: neo4j.Session,
-    covered_ids: list[str],
-    fingerprint: str,
-) -> None:
-    """Clear settings for absent organizations last updated by this key only."""
-    run_write_query(
-        neo4j_session,
-        """
-        MATCH (org:AnthropicOrganization {_compliance_key_fingerprint: $fingerprint})
-        WHERE NOT org.id IN $covered_ids
-        SET org += $removed_properties
-        REMOVE org._compliance_key_fingerprint
-        """,
-        fingerprint=fingerprint,
-        covered_ids=covered_ids,
-        removed_properties=dict.fromkeys(PROPERTIES),
+        AnthropicOrganizationComplianceSettingsSchema(),
+        data,
+        lastupdated=update_tag,
     )
