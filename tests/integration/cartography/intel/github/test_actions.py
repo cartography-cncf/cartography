@@ -35,14 +35,24 @@ def _rest_response(status):
 
 
 @pytest.fixture(autouse=True)
-def actions_permissions_get():
-    """Answers GET /orgs/{org}/actions/permissions; every other read is mocked."""
+def actions_permissions():
+    """
+    Serves the org's Actions permissions with the status a test sets, and 404 for
+    any other path, as GitHub does. Every other read is mocked.
+    """
+    answer = {"status": 200}
+
+    def fake_get(url, **kwargs):
+        if url.endswith("/orgs/simpsoncorp/actions/permissions"):
+            return _rest_response(answer["status"])
+        return _rest_response(404)
+
     with patch.object(
         cartography.intel.github.util.requests,
         "get",
-        return_value=_rest_response(200),
-    ) as mock_get:
-        yield mock_get
+        side_effect=fake_get,
+    ):
+        yield answer
 
 
 def _ensure_repo_exists(neo4j_session):
@@ -129,7 +139,7 @@ def test_sync_github_actions_org_secrets(
     mock_org_variables,
     mock_org_secrets,
     neo4j_session,
-    actions_permissions_get,
+    actions_permissions,
     permissions_status,
 ):
     """
@@ -138,7 +148,7 @@ def test_sync_github_actions_org_secrets(
     """
     # Arrange
     _ensure_repo_exists(neo4j_session)
-    actions_permissions_get.return_value = _rest_response(permissions_status)
+    actions_permissions["status"] = permissions_status
 
     # Act
     cartography.intel.github.actions.sync(
@@ -390,11 +400,12 @@ def test_sync_github_actions_workflows(
     mock_org_variables,
     mock_org_secrets,
     neo4j_session,
-    actions_permissions_get,
+    actions_permissions,
 ):
     """Test that repository workflows are synced correctly."""
     # Arrange
     _ensure_repo_exists(neo4j_session)
+    mock_workflow_content.return_value = WORKFLOW_CI_CONTENT
 
     # Act
     cartography.intel.github.actions.sync(
@@ -444,6 +455,12 @@ def test_sync_github_actions_workflows(
         (12345680, "https://fake.github.net/simpsoncorp"),
     }
 
+    # Assert - Verify the actions the workflows use
+    assert check_nodes(neo4j_session, "GitHubAction", ["id"]) == {
+        ("simpsoncorp:actions/checkout@v4",),
+        ("simpsoncorp:actions/setup-node@v4",),
+    }
+
     # Act - a later sync against a server without Actions
     getters = (
         mock_workflow_content,
@@ -458,7 +475,7 @@ def test_sync_github_actions_workflows(
     )
     for getter in getters:
         getter.reset_mock()
-    actions_permissions_get.return_value = _rest_response(404)
+    actions_permissions["status"] = 404
     workflows = cartography.intel.github.actions.sync(
         neo4j_session,
         {"UPDATE_TAG": TEST_UPDATE_TAG + 1},
@@ -479,10 +496,6 @@ def test_sync_github_actions_workflows(
         "GitHubAction",
     ):
         assert not check_nodes(neo4j_session, label, ["id"])
-    assert (
-        actions_permissions_get.call_args.args[0]
-        == "https://fake.github.net/v3/orgs/simpsoncorp/actions/permissions"
-    )
 
 
 @patch.object(
