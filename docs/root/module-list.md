@@ -31,6 +31,7 @@ modules/github/index
 modules/gitlab/index
 modules/googleworkspace/index
 modules/gsuite/index
+modules/hex/index
 modules/huntress/index
 modules/jamf/index
 modules/jira/index

@@ -437,6 +437,12 @@ class Config:
     :param fireworks_apikey: Fireworks AI API key. Optional.
     :type fireworks_account_id: string
     :param fireworks_account_id: Fireworks AI account ID to sync. Optional.
+    :type hex_api_token: str
+    :param hex_api_token: Read-only Hex workspace token. Optional.
+    :type hex_workspace_id: str
+    :param hex_workspace_id: Expected Hex workspace ID. Optional.
+    :type hex_api_url: str
+    :param hex_api_url: Hex HTTPS origin. Optional.
     :type fivetran_account_id: str
     :param fivetran_account_id: Stable Fivetran account ID used to scope the sync. Optional.
     :type fivetran_api_key: str
@@ -990,6 +996,9 @@ class Config:
         trufflehog_source: str | None = None,
         baseten_api_key: str | None = None,
         baseten_skip_cleanup: bool = False,
+        hex_api_token: str | None = None,
+        hex_workspace_id: str | None = None,
+        hex_api_url: str | None = None,
         fivetran_account_id: str | None = None,
         fivetran_api_key: str | None = None,
         fivetran_api_secret: str | None = None,
@@ -1198,6 +1207,9 @@ class Config:
         self.anthropic_compliance_apikey = anthropic_compliance_apikey
         self.fireworks_apikey = fireworks_apikey
         self.fireworks_account_id = fireworks_account_id
+        self.hex_api_token = hex_api_token
+        self.hex_workspace_id = hex_workspace_id
+        self.hex_api_url = hex_api_url
         self.fivetran_account_id = fivetran_account_id
         self.fivetran_api_key = fivetran_api_key
         self.fivetran_api_secret = fivetran_api_secret

@@ -998,6 +998,23 @@ fivetran_mapping = OntologyMapping(
 USERACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "fivetran": fivetran_mapping,
     "baseten": baseten_mapping,
+    "hex": OntologyMapping(
+        module_name="hex",
+        nodes=[
+            OntologyNodeMapping(
+                node_label="HexUser",
+                fields=[
+                    OntologyFieldMapping(
+                        ontology_field="email", node_field="email", required=True
+                    ),
+                    OntologyFieldMapping(ontology_field="fullname", node_field="name"),
+                    OntologyFieldMapping(
+                        ontology_field="lastactivity", node_field="last_login_date"
+                    ),
+                ],
+            ),
+        ],
+    ),
     "fireworks": fireworks_mapping,
     "jira": OntologyMapping(
         module_name="jira",

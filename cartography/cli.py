@@ -78,6 +78,7 @@ PANEL_TAILSCALE = "Tailscale Options"
 PANEL_OPENAI = "OpenAI Options"
 PANEL_ANTHROPIC = "Anthropic Options"
 PANEL_FIREWORKS = "Fireworks AI Options"
+PANEL_HEX = "Hex Options"
 PANEL_FIVETRAN = "Fivetran Options"
 PANEL_PYLON = "Pylon Options"
 PANEL_BASETEN = "Baseten Options"
@@ -164,6 +165,7 @@ MODULE_PANELS = {
     "openai": PANEL_OPENAI,
     "anthropic": PANEL_ANTHROPIC,
     "fireworks": PANEL_FIREWORKS,
+    "hex": PANEL_HEX,
     "fivetran": PANEL_FIVETRAN,
     "pylon": PANEL_PYLON,
     "baseten": PANEL_BASETEN,
@@ -2115,6 +2117,36 @@ class CLI:
                     help="Environment variable name containing the Fivetran API secret.",
                     rich_help_panel=PANEL_FIVETRAN,
                     hidden=PANEL_FIVETRAN not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
+            # Hex Options
+            # =================================================================
+            hex_api_token_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--hex-api-token-env-var",
+                    help="Environment variable name containing a read-only Hex workspace token.",
+                    rich_help_panel=PANEL_HEX,
+                    hidden=PANEL_HEX not in visible_panels,
+                ),
+            ] = None,
+            hex_workspace_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--hex-workspace-id",
+                    help="Expected Hex workspace ID. Defaults to the token's workspace.",
+                    rich_help_panel=PANEL_HEX,
+                    hidden=PANEL_HEX not in visible_panels,
+                ),
+            ] = None,
+            hex_api_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--hex-api-url",
+                    help="Hex HTTPS origin, without /api/v1. Defaults to https://app.hex.tech.",
+                    rich_help_panel=PANEL_HEX,
+                    hidden=PANEL_HEX not in visible_panels,
                 ),
             ] = None,
             # =================================================================
@@ -4184,6 +4216,11 @@ class CLI:
                 )
                 fireworks_apikey = os.environ.get(fireworks_apikey_env_var)
 
+            hex_api_token = (
+                _read_access_token_env_var("Hex", hex_api_token_env_var)
+                if hex_api_token_env_var
+                else None
+            )
             fivetran_api_key = (
                 os.environ.get(fivetran_api_key_env_var)
                 if fivetran_api_key_env_var
@@ -4763,6 +4800,9 @@ class CLI:
                 anthropic_compliance_apikey=anthropic_compliance_apikey,
                 fireworks_apikey=fireworks_apikey,
                 fireworks_account_id=fireworks_account_id,
+                hex_api_token=hex_api_token,
+                hex_workspace_id=hex_workspace_id,
+                hex_api_url=hex_api_url,
                 fivetran_account_id=fivetran_account_id,
                 fivetran_api_key=fivetran_api_key,
                 fivetran_api_secret=fivetran_api_secret,
