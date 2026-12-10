@@ -71,7 +71,6 @@ def test_hex_origin_and_session(host):
     # Assert
     assert base == f"{origin}/api/v1"
     assert session.headers["Authorization"] == f"Bearer {TOKEN}"
-    assert not session.trust_env
 
 
 @pytest.mark.parametrize("failure", [_response(status=503), requests.Timeout()])

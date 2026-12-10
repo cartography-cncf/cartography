@@ -59,8 +59,9 @@ or stale-data cleanup. Check that the token is valid, belongs to the expected
 workspace, and has all three read scopes. The connector caps each list at 200
 pages of up to 100 records, group details at 500 groups per workspace, and group
 memberships at 100,000 total. Exceeding a cap fails the sync rather than applying
-a partial snapshot. Requests to Hex do not use redirects, environment proxies,
-or `.netrc` credentials.
+a partial snapshot. Requests to Hex do not follow redirects. They honor the
+`HTTPS_PROXY`, `NO_PROXY`, and `REQUESTS_CA_BUNDLE` environment variables, so you
+can run the sync behind an egress proxy or with a custom certificate authority.
 
 ## References
 

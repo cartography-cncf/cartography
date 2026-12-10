@@ -38,7 +38,6 @@ def build_session(api_token: str) -> requests.Session:
     if not re.fullmatch(r"hxtw_[A-Za-z0-9_-]+", api_token):
         raise HexAPIError("Hex requires an hxtw_ workspace token")
     session = requests.Session()
-    session.trust_env = False
     session.headers.update(
         {"Authorization": f"Bearer {api_token}", "Accept": "application/json"},
     )
