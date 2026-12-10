@@ -73,6 +73,27 @@ def test_hex_origin_and_session(host):
     assert session.headers["Authorization"] == f"Bearer {TOKEN}"
 
 
+def test_session_honors_environment_proxy_and_ca_bundle(monkeypatch):
+    # Arrange
+    proxy = "http://proxy.internal:3128"
+    ca_bundle = "/etc/ssl/custom-ca.pem"
+    monkeypatch.setenv("HTTPS_PROXY", proxy)
+    monkeypatch.setenv("REQUESTS_CA_BUNDLE", ca_bundle)
+    monkeypatch.delenv("https_proxy", raising=False)
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+
+    # Act
+    with client.build_session(TOKEN) as session:
+        settings = session.merge_environment_settings(
+            f"{client.DEFAULT_API_URL}/api/v1/users", {}, None, None, None
+        )
+
+    # Assert
+    assert settings["proxies"]["https"] == proxy
+    assert settings["verify"] == ca_bundle
+
+
 @pytest.mark.parametrize("failure", [_response(status=503), requests.Timeout()])
 def test_retry_statuses_and_delay(mocker, failure):
     # Arrange
