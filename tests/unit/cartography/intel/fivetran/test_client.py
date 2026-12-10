@@ -56,6 +56,23 @@ def test_get_uses_basic_auth_and_fixed_https_origin(send, mocker):
     assert send.call_args.kwargs["timeout"] == (10, 60)
 
 
+def test_requests_use_proxy_and_ca_bundle_from_environment(send, monkeypatch):
+    # Arrange
+    for name in ("https_proxy", "no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
+    monkeypatch.setenv("REQUESTS_CA_BUNDLE", "/etc/ssl/custom-ca.pem")
+    send.side_effect = [_page([])]
+
+    # Act
+    with FivetranClient("key", "secret") as client:
+        list(client.list("/users"))
+
+    # Assert
+    assert send.call_args.kwargs["proxies"]["https"] == "http://proxy.example:3128"
+    assert send.call_args.kwargs["verify"] == "/etc/ssl/custom-ca.pem"
+
+
 @pytest.mark.parametrize(
     "path",
     [
