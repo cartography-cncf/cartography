@@ -349,6 +349,7 @@ def test_sync_github_actions_workflows(
     mock_org_variables,
     mock_org_secrets,
     neo4j_session,
+    request,
 ):
     """Test that repository workflows are synced correctly."""
     # Arrange
@@ -412,6 +413,15 @@ def test_sync_github_actions_workflows(
         MERGE (repo)-[:OWNER]->(org)
         """,
     )
+    # Later tests in this module expect sample_repo to be the only repo.
+    request.addfinalizer(
+        lambda: neo4j_session.run(
+            """
+            MATCH (repo:GitHubRepository {id: "https://fake.github.net/simpsoncorp/service_repo"})
+            DETACH DELETE repo
+            """,
+        ),
+    )
     build_workflow = {
         "id": 22345678,
         "name": "Build",
@@ -472,14 +482,6 @@ def test_sync_github_actions_workflows(
         (12345680, "https://fake.github.net/simpsoncorp/sample_repo"),
         (22345678, "https://fake.github.net/simpsoncorp/service_repo"),
     }
-
-    # Cleanup - later tests in this module expect sample_repo to be the only repo.
-    neo4j_session.run(
-        """
-        MATCH (repo:GitHubRepository {id: "https://fake.github.net/simpsoncorp/service_repo"})
-        DETACH DELETE repo
-        """,
-    )
 
 
 @patch.object(
