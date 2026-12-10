@@ -11,6 +11,7 @@ DEPENDENCY_GRAPH_WITH_MULTIPLE_ECOSYSTEMS = {
     "nodes": [
         {
             "blobPath": "/package.json",
+            "filename": "package.json",
             "dependencies": {
                 "nodes": [
                     {
@@ -30,6 +31,7 @@ DEPENDENCY_GRAPH_WITH_MULTIPLE_ECOSYSTEMS = {
         },
         {
             "blobPath": "/requirements.txt",
+            "filename": "requirements.txt",
             "dependencies": {
                 "nodes": [
                     {
@@ -43,6 +45,7 @@ DEPENDENCY_GRAPH_WITH_MULTIPLE_ECOSYSTEMS = {
         },
         {
             "blobPath": "/pom.xml",
+            "filename": "pom.xml",
             "dependencies": {
                 "nodes": [
                     {

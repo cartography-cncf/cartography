@@ -23,7 +23,6 @@ from packaging.utils import canonicalize_name
 from cartography.client.core.tx import load as load_data
 from cartography.graph.job import GraphJob
 from cartography.helpers import backoff_handler
-from cartography.intel.github.codeowners import normalize_repo_relative_path
 from cartography.intel.github.label_migrations import (
     migrate_dependency_graph_manifest_label,
 )
@@ -252,6 +251,7 @@ GITHUB_REPO_DEP_MANIFESTS_PAGINATED_GRAPHQL = """
                     }
                     nodes {
                         blobPath
+                        filename
                         dependencies(first: 50, after: $depCursor) {
                             pageInfo {
                                 endCursor
@@ -1330,22 +1330,15 @@ def transform(
                 transformed_requirements_files,
             )
 
-        default_branch = (
-            repo_object["defaultBranchRef"]["name"]
-            if repo_object["defaultBranchRef"]
-            else None
-        )
         _transform_dependency_manifests(
             dependency_manifests,
             repo_url,
             transformed_manifests,
-            default_branch,
         )
         _transform_dependency_graph(
             dependency_manifests,
             repo_url,
             transformed_dependencies,
-            default_branch,
         )
         branch_protection_rules = repo_object.get("branchProtectionRules") or {}
         _warn_if_github_connection_truncated(
@@ -1612,7 +1605,6 @@ def _transform_dependency_manifests(
     dependency_manifests: Optional[Dict],
     repo_url: str,
     out_manifests_list: List[Dict],
-    default_branch: Optional[str] = None,
 ) -> None:
     """
     Transform GitHub dependency graph manifests into cartography manifest format.
@@ -1645,11 +1637,9 @@ def _transform_dependency_manifests(
             {
                 "id": manifest_id,
                 "blob_path": blob_path,
-                "repo_relative_path": normalize_repo_relative_path(
-                    blob_path,
-                    repo_url,
-                    default_branch,
-                ),
+                # `blobPath` is the web path (`/OWNER/REPO/blob/REF/...`);
+                # `filename` is the manifest's path within the repo.
+                "repo_relative_path": manifest.get("filename"),
                 "filename": filename,
                 "dependencies_count": dependencies_count,
                 "repo_url": repo_url,
@@ -1666,15 +1656,12 @@ def _transform_dependency_graph(
     dependency_manifests: Optional[Dict],
     repo_url: str,
     out_dependencies_list: List[Dict],
-    default_branch: Optional[str] = None,
 ) -> None:
     """
     Transform GitHub dependency graph manifests into cartography dependency format.
     :param dependency_manifests: dependencyGraphManifests from GitHub GraphQL API
     :param repo_url: The URL of the GitHub repo
     :param out_dependencies_list: Output array to append transformed results to
-    :param default_branch: The repo's default branch, used to strip the
-        `/OWNER/REPO/blob/BRANCH/` prefix from `blobPath`
     :return: Nothing
     """
     if not dependency_manifests or not dependency_manifests.get("nodes"):
@@ -1690,14 +1677,10 @@ def _transform_dependency_graph(
         if not dependencies or not dependencies.get("nodes"):
             continue
 
-        # `blobPath` is the manifest's web path (`/OWNER/REPO/blob/REF/...`), so
-        # derive the repo-relative path the lockfile fallback fetches against.
         manifest_path = manifest.get("blobPath", "")
-        manifest_repo_relative_path = normalize_repo_relative_path(
-            manifest_path,
-            repo_url,
-            default_branch,
-        )
+        # The lockfile fallback fetches next to this path, so it must be the
+        # manifest's path within the repo, not the `blobPath` web path.
+        manifest_repo_relative_path = manifest.get("filename")
 
         for dep in dependencies["nodes"]:
             package_name = dep.get("packageName")

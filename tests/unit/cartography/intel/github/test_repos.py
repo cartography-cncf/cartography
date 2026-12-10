@@ -194,13 +194,14 @@ def test_transform_dependency_manifests_converts_to_expected_format():
     assert pom_manifest["blob_path"] == "/pom.xml"
 
 
-def test_transform_dependency_manifests_uses_default_branch_for_blob_paths():
+def test_transform_dependency_manifests_uses_filename_for_repo_relative_path():
     # Arrange
     repo_url = "https://github.com/test-org/test-repo"
     dependency_manifests = {
         "nodes": [
             {
                 "blobPath": "/test-org/test-repo/blob/release/2026/services/api/go.mod",
+                "filename": "services/api/go.mod",
                 "dependencies": {"nodes": []},
             },
         ],
@@ -208,12 +209,7 @@ def test_transform_dependency_manifests_uses_default_branch_for_blob_paths():
     output_list = []
 
     # Act
-    _transform_dependency_manifests(
-        dependency_manifests,
-        repo_url,
-        output_list,
-        default_branch="release/2026",
-    )
+    _transform_dependency_manifests(dependency_manifests, repo_url, output_list)
 
     # Assert
     assert output_list == [
@@ -924,24 +920,34 @@ def test_enrich_dependencies_with_lockfile_versions():
     assert by_name["lodash"]["source"] == "lockfile"
 
 
-def test_enrich_dependencies_uses_colocated_lockfile():
+@pytest.mark.parametrize(
+    "default_branch, blob_prefix",
+    [
+        ("release/v1", "/test-org/monorepo/blob/release/v1"),
+        ("main", "/Test-Org/MonoRepo/blob/main"),
+        ("main", "/test-org/monorepo/blob/release/v1"),
+    ],
+    ids=["slashed-default-branch", "owner-repo-casing", "slashed-other-ref"],
+)
+def test_enrich_dependencies_uses_colocated_lockfile(default_branch, blob_prefix):
     """
     In a monorepo each dependency is enriched only from the lockfile co-located
     with its own manifest. The root lockfile must not leak its version into a
     dependency declared under a subdirectory manifest. GitHub reports each
-    manifest's `blobPath` as a web path on the default branch, whose name may
-    contain a slash, so the lockfile must be fetched by its repo-relative path.
+    manifest's `blobPath` as a web path whose owner, repo, and ref need not
+    match the repo URL or default branch, so the lockfile is fetched next to
+    the manifest's repo-relative `filename`.
     """
     repo = deepcopy(GET_REPOS[0])
     repo["url"] = "https://github.com/test-org/monorepo"
-    repo["defaultBranchRef"] = {"name": "release/v1", "id": "branch_ref_id=="}
-    blob_prefix = "/test-org/monorepo/blob/release/v1"
+    repo["defaultBranchRef"] = {"name": default_branch, "id": "branch_ref_id=="}
     lodash = {"packageName": "lodash", "packageUrl": "pkg:npm/lodash"}
     repo["dependencyGraphManifests"] = {
         "nodes": [
             # Root project: lodash@^4.0.0 locked to 4.17.21 in package-lock.json.
             {
                 "blobPath": f"{blob_prefix}/package.json",
+                "filename": "package.json",
                 "dependencies": {
                     "nodes": [
                         {**lodash, "requirements": "^4.0.0", "packageManager": "NPM"}
@@ -952,6 +958,7 @@ def test_enrich_dependencies_uses_colocated_lockfile():
             # 3.10.1 in services/api/package-lock.json.
             {
                 "blobPath": f"{blob_prefix}/services/api/package.json",
+                "filename": "services/api/package.json",
                 "dependencies": {
                     "nodes": [
                         {**lodash, "requirements": "^3.0.0", "packageManager": "NPM"}
