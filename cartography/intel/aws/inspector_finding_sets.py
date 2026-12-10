@@ -1,4 +1,4 @@
-"""Group Inspector package vulnerability findings on EC2 instances into shared finding sets."""
+"""Group Inspector package vulnerability findings on EC2 instances and ECR images into shared finding sets."""
 
 import hashlib
 import json
@@ -18,12 +18,35 @@ from cartography.intel.trivy.util import canonical_cve_id
 _ID_LENGTH = 32
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
+EC2_INSTANCE = "AWS_EC2_INSTANCE"
+ECR_CONTAINER_IMAGE = "AWS_ECR_CONTAINER_IMAGE"
 
-def is_ec2_package_finding(finding: Dict[str, Any]) -> bool:
-    return (
-        finding["type"] == "PACKAGE_VULNERABILITY"
-        and finding["resources"][0]["type"] == "AWS_EC2_INSTANCE"
+
+def is_finding_set_finding(finding: Dict[str, Any]) -> bool:
+    resource_type = finding["resources"][0]["type"]
+    return finding["type"] == "PACKAGE_VULNERABILITY" and resource_type in (
+        EC2_INSTANCE,
+        ECR_CONTAINER_IMAGE,
     )
+
+
+def ecr_image_digest(resource: Dict[str, Any]) -> str:
+    image = (resource.get("details") or {}).get("awsEcrContainerImage") or {}
+    # The resource ID ends with the digest after the repository name, which can
+    # itself contain slashes.
+    return image.get("imageHash") or resource["id"].rsplit("/", 1)[1]
+
+
+def _resource_properties(resource: Dict[str, Any]) -> Dict[str, Any]:
+    details = resource.get("details") or {}
+    if resource["type"] == EC2_INSTANCE:
+        instance = details.get("awsEc2Instance") or {}
+        return {"instanceid": resource["id"], "imageid": instance.get("imageId")}
+    image = details.get("awsEcrContainerImage") or {}
+    return {
+        "imagedigest": ecr_image_digest(resource),
+        "repositoryname": image.get("repositoryName"),
+    }
 
 
 def _hash(value: str) -> str:
@@ -34,7 +57,7 @@ def transform_finding_content(
     finding: Dict[str, Any],
     package_ids: List[str],
 ) -> Dict[str, Any]:
-    """Return the parts of an EC2 package finding that do not depend on its instance."""
+    """Return the parts of a package finding that do not depend on the affected resource."""
     details = finding["packageVulnerabilityDetails"]
     adjusted = (finding.get("inspectorScoreDetails") or {}).get("adjustedCvss") or {}
     content = {
@@ -84,9 +107,10 @@ def _ms(microseconds: int) -> int:
 
 
 @dataclass
-class _InstanceFindings:
+class _ResourceFindings:
+    resource_type: str
     awsaccount: str
-    imageid: str | None
+    properties: Dict[str, Any]
     finding_arn_prefix: str
     # Parallel columns keep a large fleet's findings compact while a region syncs.
     content_indexes: array = field(default_factory=lambda: array("I"))
@@ -97,76 +121,84 @@ class _InstanceFindings:
 
 
 @dataclass
-class InstanceFindingSets:
-    """Collects one region's EC2 package findings until every batch has loaded.
+class ResourceFindingSets:
+    """Collects one region's package findings on EC2 instances and ECR images until every batch has loaded.
 
-    An instance's set is known only after all of its findings arrive, and Inspector
+    A resource's set is known only after all of its findings arrive, and Inspector
     returns them spread across finding ID shards and load batches.
     """
 
     _content_ids: List[str] = field(default_factory=list)
     _content_indexes: Dict[str, int] = field(default_factory=dict)
-    _instances: Dict[str, _InstanceFindings] = field(default_factory=dict)
+    _resources: Dict[str, _ResourceFindings] = field(default_factory=dict)
 
     def add(self, finding: Dict[str, Any], content_id: str) -> None:
         resource = finding["resources"][0]
         arn_prefix, raw_finding_id = split_finding_arn(finding)
-        instance = self._instances.get(resource["id"])
-        if instance is None:
-            details = (resource.get("details") or {}).get("awsEc2Instance") or {}
-            instance = _InstanceFindings(
+        collected = self._resources.get(resource["id"])
+        if collected is None:
+            collected = _ResourceFindings(
+                resource_type=resource["type"],
                 awsaccount=finding["awsAccountId"],
-                imageid=details.get("imageId"),
+                properties=_resource_properties(resource),
                 finding_arn_prefix=arn_prefix,
             )
-            self._instances[resource["id"]] = instance
+            self._resources[resource["id"]] = collected
         index = self._content_indexes.get(content_id)
         if index is None:
             index = len(self._content_ids)
             self._content_ids.append(content_id)
             self._content_indexes[content_id] = index
-        instance.content_indexes.append(index)
-        instance.finding_ids.extend(bytes.fromhex(raw_finding_id))
-        instance.first_observed_us.append(_epoch_us(finding["firstObservedAt"]))
-        instance.last_observed_us.append(_epoch_us(finding["lastObservedAt"]))
-        instance.updated_us.append(_epoch_us(finding["updatedAt"]))
+        collected.content_indexes.append(index)
+        collected.finding_ids.extend(bytes.fromhex(raw_finding_id))
+        collected.first_observed_us.append(_epoch_us(finding["firstObservedAt"]))
+        collected.last_observed_us.append(_epoch_us(finding["lastObservedAt"]))
+        collected.updated_us.append(_epoch_us(finding["updatedAt"]))
 
     def discard_account(self, awsaccount: str) -> None:
-        """Drop an account's instances after an incomplete read.
+        """Drop an account's resources after an incomplete read.
 
-        A partial set would replace the instance's complete set from the last sync.
+        A partial set would replace the resource's complete set from the last sync.
         """
-        dropped = [i for i, f in self._instances.items() if f.awsaccount == awsaccount]
-        for instance_id in dropped:
-            del self._instances[instance_id]
+        dropped = [i for i, f in self._resources.items() if f.awsaccount == awsaccount]
+        for resource_id in dropped:
+            del self._resources[resource_id]
 
     def build(
         self,
-    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
-        """Return the region's finding sets, their content slots and instance findings, and start over.
+    ) -> Tuple[
+        List[Dict[str, Any]],
+        List[Dict[str, Any]],
+        List[Dict[str, Any]],
+        List[Dict[str, Any]],
+    ]:
+        """Return the region's finding sets, their content slots, and instance and image findings, and start over.
 
         A set lists its contents in a fixed order, repeating a content once per finding
-        that reports it, and every instance on the set lists its findings in that order.
-        Position k of an instance's columns is the finding in slot k of its set.
+        that reports it, and every resource on the set lists its findings in that order.
+        Position k of a resource's columns is the finding in slot k of its set.
         """
         sets: Dict[str, List[str]] = {}
-        instances: List[Dict[str, Any]] = []
-        for instance_id, instance in self._instances.items():
+        resources: Dict[str, List[Dict[str, Any]]] = {
+            EC2_INSTANCE: [],
+            ECR_CONTAINER_IMAGE: [],
+        }
+        for resource_id, collected in self._resources.items():
             # Inspector can return a finding twice while it pages; keep its latest version.
             positions: Dict[bytes, int] = {}
-            for position in range(len(instance.content_indexes)):
+            for position in range(len(collected.content_indexes)):
                 raw_id = bytes(
-                    instance.finding_ids[position * 16 : (position + 1) * 16]
+                    collected.finding_ids[position * 16 : (position + 1) * 16]
                 )
                 known = positions.get(raw_id)
                 if (
                     known is None
-                    or instance.updated_us[position] > instance.updated_us[known]
+                    or collected.updated_us[position] > collected.updated_us[known]
                 ):
                     positions[raw_id] = position
             occurrences = sorted(
                 (
-                    self._content_ids[instance.content_indexes[position]],
+                    self._content_ids[collected.content_indexes[position]],
                     raw_id,
                     position,
                 )
@@ -175,29 +207,28 @@ class InstanceFindingSets:
             content_ids = [content_id for content_id, _, _ in occurrences]
             set_id = _hash("\n".join(content_ids))
             sets[set_id] = content_ids
-            instances.append(
+            resources[collected.resource_type].append(
                 {
-                    "id": instance_id,
-                    "instanceid": instance_id,
-                    "awsaccount": instance.awsaccount,
-                    "imageid": instance.imageid,
+                    "id": resource_id,
+                    **collected.properties,
+                    "awsaccount": collected.awsaccount,
                     "finding_set_id": set_id,
-                    "finding_arn_prefix": instance.finding_arn_prefix,
+                    "finding_arn_prefix": collected.finding_arn_prefix,
                     "finding_ids": [raw_id.hex() for _, raw_id, _ in occurrences],
                     "first_observed_at_ms": [
-                        _ms(instance.first_observed_us[p]) for _, _, p in occurrences
+                        _ms(collected.first_observed_us[p]) for _, _, p in occurrences
                     ],
                     "last_observed_at_ms": [
-                        _ms(instance.last_observed_us[p]) for _, _, p in occurrences
+                        _ms(collected.last_observed_us[p]) for _, _, p in occurrences
                     ],
                     "updated_at_ms": [
-                        _ms(instance.updated_us[p]) for _, _, p in occurrences
+                        _ms(collected.updated_us[p]) for _, _, p in occurrences
                     ],
                 },
             )
         self._content_ids.clear()
         self._content_indexes.clear()
-        self._instances.clear()
+        self._resources.clear()
         slots: List[Dict[str, Any]] = []
         for set_id, content_ids in sets.items():
             content_slots: Dict[str, List[int]] = {}
@@ -210,5 +241,6 @@ class InstanceFindingSets:
         return (
             [{"id": set_id, "content_ids": ids} for set_id, ids in sets.items()],
             slots,
-            instances,
+            resources[EC2_INSTANCE],
+            resources[ECR_CONTAINER_IMAGE],
         )

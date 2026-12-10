@@ -4,9 +4,9 @@ from typing import cast
 
 import pytest
 
-from cartography.intel.aws.inspector import transform_ec2_package_findings
 from cartography.intel.aws.inspector import transform_inspector_findings
 from cartography.intel.aws.inspector import transform_inspector_packages
+from cartography.intel.aws.inspector import transform_package_findings
 from cartography.intel.aws.inspector_packages import package_url
 from tests.data.aws.inspector import LIST_FINDINGS_EC2_PACKAGE
 from tests.data.aws.inspector import LIST_FINDINGS_NETWORK
@@ -354,7 +354,7 @@ def test_transform_inspector_findings_names_only_cves_as_cves(
         ({"fixAvailable": "YES"}, False),
     ],
 )
-def test_transform_ec2_package_findings_shares_content_across_instances(
+def test_transform_package_findings_shares_content_across_instances(
     other_instance_changes,
     shares_content,
 ):
@@ -369,7 +369,7 @@ def test_transform_ec2_package_findings_shares_content_across_instances(
 
     # Act
     contents, _packages, _links, _vulnerabilities, finding_contents = (
-        transform_ec2_package_findings([kernel, other_instance])
+        transform_package_findings([kernel, other_instance])
     )
 
     # Assert

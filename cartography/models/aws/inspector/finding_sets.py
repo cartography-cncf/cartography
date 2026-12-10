@@ -1,11 +1,12 @@
-"""Inspector package vulnerability findings on EC2 instances, stored once per distinct content.
+"""Inspector package vulnerability findings on EC2 instances and ECR images, stored once per distinct content.
 
-Instances launched from the same image report nearly the same findings, so storing one
-node per (instance, vulnerability) repeats the same data for every instance of a fleet.
-Here each distinct finding is an `AWSInspectorFindingContent`, each distinct group of
-contents that some instance has is an `AWSInspectorFindingSet`, and each instance has an
-`AWSInspectorInstanceFindings` whose `HAS_FINDING_SET` relationship holds the IDs and
-times of its own findings.
+Instances launched from the same AMI, and images built on the same base layers, report
+nearly the same findings, so storing one node per (resource, vulnerability) repeats the
+same data for every resource. Here each distinct finding is an
+`AWSInspectorFindingContent`, each distinct group of contents that some resource has is
+an `AWSInspectorFindingSet`, and each instance has an `AWSInspectorInstanceFindings` and
+each image an `AWSInspectorImageFindings`, whose `HAS_FINDING_SET` relationship holds
+the IDs and times of its own findings.
 """
 
 from dataclasses import dataclass
@@ -33,7 +34,7 @@ class AWSInspectorFindingContentNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
         description=(
-            "Hash of the finding data that does not depend on the affected instance."
+            "Hash of the finding data that does not depend on the affected resource."
         ),
     )
     name: PropertyRef = PropertyRef("title", description="Title of the finding.")
@@ -50,8 +51,8 @@ class AWSInspectorFindingContentNodeProperties(CartographyNodeProperties):
         "cvssscore",
         extra_index=True,
         description=(
-            "Inspector score, the CVSS score adjusted for the instance's network "
-            "reachability and exploitability."
+            "Inspector score, the CVSS score adjusted for the affected resource's "
+            "network reachability and exploitability."
         ),
     )
     cvssvector: PropertyRef = PropertyRef(
@@ -135,10 +136,11 @@ class InspectorFindingContentToVulnerabilityRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class AWSInspectorFindingContentSchema(CartographyNodeSchema):
-    """A package vulnerability finding that AWS [Inspector](https://docs.aws.amazon.com/inspector/v2/APIReference/API_Finding.html) reports on one or more EC2 instances.
+    """A package vulnerability finding that AWS [Inspector](https://docs.aws.amazon.com/inspector/v2/APIReference/API_Finding.html) reports on one or more EC2 instances or ECR images.
 
-    Holds everything in the finding that does not depend on which instance it was
+    Holds everything in the finding that does not depend on which resource it was
     reported for. Instances reach it through their `AWSInspectorInstanceFindings` and
+    images through their `AWSInspectorImageFindings`, then their
     `AWSInspectorFindingSet`.
     """
 
@@ -181,7 +183,7 @@ class AWSInspectorFindingSetNodeProperties(CartographyNodeProperties):
         "content_ids",
         description=(
             "Sorted IDs of the `AWSInspectorFindingContent` nodes in the set, one entry "
-            "per finding, so a content that two of an instance's findings report is "
+            "per finding, so a content that two of a resource's findings report is "
             "listed twice. Entry k is the content of slot k."
         ),
     )
@@ -218,7 +220,7 @@ class InspectorFindingSetToContentRelProperties(CartographyRelProperties):
     slots: PropertyRef = PropertyRef(
         "slots",
         description=(
-            "Positions of this content in the set. For an instance on the set, entry k "
+            "Positions of this content in the set. For a resource on the set, entry k "
             "of each list on its `HAS_FINDING_SET` relationship belongs to slot k."
         ),
     )
@@ -245,10 +247,11 @@ class InspectorFindingSetToContentMatchLink(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class AWSInspectorFindingSetSchema(CartographyNodeSchema):
-    """A distinct group of `AWSInspectorFindingContent` nodes that one or more EC2 instances report.
+    """A distinct group of `AWSInspectorFindingContent` nodes that one or more EC2 instances or ECR images report.
 
-    Instances launched from the same image usually share a set, so a new instance links to
-    an existing set instead of adding a node per finding.
+    Instances launched from the same AMI, and builds of an image whose layers did not
+    change, usually share a set, so a new instance or image links to an existing set
+    instead of adding a node per finding.
     """
 
     label: str = "AWSInspectorFindingSet"
@@ -347,12 +350,12 @@ class InspectorInstanceFindingsToEC2InstanceRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
-class InspectorInstanceFindingsToSetRelProperties(CartographyRelProperties):
+class InspectorResourceFindingsToSetRelProperties(CartographyRelProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     finding_arn_prefix: PropertyRef = PropertyRef(
         "finding_arn_prefix",
         description=(
-            "ARN of the instance's findings up to the finding ID, such as "
+            "ARN of the resource's findings up to the finding ID, such as "
             "`arn:aws:inspector2:<region>:<account>:finding/`. Appending an entry of "
             "`finding_ids` gives that finding's ARN."
         ),
@@ -389,8 +392,8 @@ class InspectorInstanceFindingsToSetRel(CartographyRelSchema):
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "HAS_FINDING_SET"
-    properties: InspectorInstanceFindingsToSetRelProperties = (
-        InspectorInstanceFindingsToSetRelProperties()
+    properties: InspectorResourceFindingsToSetRelProperties = (
+        InspectorResourceFindingsToSetRelProperties()
     )
 
 
@@ -414,5 +417,131 @@ class AWSInspectorInstanceFindingsSchema(CartographyNodeSchema):
             InspectorInstanceFindingsToMemberAccountRel(),
             InspectorInstanceFindingsToEC2InstanceRel(),
             InspectorInstanceFindingsToSetRel(),
+        ],
+    )
+
+
+@dataclass(frozen=True)
+class AWSInspectorImageFindingsNodeProperties(CartographyNodeProperties):
+    id: PropertyRef = PropertyRef(
+        "id",
+        description=(
+            "Inspector's ID of the image in its repository, such as "
+            "`arn:aws:ecr:<region>:<account>:repository/<repository>/sha256:<digest>`."
+        ),
+    )
+    imagedigest: PropertyRef = PropertyRef(
+        "imagedigest", extra_index=True, description="Digest of the ECR image."
+    )
+    repositoryname: PropertyRef = PropertyRef(
+        "repositoryname", description="Name of the ECR repository that holds the image."
+    )
+    awsaccount: PropertyRef = PropertyRef(
+        "awsaccount", description="AWS account ID that owns the repository."
+    )
+    finding_set_id: PropertyRef = PropertyRef(
+        "finding_set_id",
+        description=(
+            "ID of the image's current `AWSInspectorFindingSet`. Match it on the set "
+            "when reading `HAS_FINDING_SET`: until cleanup runs, an image whose "
+            "findings changed also keeps its previous set."
+        ),
+    )
+    region: PropertyRef = PropertyRef(
+        "Region", set_in_kwargs=True, description="AWS Region of the repository."
+    )
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class InspectorImageFindingsRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class InspectorImageFindingsToAWSAccountRel(CartographyRelSchema):
+    """Scopes each image's findings to the AWS account that synced them."""
+
+    target_node_label: str = "AWSAccount"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("AWS_ID", set_in_kwargs=True)},
+    )
+    direction: LinkDirection = LinkDirection.INWARD
+    rel_label: str = "RESOURCE"
+    properties: InspectorImageFindingsRelProperties = (
+        InspectorImageFindingsRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class InspectorImageFindingsToMemberAccountRel(CartographyRelSchema):
+    """Links an image's findings to the AWS account that owns the repository."""
+
+    target_node_label: str = "AWSAccount"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("awsaccount")},
+    )
+    direction: LinkDirection = LinkDirection.INWARD
+    rel_label: str = "MEMBER"
+    properties: InspectorImageFindingsRelProperties = (
+        InspectorImageFindingsRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class InspectorImageFindingsToECRImageRel(CartographyRelSchema):
+    """Links an image's findings to the ECR image they affect, matched on its digest."""
+
+    target_node_label: str = "AWSECRImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("imagedigest")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "AFFECTS"
+    properties: InspectorImageFindingsRelProperties = (
+        InspectorImageFindingsRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class InspectorImageFindingsToSetRel(CartographyRelSchema):
+    """Links an image's findings to the finding set they share with other images.
+
+    Holds the image's own finding IDs and times, so a previous set that cleanup has not
+    removed yet still reads with the findings it had.
+    """
+
+    target_node_label: str = "AWSInspectorFindingSet"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("finding_set_id")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "HAS_FINDING_SET"
+    properties: InspectorResourceFindingsToSetRelProperties = (
+        InspectorResourceFindingsToSetRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class AWSInspectorImageFindingsSchema(CartographyNodeSchema):
+    """The Inspector package vulnerability findings of one ECR image in one repository.
+
+    Exists for every image Inspector reports findings on, whether or not Cartography has
+    synced the image itself, and links to its `AWSECRImage` when that node exists. An
+    image pushed to two repositories has one node per repository.
+    """
+
+    label: str = "AWSInspectorImageFindings"
+    properties: AWSInspectorImageFindingsNodeProperties = (
+        AWSInspectorImageFindingsNodeProperties()
+    )
+    sub_resource_relationship: InspectorImageFindingsToAWSAccountRel = (
+        InspectorImageFindingsToAWSAccountRel()
+    )
+    other_relationships: OtherRelationships = OtherRelationships(
+        [
+            InspectorImageFindingsToMemberAccountRel(),
+            InspectorImageFindingsToECRImageRel(),
+            InspectorImageFindingsToSetRel(),
         ],
     )

@@ -337,9 +337,9 @@ container that runs it. Link the CVE to a `ComputeInstance`, `Function`, or
 `Device` only when the scanner names no artifact. For example, an agentless VM
 scan or an endpoint agent reports the host itself.
 
-AWS Inspector's per-instance finding sets don't get these edges, because one edge
-per instance and CVE is the duplication that finding sets remove. Read an
-instance's Inspector CVEs through its finding set. GitHub Dependabot alerts name a
+AWS Inspector's finding sets for EC2 instances and ECR images don't get these
+edges, because one edge per resource and CVE is the duplication that finding sets
+remove. Read an instance's or image's Inspector CVEs through its finding set. GitHub Dependabot alerts name a
 repository, not an asset or package version, so their advisories have no `AFFECTS`
 edge.
 

@@ -21,8 +21,9 @@ from cartography.client.core.tx import load
 from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
 from cartography.helpers import backoff_handler
-from cartography.intel.aws.inspector_finding_sets import InstanceFindingSets
-from cartography.intel.aws.inspector_finding_sets import is_ec2_package_finding
+from cartography.intel.aws.inspector_finding_sets import ecr_image_digest
+from cartography.intel.aws.inspector_finding_sets import is_finding_set_finding
+from cartography.intel.aws.inspector_finding_sets import ResourceFindingSets
 from cartography.intel.aws.inspector_finding_sets import transform_finding_content
 from cartography.intel.aws.inspector_packages import os_distribution
 from cartography.intel.aws.inspector_packages import package_url
@@ -36,6 +37,9 @@ from cartography.models.aws.inspector.finding_sets import (
     AWSInspectorFindingContentSchema,
 )
 from cartography.models.aws.inspector.finding_sets import AWSInspectorFindingSetSchema
+from cartography.models.aws.inspector.finding_sets import (
+    AWSInspectorImageFindingsSchema,
+)
 from cartography.models.aws.inspector.finding_sets import (
     AWSInspectorInstanceFindingsSchema,
 )
@@ -211,7 +215,7 @@ class _SyncState:
     vulnerabilities: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     loaded_package_ids: Set[str] = field(default_factory=set)
     loaded_content_ids: Set[str] = field(default_factory=set)
-    finding_sets: InstanceFindingSets = field(default_factory=InstanceFindingSets)
+    finding_sets: ResourceFindingSets = field(default_factory=ResourceFindingSets)
     # ListFindings responses for the account being read, so a read that fails after
     # some of them is not mistaken for an account where Inspector is not enabled.
     responses_received: int = 0
@@ -258,7 +262,7 @@ def transform_inspector_findings(
         if f["resources"][0]["type"] == "AWS_EC2_INSTANCE":
             finding["instanceid"] = f["resources"][0]["id"]
         if f["resources"][0]["type"] == "AWS_ECR_CONTAINER_IMAGE":
-            finding["ecrimageid"] = f["resources"][0]["id"].split("/")[2]
+            finding["ecrimageid"] = ecr_image_digest(f["resources"][0])
         if f["resources"][0]["type"] == "AWS_ECR_REPOSITORY":
             finding["ecrrepositoryid"] = f["resources"][0]["id"]
         if f.get("networkReachabilityDetails"):
@@ -302,7 +306,7 @@ def transform_inspector_findings(
     )
 
 
-def transform_ec2_package_findings(
+def transform_package_findings(
     results: List[Dict[str, Any]],
 ) -> Tuple[
     List[Dict[str, Any]],
@@ -311,7 +315,7 @@ def transform_ec2_package_findings(
     List[Dict[str, Any]],
     List[Tuple[Dict[str, Any], str]],
 ]:
-    """Transform package vulnerability findings on EC2 instances into shared contents.
+    """Transform package vulnerability findings on EC2 instances and ECR images into shared contents.
 
     Returns the contents, packages, content-to-package links, and vulnerabilities, plus
     each finding paired with its content ID for grouping into finding sets.
@@ -617,6 +621,24 @@ def load_inspector_instance_findings(
 
 
 @timeit
+def load_inspector_image_findings(
+    neo4j_session: neo4j.Session,
+    image_findings: List[Dict[str, Any]],
+    region: str,
+    aws_update_tag: int,
+    current_aws_account_id: str,
+) -> None:
+    load(
+        neo4j_session,
+        AWSInspectorImageFindingsSchema(),
+        image_findings,
+        Region=region,
+        AWS_ID=current_aws_account_id,
+        lastupdated=aws_update_tag,
+    )
+
+
+@timeit
 def load_inspector_packages(
     neo4j_session: neo4j.Session,
     packages: List[Dict[str, Any]],
@@ -686,10 +708,11 @@ def cleanup(
     ).run(
         neo4j_session,
     )
-    # An instance that Inspector stopped reporting takes only its own node with it; its
-    # set and contents go once no instance reports them.
+    # A resource that Inspector stopped reporting takes only its own node with it; its
+    # set and contents go once no resource reports them.
     for schema in (
         AWSInspectorInstanceFindingsSchema(),
+        AWSInspectorImageFindingsSchema(),
         AWSInspectorFindingSetSchema(),
         AWSInspectorFindingContentSchema(),
     ):
@@ -739,8 +762,8 @@ def _load_inspector_findings_batch(
     current_aws_account_id: str,
     state: _SyncState,
 ) -> None:
-    ec2_package_findings = [f for f in findings if is_ec2_package_finding(f)]
-    other_findings = [f for f in findings if not is_ec2_package_finding(f)]
+    package_findings = [f for f in findings if is_finding_set_finding(f)]
+    other_findings = [f for f in findings if not is_finding_set_finding(f)]
     finding_data, package_data, finding_to_package_map, vulnerability_data = (
         transform_inspector_findings(other_findings)
     )
@@ -750,7 +773,7 @@ def _load_inspector_findings_batch(
         content_to_package_map,
         content_vulnerability_data,
         finding_contents,
-    ) = transform_ec2_package_findings(ec2_package_findings)
+    ) = transform_package_findings(package_findings)
 
     changed_vulnerability_ids = {
         vulnerability["id"]
@@ -800,7 +823,8 @@ def _load_inspector_findings_batch(
     )
     logger.info(
         f"Loading {len(new_contents)} new finding contents for "
-        f"{len(ec2_package_findings)} EC2 package findings from account {account_id}"
+        f"{len(package_findings)} package findings on EC2 instances and ECR images "
+        f"from account {account_id}"
     )
     load_inspector_finding_contents(
         neo4j_session,
@@ -826,12 +850,14 @@ def _load_inspector_finding_sets(
     current_aws_account_id: str,
     state: _SyncState,
 ) -> None:
-    finding_sets, finding_set_slots, instance_findings = state.finding_sets.build()
+    finding_sets, finding_set_slots, instance_findings, image_findings = (
+        state.finding_sets.build()
+    )
     logger.info(
         f"Loading {len(finding_sets)} finding sets for {len(instance_findings)} "
-        f"EC2 instances in region {region}"
+        f"EC2 instances and {len(image_findings)} ECR images in region {region}"
     )
-    # Sets carry their content IDs and instances their findings' IDs and times, so
+    # Sets carry their content IDs and resources their findings' IDs and times, so
     # writes are bounded by findings, not rows: a fleet of large instances would
     # otherwise send millions of findings in one transaction.
     for batch in _batches_of_findings(finding_sets, "content_ids"):
@@ -846,6 +872,10 @@ def _load_inspector_finding_sets(
     )
     for batch in _batches_of_findings(instance_findings, "finding_ids"):
         load_inspector_instance_findings(
+            neo4j_session, batch, region, update_tag, current_aws_account_id
+        )
+    for batch in _batches_of_findings(image_findings, "finding_ids"):
+        load_inspector_image_findings(
             neo4j_session, batch, region, update_tag, current_aws_account_id
         )
 
@@ -1067,7 +1097,7 @@ async def _sync_findings(
                 )
                 if not synced:
                     cleanup_safe = False
-            # An instance's finding set is known only once all of the region's findings
+            # A resource's finding set is known only once all of the region's findings
             # have loaded.
             _load_inspector_finding_sets(
                 neo4j_session,
