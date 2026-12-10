@@ -191,28 +191,35 @@ def test_pagination_rejects_incomplete_or_repeated_pages(
     ]
 
 
-def test_group_limit_aborts_before_any_group_detail(mocker, monkeypatch):
+def test_groups_share_the_listing_limit_of_other_resources(mocker):
     # Arrange
-    monkeypatch.setattr(client, "MAX_GROUPS", 1)
     groups = [
         {"id": f"g{i}", "name": f"Group {i}", "createdAt": "2026-01-01"}
-        for i in range(2)
+        for i in range(501)
     ]
-    get = mocker.patch(
+    pages = [groups[i : i + 100] for i in range(0, len(groups), 100)]
+    mocker.patch(
         "requests.Session.get",
-        side_effect=[_response({"org": {"id": "workspace"}}), _page(), _page(*groups)],
+        side_effect=[
+            _response({"org": {"id": "workspace"}}),
+            _page(),
+            *(
+                _page(*page, after=f"page-{n + 1}" if n + 1 < len(pages) else None)
+                for n, page in enumerate(pages)
+            ),
+            *(response for group in groups for response in (_response(group), _page())),
+            _page(),
+        ],
     )
     persist = mocker.patch.object(hex_intel, "persist_snapshot")
 
-    # Act and assert
-    with pytest.raises(client.HexAPIError, match="resource limit"):
-        hex_intel.sync(Mock(), TOKEN, "workspace", 1)
-    assert get.call_args_list == [
-        _get("users/me"),
-        _get("users", {"limit": 100}),
-        _get("groups", {"limit": 100}),
+    # Act
+    hex_intel.sync(Mock(), TOKEN, "workspace", 1)
+
+    # Assert
+    assert [group["provider_id"] for group in persist.call_args.args[4]] == [
+        group["id"] for group in groups
     ]
-    persist.assert_not_called()
 
 
 def test_group_details_and_member_pages_are_fetched_exactly_once(mocker):

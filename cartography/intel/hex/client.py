@@ -11,7 +11,6 @@ DEFAULT_API_URL = "https://app.hex.tech"
 TIMEOUT = (5, 30)
 PAGE_SIZE = 100
 MAX_PAGES = 200
-MAX_GROUPS = 500
 MAX_ATTEMPTS = 3
 MAX_RETRY_DELAY = 120
 _HEX_HOST = re.compile(r"https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.hex\.tech/?")
@@ -117,7 +116,6 @@ def list_records(
     resource: str,
     *,
     group_id: str | None = None,
-    max_records: int = MAX_PAGES * PAGE_SIZE,
 ) -> Iterator[dict[str, Any]]:
     params: dict[str, str | int] = {"limit": PAGE_SIZE}
     if group_id is not None:
@@ -142,13 +140,9 @@ def list_records(
             if record_id in ids:
                 raise HexAPIError("Hex listing returned a duplicate resource ID")
             ids.add(record_id)
-            if len(ids) > max_records:
-                raise HexAPIError("Hex listing exceeded the resource limit")
             yield record
         if cursor is None:
             return
-        if len(ids) >= max_records:
-            raise HexAPIError("Hex listing exceeded the resource limit")
         cursors.add(cursor)
         params["after"] = cursor
     raise HexAPIError("Hex listing exceeded the page limit")

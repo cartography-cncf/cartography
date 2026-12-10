@@ -57,9 +57,7 @@ def sync(
         user_ids = {row["provider_id"] for row in users}
         groups = [
             transform_group(row, workspace_id)
-            for row in client.list_records(
-                session, url, "groups", max_records=client.MAX_GROUPS
-            )
+            for row in client.list_records(session, url, "groups")
         ]
         membership_count = 0
         for group in groups:
