@@ -14,7 +14,7 @@ All operations are `GET` requests to `https://api.fivetran.com`.
 | Role catalog | [`/v1/roles`](https://fivetran.com/docs/rest-api/api-reference/roles/list-all-roles) | All account roles |
 | Groups | [`/v1/groups`](https://fivetran.com/docs/developer-resources/rest-api/api-reference/groups/list-all-groups) | All account groups |
 | User memberships and roles in each group | [`/v1/groups/{groupId}/users`](https://fivetran.com/docs/developer-resources/rest-api/api-reference/groups/list-all-users-in-group) | All group user memberships |
-| Destination for each group | [`/v1/destinations/{groupId}`](https://fivetran.com/docs/rest-api/api-reference/destinations/destination-details) | Every group's destination |
+| Destinations | [`/v1/destinations`](https://fivetran.com/docs/rest-api/api-reference/destinations/list-destinations) | All account destinations |
 | Connections in each group | [`/v1/groups/{groupId}/connections`](https://fivetran.com/docs/developer-resources/rest-api/api-reference/groups/list-all-connections-in-group) | All connections across groups |
 
 Cartography stores only allowlisted fields. It doesn't store raw API responses,
@@ -45,9 +45,14 @@ memberships or deleted resources.
 
 Cartography first verifies that the API key belongs to the configured account.
 It completes all required reads, including all pages, before writing to the graph. A failed or invalid read stops the sync without writing or running
-cleanup. For example, a destination `404` is not treated as an empty result:
-Fivetran documents a generic not-found response that does not distinguish an
-intentionally absent destination from other failures.
+cleanup.
+
+Cartography lists destinations once for the account and matches each one to its
+group by group ID. A group without a destination gets no `FivetranDestination`
+node. A user without an account role gets a null `role` and no `HAS_ROLE`
+relationship. If a group lists a member that the account user listing doesn't
+return, for example because the user changed between the two reads, Cartography
+logs a warning and skips that membership.
 
 The sync fails closed if it exceeds 1,000 groups, 10,000 pages per listing, or
 100,000 staged list records across the account.

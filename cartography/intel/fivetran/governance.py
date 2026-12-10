@@ -1,3 +1,4 @@
+import logging
 import re
 from collections.abc import Iterator
 from collections.abc import Mapping
@@ -21,6 +22,8 @@ from cartography.models.fivetran.relationships import FivetranMembershipRel
 from cartography.models.fivetran.role import FivetranRoleSchema
 from cartography.models.fivetran.user import FivetranUserSchema
 from cartography.util import timeit
+
+logger = logging.getLogger(__name__)
 
 MAX_GROUPS = 1_000
 MAX_RECORDS = 100_000
@@ -167,6 +170,10 @@ def _connection(row: Row, account_id: str, group_id: str, user_ids: set[str]) ->
     }
 
 
+def _role_name(value: str | None) -> str | None:
+    return value if value and value.strip() else None
+
+
 def _unique_ids(rows: list[Row]) -> set[str]:
     ids = {row["provider_id"] for row in rows}
     if len(ids) != len(rows):
@@ -187,8 +194,9 @@ def read_snapshot(client: FivetranClient, account_id: str) -> Snapshot:
     role_names = _unique_ids(roles)
     users = []
     for row in snapshot.bounded(client.list("/users")):
-        role_name = _required_text(row, "role")
         user = _resource(account_id, _provider_id(row), _select(row, _USERS))
+        role_name = _role_name(user["role"])
+        user["role"] = role_name
         user["scoped_role_id"] = (
             _scoped(account_id, role_name) if role_name in role_names else None
         )
@@ -200,7 +208,25 @@ def read_snapshot(client: FivetranClient, account_id: str) -> Snapshot:
         if len(groups) >= MAX_GROUPS:
             raise FivetranError("Fivetran account exceeded the group fan-out limit")
         groups.append(_resource(account_id, _provider_id(row), _select(row, _GROUPS)))
-    _unique_ids(groups)
+    group_ids = _unique_ids(groups)
+
+    # A group has no destination until one is set up, so list destinations once
+    # and join on the group ID instead of reading each group's destination.
+    destinations_by_group: dict[str, Row] = {}
+    for row in snapshot.bounded(client.list("/destinations")):
+        group_id = _provider_id(row, "group_id")
+        if _provider_id(row) != group_id:
+            raise FivetranError("Fivetran destination ID does not match its group ID")
+        if group_id in destinations_by_group:
+            raise FivetranError("Duplicate Fivetran resource identifiers in listing")
+        if group_id not in group_ids:
+            logger.warning(
+                "Skipping Fivetran destination %s: its group is missing from the "
+                "group listing.",
+                group_id,
+            )
+            continue
+        destinations_by_group[group_id] = row
 
     destinations = []
     connections: list[Row] = []
@@ -209,25 +235,32 @@ def read_snapshot(client: FivetranClient, account_id: str) -> Snapshot:
         members: set[str] = set()
         for row in snapshot.bounded(client.list(f"/groups/{group_id}/users")):
             user_id = _provider_id(row)
-            if user_id in members or user_id not in user_ids:
-                raise FivetranError("Duplicate or unknown Fivetran group member")
+            if user_id in members:
+                raise FivetranError("Duplicate Fivetran group member")
+            members.add(user_id)
             role = row.get("role")
             if role is not None and not isinstance(role, str):
                 raise FivetranError("Invalid Fivetran group member role")
-            members.add(user_id)
+            if user_id not in user_ids:
+                logger.warning(
+                    "Skipping membership of Fivetran user %s in group %s: the user "
+                    "is missing from the user listing.",
+                    user_id,
+                    group_id,
+                )
+                continue
             snapshot.memberships.append(
                 {
                     "user_id": _scoped(account_id, user_id),
                     "group_id": group["id"],
-                    "role": role if role and role.strip() else None,
+                    "role": _role_name(role),
                 }
             )
-        destination = client.get(f"/destinations/{group_id}")
-        if _provider_id(destination) != group_id:
-            raise FivetranError("Fivetran destination ID does not match its group ID")
-        destinations.append(
-            _group_resource(destination, account_id, group_id, _DESTINATIONS)
-        )
+        destination = destinations_by_group.get(group_id)
+        if destination is not None:
+            destinations.append(
+                _group_resource(destination, account_id, group_id, _DESTINATIONS)
+            )
         connections.extend(
             _connection(row, account_id, group_id, user_ids)
             for row in snapshot.bounded(client.list(f"/groups/{group_id}/connections"))

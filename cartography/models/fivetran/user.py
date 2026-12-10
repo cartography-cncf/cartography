@@ -22,7 +22,8 @@ class FivetranUserNodeProperties(CartographyNodeProperties):
         "email", description="Email address of the user.", extra_index=True
     )
     role: PropertyRef = PropertyRef(
-        "role", description="Account role reported for the user."
+        "role",
+        description="Account role reported for the user, or null when Fivetran reports none.",
     )
     has_api_key: PropertyRef = PropertyRef(
         "has_api_key",

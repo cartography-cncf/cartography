@@ -28,6 +28,10 @@ def _api_url(path: str) -> str:
     return f"{_API_URL}{path}"
 
 
+def _is_destination(path: str) -> bool:
+    return path == "/destinations" or path.startswith("/destinations/")
+
+
 def _retry_delay(retry_after: str, attempt: int) -> float:
     retry_after = retry_after.strip()
     if re.fullmatch(r"[0-9]+", retry_after):
@@ -64,17 +68,20 @@ class FivetranClient:
 
     def get(self, path: str) -> dict[str, Any]:
         """Return the data object for a detail endpoint."""
-        return self._get_data(
-            _api_url(path), destination=path.startswith("/destinations/")
-        )
+        return self._get_data(_api_url(path), destination=_is_destination(path))
 
     def list(self, path: str) -> Iterator[dict[str, Any]]:
         """Yield rows one page at a time; exhaust before using an entire collection."""
         url = _api_url(path)
+        destination = _is_destination(path)
         seen_cursors: set[str] = set()
         cursor: str | None = None
         for page in range(1, MAX_PAGES + 1):
-            data = self._get_data(url, params={"cursor": cursor} if cursor else None)
+            data = self._get_data(
+                url,
+                params={"cursor": cursor} if cursor else None,
+                destination=destination,
+            )
             items = data.get("items")
             if not isinstance(items, list) or not all(
                 isinstance(row, dict) for row in items

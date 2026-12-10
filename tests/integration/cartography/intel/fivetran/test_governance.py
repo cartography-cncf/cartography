@@ -68,7 +68,7 @@ def _expected_edges(account, tag):
 
 
 @pytest.mark.parametrize(
-    "outcome", ["empty", "denied", "timeout", "malformed", "destination_404"]
+    "outcome", ["empty", "denied", "timeout", "malformed", "destinations_denied"]
 )
 def test_snapshot_failure_and_cleanup_are_account_scoped(
     neo4j_session, mocker, outcome
@@ -92,8 +92,8 @@ def test_snapshot_failure_and_cleanup_are_account_scoped(
             payloads[path] = {"items": []}
     elif outcome == "denied":
         payloads[listing] = 403
-    elif outcome == "destination_404":
-        payloads["/v1/destinations/group"] = 404
+    elif outcome == "destinations_denied":
+        payloads["/v1/destinations"] = 403
     else:
         payloads[listing]["next_cursor"] = "next"
         payloads[listing + "?cursor=next"] = (
@@ -136,6 +136,32 @@ def test_snapshot_failure_and_cleanup_are_account_scoped(
     ) == {
         "one": 20 if outcome == "empty" else 10,
         "two": 20,
+    }
+
+
+def test_group_without_destination_syncs_and_drops_stale_destination(
+    neo4j_session, mocker
+):
+    # Arrange
+    neo4j_session.run("MATCH (n) DETACH DELETE n").consume()
+    payloads = account_payloads("tenant")
+    mock_api(mocker, payloads)
+    sync(neo4j_session, "tenant", "key", "secret", 10)
+    payloads["/v1/destinations"] = {"items": []}
+
+    # Act
+    sync(neo4j_session, "tenant", "key", "secret", 20)
+
+    # Assert
+    assert _nodes(neo4j_session, "tenant") == {
+        node
+        for node in _expected_nodes("tenant", 20)
+        if node[0] != "FivetranDestination"
+    }
+    assert _edges(neo4j_session) == {
+        edge
+        for edge in _expected_edges("tenant", 20)
+        if edge[3] != "FivetranDestination"
     }
 
 

@@ -23,7 +23,7 @@ class FivetranGroupNodeProperties(CartographyNodeProperties):
 
 @dataclass(frozen=True)
 class FivetranGroupSchema(CartographyNodeSchema):
-    """A Fivetran group, which maps to a destination with the same provider ID."""
+    """A Fivetran group. Its destination, once set up, has the same provider ID."""
 
     label: str = "FivetranGroup"
     properties: FivetranGroupNodeProperties = FivetranGroupNodeProperties()

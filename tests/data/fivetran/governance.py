@@ -50,12 +50,16 @@ def account_payloads(account_id):
         "/v1/groups/group/users": {
             "items": [{"id": "user", "role": "Destination Reviewer", **SECRET_FIELDS}]
         },
-        "/v1/destinations/group": {
-            "id": "group",
-            "group_id": "group",
-            "service": "snowflake",
-            "setup_status": "CONNECTED",
-            **SECRET_FIELDS,
+        "/v1/destinations": {
+            "items": [
+                {
+                    "id": "group",
+                    "group_id": "group",
+                    "service": "snowflake",
+                    "setup_status": "CONNECTED",
+                    **SECRET_FIELDS,
+                }
+            ]
         },
         "/v1/groups/group/connections": {
             "items": [

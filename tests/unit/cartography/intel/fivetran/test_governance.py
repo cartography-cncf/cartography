@@ -65,17 +65,80 @@ def test_preflight_stops_before_fanout(
 
 
 @pytest.mark.parametrize("fields", [{}, {"role": None}, {"role": ""}, {"role": "  "}])
-def test_membership_without_reported_role(mocker, fields):
+def test_user_and_membership_without_reported_role(mocker, fields):
+    # Arrange
     payloads = account_payloads("tenant")
+    (user_row,) = payloads["/v1/users"]["items"]
+    del user_row["role"]
+    user_row.update(fields)
     payloads["/v1/groups/group/users"]["items"] = [{"id": "user", **fields}]
     mock_api(mocker, payloads)
 
+    # Act
     with FivetranClient("key", "secret") as client:
         snapshot = governance.read_snapshot(client, "tenant")
 
+    # Assert
+    (user,) = snapshot.resources["FivetranUser"]
+    assert user["role"] is None
+    assert user["scoped_role_id"] is None
     assert snapshot.memberships == [
         {"user_id": "tenant/user", "group_id": "tenant/group", "role": None}
     ]
+
+
+def test_destinations_are_listed_once_and_joined_to_groups(mocker, caplog):
+    # Arrange
+    payloads = account_payloads("tenant")
+    payloads["/v1/groups"]["items"].append({"id": "bare", "name": "No destination"})
+    payloads["/v1/groups/bare/users"] = {"items": []}
+    payloads["/v1/groups/bare/connections"] = {"items": []}
+    payloads["/v1/destinations"]["items"].append(
+        {"id": "late", "group_id": "late", "service": "bigquery"}
+    )
+    api = mock_api(mocker, payloads)
+
+    # Act
+    with FivetranClient("key", "secret") as client:
+        snapshot = governance.read_snapshot(client, "tenant")
+
+    # Assert
+    assert [row["id"] for row in snapshot.resources["FivetranGroup"]] == [
+        "tenant/group",
+        "tenant/bare",
+    ]
+    (destination,) = snapshot.resources["FivetranDestination"]
+    assert destination["id"] == "tenant/group"
+    assert destination["scoped_group_id"] == "tenant/group"
+    (listing,) = (
+        call.args[0]
+        for call in api.call_args_list
+        if call.args[0].path_url.startswith("/v1/destinations")
+    )
+    assert listing.path_url == "/v1/destinations"
+    assert listing.headers["Accept"] == "application/json;version=2"
+    assert "Skipping Fivetran destination late" in caplog.text
+
+
+def test_group_member_missing_from_user_listing_is_skipped(mocker, caplog):
+    # Arrange
+    payloads = account_payloads("tenant")
+    payloads["/v1/groups/group/users"]["items"].append({"id": "departed"})
+    mock_api(mocker, payloads)
+
+    # Act
+    with FivetranClient("key", "secret") as client:
+        snapshot = governance.read_snapshot(client, "tenant")
+
+    # Assert
+    assert snapshot.memberships == [
+        {
+            "user_id": "tenant/user",
+            "group_id": "tenant/group",
+            "role": "Destination Reviewer",
+        }
+    ]
+    assert "Skipping membership of Fivetran user departed" in caplog.text
 
 
 def test_invalid_membership_role_fails_before_writes(mocker):
