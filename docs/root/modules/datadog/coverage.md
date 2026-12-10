@@ -75,9 +75,10 @@ This is a guarantee about provider reads, not a rollback of graph writes.
   read stops the whole organization's sync before any write. Access tokens
   sync only after application keys read successfully, which confirms that
   the token listing covers the whole organization.
-- **Listings**: Cartography reads up to 100 items per request. If Datadog
-  reports a total, it must stay consistent across pages and match the item
-  count. Without a total, a short page ends the listing. Duplicate IDs,
+- **Listings**: Cartography reads up to 100 items per request, and every page
+  must carry a `data` list. If Datadog reports a total, it must stay
+  consistent across pages and match the item count. Without a total, a short
+  page ends the listing. A page without a `data` list, duplicate IDs,
   inconsistent totals, or exceeding the page limit cause the listing to be
   retried and then rejected if the problem persists. Each team's
   membership listing follows the same rules. Hierarchy uses the unfiltered

@@ -126,11 +126,15 @@ def _list_once(
         response = api_session.get(url, params=page_params, timeout=TIMEOUT)
         response.raise_for_status()
         body = response.json()
-        items = body["data"]
+        items = body.get("data") if isinstance(body, dict) else None
+        if not isinstance(items, list):
+            raise DatadogIncompleteListError(
+                f"Datadog returned a page without a data list for {url}."
+            )
         if require_page_total:
             page = (body.get("meta") or {}).get("page") or {}
             total = page.get("total")
-            if type(total) is not int or total < 0 or not isinstance(items, list):
+            if type(total) is not int or total < 0:
                 raise DatadogIncompleteListError(
                     f"Invalid or missing Datadog page total for {url}."
                 )
@@ -195,7 +199,8 @@ def paginated_get(
 
     Datadog pages with `page[size]` and `page[number]` and reports the total in
     `meta.page`. Cartography only returns a listing that it can prove complete:
-    any reported total must be consistent and match the number of unique items.
+    every page must carry a `data` list, and any reported total must be
+    consistent and match the number of unique items.
     Without a total, a short page ends the listing unless `require_page_total`
     requires the endpoint-specific `meta.page.total`. Inconsistent listings are
     retried and then raise `DatadogIncompleteListError`. HTTP errors propagate

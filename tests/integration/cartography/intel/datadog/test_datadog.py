@@ -1244,6 +1244,28 @@ def test_failed_optional_read_stops_sync_before_writes(neo4j_session, path, fail
     assert _count(neo4j_session, "DatadogUser", SECOND_UPDATE_TAG) == 0
 
 
+def test_listing_page_without_data_list_stops_sync_before_writes(neo4j_session):
+    # Arrange
+    _reset(neo4j_session)
+    _run(neo4j_session, FakeDatadogAPI(), TEST_UPDATE_TAG)
+    before = _snapshot(neo4j_session)
+    fake_api = FakeDatadogAPI(
+        paginated=_paginated_without("/api/v2/users", fixtures.BOB_ID),
+        objects={**fixtures.OBJECT_PATHS, "/api/v2/api_keys": {"data": {}}},
+    )
+
+    # Act and assert
+    with pytest.raises(DatadogIncompleteListError, match="without a data list"):
+        _run(neo4j_session, fake_api, SECOND_UPDATE_TAG)
+
+    # Assert
+    assert _snapshot(neo4j_session) == before
+    assert _count(neo4j_session, "DatadogAPIKey", TEST_UPDATE_TAG) == len(
+        fixtures.API_KEYS
+    )
+    assert _count(neo4j_session, "DatadogUser", SECOND_UPDATE_TAG) == 0
+
+
 def test_rescan_removes_revoked_credentials_and_team_memberships(neo4j_session):
     # Arrange
     _reset(neo4j_session)
