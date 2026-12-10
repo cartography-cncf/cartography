@@ -14,6 +14,7 @@ from cartography.intel.aws import inspector
 from cartography.intel.aws.inspector import sync
 from cartography.intel.trivy.util import make_normalized_package_id
 from tests.data.aws.inspector import LIST_FINDINGS_EC2_PACKAGE
+from tests.data.aws.inspector import LIST_FINDINGS_ECR_PACKAGE
 from tests.data.aws.inspector import LIST_FINDINGS_NETWORK
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
@@ -430,6 +431,160 @@ def test_sync_inspector_ec2_package_findings_as_finding_sets(neo4j_session):
     assert sorted(arns) == sorted([KERNEL_FINDING_ARN, OPENSSL_FINDING_ARN])
 
 
+def _ecr_package_finding(template, repository, digest, finding_id, layer=None):
+    resource = template["resources"][0]
+    image = {
+        **resource["details"]["awsEcrContainerImage"],
+        "imageHash": digest,
+        "repositoryName": repository,
+    }
+    details = template["packageVulnerabilityDetails"]
+    packages = [
+        {**package, "sourceLayerHash": layer or package["sourceLayerHash"]}
+        for package in details["vulnerablePackages"]
+    ]
+    return {
+        **template,
+        "findingArn": f"arn:aws:inspector2:us-west-2:{TEST_ACC_ID_1}:finding/{finding_id}",
+        "packageVulnerabilityDetails": {**details, "vulnerablePackages": packages},
+        "resources": [
+            {
+                **resource,
+                "id": f"arn:aws:ecr:us-west-2:{TEST_ACC_ID_1}:repository/{repository}/{digest}",
+                "details": {"awsEcrContainerImage": image},
+            },
+        ],
+    }
+
+
+def test_sync_inspector_ecr_image_package_findings_as_finding_sets(neo4j_session):
+    # Arrange: two builds of team/api share the Debian base layer and the dependency
+    # layer. A build of team/worker shares the base layer but not the dependency
+    # layer. A finding on an image from before ECR findings moved to finding sets is
+    # still in the graph.
+    openssl, lodash = LIST_FINDINGS_ECR_PACKAGE
+    api_1 = "sha256:" + "1" * 64
+    api_2 = "sha256:" + "2" * 64
+    worker = "sha256:" + "3" * 64
+    worker_dependencies = "sha256:" + "d" * 64
+    findings = [
+        _ecr_package_finding(openssl, "team/api", api_1, "1" + "a" * 31),
+        _ecr_package_finding(lodash, "team/api", api_1, "2" + "a" * 31),
+        _ecr_package_finding(openssl, "team/api", api_2, "3" + "b" * 31),
+        _ecr_package_finding(lodash, "team/api", api_2, "4" + "b" * 31),
+        _ecr_package_finding(openssl, "team/worker", worker, "5" + "c" * 31),
+        _ecr_package_finding(
+            lodash, "team/worker", worker, "6" + "c" * 31, layer=worker_dependencies
+        ),
+    ]
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    neo4j_session.run(
+        "UNWIND $digests AS digest MERGE (:AWSECRImage {id: digest})",
+        digests=[api_1, api_2, worker],
+    )
+    neo4j_session.run(
+        """
+        MERGE (a:AWSAccount {id: $acc})
+        MERGE (a)-[r:RESOURCE]->(f:AWSInspectorFinding {id: $arn})
+        SET f.lastupdated = $old_tag, r.lastupdated = $old_tag,
+            f.type = 'PACKAGE_VULNERABILITY', f.ecrimageid = $digest
+        """,
+        acc=TEST_ACC_ID_1,
+        arn=openssl["findingArn"],
+        digest=api_1,
+        old_tag=TEST_UPDATE_TAG - 1,
+    )
+
+    # Act
+    _sync_package_findings(neo4j_session, findings)
+
+    # Assert: package findings on ECR images are stored per image and content, so
+    # cleanup removed the old finding node.
+    assert check_nodes(neo4j_session, "AWSInspectorFinding", ["id"]) == set()
+    # Each image's findings link to its image by digest, also in a repository whose
+    # name has a slash.
+    assert check_rels(
+        neo4j_session,
+        "AWSInspectorImageFindings",
+        "imagedigest",
+        "AWSECRImage",
+        "id",
+        "AFFECTS",
+    ) == {(api_1, api_1), (api_2, api_2), (worker, worker)}
+    assert check_rels(
+        neo4j_session,
+        "AWSAccount",
+        "id",
+        "AWSInspectorImageFindings",
+        "imagedigest",
+        "MEMBER",
+    ) == {(TEST_ACC_ID_1, api_1), (TEST_ACC_ID_1, api_2), (TEST_ACC_ID_1, worker)}
+
+    # The base layer's finding is one content for all three images, and the two api
+    # builds share a set.
+    assert len(check_nodes(neo4j_session, "AWSInspectorFindingContent", ["id"])) == 3
+    finding_sets = dict(
+        neo4j_session.run(
+            "MATCH (i:AWSInspectorImageFindings) RETURN i.imagedigest, i.finding_set_id",
+        ).values(),
+    )
+    assert finding_sets[api_1] == finding_sets[api_2] != finding_sets[worker]
+
+    # Each image keeps its own finding IDs.
+    rows = neo4j_session.run(
+        """
+        MATCH (i:AWSInspectorImageFindings)-[o:HAS_FINDING_SET]->(s:AWSInspectorFindingSet)
+        WHERE s.id = i.finding_set_id
+        MATCH (s)-[c:CONTAINS]->(f:AWSInspectorFindingContent)
+        UNWIND c.slots AS k
+        RETURN i.repositoryname AS repository, i.imagedigest AS digest,
+               f.vulnerabilityid AS vulnerability,
+               o.finding_arn_prefix + o.finding_ids[k] AS arn
+        ORDER BY digest, vulnerability
+        """,
+    ).values()
+    prefix = f"arn:aws:inspector2:us-west-2:{TEST_ACC_ID_1}:finding/"
+    assert rows == [
+        ["team/api", api_1, "CVE-2021-23337", prefix + "2" + "a" * 31],
+        ["team/api", api_1, "CVE-2024-0727", prefix + "1" + "a" * 31],
+        ["team/api", api_2, "CVE-2021-23337", prefix + "4" + "b" * 31],
+        ["team/api", api_2, "CVE-2024-0727", prefix + "3" + "b" * 31],
+        ["team/worker", worker, "CVE-2021-23337", prefix + "6" + "c" * 31],
+        ["team/worker", worker, "CVE-2024-0727", prefix + "5" + "c" * 31],
+    ]
+
+    # Each content links to its vulnerability and package, with the layer and file
+    # that the package came from on the relationship.
+    packages = neo4j_session.run(
+        """
+        MATCH (:AWSInspectorImageFindings {imagedigest: $worker})
+              -[:HAS_FINDING_SET]->(:AWSInspectorFindingSet)
+              -[:CONTAINS]->(c:AWSInspectorFindingContent)
+              -[:HAS_VULNERABILITY]->(v:AWSInspectorVulnerability)
+        MATCH (c)-[h:HAS]->(p:AWSInspectorPackage)
+        RETURN v.id, p.id, h.sourcelayerhash, h.filepath
+        ORDER BY v.id
+        """,
+        worker=worker,
+    ).values()
+    assert packages == [
+        [
+            "CVE-2021-23337",
+            "NODEPKG|lodash|0:4.17.20",
+            worker_dependencies,
+            "app/node_modules/lodash/package.json",
+        ],
+        [
+            "CVE-2024-0727",
+            "OS|debian|openssl|0:3.0.11-1~deb12u1.AMD64",
+            openssl["packageVulnerabilityDetails"]["vulnerablePackages"][0][
+                "sourceLayerHash"
+            ],
+            None,
+        ],
+    ]
+
+
 def test_sync_inspector_instances_with_the_same_findings_share_a_set(neo4j_session):
     # Arrange: two instances report the same kernel and openssl findings, and a third
     # reports only the kernel finding.
@@ -573,25 +728,32 @@ def test_sync_inspector_keeps_every_finding_arn(neo4j_session, newer_first):
     ).value() == [[0, 1]]
 
 
-def test_sync_inspector_removes_instances_that_inspector_stopped_reporting(
+def test_sync_inspector_removes_resources_that_inspector_stopped_reporting(
     neo4j_session,
 ):
-    # Arrange: a previous sync stored i-kept with the kernel finding and i-gone with
-    # the openssl finding.
+    # Arrange: a previous sync stored i-kept with the kernel finding, i-gone with
+    # the openssl finding, and an image with an ECR openssl finding.
     kernel, openssl = LIST_FINDINGS_EC2_PACKAGE
     neo4j_session.run("MATCH (n) DETACH DELETE n")
     neo4j_session.run("MERGE (:AWSAccount{id: $acc})", acc=TEST_ACC_ID_1)
     kept = _ec2_package_finding(kernel, "i-kept", "1" + "f" * 31)
     gone = _ec2_package_finding(openssl, "i-gone", "2" + "f" * 31)
-    _sync_package_findings(neo4j_session, [kept, gone], update_tag=TEST_UPDATE_TAG - 1)
+    gone_image = _ecr_package_finding(
+        LIST_FINDINGS_ECR_PACKAGE[0], "team/api", "sha256:" + "9" * 64, "3" + "f" * 31
+    )
+    _sync_package_findings(
+        neo4j_session, [kept, gone, gone_image], update_tag=TEST_UPDATE_TAG - 1
+    )
 
-    # Act: Inspector no longer reports i-gone.
+    # Act: Inspector no longer reports i-gone or the image.
     _sync_package_findings(neo4j_session, [kept])
 
-    # Assert: i-gone, its set, and its content are gone; i-kept is untouched.
+    # Assert: i-gone, the image, their sets, and their contents are gone; i-kept is
+    # untouched.
     assert check_nodes(neo4j_session, "AWSInspectorInstanceFindings", ["id"]) == {
         ("i-kept",),
     }
+    assert check_nodes(neo4j_session, "AWSInspectorImageFindings", ["id"]) == set()
     assert [r["instance"] for r in _instance_findings(neo4j_session)] == ["i-kept"]
     assert len(check_nodes(neo4j_session, "AWSInspectorFindingSet", ["id"])) == 1
     assert check_nodes(
