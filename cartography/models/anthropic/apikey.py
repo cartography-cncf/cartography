@@ -64,7 +64,7 @@ class AnthropicApiKeyToUserRel(CartographyRelSchema):
 
     target_node_label: str = "AnthropicUser"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("created_by.id")},
+        {"id": PropertyRef("created_by_user_id")},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "OWNS"
@@ -85,7 +85,7 @@ class AnthropicApiKeyToUserOwnedByRel(CartographyRelSchema):
 
     target_node_label: str = "AnthropicUser"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("created_by.id")},
+        {"id": PropertyRef("created_by_user_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "OWNED_BY"

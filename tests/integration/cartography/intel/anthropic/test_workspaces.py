@@ -121,8 +121,14 @@ def test_load_anthropic_workspaces(mock_api, mock_api_members, neo4j_session):
 
     # Assert workspaces are linked to the correct users
     expected_rels = {
-        ("user_EneequohSheesh3Ohtaefu8we2aite", "wrkspc_01JwQvzr7rXLA5AGx3HKfFUJ"),
-        ("user_Oov3aYewo6ZuoGh8thaiV1uNoy1aXe", "wrkspc_01JwQvzr7rXLA5AGx3HKfFUJ"),
+        (
+            f"{TEST_ORG_ID}/user_EneequohSheesh3Ohtaefu8we2aite",
+            "wrkspc_01JwQvzr7rXLA5AGx3HKfFUJ",
+        ),
+        (
+            f"{TEST_ORG_ID}/user_Oov3aYewo6ZuoGh8thaiV1uNoy1aXe",
+            "wrkspc_01JwQvzr7rXLA5AGx3HKfFUJ",
+        ),
     }
     assert (
         check_rels(
@@ -137,7 +143,10 @@ def test_load_anthropic_workspaces(mock_api, mock_api_members, neo4j_session):
         == expected_rels
     )
     expected_rels = {
-        ("user_EneequohSheesh3Ohtaefu8we2aite", "wrkspc_01JwQvzr7rXLA5AGx3HKfFUJ")
+        (
+            f"{TEST_ORG_ID}/user_EneequohSheesh3Ohtaefu8we2aite",
+            "wrkspc_01JwQvzr7rXLA5AGx3HKfFUJ",
+        )
     }
     assert (
         check_rels(
@@ -260,19 +269,25 @@ def _seed_two_orgs(neo4j_session) -> None:
     neo4j_session.run("MATCH (n) DETACH DELETE n")
     cartography.intel.anthropic.users.load_users(
         neo4j_session,
-        [
-            _make_user("user_a1", "a1@orga.example"),
-            _make_user("user_a2", "a2@orga.example"),
-        ],
+        cartography.intel.anthropic.users.transform(
+            [
+                _make_user("user_a1", "a1@orga.example"),
+                _make_user("user_a2", "a2@orga.example"),
+            ],
+            ORG_A_ID,
+        ),
         ORG_A_ID,
         TEST_UPDATE_TAG,
     )
     cartography.intel.anthropic.users.load_users(
         neo4j_session,
-        [
-            _make_user("user_b1", "b1@orgb.example"),
-            _make_user("user_b2", "b2@orgb.example"),
-        ],
+        cartography.intel.anthropic.users.transform(
+            [
+                _make_user("user_b1", "b1@orgb.example"),
+                _make_user("user_b2", "b2@orgb.example"),
+            ],
+            ORG_B_ID,
+        ),
         ORG_B_ID,
         TEST_UPDATE_TAG,
     )
@@ -642,7 +657,7 @@ def test_two_org_resync_preserves_edges_on_org_failure_and_cleans_stale_on_succe
     assert check_rels(
         neo4j_session,
         "AnthropicUser",
-        "id",
+        "user_id",
         "AnthropicWorkspace",
         "id",
         "MEMBER_OF",
@@ -655,7 +670,7 @@ def test_two_org_resync_preserves_edges_on_org_failure_and_cleans_stale_on_succe
     assert check_rels(
         neo4j_session,
         "AnthropicUser",
-        "id",
+        "user_id",
         "AnthropicWorkspace",
         "id",
         "ADMIN_OF",
@@ -709,7 +724,7 @@ def test_two_org_resync_preserves_edges_when_member_read_fails(neo4j_session):
     assert check_rels(
         neo4j_session,
         "AnthropicUser",
-        "id",
+        "user_id",
         "AnthropicWorkspace",
         "id",
         "MEMBER_OF",
@@ -724,7 +739,7 @@ def test_two_org_resync_preserves_edges_when_member_read_fails(neo4j_session):
     assert check_rels(
         neo4j_session,
         "AnthropicUser",
-        "id",
+        "user_id",
         "AnthropicWorkspace",
         "id",
         "ADMIN_OF",
@@ -803,7 +818,7 @@ def test_two_org_resync_only_cleans_up_after_complete_listing(pages, neo4j_sessi
     assert check_rels(
         neo4j_session,
         "AnthropicUser",
-        "id",
+        "user_id",
         "AnthropicWorkspace",
         "id",
         "MEMBER_OF",
@@ -818,78 +833,109 @@ def test_two_org_resync_only_cleans_up_after_complete_listing(pages, neo4j_sessi
 
 
 @responses.activate
-def test_workspace_edges_survive_another_organization_syncing_the_same_user(
-    neo4j_session,
-):
-    # Arrange: org B also has user_a1, and its users sync runs after org A's.
-    _seed_two_orgs(neo4j_session)
-    cartography.intel.anthropic.users.load_users(
-        neo4j_session,
-        [_make_user("user_a1", "a1@orga.example")],
-        ORG_B_ID,
-        TEST_UPDATE_TAG + 1,
-    )
-    responses.get(
-        ORGANIZATIONS_URL,
-        json={
-            "data": [_make_workspace("wrkspc_a1", "Org A Primary")],
-            "has_more": False,
-        },
-        headers={"anthropic-organization-id": ORG_A_ID},
-    )
-    responses.get(
-        f"{ORGANIZATIONS_URL}/wrkspc_a1/members",
-        json={
-            "data": [
-                {
-                    "type": "workspace_member",
-                    "user_id": "user_a1",
-                    "workspace_id": "wrkspc_a1",
-                    "workspace_role": "workspace_admin",
-                },
-                {
-                    "type": "workspace_member",
-                    "user_id": "user_a2",
-                    "workspace_id": "wrkspc_a1",
-                    "workspace_role": "workspace_user",
-                },
-            ],
-            "has_more": False,
-        },
-    )
+def test_each_organization_holds_its_own_user_node(neo4j_session):
+    # Arrange: one user belongs to both organizations, with a different role in each.
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    org_a_user = {
+        **_make_user("user_shared", "shared@example.com"),
+        "role": "admin",
+        "added_at": "2024-01-01T00:00:00Z",
+    }
+    org_b_user = {
+        **_make_user("user_shared", "shared@example.com"),
+        "role": "user",
+        "added_at": "2025-01-01T00:00:00Z",
+    }
+    query = """
+        MATCH (u:AnthropicUser {user_id: 'user_shared'})
+        OPTIONAL MATCH (org:AnthropicOrganization)-[:RESOURCE]->(u)
+        OPTIONAL MATCH (u)-[:MEMBER_OF]->(member:AnthropicWorkspace)
+        OPTIONAL MATCH (u)-[:ADMIN_OF]->(admin:AnthropicWorkspace)
+        RETURN u.id, org.id, u.role, u.added_at, member.id, admin.id ORDER BY u.id
+    """
 
-    # Act
-    with requests.Session() as api_session:
-        cartography.intel.anthropic.workspaces.sync(
-            neo4j_session, api_session, dict(COMMON_JOB_PARAMETERS)
+    def member(workspace_id, workspace_role):
+        return {
+            "type": "workspace_member",
+            "user_id": "user_shared",
+            "workspace_id": workspace_id,
+            "workspace_role": workspace_role,
+        }
+
+    def sync(org_id, workspace_id, users, members, tag):
+        # Each organization's admin key gets its organization ID back in a response header.
+        responses.reset()
+        headers = {"anthropic-organization-id": org_id}
+        responses.get(
+            "https://api.anthropic.com/v1/organizations/users",
+            json={"data": users, "has_more": False},
+            headers=headers,
         )
+        responses.get(
+            ORGANIZATIONS_URL,
+            json={
+                "data": [_make_workspace(workspace_id, workspace_id)],
+                "has_more": False,
+            },
+            headers=headers,
+        )
+        responses.get(
+            f"{ORGANIZATIONS_URL}/{workspace_id}/members",
+            json={"data": members, "has_more": False},
+            headers=headers,
+        )
+        params = {"UPDATE_TAG": tag, "BASE_URL": "https://api.anthropic.com/v1"}
+        with requests.Session() as api_session:
+            cartography.intel.anthropic.users.sync(neo4j_session, api_session, params)
+            cartography.intel.anthropic.workspaces.sync(
+                neo4j_session, api_session, params
+            )
 
-    # Assert
-    assert check_rels(
-        neo4j_session,
-        "AnthropicUser",
-        "id",
-        "AnthropicWorkspace",
-        "id",
-        "MEMBER_OF",
-        rel_direction_right=True,
-    ) == {
-        ("user_a1", "wrkspc_a1"),
-        ("user_a2", "wrkspc_a1"),
-        ("user_b1", "wrkspc_b1"),
-        ("user_b2", "wrkspc_b1"),
-        ("user_b2", "wrkspc_b2"),
-    }
-    assert check_rels(
-        neo4j_session,
-        "AnthropicUser",
-        "id",
-        "AnthropicWorkspace",
-        "id",
-        "ADMIN_OF",
-        rel_direction_right=True,
-    ) == {
-        ("user_a1", "wrkspc_a1"),
-        ("user_b1", "wrkspc_b1"),
-        ("user_b2", "wrkspc_b1"),
-    }
+    # Act: each organization syncs on its own, with its own update tag.
+    sync(
+        ORG_A_ID,
+        "wrkspc_a1",
+        [org_a_user],
+        [member("wrkspc_a1", "workspace_admin")],
+        1,
+    )
+    sync(
+        ORG_B_ID,
+        "wrkspc_b1",
+        [org_b_user],
+        [member("wrkspc_b1", "workspace_user")],
+        2,
+    )
+
+    # Assert: each organization holds its own node with its own role and workspaces.
+    assert neo4j_session.run(query).values() == [
+        [
+            f"{ORG_A_ID}/user_shared",
+            ORG_A_ID,
+            "admin",
+            "2024-01-01T00:00:00Z",
+            "wrkspc_a1",
+            "wrkspc_a1",
+        ],
+        [
+            f"{ORG_B_ID}/user_shared",
+            ORG_B_ID,
+            "user",
+            "2025-01-01T00:00:00Z",
+            "wrkspc_b1",
+            None,
+        ],
+    ]
+
+    # Act and assert: dropping the user from one organization deletes only that organization's node.
+    sync(ORG_A_ID, "wrkspc_a1", [], [], 3)
+    assert neo4j_session.run(query).values() == [
+        [
+            f"{ORG_B_ID}/user_shared",
+            ORG_B_ID,
+            "user",
+            "2025-01-01T00:00:00Z",
+            "wrkspc_b1",
+            None,
+        ],
+    ]

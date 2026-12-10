@@ -10,6 +10,12 @@ TIMEOUT = DEFAULT_HTTP_TIMEOUT
 MAX_PAGES = 1000
 
 
+def org_scoped_user_id(org_id: str, user_id: str) -> str:
+    # Anthropic user IDs are global, but a user's role and join time belong to one organization,
+    # so each organization holds its own AnthropicUser node for the user.
+    return f"{org_id}/{user_id}"
+
+
 def paginated_get(
     api_session: requests.Session,
     url: str,
