@@ -1215,14 +1215,34 @@ def test_failed_optional_read_stops_sync_before_writes(neo4j_session, path, fail
 
 
 @pytest.mark.parametrize(
-    ("path", "label", "count"),
+    ("path", "label", "count", "body", "message"),
     [
-        ("/api/v2/api_keys", "DatadogAPIKey", len(fixtures.API_KEYS)),
-        ("/api/v2/permissions", "DatadogPermission", len(fixtures.PERMISSIONS)),
+        (
+            "/api/v2/api_keys",
+            "DatadogAPIKey",
+            len(fixtures.API_KEYS),
+            {"data": {}},
+            "without a data list",
+        ),
+        (
+            "/api/v2/permissions",
+            "DatadogPermission",
+            len(fixtures.PERMISSIONS),
+            {"data": {}},
+            "without a data list",
+        ),
+        (
+            "/api/v2/permissions",
+            "DatadogPermission",
+            len(fixtures.PERMISSIONS),
+            {"data": []},
+            "no permissions",
+        ),
     ],
+    ids=["api-keys-not-a-list", "permissions-not-a-list", "permissions-empty"],
 )
 def test_listing_page_without_data_list_stops_sync_before_writes(
-    neo4j_session, path, label, count
+    neo4j_session, path, label, count, body, message
 ):
     # Arrange
     _reset(neo4j_session)
@@ -1230,11 +1250,11 @@ def test_listing_page_without_data_list_stops_sync_before_writes(
     before = _snapshot(neo4j_session)
     fake_api = FakeDatadogAPI(
         paginated=_paginated_without("/api/v2/users", fixtures.BOB_ID),
-        objects={**fixtures.OBJECT_PATHS, path: {"data": {}}},
+        objects={**fixtures.OBJECT_PATHS, path: body},
     )
 
     # Act and assert
-    with pytest.raises(DatadogIncompleteListError, match="without a data list"):
+    with pytest.raises(DatadogIncompleteListError, match=message):
         _run(neo4j_session, fake_api, SECOND_UPDATE_TAG)
 
     # Assert

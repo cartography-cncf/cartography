@@ -38,6 +38,10 @@ def get_permissions(
         raise DatadogIncompleteListError(
             "Datadog returned a permissions response without a data list."
         )
+    # Every organization has a non-empty permission catalog, so an empty one
+    # means the read failed. Loading it would let cleanup delete every permission.
+    if not data:
+        raise DatadogIncompleteListError("Datadog returned no permissions.")
     return data
 
 

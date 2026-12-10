@@ -60,7 +60,7 @@ def test_users_transform_keeps_identity_fields_only():
     assert not any("@" in value for value in values)
 
 
-@pytest.mark.parametrize("count", [0, 101])
+@pytest.mark.parametrize("count", [1, 101])
 def test_get_permissions_reads_unpaginated_catalog(count):
     # Arrange
     permissions = [
@@ -76,21 +76,24 @@ def test_get_permissions_reads_unpaginated_catalog(count):
     # Assert
     assert result == permissions
     assert fake_api.requests == [("GET", f"{fake_api.base_url}{path}", {})]
-    if not permissions:
-        transformed = roles.transform(fixtures.ROLES, result)
-        standard = next(
-            role for role in transformed if role["id"] == fixtures.STANDARD_ROLE_ID
-        )
-        assert standard["permissions"] == ["perm-0001", "perm-0006"]
 
 
-@pytest.mark.parametrize("body", [{"data": {}}, {"data": ""}, {}, []])
-def test_get_permissions_rejects_a_body_without_a_data_list(body):
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ({"data": {}}, "without a data list"),
+        ({"data": ""}, "without a data list"),
+        ({}, "without a data list"),
+        ([], "without a data list"),
+        ({"data": []}, "no permissions"),
+    ],
+)
+def test_get_permissions_rejects_a_missing_or_empty_catalog(body, message):
     # Arrange
     fake_api = fixtures.FakeDatadogAPI(objects={"/api/v2/permissions": body})
 
     # Act and assert
-    with pytest.raises(DatadogIncompleteListError, match="without a data list"):
+    with pytest.raises(DatadogIncompleteListError, match=message):
         roles.get_permissions(fake_api, fake_api.base_url)
 
 

@@ -96,8 +96,8 @@ This is a guarantee about provider reads, not a rollback of graph writes.
 - **Permissions**: Datadog documents [List permissions](https://docs.datadoghq.com/api/latest/roles/list-permissions/)
   as a single, unpaginated `data` array. Its only query option is `include_scopes`,
   which Cartography leaves at the default `false` to request role-assignable
-  permissions only. A response without a `data` list raises
-  `DatadogIncompleteListError` and stops the sync before any write, so a
+  permissions only. A response without a `data` list, or with an empty one,
+  raises `DatadogIncompleteListError` and stops the sync before any write, so a
   malformed catalog never prunes permissions or `GRANTS` relationships. A role
   keeps the ID of a permission that the catalog doesn't list, without a
   `GRANTS` relationship.
