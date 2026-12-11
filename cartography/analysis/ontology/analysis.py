@@ -680,13 +680,15 @@ class CVEFindingSource(NamedTuple):
 # These scanners keep one :CVE node per vulnerability, and only their findings name
 # the affected asset. Readers match the (:CVE)-[:AFFECTS]->(asset) edge that the
 # ontology declares, so these jobs derive it from the findings. Inspector shares a
-# finding between resources through finding sets; its edge carries no finding data,
-# so one per affected resource and CVE stays far smaller than a node per finding.
+# finding between resources through finding sets. Its EC2 instances get no edges:
+# autoscaled fleets replace most instances every day, so the edges would be
+# rewritten daily, the churn that finding sets remove. Read an instance's CVEs
+# through its set instead.
 CVE_FINDING_SOURCES: tuple[CVEFindingSource, ...] = (
     CVEFindingSource(
         "AWSInspectorVulnerability",
         "AWSInspectorFindingContent",
-        ("Image", "ComputeInstance", "Function"),
+        ("Image", "Function"),
         holder_path=(
             "<-[:CONTAINS]-(finding_set:AWSInspectorFindingSet)"
             "<-[:HAS_FINDING_SET]-(holder)"

@@ -155,14 +155,14 @@ def test_link_is_removed_once_no_finding_affects_the_asset(neo4j_session):
 def test_inspector_cve_affects_only_the_assets_whose_current_set_reports_it(
     neo4j_session,
 ):
-    # Arrange: an instance whose findings moved to a new set that no longer reports
+    # Arrange: an image whose findings moved to a new set that no longer reports
     # the vulnerability, before cleanup removed its previous set.
     _clear(neo4j_session)
     _add_finding(
         neo4j_session,
         "CVE:AWSInspectorVulnerability",
         INSPECTOR_SOURCE.finding_label,
-        "ComputeInstance",
+        "Image",
         "1",
         INSPECTOR_SOURCE.holder_path,
     )
@@ -181,7 +181,7 @@ def test_inspector_cve_affects_only_the_assets_whose_current_set_reports_it(
             neo4j_session,
             "AWSInspectorVulnerability",
             "id",
-            "ComputeInstance",
+            "Image",
             "id",
             "AFFECTS",
         )
