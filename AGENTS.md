@@ -108,14 +108,21 @@ Design every node and relationship for a graph that holds several tenants of the
 
 Before you add or change a node type, answer these questions:
 
-1. Can the same provider ID appear in more than one tenant of the module? User IDs are often global across organizations, and numeric IDs are often unique only within one instance of a self-hosted product.
+1. Can the same provider ID appear in more than one tenant of the module? Assume it can unless the provider documents the ID as globally unique. IDs repeat across tenants in these common ways:
+   - Numeric or sequential IDs that each instance assigns on its own. GitLab, Jamf, BigFix and Snipe-IT servers all number from 1, and GitHub Enterprise Server numbers independently of github.com.
+   - Names the customer chooses, which are unique only inside one tenant, such as Tailscale policy-file groups and tags, Azure management group names, and Spacelift space and stack IDs.
+   - Names every instance ships with, such as the `master` realm on every Keycloak server.
+   - IDs that an export, an import or a sandbox copy keeps, such as a Keycloak realm import or a Salesforce sandbox.
+   - IDs that are global, but whose values depend on the tenant, such as an OpenAI user in several organizations.
 2. Does a value depend on the tenant? A user's role, join date, or membership state belongs to one organization.
 3. When one tenant stops returning an item, should the node disappear only from that tenant?
 
 Then apply these rules:
 
 - Key each node on an ID that is unique across every tenant the graph can hold. If the provider reuses an ID across tenants or instances, build the node ID from the tenant ID and the provider ID, such as `f"{org_id}/{user_id}"`, and store the provider ID in its own property with `extra_index=True`. See `org_scoped_user_id()` in `cartography/intel/openai/util.py`.
-- Give each node exactly one tenant through `sub_resource_relationship`. Scoped cleanup deletes a node when its tenant's sync stops returning it, so a node that two tenants share disappears from both when either one drops it.
+- Key the tenant node itself on an ID that is unique across the graph. For a self-hosted or multi-instance product, include the instance's base URL, such as `f"{base_url}/realms/{realm_name}"`. Everything keyed under the tenant inherits its uniqueness.
+- Give each node exactly one tenant through `sub_resource_relationship`, and find the tenant by its `id` alone. Scoped cleanup deletes a node when its tenant's sync stops returning it, so a node that two tenants share disappears from both when either one drops it. A matcher on the tenant's name, or on its ID plus an instance URL, means the tenant ID is not unique: fix the ID instead. `test_sub_resource_relationship_finds_tenant_by_id` enforces this.
+- Give tenant-owned data a tenant node even when the provider's API has none. Build it from the configured instance or tenant name, as Workday does, instead of cleaning the data up globally.
 - Store tenant-specific values on the tenant-scoped node or on a relationship to the tenant. A node property that several tenants write holds the value of whichever tenant synced last.
 - When a relationship targets a tenant-scoped node, build the target ID the same way the target's module does.
 - Keep provider IDs in the properties you store on a node, and use separate scoped fields only for relationship matchers. For example, `VercelAccessGroup` stores `member_ids` and matches its members through `member_user_ids`.

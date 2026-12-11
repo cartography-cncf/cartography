@@ -502,6 +502,33 @@ def test_sub_resource_relationship():
     )
 
 
+# OCITenancy's legacy loader writes `ocid` and not `id`, so its children find it
+# by `ocid`, which is unique.
+SUB_RESOURCE_MATCHER_EXCEPTIONS: Set[str] = {"cartography.models.oci"}
+
+
+def test_sub_resource_relationship_finds_tenant_by_id():
+    """A tenant is found by its id alone. Matching on a name, or adding an
+    instance URL to the matcher, means the tenant's id is not unique across the
+    graph: two tenants then share children, and each one's cleanup deletes the
+    other's. See "Tenancy and node identity" in AGENTS.md."""
+    errors: Set[str] = set()
+    for module_name, node in load_models(cartography.models):
+        if not is_node_schema(node) or module_name in SUB_RESOURCE_MATCHER_EXCEPTIONS:
+            continue
+        sub_resource_relationship = node().sub_resource_relationship
+        if sub_resource_relationship is None:
+            continue
+        keys = sorted(vars(sub_resource_relationship.target_node_matcher))
+        if keys != ["id"]:
+            errors.add(
+                f"{module_name}: {node.__name__} finds its "
+                f"{sub_resource_relationship.target_node_label} by {keys}, "
+                "expected ['id']."
+            )
+    assert not errors, "\n".join(sorted(errors))
+
+
 def test_matchlink_sub_resource_requires_kwargs_matcher():
     with pytest.raises(
         ValueError,
