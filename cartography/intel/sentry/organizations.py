@@ -6,7 +6,9 @@ import requests
 from cartography.client.core.tx import load
 from cartography.intel.sentry.util import call_sentry_api
 from cartography.intel.sentry.util import get_paginated_results
+from cartography.intel.sentry.util import organization_node_id
 from cartography.models.sentry.organization import SentryOrganizationSchema
+from cartography.util import run_analysis_job
 from cartography.util import timeit
 
 
@@ -19,8 +21,16 @@ def sync(
     org_slug: str | None = None,
 ) -> list[dict[str, Any]]:
     orgs = get(api_session, base_url, org_slug)
-    transformed = transform(orgs)
+    transformed = transform(orgs, base_url)
     load_organizations(neo4j_session, transformed, update_tag)
+    # DEPRECATED: removes the organization nodes that earlier versions keyed on the
+    # Sentry organization ID, which no scoped cleanup can reach. Remove in v1.0.0.
+    for org in transformed:
+        run_analysis_job(
+            "sentry_organization_id_migration.json",
+            neo4j_session,
+            {"UPDATE_TAG": update_tag, "LEGACY_ORG_ID": org["sentry_id"]},
+        )
     return transformed
 
 
@@ -37,11 +47,12 @@ def get(
 
 
 @timeit
-def transform(raw_orgs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def transform(raw_orgs: list[dict[str, Any]], base_url: str) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     for org in raw_orgs:
         o = org.copy()
-        o["id"] = org["id"]
+        o["id"] = organization_node_id(base_url, org["id"])
+        o["sentry_id"] = org["id"]
         status = org.get("status", {})
         o["status"] = status.get("name") if isinstance(status, dict) else status
         o["date_created"] = org.get("dateCreated")

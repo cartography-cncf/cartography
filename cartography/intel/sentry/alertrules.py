@@ -5,6 +5,7 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.sentry.util import child_node_id
 from cartography.intel.sentry.util import get_paginated_results
 from cartography.models.sentry.alertrule import SentryAlertRuleSchema
 from cartography.util import timeit
@@ -23,7 +24,7 @@ def sync(
     project_id = project["id"]
     project_slug = project["slug"]
     raw_rules = get(api_session, base_url, org_slug, project_slug)
-    transformed = transform(raw_rules, project_slug)
+    transformed = transform(raw_rules, project_id, project_slug)
     load_alert_rules(neo4j_session, transformed, org_id, project_id, update_tag)
 
 
@@ -43,12 +44,14 @@ def get(
 @timeit
 def transform(
     raw_rules: list[dict[str, Any]],
+    project_id: str,
     project_slug: str,
 ) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     for rule in raw_rules:
         r = rule.copy()
-        r["id"] = rule["id"]
+        r["id"] = child_node_id(project_id, "rules", rule["id"])
+        r["sentry_id"] = rule["id"]
         r["date_created"] = rule.get("dateCreated")
         r["project_slug"] = project_slug
         result.append(r)

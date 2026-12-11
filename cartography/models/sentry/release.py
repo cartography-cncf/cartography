@@ -14,7 +14,7 @@ from cartography.models.core.relationships import TargetNodeMatcher
 class SentryReleaseNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
-        description="Organization-scoped release version ID.",
+        description="The organization ID and the release version, in the form `{organization ID}/releases/{version}`.",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     version: PropertyRef = PropertyRef(

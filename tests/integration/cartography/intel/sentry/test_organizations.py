@@ -8,6 +8,7 @@ from tests.integration.util import check_nodes
 
 TEST_UPDATE_TAG = 123456789
 TEST_BASE_URL = "https://sentry.io/api/0"
+TEST_ORG_ID = f"{TEST_BASE_URL}/organizations/100"
 
 
 @patch.object(
@@ -16,8 +17,16 @@ TEST_BASE_URL = "https://sentry.io/api/0"
     return_value=tests.data.sentry.organizations.SENTRY_ORGANIZATIONS,
 )
 def test_sync_sentry_organizations(mock_api, neo4j_session):
+    # Arrange: an organization and a team that an earlier version keyed on their Sentry IDs.
+    neo4j_session.run(
+        """
+        MERGE (o:SentryOrganization {id: '100'})
+        MERGE (o)-[:RESOURCE]->(:SentryTeam {id: '200'})
+        """,
+    )
     api_session = requests.Session()
 
+    # Act
     cartography.intel.sentry.organizations.sync(
         neo4j_session,
         api_session,
@@ -25,11 +34,15 @@ def test_sync_sentry_organizations(mock_api, neo4j_session):
         TEST_BASE_URL,
     )
 
-    assert check_nodes(neo4j_session, "SentryOrganization", ["id", "slug"]) == {
-        ("100", "simpson-corp"),
+    # Assert: the organization is keyed on the instance URL, and the legacy nodes are gone.
+    assert check_nodes(
+        neo4j_session, "SentryOrganization", ["id", "sentry_id", "slug"]
+    ) == {
+        (TEST_ORG_ID, "100", "simpson-corp"),
     }
+    assert check_nodes(neo4j_session, "SentryTeam", ["id"]) == set()
 
     # Verify semantic label
     assert check_nodes(neo4j_session, "Tenant", ["id"]) == {
-        ("100",),
+        (TEST_ORG_ID,),
     }

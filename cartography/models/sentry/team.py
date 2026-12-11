@@ -14,7 +14,13 @@ from cartography.models.ontology.labels import USER_GROUP
 
 @dataclass(frozen=True)
 class SentryTeamNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="Sentry team ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description="The organization ID and the Sentry team ID, in the form `{organization ID}/teams/{Sentry ID}`.",
+    )
+    sentry_id: PropertyRef = PropertyRef(
+        "sentry_id", extra_index=True, description="The Sentry team ID."
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     name: PropertyRef = PropertyRef("name", description="Team name.")
     slug: PropertyRef = PropertyRef(
