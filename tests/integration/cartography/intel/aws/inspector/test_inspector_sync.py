@@ -204,6 +204,11 @@ def test_sync_inspector_network_findings(neo4j_session):
         {"UPDATE_TAG": TEST_UPDATE_TAG, "AWS_ID": TEST_ACC_ID_1},
     )
 
+    # The finding's title is its name.
+    assert check_nodes(neo4j_session, "AWSInspectorFinding", ["id", "name"]) == {
+        (NETWORK_FINDING_ARN, "string"),
+    }
+
     # Assert Finding to AWSEC2Instance exists
     assert check_rels(
         neo4j_session,

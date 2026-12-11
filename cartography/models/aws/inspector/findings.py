@@ -30,9 +30,7 @@ class AWSInspectorNodeProperties(CartographyNodeProperties):
         "awsaccount",
         description="AWS account ID containing the affected resource.",
     )
-    name: PropertyRef = PropertyRef(
-        "title", description="Name of this `AWSInspectorFinding` node."
-    )
+    name: PropertyRef = PropertyRef("name", description="Title of the finding.")
     instanceid: PropertyRef = PropertyRef(
         "instanceid",
         description="Identifier of the instance linked to this `AWSInspectorFinding` node.",
