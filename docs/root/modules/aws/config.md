@@ -225,6 +225,16 @@ CloudFront is not available in AWS GovCloud (US), so Cartography skips the
 
 ## Troubleshooting
 
+### Unreachable regions
+
+Before Cartography syncs an account, it calls `DescribeAvailabilityZones` once
+in each region. If a region's endpoint refuses connections or the connection
+times out, Cartography skips that region for the account, and cleanup removes
+the data that earlier syncs loaded from it. A region whose endpoint answers
+with an error, such as `UnauthorizedOperation`, is still synced, so the call
+needs no extra permission. If no region is reachable, Cartography syncs every
+region, because the host's network or proxy is the likely cause.
+
 If hierarchy APIs are unavailable, Cartography skips AWS Organizations cleanup
 and continues account resource sync. Verify that the selected Organizations
 account is the management account or a delegated administrator and can

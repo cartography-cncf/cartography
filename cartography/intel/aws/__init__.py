@@ -121,6 +121,7 @@ def _sync_one_account(
     # Autodiscover the regions supported by the account unless the user has specified the regions to sync.
     if not regions:
         regions = _autodiscover_account_regions(boto3_session, current_aws_account_id)
+    regions = ec2.get_reachable_regions(boto3_session, regions, current_aws_account_id)
 
     sync_args = _build_aws_sync_kwargs(
         neo4j_session,
