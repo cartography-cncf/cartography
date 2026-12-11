@@ -8,6 +8,7 @@ from cartography.intel.oci_registry.client import OCIRegistryClient
 from cartography.intel.trivy import sync_trivy_from_dir
 from tests.data.oci_registry.registry import ALPINE
 from tests.data.oci_registry.registry import API_AMD64
+from tests.data.oci_registry.registry import API_INDEX
 from tests.data.oci_registry.registry import BLOBS
 from tests.data.oci_registry.registry import MANIFESTS
 from tests.data.oci_registry.registry import REPOSITORIES
@@ -30,8 +31,12 @@ TEST_UPDATE_TAG = 123456789
         ("team/api@" + API_AMD64, "team/api@" + API_AMD64, API_AMD64),
         # A scan by tag of a single-platform image.
         ("base/alpine:3.20", "base/alpine@" + ALPINE, ALPINE),
+        # A multi-platform image promoted to a second repository and scanned by its
+        # tag there: only the tag names the target, as the platform digest was
+        # recorded under the first repository.
+        ("team/api-release:v1.0.0", "team/api-release@" + API_AMD64, API_AMD64),
     ],
-    ids=["digest-reference", "tag-reference"],
+    ids=["digest-reference", "tag-reference", "promoted-tag-reference"],
 )
 def test_trivy_findings_attach_to_registry_images(
     neo4j_session,
@@ -42,7 +47,8 @@ def test_trivy_findings_attach_to_registry_images(
 ):
     # Arrange
     neo4j_session.run("MATCH (n) DETACH DELETE n")
-    with FakeRegistry(RegistryContent(REPOSITORIES, MANIFESTS, BLOBS)) as registry:
+    repositories = {**REPOSITORIES, "team/api-release": {"v1.0.0": API_INDEX}}
+    with FakeRegistry(RegistryContent(repositories, MANIFESTS, BLOBS)) as registry:
         client = OCIRegistryClient(registry.url, USERNAME, PASSWORD)
         cartography.intel.oci_registry.sync(
             neo4j_session,
