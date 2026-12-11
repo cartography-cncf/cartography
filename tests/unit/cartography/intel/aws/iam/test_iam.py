@@ -602,3 +602,13 @@ def test_get_account_authorization_details_resumes_page_after_throttle(mocker):
         c.kwargs.get("Marker")
         for c in client.get_account_authorization_details.call_args_list
     ] == [None, "page-2", "page-2"]
+
+
+def test_transform_policy_statements_stores_empty_condition_as_empty_map_list():
+    statements = iam._transform_policy_statements(
+        [{"Effect": "Deny", "Action": "*", "Resource": "*", "Condition": {}}],
+        "policy-id",
+    )
+
+    # The aws_iam_principal_privileges analysis job matches this stored form.
+    assert statements[0]["Condition"] == "[{}]"
