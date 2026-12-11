@@ -1,19 +1,33 @@
 # Amazon Inspector
 
-Cartography stores Amazon Inspector findings in two shapes:
+Cartography stores every Amazon Inspector finding in one shape. Each resource that
+Inspector reports on gets one findings node, which points at one
+`AWSInspectorFindingSet`. The set contains the `AWSInspectorFindingContent` nodes that
+the resource shares with other resources:
 
-- Cartography groups package vulnerability findings on EC2 instances and ECR container
-  images into finding sets. One `AWSInspectorInstanceFindings` node per instance, or one
-  `AWSInspectorImageFindings` node per image in a repository, points at one
-  `AWSInspectorFindingSet`. The set contains the `AWSInspectorFindingContent` nodes that
-  the resource shares with other resources.
-- Every other finding, including network reachability findings on EC2 instances and
-  findings on ECR repositories and Lambda functions, is one `AWSInspectorFinding` node per
-  finding ARN.
+```cypher
+(:AWSAccount)-[:MEMBER]->(findings)
+(findings)-[:HAS_FINDING_SET]->(:AWSInspectorFindingSet)
+(:AWSInspectorFindingSet)-[:CONTAINS]->(:AWSInspectorFindingContent)
+(:AWSInspectorFindingContent)-[:HAS_VULNERABILITY]->(:AWSInspectorVulnerability)
+(:AWSInspectorFindingContent)-[:HAS]->(:AWSInspectorPackage)
+```
 
-Earlier versions stored every finding as an `AWSInspectorFinding`. To update queries
-written for that shape, see [Migrate queries on EC2 package findings](#migrate-queries-on-ec2-package-findings)
-and [Migrate queries on ECR image package findings](#migrate-queries-on-ecr-image-package-findings).
+The findings node depends on the type of resource:
+
+| Resource | Findings node | Links to |
+|---|---|---|
+| EC2 instance | `AWSInspectorInstanceFindings` | `AWSEC2Instance` |
+| ECR container image | `AWSInspectorImageFindings` | `AWSECRImage`, by digest, and its `AWSECRRepository` |
+| Lambda function | `AWSInspectorFunctionFindings` | `AWSLambda` |
+| ECR repository | `AWSInspectorResourceFindings` | `AWSECRRepository` |
+| Any other resource, such as a code repository | `AWSInspectorResourceFindings` | Nothing; `resourcetype` names the type |
+
+Each findings node links to its resource with `AFFECTS`. It exists even when
+Cartography has not synced the resource, and links to it once it has.
+
+Earlier versions stored each finding as an `AWSInspectorFinding` node. To update queries
+written for that shape, see [Migrate queries from AWSInspectorFinding](#migrate-queries-from-awsinspectorfinding).
 
 ## Vulnerabilities and CVEs
 
@@ -22,16 +36,46 @@ node. It holds the advisory data that is the same for every finding of the vulne
 the description, reference URLs, and the vendor and NVD CVSS entries.
 
 ```cypher
-(:AWSInspectorFinding)-[:HAS_VULNERABILITY]->(:AWSInspectorVulnerability)
 (:AWSInspectorFindingContent)-[:HAS_VULNERABILITY]->(:AWSInspectorVulnerability)
 (:CVEMetadata)-[:ENRICHES]->(:AWSInspectorVulnerability:CVE)
+(:AWSInspectorVulnerability:CVE)-[:AFFECTS]->(:ComputeInstance|Image|Function)
 ```
 
 Cartography labels a vulnerability `:CVE` only when its identifier is a CVE. Inspector
 also reports GHSA and ALAS advisories; those vulnerabilities have no `cve_id` and no
-`:CVE` label. Findings don't carry `:CVE`, so a query on `:CVE` returns each Inspector CVE
-once rather than once per affected resource. The first sync after upgrading removes the
-`:CVE` label and its `_ont_*` fields from findings that earlier versions labeled.
+`:CVE` label. A query on `:CVE` returns each Inspector CVE once, not once per affected
+resource.
+
+The [ontology](../ontology/index.md) sync gives each Inspector CVE one `AFFECTS` edge
+for each EC2 instance, ECR image, and Lambda function whose current finding set reports
+it. The edge holds no finding data; read the details of each detection from the set.
+
+### Read the CVEs that affect a resource
+
+Use the ontology edge when the ontology sync runs:
+
+```cypher
+MATCH (cve:AWSInspectorVulnerability:CVE)-[:AFFECTS]->(:AWSEC2Instance {id: $instance_id})
+RETURN cve.cve_id
+```
+
+Replace `AWSEC2Instance {id: $instance_id}` with `AWSECRImage {id: $digest}` for an image,
+or `AWSLambda {id: $function_arn}` for a function.
+
+To read the CVEs without the ontology sync, or to read the findings' details too, go
+through the resource's current set:
+
+```cypher
+MATCH (:AWSEC2Instance {id: $instance_id})<-[:AFFECTS]-(fi:AWSInspectorInstanceFindings)
+      -[:HAS_FINDING_SET]->(s:AWSInspectorFindingSet)
+WHERE s.id = fi.finding_set_id
+MATCH (s)-[:CONTAINS]->(f:AWSInspectorFindingContent)
+      -[:HAS_VULNERABILITY]->(cve:AWSInspectorVulnerability:CVE)
+RETURN DISTINCT cve.cve_id, f.severity
+```
+
+For an image, a function, or a repository, match the findings node from the table in
+[Amazon Inspector](#amazon-inspector) instead of `AWSInspectorInstanceFindings`.
 
 ## Packages
 
@@ -60,88 +104,75 @@ MATCH (f:AWSInspectorFindingContent)-[:HAS]->(:AWSInspectorPackage)
 RETURN f.vulnerabilityid, pv.id
 ```
 
-## Why package findings use finding sets
+## Finding sets
 
 Inspector reports one finding per resource and vulnerability, and many resources report
-almost the same findings:
-
-- Instances launched from the same AMI report almost the same findings, so a fleet of
-  thousands of instances stores the same data thousands of times. Autoscaled fleets also
-  replace instances daily, so the sync writes and deletes millions of findings a day.
-- Images built on the same base image report the same findings for the packages in its
-  layers, and a repository keeps many builds of each image. Each package records the
-  layer it came from in `sourceLayerHash`, so the findings of a base layer are the same
-  in every image that contains it.
-
-With finding sets, Cartography stores the data that many resources share once:
-
-```cypher
-(:AWSAccount)-[:MEMBER]->(:AWSInspectorInstanceFindings)
-(:AWSInspectorInstanceFindings)-[:AFFECTS]->(:AWSEC2Instance)
-(:AWSInspectorInstanceFindings)-[:HAS_FINDING_SET]->(:AWSInspectorFindingSet)
-(:AWSAccount)-[:MEMBER]->(:AWSInspectorImageFindings)
-(:AWSInspectorImageFindings)-[:AFFECTS]->(:AWSECRImage)
-(:AWSInspectorImageFindings)-[:HAS_FINDING_SET]->(:AWSInspectorFindingSet)
-(:AWSInspectorFindingSet)-[:CONTAINS]->(:AWSInspectorFindingContent)
-(:AWSInspectorFindingContent)-[:HAS]->(:AWSInspectorPackage)
-(:AWSInspectorFindingContent)-[:HAS_VULNERABILITY]->(:AWSInspectorVulnerability)
-```
+almost the same findings. Instances launched from the same AMI report almost the same
+findings, builds of an image report the findings of the packages they have in common,
+and autoscaled fleets replace instances daily. Finding sets store the data that many
+resources share once:
 
 - An `AWSInspectorFindingContent` is everything in a finding that does not depend on the
-  resource: the vulnerability, packages, Inspector score, severity, status, and fix and
-  exploit availability. The package details include the file path and source layer, so
-  the same package from a different layer is a different content. Instances whose network
-  reachability changes their Inspector score also get a different content.
+  resource. `type` is `PACKAGE_VULNERABILITY`, `NETWORK_REACHABILITY`, or
+  `CODE_VULNERABILITY`, and the content holds that type's details:
+  - A package vulnerability: the vulnerability, packages, Inspector score, severity,
+    status, and fix and exploit availability. Each package's fix, remediation, and file
+    path are on the `HAS` relationship to the package.
+  - A network reachability finding: `protocol`, `portrange`, and `networkpath`, the IDs
+    of the gateways, security groups, and other components on the path, without the
+    instance and its network interface. Cartography labels it `SecurityIssue`, not
+    `CVE`.
+  - A code vulnerability: `description`, `detectorname`, `ruleid`, `cwes`, `filepath`,
+    `startline`, and `endline`.
 - An `AWSInspectorFindingSet` is a distinct group of contents that one or more resources
   report. Each content has one or more slots in the set, one per finding that reports it.
   The `CONTAINS` relationship lists them in `slots`.
-- An `AWSInspectorInstanceFindings` holds the instance's account, AMI, and region. It
-  exists even when Cartography has not synced the `AWSEC2Instance`, and links to it when
-  it has.
-- An `AWSInspectorImageFindings` holds the image's digest, repository, account, and
-  region. Its ID is Inspector's ID for the image in its repository, so an image pushed to
-  two repositories has two nodes. It exists even when Cartography has not synced the
-  `AWSECRImage`, and links to it by digest when it has.
 - The `HAS_FINDING_SET` relationship holds the resource's own findings as lists that line
   up with the set's slots. Entry `k` of `finding_ids`, `first_observed_at_ms`,
   `last_observed_at_ms`, and `updated_at_ms` belongs to slot `k`. The times are
-  Inspector's own, in epoch milliseconds.
+  Inspector's own, in epoch milliseconds. For an image, entry `k` of
+  `source_layer_hashes` lists the image layers that hold the finding's packages: a build
+  that installs packages writes them into a layer of its own, so the layer stays with
+  the image rather than the shared content.
 
 When a fleet replaces an instance, or a repository gets a new build, the sync adds one
-node and links it to a set that usually exists already. Cleanup deletes the node of an
-instance or image that Inspector no longer reports. Sets and contents change only when
-the findings themselves change.
+findings node and links it to a set that usually exists already. Cleanup deletes the
+findings node of a resource that Inspector no longer reports. Sets and contents change
+only when the findings themselves change.
 
 ### Read one row per finding
 
 The following query returns one row per instance and finding, with the finding's ARN
-and times. For images, match `AWSInspectorImageFindings` instead and return
-`fi.imagedigest`:
+and times:
 
 ```cypher
 MATCH (fi:AWSInspectorInstanceFindings)-[o:HAS_FINDING_SET]->(s:AWSInspectorFindingSet)
 WHERE s.id = fi.finding_set_id
 MATCH (s)-[c:CONTAINS]->(f:AWSInspectorFindingContent)
 UNWIND c.slots AS k
-RETURN fi.instanceid AS instance, f.vulnerabilityid AS vulnerability,
+RETURN fi.instanceid AS instance, f.type AS type, f.name AS title,
        o.finding_arn_prefix + o.finding_ids[k] AS finding_arn,
        datetime({epochMillis: o.first_observed_at_ms[k]}) AS first_observed_at
 ```
+
+For images, match `AWSInspectorImageFindings` and return `fi.imagedigest` and
+`o.source_layer_hashes[k]`. For functions, match `AWSInspectorFunctionFindings` and
+return `fi.functionarn`.
 
 Keep the `s.id = fi.finding_set_id` condition. When a resource's findings change, it
 moves to another set. Until cleanup runs, the resource also keeps its previous
 `HAS_FINDING_SET` relationship, which still holds the findings that set had.
 
-## Migrate queries on EC2 package findings
+## Migrate queries from AWSInspectorFinding
 
-Queries that read `AWSInspectorFinding` nodes for package vulnerabilities on EC2
-instances must change. Queries on any other finding do not. Apply these rules in order.
+Queries that read `AWSInspectorFinding` nodes must change. Apply these rules in order.
 
-1. **Reach the findings through the instance's set.** Replace the finding match:
+1. **Reach the findings through the resource's set.** Replace the finding match. For
+   example, for EC2 instances:
 
    ```cypher
    // Before
-   MATCH (f:AWSInspectorFinding {type: 'PACKAGE_VULNERABILITY'})-[a:AFFECTS]->(i:AWSEC2Instance)
+   MATCH (f:AWSInspectorFinding)-[:AFFECTS]->(i:AWSEC2Instance)
    // After
    MATCH (i:AWSEC2Instance)<-[:AFFECTS]-(fi:AWSInspectorInstanceFindings)
          -[o:HAS_FINDING_SET]->(s:AWSInspectorFindingSet)
@@ -150,26 +181,27 @@ instances must change. Queries on any other finding do not. Apply these rules in
    UNWIND c.slots AS k
    ```
 
-   Every `AWSInspectorFindingContent` is a package vulnerability, so drop the `type`
-   filter. To include instances that Cartography has not synced, start from `fi` and
-   leave out the `AWSEC2Instance` match.
+   For other resources, use the findings node and target from the table in
+   [Amazon Inspector](#amazon-inspector). Keep a `type` filter on `f` where the query
+   had one. To include resources that Cartography has not synced, start from `fi` and
+   leave out the resource match.
 
 2. **Read finding properties from where they are now.**
 
    | Property on `AWSInspectorFinding` | Read it from |
    |---|---|
-   | `name`, `type`, `status`, `severity`, `cvssscore`, `cvssvector`, `vulnerabilityid`, `cve_id`, `vendorseverity`, `vulnerablepackageids`, `fixavailable`, `exploitavailable`, `lastknownexploitat`, `epss_score_inspector` | `f`, the `AWSInspectorFindingContent` |
-   | `instanceid`, `awsaccount`, `region` | `fi` |
+   | `name`, `type`, `status`, `severity`, `cvssscore`, `cvssvector`, `vulnerabilityid`, `cve_id`, `vendorseverity`, `vulnerablepackageids`, `fixavailable`, `exploitavailable`, `lastknownexploitat`, `epss_score_inspector`, `protocol`, `portrange`, `portrangebegin`, `portrangeend` | `f`, the `AWSInspectorFindingContent` |
+   | `instanceid`, `ecrimageid`, `ecrrepositoryid`, `awsaccount`, `region` | `fi`: `instanceid`, `imagedigest`, `ecrrepositoryarn`, `awsaccount`, `region` |
    | `id`, `arn` | `o.finding_arn_prefix + o.finding_ids[k]` |
    | `firstobservedat` | `o.first_observed_at_ms[k]`, in epoch milliseconds |
    | `updatedat` | `o.updated_at_ms[k]`, in epoch milliseconds |
-
-   Advisory data such as `description` and `referenceurls` stays on the
-   `AWSInspectorVulnerability`: `(f)-[:HAS_VULNERABILITY]->(v)`.
+   | `description` | Package vulnerabilities: the `AWSInspectorVulnerability`, `(f)-[:HAS_VULNERABILITY]->(v)`. Code vulnerabilities: `f`. Network reachability findings: not stored, because it names the instance; read `f.protocol`, `f.portrange`, and `f.networkpath`. |
+   | `referenceurls`, `source`, `sourceurl`, and the vendor CVSS and date properties | The `AWSInspectorVulnerability` |
 
 3. **Keep package joins on the content.** `(f)-[:HAS]->(p:AWSInspectorPackage)` and its
-   relationship properties, such as `fixedinversion` and `remediation`, are unchanged
-   with `f` bound to the content.
+   `fixedinversion`, `remediation`, and `filepath` are unchanged with `f` bound to the
+   content. An image package's layer moved from `sourcelayerhash` on that relationship to
+   `o.source_layer_hashes[k]`.
 
 4. **Use Inspector's first-observed time for SLAs.** `o.first_observed_at_ms[k]` replaces
    the `firstseen` of the finding's `AFFECTS` relationship. `AFFECTS.firstseen` recorded
@@ -182,22 +214,83 @@ instances must change. Queries on any other finding do not. Apply these rules in
    current set's relationship. Add the account or region from the ARN to narrow the scan.
 
    ```cypher
-   MATCH (fi:AWSInspectorInstanceFindings)-[o:HAS_FINDING_SET]->(s:AWSInspectorFindingSet)
+   MATCH (fi)-[o:HAS_FINDING_SET]->(s:AWSInspectorFindingSet)
    WHERE s.id = fi.finding_set_id AND $finding_id IN o.finding_ids
    RETURN fi
    ```
 
-6. **Use the instance's sync time for the scan time.** `AFFECTS.lastupdated` becomes
+6. **Use the resource's sync time for the scan time.** `AFFECTS.lastupdated` becomes
    `fi.lastupdated`.
 
 7. **Count findings as rows after `UNWIND c.slots`.** A content node can stand for many
-   instances and many slots, so count rows, not content nodes.
+   resources and many slots, so count rows, not content nodes.
 
-8. **Write your own per-finding properties to a node you own.** A property set on a
-   content node applies to every instance and slot that shares the content, and a sync
+8. **Count an image once.** An image pushed to two repositories has one
+   `AWSInspectorImageFindings` per repository, as it had one finding per repository
+   before. To count each image once, count `DISTINCT fi.imagedigest`.
+
+9. **Write your own per-finding properties to a node you own.** A property set on a
+   content node applies to every resource and slot that shares the content, and a sync
    that changes the content leaves it behind. Write data that depends only on the
    vulnerability and package to the content, and reapply it after each sync. Key data
-   that depends on the instance by finding ARN on a node that you create.
+   that depends on the resource by finding ARN on a node that you create.
+
+### Example: the CVEs that affect each resource type
+
+```cypher
+// Before: EC2 instance
+MATCH (f:AWSInspectorFinding)-[:AFFECTS]->(:AWSEC2Instance {id: $instance_id})
+MATCH (f)-[:HAS_VULNERABILITY]->(cve:AWSInspectorVulnerability:CVE)
+RETURN DISTINCT cve.cve_id
+
+// After: EC2 instance
+MATCH (cve:AWSInspectorVulnerability:CVE)-[:AFFECTS]->(:AWSEC2Instance {id: $instance_id})
+RETURN cve.cve_id
+
+// Before: ECR image
+MATCH (f:AWSInspectorFinding)-[:AFFECTS]->(:AWSECRImage {id: $digest})
+MATCH (f)-[:HAS_VULNERABILITY]->(cve:AWSInspectorVulnerability:CVE)
+RETURN DISTINCT cve.cve_id
+
+// After: ECR image
+MATCH (cve:AWSInspectorVulnerability:CVE)-[:AFFECTS]->(:AWSECRImage {id: $digest})
+RETURN cve.cve_id
+
+// After: Lambda function. Earlier versions did not link these findings to the function.
+MATCH (cve:AWSInspectorVulnerability:CVE)-[:AFFECTS]->(:AWSLambda {id: $function_arn})
+RETURN cve.cve_id
+
+// Before: ECR repository
+MATCH (f:AWSInspectorFinding)-[:AFFECTS]->(:AWSECRRepository {id: $repository_arn})
+MATCH (f)-[:HAS_VULNERABILITY]->(cve:AWSInspectorVulnerability:CVE)
+RETURN DISTINCT cve.cve_id
+
+// After: ECR repository, its own findings and its images' findings
+MATCH (:AWSECRRepository {id: $repository_arn})<-[:AFFECTS]-(fi)
+      -[:HAS_FINDING_SET]->(s:AWSInspectorFindingSet)
+WHERE s.id = fi.finding_set_id
+MATCH (s)-[:CONTAINS]->(:AWSInspectorFindingContent)
+      -[:HAS_VULNERABILITY]->(cve:AWSInspectorVulnerability:CVE)
+RETURN DISTINCT cve.cve_id
+```
+
+### Example: open ports on an instance
+
+```cypher
+// Before
+MATCH (f:AWSInspectorFinding {type: 'NETWORK_REACHABILITY'})
+      -[:AFFECTS]->(:AWSEC2Instance {id: $instance_id})
+RETURN f.protocol, f.portrange, f.severity, f.arn
+
+// After
+MATCH (:AWSEC2Instance {id: $instance_id})<-[:AFFECTS]-(fi:AWSInspectorInstanceFindings)
+      -[o:HAS_FINDING_SET]->(s:AWSInspectorFindingSet)
+WHERE s.id = fi.finding_set_id
+MATCH (s)-[c:CONTAINS]->(f:AWSInspectorFindingContent {type: 'NETWORK_REACHABILITY'})
+UNWIND c.slots AS k
+RETURN f.protocol, f.portrange, f.severity, f.networkpath,
+       o.finding_arn_prefix + o.finding_ids[k] AS finding_arn
+```
 
 ### Example: a remediation SLA report
 
@@ -249,42 +342,6 @@ RETURN eks.arn AS cluster, eks.name AS cluster_name, v.cve_id AS cve,
 ORDER BY cluster, severity DESC, running_pods DESC
 ```
 
-## Migrate queries on ECR image package findings
-
-Queries that read `AWSInspectorFinding` nodes for package vulnerabilities on ECR images
-must change in the same way as queries on EC2 package findings. Apply the
-[EC2 rules](#migrate-queries-on-ec2-package-findings) with these differences:
-
-1. **Reach the findings through the image's set.** Replace the finding match:
-
-   ```cypher
-   // Before
-   MATCH (f:AWSInspectorFinding {type: 'PACKAGE_VULNERABILITY'})-[:AFFECTS]->(img:AWSECRImage)
-   // After
-   MATCH (img:AWSECRImage)<-[:AFFECTS]-(fi:AWSInspectorImageFindings)
-         -[o:HAS_FINDING_SET]->(s:AWSInspectorFindingSet)
-   WHERE s.id = fi.finding_set_id
-   MATCH (s)-[c:CONTAINS]->(f:AWSInspectorFindingContent)
-   UNWIND c.slots AS k
-   ```
-
-   To include images that Cartography has not synced, start from `fi` and leave out the
-   `AWSECRImage` match.
-
-2. **Read the image from `fi`.** `ecrimageid` becomes `fi.imagedigest`, and `awsaccount`
-   and `region` move to `fi` too. `fi.repositoryname` names the repository that Inspector
-   scanned the image in. The other properties move as the
-   [EC2 property table](#migrate-queries-on-ec2-package-findings) shows.
-
-3. **Count an image once.** An image pushed to two repositories has one
-   `AWSInspectorImageFindings` per repository, as it had one finding per repository
-   before. To count each image once, count `DISTINCT fi.imagedigest`.
-
-Earlier versions took `ecrimageid` from the third `/`-separated part of Inspector's
-resource ID. When a repository name contains `/`, that part is a piece of the repository
-name, so those findings never linked to their `AWSECRImage`. `fi.imagedigest` is the
-image's digest for every repository.
-
 ### Example: the CVEs in each repository's images
 
 ```cypher
@@ -299,28 +356,38 @@ RETURN img.id AS digest, v.cve_id AS cve, f.severity AS severity, f.arn AS findi
        f.firstobservedat AS first_observed_at, collect(h.fixedinversion) AS fixed_versions
 
 // After
-MATCH (repo:AWSECRRepository {name: $repository})-[:REPO_IMAGE]->(:AWSECRRepositoryImage)
-      -[:IMAGE]->(img:AWSECRImage)
-MATCH (img)<-[:AFFECTS]-(fi:AWSInspectorImageFindings {repositoryname: $repository})
+MATCH (repo:AWSECRRepository {name: $repository})<-[:AFFECTS]-(fi:AWSInspectorImageFindings)
       -[o:HAS_FINDING_SET]->(s:AWSInspectorFindingSet)
 WHERE s.id = fi.finding_set_id
 MATCH (s)-[c:CONTAINS]->(f:AWSInspectorFindingContent {status: 'ACTIVE'})
       -[:HAS_VULNERABILITY]->(v:AWSInspectorVulnerability:CVE)
 UNWIND c.slots AS k
 OPTIONAL MATCH (f)-[h:HAS]->(:AWSInspectorPackage)
-RETURN img.id AS digest, v.cve_id AS cve, f.severity AS severity,
+RETURN fi.imagedigest AS digest, v.cve_id AS cve, f.severity AS severity,
        o.finding_arn_prefix + o.finding_ids[k] AS finding_arn,
        datetime({epochMillis: o.first_observed_at_ms[k]}) AS first_observed_at,
        collect(h.fixedinversion) AS fixed_versions
 ```
 
-The `repositoryname` condition keeps an image that is also in another repository from
-returning that repository's findings.
+Earlier versions took `ecrimageid` from the third `/`-separated part of Inspector's
+resource ID. When a repository name contains `/`, that part is a piece of the repository
+name, so those findings never linked to their `AWSECRImage`. `fi.imagedigest` is the
+image's digest for every repository.
 
 ## Upgrade an existing graph
 
-The first sync after upgrading loads EC2 and ECR package findings as finding sets, and
-its cleanup deletes the `AWSInspectorFinding` nodes that held them before. On a large
-fleet or registry, that first cleanup deletes as many nodes as there were findings, so it
-takes about as long as a cleanup after a day of full churn did before. Later syncs only
-delete the nodes of replaced instances and images.
+The sync no longer writes `AWSInspectorFinding` nodes. Each sync deletes the ones that
+earlier versions left under the synced account, for up to 30 minutes, whether or not it
+read every region. When time runs out, it logs a warning, and the next sync continues.
+A graph on Neo4j Aura deletes about 180 of these nodes a second, so a sync deletes about
+320,000. To change the time, set
+`cartography.intel.aws.inspector.LEGACY_FINDINGS_DRAIN_SECONDS` before the sync runs.
+
+To delete millions of nodes at once instead, run the following statement with an
+implicit transaction, such as `:auto` in Neo4j Browser or `cypher-shell`. It deletes the
+nodes of every account, which no version writes anymore:
+
+```cypher
+:auto MATCH (f:AWSInspectorFinding)
+CALL (f) { DETACH DELETE f } IN TRANSACTIONS OF 5000 ROWS
+```
