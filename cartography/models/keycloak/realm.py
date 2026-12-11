@@ -11,7 +11,7 @@ from cartography.models.ontology.labels import TENANT
 class KeycloakRealmNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
-        description="The Keycloak base URL and the realm name, in the form `{base URL}/realms/{realm name}`",
+        description="The Keycloak base URL and the realm UUID, in the form `{base URL}/realms/{realm UUID}`",
     )
     keycloak_id: PropertyRef = PropertyRef(
         "keycloak_id",

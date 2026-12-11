@@ -2,7 +2,7 @@
   "name": "Keycloak realm ID migration",
   "statements": [
     {
-      "__comment__": "DEPRECATED: temporary backward-compatibility migration. Earlier versions keyed KeycloakRealm on the realm UUID, which realm export and import copy, and keyed its children on their Keycloak IDs. The realm is now keyed on the server URL and realm name, and its children on the realm ID and their Keycloak ID. No scoped cleanup reaches the children of the old realm node, so delete them. $LEGACY_REALM_ID is the UUID of a realm that the current sync returned. Idempotent. Remove in v1.0.0.",
+      "__comment__": "DEPRECATED: temporary backward-compatibility migration. Earlier versions keyed KeycloakRealm on the realm UUID, which realm export and import copy, and keyed its children on their Keycloak IDs. The realm is now keyed on the server URL and realm UUID, and its children on the realm ID and their Keycloak ID. No scoped cleanup reaches the children of the old realm node, so delete them. $LEGACY_REALM_ID is the UUID of a realm that the current sync returned. Idempotent. Remove in v1.0.0.",
       "query": "MATCH (:KeycloakRealm {id: $LEGACY_REALM_ID})-[:RESOURCE]->(n) WITH n LIMIT $LIMIT_SIZE DETACH DELETE n RETURN count(*) AS TotalCompleted",
       "iterative": true,
       "iterationsize": 1000

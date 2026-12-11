@@ -21,7 +21,16 @@ class CloudTrailSpaceliftEventNodeProperties(CartographyNodeProperties):
     One event can affect multiple EC2 instances (e.g., RunInstances creating multiple instances).
     """
 
-    id: PropertyRef = PropertyRef("id", description="CloudTrail event ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description=(
+            "Spacelift account ID and CloudTrail event ID, in the form "
+            "`{account id}/{event id}`."
+        ),
+    )
+    event_id: PropertyRef = PropertyRef(
+        "event_id", extra_index=True, description="CloudTrail event ID."
+    )
     event_time: PropertyRef = PropertyRef(
         "event_time", description="Timestamp of the CloudTrail event."
     )

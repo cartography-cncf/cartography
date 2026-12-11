@@ -1385,3 +1385,17 @@ def test_each_github_host_holds_its_own_actions_nodes(neo4j_session):
     assert neo4j_session.run(query, org_urls=[dotcom_org, ghes_org]).values() == [
         expected_row(ghes_org, "disabled_manually"),
     ]
+    owned_labels = """
+        MATCH (:GitHubOrganization {id: $org_url})-[:RESOURCE]->(n)
+        UNWIND labels(n) AS label
+        WITH label
+        WHERE label IN ['GitHubWorkflow', 'GitHubEnvironment', 'GitHubAction', 'GitHubActionsSecret']
+        RETURN DISTINCT label ORDER BY label
+    """
+    assert neo4j_session.run(owned_labels, org_url=dotcom_org).value() == []
+    assert neo4j_session.run(owned_labels, org_url=ghes_org).value() == [
+        "GitHubAction",
+        "GitHubActionsSecret",
+        "GitHubEnvironment",
+        "GitHubWorkflow",
+    ]

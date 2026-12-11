@@ -7,7 +7,7 @@ from tests.integration.util import check_nodes
 
 TEST_UPDATE_TAG = 123456789
 TEST_BASE_URL = "https://keycloak.example.com"
-TEST_REALM_ID = f"{TEST_BASE_URL}/realms/simpson-corp"
+TEST_REALM_ID = f"{TEST_BASE_URL}/realms/a18ee71e-2991-4987-8a9b-2ee3a338455b"
 
 
 def _ensure_local_neo4j_has_test_realms(neo4j_session):
@@ -66,3 +66,17 @@ def test_load_keycloak_realms(mock_api, neo4j_session):
         == expected_nodes
     )
     assert check_nodes(neo4j_session, "KeycloakUser", ["id"]) == set()
+
+    # Act and assert: renaming the realm keeps its node.
+    mock_api.return_value = [
+        {**tests.data.keycloak.realms.KEYCLOAK_REALMS[0], "realm": "springfield-corp"}
+    ]
+    cartography.intel.keycloak.realms.sync(
+        neo4j_session,
+        api_session,
+        TEST_BASE_URL,
+        {"UPDATE_TAG": TEST_UPDATE_TAG + 1},
+    )
+    assert check_nodes(neo4j_session, "KeycloakRealm", ["id", "name"]) == {
+        (TEST_REALM_ID, "springfield-corp"),
+    }

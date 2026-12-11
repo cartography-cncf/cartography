@@ -194,7 +194,10 @@ def transform_ec2_ownership(
         event_id = record["eventid"]
 
         event = {
-            "id": event_id,
+            # Two Spacelift accounts can read one CloudTrail bucket, such as an organization
+            # trail, and each loads the same event under its own account.
+            "id": account_scoped_id(account_id, event_id),
+            "event_id": event_id,
             "run_id": run_id,
             "_run_id": account_scoped_id(account_id, run_id),
             "instance_ids": instance_ids,

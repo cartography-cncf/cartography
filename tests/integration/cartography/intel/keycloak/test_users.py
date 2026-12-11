@@ -120,13 +120,13 @@ def test_each_server_holds_its_own_user_node(get_users, _get_realms, neo4j_sessi
 
     # Assert: each realm holds its own node with its own values.
     prod_user = [
-        f"{prod_url}/realms/master/user-uuid",
-        f"{prod_url}/realms/master",
+        f"{prod_url}/realms/realm-uuid/user-uuid",
+        f"{prod_url}/realms/realm-uuid",
         "prod@example.com",
     ]
     staging_user = [
-        f"{staging_url}/realms/master/user-uuid",
-        f"{staging_url}/realms/master",
+        f"{staging_url}/realms/realm-uuid/user-uuid",
+        f"{staging_url}/realms/realm-uuid",
         "staging@example.com",
     ]
     assert neo4j_session.run(query).values() == [staging_user, prod_user]

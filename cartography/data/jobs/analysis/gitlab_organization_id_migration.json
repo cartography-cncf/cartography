@@ -2,13 +2,13 @@
   "name": "GitLab organization ID migration",
   "statements": [
     {
-      "__comment__": "DEPRECATED: earlier versions keyed GitLabOrganization on the numeric group ID, which two GitLab instances can share. Give this instance's old node the instance-scoped ID before the load, so the node keeps its RESOURCE edges and this sync's scoped cleanups delete the children it still holds under their old IDs. The gitlab_url filter leaves another instance's node alone, and the NOT EXISTS check skips the rename once a node with the new ID exists. Remove in v1.0.0.",
-      "query": "MATCH (org:GitLabOrganization {id: $ORGANIZATION_ID, gitlab_url: $gitlab_url}) WHERE NOT EXISTS { MATCH (:GitLabOrganization {id: $org_id}) } SET org.id = $org_id",
+      "__comment__": "DEPRECATED: earlier versions keyed GitLabOrganization on the numeric group ID, which two GitLab instances can share. Give this instance's old node the instance-scoped ID before the load, so the node keeps its RESOURCE edges and this sync's scoped cleanups delete the children it still holds under their old IDs. The gitlab_url filter leaves another instance's node alone and accepts the URL with or without a trailing slash, which the new IDs ignore, and the NOT EXISTS check skips the rename once a node with the new ID exists. Remove in v1.0.0.",
+      "query": "MATCH (org:GitLabOrganization {id: $ORGANIZATION_ID}) WHERE org.gitlab_url IN $gitlab_urls AND NOT EXISTS { MATCH (:GitLabOrganization {id: $org_id}) } SET org.id = $org_id",
       "iterative": false
     },
     {
       "__comment__": "DEPRECATED: PACKAGED_FROM MatchLinks record the organization ID in _sub_resource_id. Move this instance's links to the new ID, so the image matching that skips images another organization claimed still treats them as this organization's, and the MatchLink cleanup still reaches them. Remove in v1.0.0.",
-      "query": "MATCH (:Image)-[r:PACKAGED_FROM {_sub_resource_label: 'GitLabOrganization', _sub_resource_id: $ORGANIZATION_ID}]->(:GitLabProject {gitlab_url: $gitlab_url}) SET r._sub_resource_id = $org_id",
+      "query": "MATCH (:Image)-[r:PACKAGED_FROM {_sub_resource_label: 'GitLabOrganization', _sub_resource_id: $ORGANIZATION_ID}]->(p:GitLabProject) WHERE p.gitlab_url IN $gitlab_urls SET r._sub_resource_id = $org_id",
       "iterative": false
     }
   ]

@@ -69,7 +69,7 @@ def migrate_organization_id(
         neo4j_session,
         {
             "ORGANIZATION_ID": organization_id,
-            "gitlab_url": gitlab_url,
+            "gitlab_urls": [gitlab_url.rstrip("/"), f"{gitlab_url.rstrip('/')}/"],
             "org_id": group_node_id(gitlab_url, organization_id),
         },
     )

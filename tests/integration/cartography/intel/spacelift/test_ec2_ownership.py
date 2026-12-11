@@ -142,7 +142,7 @@ def test_ec2_ownership_preserves_multiple_events(
         ("9a8b7c6d-5e4f-4321-ba09-876543210fed", "run-2"),  # RunInstances (2 instances)
     }
     actual_event_nodes = check_nodes(
-        neo4j_session, "SpaceliftCloudTrailEvent", ["id", "run_id"]
+        neo4j_session, "SpaceliftCloudTrailEvent", ["event_id", "run_id"]
     )
     assert actual_event_nodes is not None
     assert (
@@ -159,7 +159,7 @@ def test_ec2_ownership_preserves_multiple_events(
     actual_from_run_rels = check_rels(
         neo4j_session,
         "SpaceliftCloudTrailEvent",
-        "id",
+        "event_id",
         "SpaceliftRun",
         "spacelift_id",
         "FROM_RUN",
@@ -182,7 +182,7 @@ def test_ec2_ownership_preserves_multiple_events(
     actual_affected_rels = check_rels(
         neo4j_session,
         "SpaceliftCloudTrailEvent",
-        "id",
+        "event_id",
         "AWSEC2Instance",
         "instanceid",
         "AFFECTED",
@@ -274,13 +274,13 @@ def test_ec2_ownership_cleanup(
         """
         MATCH (e:SpaceliftCloudTrailEvent)
         WHERE e.lastupdated = $new_update_tag
-        RETURN e.id as id
+        RETURN e.event_id as event_id
         """,
         new_update_tag=new_update_tag,
     )
     remaining_events = result.data()
     assert len(remaining_events) == 1
-    assert remaining_events[0]["id"] == "45f1164a-cba5-4169-8b09-8066a2634d9b"
+    assert remaining_events[0]["event_id"] == "45f1164a-cba5-4169-8b09-8066a2634d9b"
 
     # Act: a sync with no bucket configured, as after the feed is turned off
     mock_get_cloudtrail.reset_mock()
@@ -299,3 +299,43 @@ def test_ec2_ownership_cleanup(
         "MATCH (e:SpaceliftCloudTrailEvent) RETURN count(e) AS count",
     )
     assert result.single()["count"] == 0
+
+
+@patch("cartography.intel.spacelift.ec2_ownership.get_ec2_ownership")
+def test_each_account_holds_its_own_cloudtrail_event(
+    mock_get_cloudtrail, neo4j_session
+):
+    # Arrange: an organization trail writes one bucket that two Spacelift accounts read.
+    mock_get_cloudtrail.return_value = CLOUDTRAIL_EC2_OWNERSHIP_DATA
+    accounts = ["spacelift-a", "spacelift-b"]
+    for account_id in accounts:
+        neo4j_session.run("MERGE (:SpaceliftAccount {id: $id})", id=account_id)
+    event_id = "45f1164a-cba5-4169-8b09-8066a2634d9b"
+    query = """
+        MATCH (a:SpaceliftAccount)-[:RESOURCE]->(e:SpaceliftCloudTrailEvent {event_id: $event_id})
+        WHERE a.id IN $accounts
+        RETURN a.id, e.id ORDER BY a.id
+    """
+
+    # Act: each account syncs the bucket with its own update tag.
+    for update_tag, account_id in enumerate(accounts, start=1):
+        sync_ec2_ownership(
+            neo4j_session,
+            MagicMock(),
+            TEST_S3_BUCKET,
+            TEST_S3_PREFIX,
+            update_tag,
+            account_id,
+        )
+
+    # Assert: each account holds its own node for the event.
+    assert neo4j_session.run(query, event_id=event_id, accounts=accounts).values() == [
+        ["spacelift-a", f"spacelift-a/{event_id}"],
+        ["spacelift-b", f"spacelift-b/{event_id}"],
+    ]
+
+    # Act and assert: turning off one account's feed keeps the other's events.
+    sync_ec2_ownership(neo4j_session, MagicMock(), None, None, 3, "spacelift-b")
+    assert neo4j_session.run(query, event_id=event_id, accounts=accounts).values() == [
+        ["spacelift-a", f"spacelift-a/{event_id}"],
+    ]

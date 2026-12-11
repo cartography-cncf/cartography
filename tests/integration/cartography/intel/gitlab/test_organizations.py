@@ -107,7 +107,8 @@ def test_sync_moves_an_organization_off_its_numeric_id(
     _get_single: Mock, neo4j_session
 ):
     # Arrange: a graph written when organization IDs were numeric, with a second
-    # instance that uses the same group ID.
+    # instance that uses the same group ID. The old sync was configured with a
+    # trailing slash on the instance URL, and the new one without.
     neo4j_session.run("MATCH (n) DETACH DELETE n")
     neo4j_session.run(
         """
@@ -122,7 +123,7 @@ def test_sync_moves_an_organization_off_its_numeric_id(
             _sub_resource_label: 'GitLabOrganization', _sub_resource_id: 100
         }]->(p)
         """,
-        url=TEST_GITLAB_URL,
+        url=f"{TEST_GITLAB_URL}/",
     )
     common_job_parameters = {"UPDATE_TAG": 2, "ORGANIZATION_ID": 100}
 

@@ -56,7 +56,7 @@ def transform(realms: list[dict[str, Any]], base_url: str) -> list[dict[str, Any
     return [
         {
             **realm,
-            "id": keycloak_realm_id(base_url, realm["realm"]),
+            "id": keycloak_realm_id(base_url, realm["id"]),
             "keycloak_id": realm["id"],
         }
         for realm in realms
