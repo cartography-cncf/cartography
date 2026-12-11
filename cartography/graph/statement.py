@@ -59,10 +59,6 @@ class GraphStatementJSONEncoder(json.JSONEncoder):
 
 
 # TODO move this cartography.util after we move util.run_*_job to cartography.graph.job.
-def _passed(deadline: Optional[float]) -> bool:
-    return deadline is not None and time.monotonic() >= deadline
-
-
 def get_job_shortname(file_path: Union[Path, str]) -> str:
     """
     Extract the short name from a file path by removing the extension.
@@ -225,11 +221,14 @@ class GraphStatement:
         Args:
             session (neo4j.Session): The Neo4j session to use for executing the query.
             deadline (Optional[float], optional): A `time.monotonic()` value after which
-                no further run of the query starts. A run already in progress finishes.
-                Defaults to None (no deadline).
+                no further batch starts. A batch already in progress finishes. Only a
+                statement with batched transactions takes one. Defaults to None.
 
         Returns:
             bool: False if the deadline stopped the statement before it finished.
+
+        Raises:
+            ValueError: If a deadline is given for a statement without batched transactions.
 
         Examples:
             >>> stmt = GraphStatement("MATCH (n:User) RETURN count(n)")
@@ -250,23 +249,24 @@ class GraphStatement:
             the query returns no updates (summary.counters.contains_updates is False).
             Completion is logged with the parent job name and sequence number.
         """
+        if deadline is not None and not self.batched_transactions:
+            raise ValueError(
+                "Only a statement with batched transactions takes a deadline."
+            )
         if self.batched_transactions:
-            finished = self._run_batched_transactions(session, deadline)
+            if not self._run_batched_transactions(session, deadline):
+                return False
         elif self.iterative:
-            finished = self._run_iterative(session, deadline)
-        elif _passed(deadline):
-            finished = False
+            self._run_iterative(session)
         else:
             execute_write_with_retry(session, self._run_noniterative)
-            finished = True
 
-        if finished:
-            logger.info(
-                "Completed %s statement #%s",
-                self.parent_job_name,
-                self.parent_job_sequence_num,
-            )
-        return finished
+        logger.info(
+            "Completed %s statement #%s",
+            self.parent_job_name,
+            self.parent_job_sequence_num,
+        )
+        return True
 
     def as_dict(self) -> Dict[str, Any]:
         """
@@ -342,7 +342,7 @@ class GraphStatement:
     def _run_batched_transactions(
         self,
         session: neo4j.Session,
-        deadline: Optional[float] = None,
+        deadline: Optional[float],
     ) -> bool:
         """
         Run a statement that commits its own batches until a run makes no updates.
@@ -352,7 +352,7 @@ class GraphStatement:
         """
         runs = 0
         while True:
-            if _passed(deadline):
+            if deadline is not None and time.monotonic() >= deadline:
                 return False
             summary = run_autocommit_query_with_retry(
                 session,
@@ -372,11 +372,7 @@ class GraphStatement:
                 summary.counters,
             )
 
-    def _run_iterative(
-        self,
-        session: neo4j.Session,
-        deadline: Optional[float] = None,
-    ) -> bool:
+    def _run_iterative(self, session: neo4j.Session) -> None:
         """
         Execute an iterative statement in chunks until no more updates are made.
 
@@ -395,15 +391,13 @@ class GraphStatement:
         self.parameters["LIMIT_SIZE"] = self.iterationsize
 
         while True:
-            if _passed(deadline):
-                return False
             summary: neo4j.ResultSummary = execute_write_with_retry(
                 session,
                 self._run_noniterative,
             )
 
             if not summary.counters.contains_updates:
-                return True
+                break
 
     @classmethod
     def create_from_json(
