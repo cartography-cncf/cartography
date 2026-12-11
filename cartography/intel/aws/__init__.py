@@ -316,8 +316,8 @@ def _autodiscover_account_regions(
     if unavailable_regions:
         logger.warning(
             "Skipping unavailable AWS regions %s for account %s. Cleanup removes the "
-            "data that earlier syncs loaded from them. To sync them anyway, list them "
-            "in --aws-regions.",
+            "data that earlier syncs loaded from them. To sync them anyway, pass every "
+            "region to sync, including them, in --aws-regions.",
             ", ".join(unavailable_regions),
             account_id,
         )
