@@ -1,6 +1,6 @@
 # OCI Registry configuration
 
-The `oci_registry` module syncs the repositories, tags, images, manifest lists, and layers of one container registry that implements the [OCI Distribution Specification](https://github.com/opencontainers/distribution-spec), such as CNCF Distribution (`registry:2`), Harbor, Zot, Nexus, or Quay. Use it for a registry that Cartography has no provider module for. Kubernetes containers that run an image from the registry link to it through `HAS_IMAGE`, the same as images in ECR or Artifact Registry.
+The `oci_registry` module syncs the repositories, tags, images, manifest lists, and layers of one container registry that implements the [OCI Distribution Specification](https://github.com/opencontainers/distribution-spec), such as CNCF Distribution (`registry:2`), Harbor, Zot, Nexus, or Quay. Use it for a registry that Cartography has no provider module for. Containers that run an image from the registry link to it through `HAS_IMAGE` by digest, the same as images in ECR or Artifact Registry: Kubernetes, Amazon ECS, Cloud Run, Azure Container Apps, Azure Container Instances, Azure Functions, and Railway. Trivy reports for these images attach to them when the `trivy` module runs after this one.
 
 ## Prerequisites
 
