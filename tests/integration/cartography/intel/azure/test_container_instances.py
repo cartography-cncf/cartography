@@ -49,6 +49,14 @@ def test_has_image_rel(mock_get, neo4j_session):
         digest=TEST_GROUP_CONTAINER_DIGEST,
         tag=TEST_UPDATE_TAG,
     )
+    # The same image in an OCI registry, and an unrelated one that no container runs.
+    neo4j_session.run(
+        "UNWIND $digests AS digest "
+        "MERGE (img:OCIRegistryImage {id: 'registry.example.com@' + digest}) "
+        "SET img.digest = digest, img.lastupdated = $tag",
+        digests=[TEST_GROUP_CONTAINER_DIGEST, "sha256:" + "1" * 64],
+        tag=TEST_UPDATE_TAG,
+    )
 
     common_job_parameters = {
         "UPDATE_TAG": TEST_UPDATE_TAG,
@@ -77,6 +85,15 @@ def test_has_image_rel(mock_get, neo4j_session):
         "AzureContainerInstance",
         "id",
         "GCPArtifactRegistryImage",
+        "digest",
+        "HAS_IMAGE",
+    ) == {(TEST_CONTAINER_ID, TEST_GROUP_CONTAINER_DIGEST)}
+
+    assert check_rels(
+        neo4j_session,
+        "AzureContainerInstance",
+        "id",
+        "OCIRegistryImage",
         "digest",
         "HAS_IMAGE",
     ) == {(TEST_CONTAINER_ID, TEST_GROUP_CONTAINER_DIGEST)}

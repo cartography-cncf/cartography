@@ -71,6 +71,11 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
             "cartography.intel.anthropic", "start_anthropic_ingestion"
         ),
         "baseten": _LazyStage("cartography.intel.baseten", "start_baseten_ingestion"),
+        # Registries run before the modules whose containers link to their images
+        # by digest, so those links form in the same run.
+        "oci_registry": _LazyStage(
+            "cartography.intel.oci_registry", "start_oci_registry_ingestion"
+        ),
         "aws": _LazyStage("cartography.intel.aws", "start_aws_ingestion"),
         "azure": _LazyStage("cartography.intel.azure", "start_azure_ingestion"),
         "microsoft": _LazyStage(
@@ -104,9 +109,6 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "gitlab": _LazyStage("cartography.intel.gitlab", "start_gitlab_ingestion"),
         "bitbucket": _LazyStage(
             "cartography.intel.bitbucket", "start_bitbucket_ingestion"
-        ),
-        "oci_registry": _LazyStage(
-            "cartography.intel.oci_registry", "start_oci_registry_ingestion"
         ),
         "digitalocean": _LazyStage(
             "cartography.intel.digitalocean", "start_digitalocean_ingestion"

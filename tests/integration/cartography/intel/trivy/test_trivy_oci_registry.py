@@ -35,8 +35,20 @@ TEST_UPDATE_TAG = 123456789
         # tag there: only the tag names the target, as the platform digest was
         # recorded under the first repository.
         ("team/api-release:v1.0.0", "team/api-release@" + API_AMD64, API_AMD64),
+        # The same promoted image scanned by its platform digest in the second
+        # repository, which no tag names directly.
+        (
+            "team/api-release@" + API_AMD64,
+            "team/api-release@" + API_AMD64,
+            API_AMD64,
+        ),
     ],
-    ids=["digest-reference", "tag-reference", "promoted-tag-reference"],
+    ids=[
+        "digest-reference",
+        "tag-reference",
+        "promoted-tag-reference",
+        "promoted-digest-reference",
+    ],
 )
 def test_trivy_findings_attach_to_registry_images(
     neo4j_session,

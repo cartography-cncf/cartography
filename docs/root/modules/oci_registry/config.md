@@ -54,7 +54,7 @@ cartography \
 
 Replace `REGISTRY_TOKEN` with the robot account's password or access token.
 
-To link the registry's images to running Kubernetes containers, run the `oci_registry` module before the `kubernetes` module, as the default module order does.
+Containers link to the registry's images when their module runs after `oci_registry`. The default module order runs `oci_registry` before the AWS, Azure, GCP, Kubernetes, and Railway modules. When you pass `--selected-modules`, list `oci_registry` before those modules, because stages run in the order you give.
 
 ## Advanced configuration
 
