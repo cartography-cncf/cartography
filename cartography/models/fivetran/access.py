@@ -33,7 +33,7 @@ class FivetranTeamSchema(CartographyNodeSchema):
 
 
 @dataclass(frozen=True)
-class FivetranAssignmentProperties(FivetranRelProperties):
+class FivetranAssignmentRelProperties(FivetranRelProperties):
     _sub_resource_label: PropertyRef = PropertyRef(
         "_sub_resource_label", set_in_kwargs=True
     )
@@ -44,7 +44,7 @@ class FivetranAssignmentProperties(FivetranRelProperties):
 
 
 @dataclass(frozen=True)
-class _FivetranAssignment(CartographyRelSchema):
+class _FivetranAssignmentMixin:
     source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
         {"id": PropertyRef("source_id")}
     )
@@ -52,11 +52,11 @@ class _FivetranAssignment(CartographyRelSchema):
         {"id": PropertyRef("target_id")}
     )
     direction: LinkDirection = LinkDirection.OUTWARD
-    properties: FivetranAssignmentProperties = FivetranAssignmentProperties()
+    properties: FivetranAssignmentRelProperties = FivetranAssignmentRelProperties()
 
 
 @dataclass(frozen=True)
-class FivetranTeamMemberRel(_FivetranAssignment):
+class FivetranTeamMemberRel(_FivetranAssignmentMixin, CartographyRelSchema):
     """The user is a member of the team with the reported team role."""
 
     source_node_label: str = "FivetranUser"
@@ -65,7 +65,7 @@ class FivetranTeamMemberRel(_FivetranAssignment):
 
 
 @dataclass(frozen=True)
-class FivetranTeamGroupRoleRel(_FivetranAssignment):
+class FivetranTeamGroupRoleRel(_FivetranAssignmentMixin, CartographyRelSchema):
     """The team has an explicit role on the group, reported by the team API."""
 
     source_node_label: str = "FivetranTeam"
@@ -74,7 +74,7 @@ class FivetranTeamGroupRoleRel(_FivetranAssignment):
 
 
 @dataclass(frozen=True)
-class FivetranTeamConnectionRoleRel(_FivetranAssignment):
+class FivetranTeamConnectionRoleRel(_FivetranAssignmentMixin, CartographyRelSchema):
     """The team has an explicit role on the connection, reported by the team API."""
 
     source_node_label: str = "FivetranTeam"
@@ -83,7 +83,7 @@ class FivetranTeamConnectionRoleRel(_FivetranAssignment):
 
 
 @dataclass(frozen=True)
-class FivetranDirectConnectionRoleRel(_FivetranAssignment):
+class FivetranDirectConnectionRoleRel(_FivetranAssignmentMixin, CartographyRelSchema):
     """The user has a connection role reported by the user membership API."""
 
     source_node_label: str = "FivetranUser"
