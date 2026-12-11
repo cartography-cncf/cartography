@@ -14,7 +14,7 @@ TEST_UPDATE_TAG = 123456789
 TEST_WORKDAY_API_URL = "https://wd5-services1.myworkday.com/ccx/service/customreport2/example/ISU/directory"
 TEST_WORKDAY_LOGIN = "test_user"
 TEST_WORKDAY_PASSWORD = "test_password"
-TEST_TENANT_ID = "example"
+TEST_TENANT_ID = "wd5-services1.myworkday.com/example"
 
 
 def _ensure_local_neo4j_has_test_data(neo4j_session):
@@ -60,10 +60,30 @@ def test_load_workday_people(neo4j_session):
         "WorkdayHuman",
         ["id", "employee_id", "name", "email"],
     ) == {
-        ("example/emp001", "emp001", "Alice Johnson", "alice.johnson@example.com"),
-        ("example/emp002", "emp002", "Bob Smith", "bob.smith@example.com"),
-        ("example/emp003", "emp003", "Carol Williams", "carol.williams@example.com"),
-        ("example/emp004", "emp004", "David Brown", "david.brown@example.com"),
+        (
+            "wd5-services1.myworkday.com/example/emp001",
+            "emp001",
+            "Alice Johnson",
+            "alice.johnson@example.com",
+        ),
+        (
+            "wd5-services1.myworkday.com/example/emp002",
+            "emp002",
+            "Bob Smith",
+            "bob.smith@example.com",
+        ),
+        (
+            "wd5-services1.myworkday.com/example/emp003",
+            "emp003",
+            "Carol Williams",
+            "carol.williams@example.com",
+        ),
+        (
+            "wd5-services1.myworkday.com/example/emp004",
+            "emp004",
+            "David Brown",
+            "david.brown@example.com",
+        ),
     }
 
     # Check that all humans have the Human label
@@ -85,8 +105,14 @@ def test_load_workday_organizations(neo4j_session):
         "WorkdayOrganization",
         ["id", "name"],
     ) == {
-        ("example/Engineering Department", "Engineering Department"),
-        ("example/Executive Department", "Executive Department"),
+        (
+            "wd5-services1.myworkday.com/example/Engineering Department",
+            "Engineering Department",
+        ),
+        (
+            "wd5-services1.myworkday.com/example/Executive Department",
+            "Executive Department",
+        ),
     }
 
 
@@ -105,10 +131,22 @@ def test_load_organization_relationships(neo4j_session):
         "MEMBER_OF_ORGANIZATION",
         rel_direction_right=True,
     ) == {
-        ("example/emp001", "example/Engineering Department"),
-        ("example/emp002", "example/Engineering Department"),
-        ("example/emp003", "example/Engineering Department"),
-        ("example/emp004", "example/Executive Department"),
+        (
+            "wd5-services1.myworkday.com/example/emp001",
+            "wd5-services1.myworkday.com/example/Engineering Department",
+        ),
+        (
+            "wd5-services1.myworkday.com/example/emp002",
+            "wd5-services1.myworkday.com/example/Engineering Department",
+        ),
+        (
+            "wd5-services1.myworkday.com/example/emp003",
+            "wd5-services1.myworkday.com/example/Engineering Department",
+        ),
+        (
+            "wd5-services1.myworkday.com/example/emp004",
+            "wd5-services1.myworkday.com/example/Executive Department",
+        ),
     }
 
 
@@ -127,9 +165,18 @@ def test_load_manager_relationships(neo4j_session):
         "REPORTS_TO",
         rel_direction_right=True,
     ) == {
-        ("example/emp001", "example/emp003"),  # Alice reports to Carol
-        ("example/emp002", "example/emp003"),  # Bob reports to Carol
-        ("example/emp003", "example/emp004"),  # Carol reports to David
+        (
+            "wd5-services1.myworkday.com/example/emp001",
+            "wd5-services1.myworkday.com/example/emp003",
+        ),  # Alice reports to Carol
+        (
+            "wd5-services1.myworkday.com/example/emp002",
+            "wd5-services1.myworkday.com/example/emp003",
+        ),  # Bob reports to Carol
+        (
+            "wd5-services1.myworkday.com/example/emp003",
+            "wd5-services1.myworkday.com/example/emp004",
+        ),  # Carol reports to David
     }
 
 
@@ -172,10 +219,10 @@ def test_sync_workday_people(mock_get_workday_directory, neo4j_session):
         "RESOURCE",
         rel_direction_right=True,
     ) == {
-        (TEST_TENANT_ID, "example/emp001"),
-        (TEST_TENANT_ID, "example/emp002"),
-        (TEST_TENANT_ID, "example/emp003"),
-        (TEST_TENANT_ID, "example/emp004"),
+        (TEST_TENANT_ID, "wd5-services1.myworkday.com/example/emp001"),
+        (TEST_TENANT_ID, "wd5-services1.myworkday.com/example/emp002"),
+        (TEST_TENANT_ID, "wd5-services1.myworkday.com/example/emp003"),
+        (TEST_TENANT_ID, "wd5-services1.myworkday.com/example/emp004"),
     }
     assert check_rels(
         neo4j_session,
@@ -186,8 +233,8 @@ def test_sync_workday_people(mock_get_workday_directory, neo4j_session):
         "RESOURCE",
         rel_direction_right=True,
     ) == {
-        (TEST_TENANT_ID, "example/Engineering Department"),
-        (TEST_TENANT_ID, "example/Executive Department"),
+        (TEST_TENANT_ID, "wd5-services1.myworkday.com/example/Engineering Department"),
+        (TEST_TENANT_ID, "wd5-services1.myworkday.com/example/Executive Department"),
     }
 
     # Verify the nodes that belong to no tenant were removed
@@ -235,15 +282,15 @@ def test_each_tenant_holds_its_own_people(mock_get_workday_directory, neo4j_sess
         )
 
     shelbyville = [
-        "shelbyville",
+        "wd5-services1.myworkday.com/shelbyville",
         "shelbyville engineer",
-        ["shelbyville/Engineering"],
+        ["wd5-services1.myworkday.com/shelbyville/Engineering"],
         ["shelbyville shared-002"],
     ]
     springfield = [
-        "springfield",
+        "wd5-services1.myworkday.com/springfield",
         "springfield engineer",
-        ["springfield/Engineering"],
+        ["wd5-services1.myworkday.com/springfield/Engineering"],
         ["springfield shared-002"],
     ]
 

@@ -27,12 +27,16 @@ def test_sync_sentry_organizations(mock_api, neo4j_session):
     api_session = requests.Session()
 
     # Act
-    cartography.intel.sentry.organizations.sync(
+    orgs = cartography.intel.sentry.organizations.sync(
         neo4j_session,
         api_session,
         TEST_UPDATE_TAG,
         TEST_BASE_URL,
     )
+    for org in orgs:
+        cartography.intel.sentry.organizations.migrate_legacy_organization(
+            neo4j_session, org, TEST_UPDATE_TAG
+        )
 
     # Assert: the organization is keyed on the instance URL, and the legacy nodes are gone.
     assert check_nodes(

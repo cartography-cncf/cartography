@@ -46,12 +46,16 @@ def test_load_keycloak_realms(mock_api, neo4j_session):
     }
 
     # Act
-    cartography.intel.keycloak.realms.sync(
+    realms = cartography.intel.keycloak.realms.sync(
         neo4j_session,
         api_session,
         TEST_BASE_URL,
         common_job_parameters,
     )
+    for realm in realms:
+        cartography.intel.keycloak.realms.migrate_legacy_realm(
+            neo4j_session, realm, common_job_parameters
+        )
 
     # Assert: the realm is keyed on the server URL, and the legacy nodes are gone.
     expected_nodes = {

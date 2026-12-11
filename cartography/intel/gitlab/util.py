@@ -34,12 +34,13 @@ _session = requests.Session()
 
 # GitLab numbers groups, projects, users, and runners per instance, so gitlab.com and a
 # self-managed instance reuse the same numeric IDs. Node IDs carry the instance URL.
+# The instance URL is configured by hand, so a trailing slash must not change the IDs.
 def group_node_id(gitlab_url: str, group_id: int) -> str:
-    return f"{gitlab_url}/groups/{group_id}"
+    return f"{gitlab_url.rstrip('/')}/groups/{group_id}"
 
 
 def project_node_id(gitlab_url: str, project_id: int) -> str:
-    return f"{gitlab_url}/projects/{project_id}"
+    return f"{gitlab_url.rstrip('/')}/projects/{project_id}"
 
 
 # A user or a runner can belong to several top-level groups on one instance. Each

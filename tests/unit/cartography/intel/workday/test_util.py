@@ -8,7 +8,7 @@ from cartography.intel.workday.util import workday_tenant_id
     [
         (
             "https://wd5-services1.myworkday.com/ccx/service/customreport2/example/ISU_Report/directory?format=json",
-            "example",
+            "wd5-services1.myworkday.com/example",
         ),
         (
             "https://user:secret@workday.example.com/api/directory/?token=secret#top",

@@ -32,8 +32,9 @@ class GitLabCIIncludeNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
         description=(
-            "Project ID, include type, location, and ref, in the form "
-            "`{project id}/ci_includes/{include_type}:{location}:{ref}`."
+            "GitLab project node ID, include type, location, and ref, in the form "
+            "`{gitlab_url}/projects/{gitlab project id}/ci_includes/{include_type}:{location}:{ref}`, "
+            "with `none` as the ref when the include has none."
         ),
     )
     include_type: PropertyRef = PropertyRef(

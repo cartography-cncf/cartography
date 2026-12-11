@@ -125,9 +125,11 @@ def get_existing_subscription_parent_mappings(
     neo4j_session: neo4j.Session,
     tenant_id: str,
 ) -> Dict[str, str]:
+    # DEPRECATED: coalesce reads the parent of a management-group node written before the ID
+    # was tenant-scoped, which holds the ARM ID in `id` and has no `resource_id`. Remove in v1.0.0.
     query = """
     MATCH (:AzureTenant{id: $TENANT_ID})-[:RESOURCE]->(s:AzureSubscription)-[:PARENT]->(mg:AzureManagementGroup)
-    RETURN s.id AS subscriptionId, mg.resource_id AS parent_management_group_id
+    RETURN s.id AS subscriptionId, coalesce(mg.resource_id, mg.id) AS parent_management_group_id
     """
     rows = neo4j_session.execute_read(
         read_list_of_dicts_tx,

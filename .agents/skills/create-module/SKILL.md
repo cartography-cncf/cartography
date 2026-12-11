@@ -176,7 +176,7 @@ Sign every commit: `git commit -s -m "..."`. Update the PR description to match 
 - [ ] Paginated getters yield pages, `sync()` passes `load()` a generator, and no step holds every record the tenant returns
 - [ ] All schemas use only standard fields (`label`, `properties`, `sub_resource_relationship`, `other_relationships`, `extra_node_labels`, `scoped_cleanup`)
 - [ ] Sub-resource relationship targets a tenant-like node and matches it on `id` alone
-- [ ] An integration test syncs the same provider ID from two tenants and checks that each keeps its own node
+- [ ] If the provider reuses IDs across tenants or instances, an integration test syncs the same provider ID from two tenants and checks that each keeps its own node
 - [ ] Required fields use `data["x"]`, optional use `data.get("x")` with `None` default
 - [ ] `extra_index=True` set on frequently queried fields
 - [ ] Integration test exercises `sync()`, asserts nodes + rels with `check_nodes` / `check_rels`

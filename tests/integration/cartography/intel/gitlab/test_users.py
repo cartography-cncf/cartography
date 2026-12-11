@@ -144,11 +144,13 @@ def test_sync_gitlab_users(
 
     # Assert - Check both user nodes exist
     expected_users = {
-        (ALICE_ID, "alice", "Alice Smith"),
-        (BOB_ID, "bob", "Bob Jones"),
+        (ALICE_ID, 1, "alice", "Alice Smith"),
+        (BOB_ID, 2, "bob", "Bob Jones"),
     }
     assert (
-        check_nodes(neo4j_session, "GitLabUser", ["id", "username", "name"])
+        check_nodes(
+            neo4j_session, "GitLabUser", ["id", "gitlab_id", "username", "name"]
+        )
         == expected_users
     )
 

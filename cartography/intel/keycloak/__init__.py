@@ -157,6 +157,12 @@ def start_keycloak_ingestion(neo4j_session: neo4j.Session, config: Config) -> No
                     realm_scopped_job_parameters,
                 )
 
+            cartography.intel.keycloak.realms.migrate_legacy_realm(
+                neo4j_session,
+                realm,
+                common_job_parameters,
+            )
+
         cartography.intel.keycloak.inheritance.sync(
             neo4j_session,
             realms,

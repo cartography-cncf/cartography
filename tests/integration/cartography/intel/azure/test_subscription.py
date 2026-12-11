@@ -31,7 +31,7 @@ def cleanup_test_data(neo4j_session):
             MATCH (n)
             WHERE (
                 (n:AzureTenant AND n.id = $tenant_id)
-                OR (n:AzureManagementGroup AND n.resource_id IN $management_group_ids)
+                OR (n:AzureManagementGroup AND n.tenantid = $tenant_id AND n.resource_id IN $management_group_ids)
                 OR (n:AzureSubscription AND n.id IN $subscription_ids)
                 OR (
                     n:AzureResourceGroup

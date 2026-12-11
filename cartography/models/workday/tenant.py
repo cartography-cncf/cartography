@@ -12,8 +12,8 @@ class WorkdayTenantNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
         description=(
-            "Workday tenant name, read from the path segment after `customreport2/` in the "
-            "configured report URL, such as `example` in "
+            "Host and tenant name of the configured report URL, the tenant name being the path "
+            "segment after `customreport2/`, such as `wd5-services1.myworkday.com/example` for "
             "`https://wd5-services1.myworkday.com/ccx/service/customreport2/example/ISU/directory`. "
             "If the URL has no `customreport2/` segment, the ID is the URL without its "
             "credentials, query, and fragment."

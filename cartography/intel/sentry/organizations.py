@@ -23,15 +23,22 @@ def sync(
     orgs = get(api_session, base_url, org_slug)
     transformed = transform(orgs, base_url)
     load_organizations(neo4j_session, transformed, update_tag)
-    # DEPRECATED: removes the organization nodes that earlier versions keyed on the
-    # Sentry organization ID, which no scoped cleanup can reach. Remove in v1.0.0.
-    for org in transformed:
-        run_analysis_job(
-            "sentry_organization_id_migration.json",
-            neo4j_session,
-            {"UPDATE_TAG": update_tag, "LEGACY_ORG_ID": org["sentry_id"]},
-        )
     return transformed
+
+
+def migrate_legacy_organization(
+    neo4j_session: neo4j.Session,
+    org: dict[str, Any],
+    update_tag: int,
+) -> None:
+    # DEPRECATED: removes the organization node that earlier versions keyed on the Sentry
+    # organization ID, which no scoped cleanup can reach. Call it once the organization's
+    # resources have synced, so a failed fetch leaves the old nodes in place. Remove in v1.0.0.
+    run_analysis_job(
+        "sentry_organization_id_migration.json",
+        neo4j_session,
+        {"UPDATE_TAG": update_tag, "LEGACY_ORG_ID": org["sentry_id"]},
+    )
 
 
 @timeit

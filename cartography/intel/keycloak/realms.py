@@ -23,16 +23,23 @@ def sync(
 ) -> list[dict]:
     realms = transform(get(api_session, base_url), base_url)
     load_realms(neo4j_session, realms, common_job_parameters["UPDATE_TAG"])
-    # DEPRECATED: removes the realm nodes that earlier versions keyed on the realm UUID,
-    # which no scoped cleanup can reach. Remove in v1.0.0.
-    for realm in realms:
-        run_analysis_job(
-            "keycloak_realm_id_migration.json",
-            neo4j_session,
-            {**common_job_parameters, "LEGACY_REALM_ID": realm["keycloak_id"]},
-        )
     cleanup(neo4j_session, common_job_parameters)
     return realms
+
+
+def migrate_legacy_realm(
+    neo4j_session: neo4j.Session,
+    realm: dict[str, Any],
+    common_job_parameters: dict[str, Any],
+) -> None:
+    # DEPRECATED: removes the realm node that earlier versions keyed on the realm UUID, which
+    # no scoped cleanup can reach. Call it once the realm's resources have synced, so a failed
+    # fetch leaves the old nodes in place. Remove in v1.0.0.
+    run_analysis_job(
+        "keycloak_realm_id_migration.json",
+        neo4j_session,
+        {**common_job_parameters, "LEGACY_REALM_ID": realm["keycloak_id"]},
+    )
 
 
 @timeit

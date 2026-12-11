@@ -31,8 +31,8 @@ class GitLabCIConfigNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
         description=(
-            "Project ID and CI config file path, in the form "
-            "`{project id}/ci_config/{file_path}`."
+            "GitLab project node ID and CI config file path, in the form "
+            "`{gitlab_url}/projects/{gitlab project id}/ci_config/{file_path}`."
         ),
     )
     project_id: PropertyRef = PropertyRef(

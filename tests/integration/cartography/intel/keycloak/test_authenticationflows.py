@@ -56,12 +56,12 @@ def test_load_keycloak_authenticationflows(_mock_api, neo4j_session):
 
     # Assert Authentication Flows exist
     expected_nodes = [
-        (f["id"], f["alias"])
+        (f"{TEST_REALM_ID}/{f['id']}", f["id"], f["alias"])
         for f in tests.data.keycloak.authenticationflows.KEYCLOAK_AUTHENTICATIONFLOWS
     ]
     assert len(expected_nodes) > 0
     assert check_nodes(
-        neo4j_session, "KeycloakAuthenticationFlow", ["keycloak_id", "alias"]
+        neo4j_session, "KeycloakAuthenticationFlow", ["id", "keycloak_id", "alias"]
     ) == set(expected_nodes)
 
     # Assert Authentication Flows are connected with Realm
