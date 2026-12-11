@@ -557,7 +557,7 @@ def load_inspector_packages(
 def drain_legacy_findings(
     neo4j_session: neo4j.Session,
     common_job_parameters: Dict[str, Any],
-    seconds: float,
+    deadline: float,
 ) -> bool:
     """Delete the per-finding nodes that earlier versions wrote; return whether none are left.
 
@@ -568,13 +568,12 @@ def drain_legacy_findings(
         AWSInspectorFindingSchema(),
         common_job_parameters,
         iterationsize=LEGACY_FINDINGS_DRAIN_BATCH_SIZE,
-    ).run(neo4j_session, deadline=time.monotonic() + seconds)
+    ).run(neo4j_session, deadline=deadline)
     if not drained:
         logger.warning(
-            "Stopped deleting legacy AWSInspectorFinding nodes of account %s after %s "
-            "seconds; the next sync continues.",
+            "Ran out of time deleting legacy AWSInspectorFinding nodes of account %s; "
+            "the next sync continues.",
             common_job_parameters["AWS_ID"],
-            seconds,
         )
     return drained
 
@@ -999,10 +998,19 @@ def sync(
 
     common_job_parameters["ACCOUNT_ID"] = current_aws_account_id
     common_job_parameters["UPDATE_TAG"] = update_tag
+    # The accounts of one sync share the budget, so a sync spends at most that long
+    # however many of its accounts still hold legacy findings.
+    seconds_left = common_job_parameters.get(
+        "INSPECTOR_LEGACY_DRAIN_SECONDS_LEFT", LEGACY_FINDINGS_DRAIN_SECONDS
+    )
+    started = time.monotonic()
     drain_legacy_findings(
         neo4j_session,
         {**common_job_parameters, "AWS_ID": current_aws_account_id},
-        LEGACY_FINDINGS_DRAIN_SECONDS,
+        started + seconds_left,
+    )
+    common_job_parameters["INSPECTOR_LEGACY_DRAIN_SECONDS_LEFT"] = max(
+        0.0, seconds_left - (time.monotonic() - started)
     )
     if cleanup_safe:
         cleanup(neo4j_session, common_job_parameters, batch_size)

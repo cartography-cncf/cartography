@@ -358,16 +358,23 @@ def _ec2_package_finding(template, instance_id, finding_id, **overrides):
 
 
 def _sync_package_findings(
-    neo4j_session, findings, update_tag=TEST_UPDATE_TAG, batch_size=None, **client
+    neo4j_session,
+    findings,
+    update_tag=TEST_UPDATE_TAG,
+    batch_size=None,
+    account_id=TEST_ACC_ID_1,
+    parameters=None,
+    **client,
 ):
-    parameters = {"UPDATE_TAG": update_tag, "AWS_ID": TEST_ACC_ID_1}
+    parameters = {} if parameters is None else parameters
+    parameters.update({"UPDATE_TAG": update_tag, "AWS_ID": account_id})
     if batch_size:
         parameters["experimental_aws_inspector_batch"] = batch_size
     sync(
         neo4j_session,
         FakeAioboto3Session(FakeInspector2Client(findings=findings, **client)),
         [TEST_REGION],
-        TEST_ACC_ID_1,
+        account_id,
         update_tag,
         parameters,
     )
@@ -897,15 +904,24 @@ def test_sync_inspector_drains_legacy_findings_within_its_time_budget(
         ),
     }
 
-    # Act: a sync whose time budget has already run out.
+    # Act: a sync of both accounts whose time budget runs out on the first.
     monkeypatch.setattr(inspector, "LEGACY_FINDINGS_DRAIN_SECONDS", 0)
-    _sync_package_findings(neo4j_session, [], **unreachable)
+    one_sync = {}
+    _sync_package_findings(neo4j_session, [], parameters=one_sync, **unreachable)
+    monkeypatch.undo()
+    _sync_package_findings(
+        neo4j_session,
+        [],
+        account_id="999999999999",
+        parameters=one_sync,
+        **unreachable,
+    )
 
-    # Assert: it left every node for a later sync.
+    # Assert: the accounts share the sync's budget, so it left every node for a
+    # later sync.
     assert len(check_nodes(neo4j_session, "AWSInspectorFinding", ["id"])) == 4
 
     # Act: a sync with time, whose region is unreachable.
-    monkeypatch.undo()
     _sync_package_findings(neo4j_session, [], **unreachable)
 
     # Assert: the nodes are stale whether or not the region was read, so the synced

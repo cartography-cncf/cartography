@@ -38,7 +38,7 @@ the description, reference URLs, and the vendor and NVD CVSS entries.
 ```cypher
 (:AWSInspectorFindingContent)-[:HAS_VULNERABILITY]->(:AWSInspectorVulnerability)
 (:CVEMetadata)-[:ENRICHES]->(:AWSInspectorVulnerability:CVE)
-(:AWSInspectorVulnerability:CVE)-[:AFFECTS]->(:ComputeInstance|Image|Function)
+(:AWSInspectorVulnerability:CVE)-[:AFFECTS]->(:Image|Function)
 ```
 
 Cartography labels a vulnerability `:CVE` only when its identifier is a CVE. Inspector
@@ -47,22 +47,23 @@ also reports GHSA and ALAS advisories; those vulnerabilities have no `cve_id` an
 resource.
 
 The [ontology](../ontology/index.md) sync gives each Inspector CVE one `AFFECTS` edge
-for each EC2 instance, ECR image, and Lambda function whose current finding set reports
-it. The edge holds no finding data; read the details of each detection from the set.
+for each ECR image and Lambda function whose current finding set reports it. The edge
+holds no finding data; read the details of each detection from the set. EC2 instances
+get no edge: autoscaled fleets replace most of their instances every day, so the edges
+would be rewritten daily. Read an instance's CVEs through its set.
 
 ### Read the CVEs that affect a resource
 
-Use the ontology edge when the ontology sync runs:
+For an image or a function, use the ontology edge when the ontology sync runs:
 
 ```cypher
-MATCH (cve:AWSInspectorVulnerability:CVE)-[:AFFECTS]->(:AWSEC2Instance {id: $instance_id})
+MATCH (cve:AWSInspectorVulnerability:CVE)-[:AFFECTS]->(:AWSECRImage {id: $digest})
 RETURN cve.cve_id
 ```
 
-Replace `AWSEC2Instance {id: $instance_id}` with `AWSECRImage {id: $digest}` for an image,
-or `AWSLambda {id: $function_arn}` for a function.
+For a function, replace `AWSECRImage {id: $digest}` with `AWSLambda {id: $function_arn}`.
 
-To read the CVEs without the ontology sync, or to read the findings' details too, go
+For an EC2 instance, without the ontology sync, or to read the findings' details too, go
 through the resource's current set:
 
 ```cypher
@@ -244,8 +245,12 @@ MATCH (f)-[:HAS_VULNERABILITY]->(cve:AWSInspectorVulnerability:CVE)
 RETURN DISTINCT cve.cve_id
 
 // After: EC2 instance
-MATCH (cve:AWSInspectorVulnerability:CVE)-[:AFFECTS]->(:AWSEC2Instance {id: $instance_id})
-RETURN cve.cve_id
+MATCH (:AWSEC2Instance {id: $instance_id})<-[:AFFECTS]-(fi:AWSInspectorInstanceFindings)
+      -[:HAS_FINDING_SET]->(s:AWSInspectorFindingSet)
+WHERE s.id = fi.finding_set_id
+MATCH (s)-[:CONTAINS]->(:AWSInspectorFindingContent)
+      -[:HAS_VULNERABILITY]->(cve:AWSInspectorVulnerability:CVE)
+RETURN DISTINCT cve.cve_id
 
 // Before: ECR image
 MATCH (f:AWSInspectorFinding)-[:AFFECTS]->(:AWSECRImage {id: $digest})
@@ -376,11 +381,12 @@ image's digest for every repository.
 
 ## Upgrade an existing graph
 
-The sync no longer writes `AWSInspectorFinding` nodes. Each sync deletes the ones that
-earlier versions left under the synced account, for up to 30 minutes, whether or not it
-read every region. When time runs out, it logs a warning, and the next sync continues.
-A graph on Neo4j Aura deletes about 180 of these nodes a second, so a sync deletes about
-320,000. To change the time, set
+The sync no longer writes `AWSInspectorFinding` nodes. The Inspector sync of each account
+deletes the ones that earlier versions left under that account, whether or not it read
+every region. A sync spends at most 30 minutes on these deletes in all, however many of
+its accounts hold them. When time runs out, it logs a warning, and the next sync
+continues. A graph on Neo4j Aura deletes about 180 of these nodes a second, so a sync
+deletes about 320,000. To change the time, set
 `cartography.intel.aws.inspector.LEGACY_FINDINGS_DRAIN_SECONDS` before the sync runs.
 
 To delete millions of nodes at once instead, run the following statement with an
