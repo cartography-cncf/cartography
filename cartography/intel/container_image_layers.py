@@ -16,6 +16,11 @@ from cartography.client.core.tx import run_write_query
 from cartography.helpers import batch
 from cartography.intel.supply_chain import SOURCE_LABELS_READ_VERSION
 
+# Docker's canonical empty layer: the diff_id of an empty tar, which builders
+# write for instructions such as WORKDIR that change no files.
+EMPTY_LAYER_DIFF_ID = (
+    "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
+)
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _NEXT_PAIR_BATCH_SIZE = 10_000
 _T = TypeVar("_T", bound=Mapping[str, Any])

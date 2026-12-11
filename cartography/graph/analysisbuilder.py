@@ -83,8 +83,12 @@ def _commit_in_batches(
     # updates and the statement never finishes.
     pending = " OR ".join(row.pending for row in batch_rows)
     writes = "\n".join(compiled_effects)
+    # A match through an intermediate node returns one row per path, so one pair can
+    # repeat thousands of times (one row per finding behind a CVE and asset). Every
+    # copy passes the pending filter in the same run, and without DISTINCT the
+    # duplicates fill $SCAN_LIMIT_SIZE, so each full scan writes only a few edges.
     return (
-        f"WITH {variables}\n"
+        f"WITH DISTINCT {variables}\n"
         f"WHERE {pending}\n"
         f"WITH {variables} LIMIT $SCAN_LIMIT_SIZE\n"
         f"CALL ({variables}) {{\n"

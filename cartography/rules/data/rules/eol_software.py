@@ -1,5 +1,7 @@
 from cartography.rules.data.frameworks.iso27001 import iso27001_annex_a
 from cartography.rules.data.frameworks.soc2 import soc2_tsc
+from cartography.rules.data.rules.eol_lifecycle import lambda_runtime_cypher_map
+from cartography.rules.data.rules.eol_lifecycle import rds_engine_cypher_list
 from cartography.rules.spec.model import Fact
 from cartography.rules.spec.model import Finding
 from cartography.rules.spec.model import Maturity
@@ -53,6 +55,22 @@ EOL_SOFTWARE_REFERENCES = [
         url="https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_InstanceInformation.html",
     ),
     RuleReference(
+        text="AWS Lambda runtimes",
+        url="https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html",
+    ),
+    RuleReference(
+        text="AWS Lambda runtime deprecation",
+        url="https://docs.aws.amazon.com/lambda/latest/dg/runtime-support-policy.html",
+    ),
+    RuleReference(
+        text="Amazon RDS for MySQL major versions",
+        url="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/MySQL.Concepts.VersionMgmt.html",
+    ),
+    RuleReference(
+        text="Amazon RDS for PostgreSQL release calendar",
+        url="https://docs.aws.amazon.com/AmazonRDS/latest/PostgreSQLReleaseNotes/postgresql-release-calendar.html",
+    ),
+    RuleReference(
         text="Ingress NGINX Retirement",
         url="https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/",
     ),
@@ -85,6 +103,73 @@ def _build_ec2_instance_amazon_linux_2_eol_query(
            coalesce(ssm.region, ec2.region) AS location,
            'vendor' AS support_basis,
            'eol' AS support_status
+    ORDER BY asset_name
+    """
+
+
+def _build_lambda_runtime_eol_query(
+    current_date_expression: str = "date()",
+) -> str:
+    # Image-based functions have no runtime and are skipped. A runtime missing
+    # from the table is skipped too: no date means no claim.
+    return f"""
+    WITH {lambda_runtime_cypher_map()} AS lifecycle
+    MATCH (fn:AWSLambda)
+    WHERE fn.runtime IS NOT NULL
+    WITH fn, lifecycle[toLower(trim(fn.runtime))] AS deprecated_on
+    WHERE deprecated_on IS NOT NULL
+      AND {current_date_expression} > deprecated_on
+    RETURN fn.id AS asset_id,
+           coalesce(fn.name, fn.id) AS asset_name,
+           'AWSLambda' AS asset_type,
+           toLower(trim(fn.runtime)) AS software_name,
+           fn.runtime AS software_version,
+           NULL AS software_major,
+           NULL AS software_minor,
+           fn.region AS location,
+           'provider' AS support_basis,
+           'eol' AS support_status,
+           toString(deprecated_on) AS end_of_life_date
+    ORDER BY asset_name
+    """
+
+
+def _build_rds_engine_eol_query(
+    current_date_expression: str = "date()",
+) -> str:
+    # A MySQL major version is the first two parts of the version and a PostgreSQL
+    # major version is the first part. Past the end of standard support, the
+    # instance runs on paid RDS Extended Support until that ends too.
+    return f"""
+    WITH {rds_engine_cypher_list()} AS lifecycle
+    MATCH (db:AWSRDSInstance)
+    WHERE db.engine IN ['mysql', 'postgres'] AND db.engine_version IS NOT NULL
+    WITH db, lifecycle,
+         split(split(toString(db.engine_version), '-')[0], '.') AS parts
+    WITH db, lifecycle, parts,
+         CASE db.engine
+             WHEN 'mysql' THEN parts[0] + '.' + coalesce(parts[1], '')
+             ELSE parts[0]
+         END AS major_version
+    UNWIND [row IN lifecycle
+            WHERE row.engine = db.engine AND row.major = major_version] AS row
+    WITH db, parts, row
+    WHERE {current_date_expression} > row.standard_end
+    RETURN db.id AS asset_id,
+           coalesce(db.db_instance_identifier, db.id) AS asset_name,
+           'AWSRDSInstance' AS asset_type,
+           db.engine AS software_name,
+           toString(db.engine_version) AS software_version,
+           toInteger(parts[0]) AS software_major,
+           CASE WHEN db.engine = 'mysql' THEN toInteger(parts[1]) END
+               AS software_minor,
+           db.region AS location,
+           'provider' AS support_basis,
+           CASE
+               WHEN {current_date_expression} > row.extended_end THEN 'eol'
+               ELSE 'standard-support-eol'
+           END AS support_status,
+           toString(row.standard_end) AS end_of_life_date
     ORDER BY asset_name
     """
 
@@ -493,6 +578,80 @@ _ec2_instance_amazon_linux_2_eol = Fact(
 )
 
 
+_lambda_function_runtime_eol = Fact(
+    id="lambda_function_runtime_eol",
+    name="Lambda functions on deprecated runtimes",
+    description=(
+        "Detects Lambda functions whose runtime is past the AWS Lambda "
+        "deprecation date. After that date AWS no longer applies security "
+        "patches to the runtime. The dates come from the lifecycle table in "
+        "eol_lifecycle.py. Image-based functions and runtimes missing from "
+        "the table are not evaluated."
+    ),
+    cypher_query=_build_lambda_runtime_eol_query(),
+    cypher_visual_query=f"""
+    WITH {lambda_runtime_cypher_map()} AS lifecycle
+    MATCH (fn:AWSLambda)
+    WHERE fn.runtime IS NOT NULL
+      AND lifecycle[toLower(trim(fn.runtime))] IS NOT NULL
+      AND date() > lifecycle[toLower(trim(fn.runtime))]
+    OPTIONAL MATCH p=(a:AWSAccount)-[:RESOURCE]->(fn)
+    RETURN *
+    """,
+    cypher_count_query="""
+    MATCH (fn:AWSLambda)
+    WHERE fn.runtime IS NOT NULL
+    RETURN COUNT(fn) AS count
+    """,
+    asset_label="AWSLambda",
+    asset_id_field="asset_id",
+    identity_fields=("asset_id",),
+    module=Module.AWS,
+    maturity=Maturity.EXPERIMENTAL,
+)
+
+
+_rds_instance_engine_version_eol = Fact(
+    id="rds_instance_engine_version_eol",
+    name="RDS instances past the end of standard support",
+    description=(
+        "Detects RDS for MySQL and RDS for PostgreSQL instances whose major "
+        "engine version is past the RDS end of standard support date. "
+        "support_status is 'standard-support-eol' while the version runs on paid "
+        "RDS Extended Support, and 'eol' after Extended Support ends. The dates "
+        "come from the lifecycle table in eol_lifecycle.py. Aurora engines are "
+        "not evaluated."
+    ),
+    cypher_query=_build_rds_engine_eol_query(),
+    cypher_visual_query=f"""
+    WITH {rds_engine_cypher_list()} AS lifecycle
+    MATCH (db:AWSRDSInstance)
+    WHERE db.engine IN ['mysql', 'postgres'] AND db.engine_version IS NOT NULL
+    WITH db, lifecycle,
+         split(split(toString(db.engine_version), '-')[0], '.') AS parts
+    WITH db, lifecycle,
+         CASE db.engine
+             WHEN 'mysql' THEN parts[0] + '.' + coalesce(parts[1], '')
+             ELSE parts[0]
+         END AS major_version
+    WHERE any(row IN lifecycle WHERE row.engine = db.engine
+              AND row.major = major_version AND date() > row.standard_end)
+    OPTIONAL MATCH p=(a:AWSAccount)-[:RESOURCE]->(db)
+    RETURN *
+    """,
+    cypher_count_query="""
+    MATCH (db:AWSRDSInstance)
+    WHERE db.engine IN ['mysql', 'postgres']
+    RETURN COUNT(db) AS count
+    """,
+    asset_label="AWSRDSInstance",
+    asset_id_field="asset_id",
+    identity_fields=("asset_id",),
+    module=Module.AWS,
+    maturity=Maturity.EXPERIMENTAL,
+)
+
+
 class EOLSoftwareOutput(Finding):
     asset_name: str | None = None
     asset_id: str | None = None
@@ -507,6 +666,8 @@ class EOLSoftwareOutput(Finding):
     location: str | None = None
     support_basis: str | None = None
     support_status: str | None = None
+    # Set by the Lambda and RDS facts: the provider date the version passed.
+    end_of_life_date: str | None = None
 
 
 eol_software = Rule(
@@ -519,7 +680,10 @@ eol_software = Rule(
         "provider lifecycle. It also flags EC2 instances that AWS SSM reports "
         "as running Amazon Linux 2 after the vendor end-of-life date and "
         "deployed Kubernetes ingress-nginx controllers now that the upstream "
-        "project has been retired."
+        "project has been retired. It also flags Lambda functions on "
+        "deprecated runtimes and RDS for MySQL and RDS for PostgreSQL "
+        "instances past the end of RDS standard support, from a dated "
+        "lifecycle table."
     ),
     output_model=EOLSoftwareOutput,
     facts=(
@@ -529,16 +693,20 @@ eol_software = Rule(
         _kubernetes_cluster_kubernetes_version_eol,
         _kubernetes_ingress_nginx_controller_eol,
         _ec2_instance_amazon_linux_2_eol,
+        _lambda_function_runtime_eol,
+        _rds_instance_engine_version_eol,
     ),
     tags=(
         "infrastructure",
         "kubernetes",
         "ec2",
         "operating_system",
+        "lambda",
+        "rds",
         "lifecycle",
         "compliance",
     ),
-    version="0.3.0",
+    version="0.4.0",
     references=EOL_SOFTWARE_REFERENCES,
     frameworks=(
         iso27001_annex_a("8.8"),

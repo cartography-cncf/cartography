@@ -61,6 +61,9 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
     {  # preserve order so that the default sync always runs `analysis` at the very end
         "create-indexes": _LazyStage("cartography.intel.create_indexes", "run"),
         "airbyte": _LazyStage("cartography.intel.airbyte", "start_airbyte_ingestion"),
+        "fivetran": _LazyStage(
+            "cartography.intel.fivetran", "start_fivetran_ingestion"
+        ),
         "databricks": _LazyStage(
             "cartography.intel.databricks", "start_databricks_ingestion"
         ),
@@ -83,6 +86,7 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
             "cartography.intel.huntress", "start_huntress_ingestion"
         ),
         "gcp": _LazyStage("cartography.intel.gcp", "start_gcp_ingestion"),
+        "datadog": _LazyStage("cartography.intel.datadog", "start_datadog_ingestion"),
         "googleworkspace": _LazyStage(
             "cartography.intel.googleworkspace", "start_googleworkspace_ingestion"
         ),
@@ -95,6 +99,7 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "fireworks": _LazyStage(
             "cartography.intel.fireworks", "start_fireworks_ingestion"
         ),
+        "hex": _LazyStage("cartography.intel.hex", "start_hex_ingestion"),
         "github": _LazyStage("cartography.intel.github", "start_github_ingestion"),
         "gitlab": _LazyStage("cartography.intel.gitlab", "start_gitlab_ingestion"),
         "bitbucket": _LazyStage(

@@ -66,7 +66,7 @@ class AzureContainerAppProperties(CartographyNodeProperties):
     )
     ingress_transport: PropertyRef = PropertyRef(
         "ingress_transport",
-        description="Ingress transport protocol: `auto`, `http`, `http2` or `tcp`.",
+        description="Ingress transport protocol as the API reports it: `Auto`, `Http`, `Http2` or `Tcp`.",
     )
     ingress_allow_insecure: PropertyRef = PropertyRef(
         "ingress_allow_insecure",

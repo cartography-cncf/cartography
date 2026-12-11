@@ -36,6 +36,10 @@ class AzureContainerAppContainerProperties(CartographyNodeProperties):
         "image_digest",
         description="Digest parsed from the image reference when it is pinned by digest; `None` for tag-only references.",
     )
+    image_tag_uri: PropertyRef = PropertyRef(
+        "image_tag_uri",
+        description="Tag the image reference pulls, as `<registry>/<repository>:<tag>` with an omitted tag written as `latest`; `None` when the reference is pinned by digest.",
+    )
     architecture: PropertyRef = PropertyRef(
         "architecture",
         description="CPU architecture. Always `amd64`: Azure Container Apps runs only linux/amd64 images.",
@@ -43,6 +47,10 @@ class AzureContainerAppContainerProperties(CartographyNodeProperties):
     architecture_normalized: PropertyRef = PropertyRef(
         "architecture_normalized",
         description="Normalized architecture value. Always `amd64`.",
+    )
+    os_normalized: PropertyRef = PropertyRef(
+        "os_normalized",
+        description="Operating system of the container. Always `linux`: Azure Container Apps runs only Linux containers. `RESOLVED_IMAGE` uses it with `architecture_normalized` to pick the platform image from a manifest list.",
     )
     architecture_source: PropertyRef = PropertyRef(
         "architecture_source",

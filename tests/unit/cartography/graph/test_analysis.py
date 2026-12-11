@@ -302,7 +302,7 @@ def test_batched_statement_commits_pending_relationships_in_batches():
         [
             """
             MATCH (f:Finding)-[:AFFECTS]->(:ScannerPackage)<-[:DETECTED_AS]-(p:Package)
-            WITH f, p
+            WITH DISTINCT f, p
             WHERE NOT exists((f)-[:AFFECTS {lastupdated: $UPDATE_TAG}]->(p))
             WITH f, p LIMIT $SCAN_LIMIT_SIZE
             CALL (f, p) {

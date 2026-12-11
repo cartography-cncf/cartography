@@ -1,3 +1,5 @@
+import json
+
 # Recorded from a live registry and sanitized: the subscription, resource group
 # and registry names are replaced, and nothing else is edited.
 
@@ -43,8 +45,16 @@ MOCK_REGISTRIES = [
     }
 ]
 
+# The aci-helloworld amd64 image's manifest and config, its attestation manifest
+# and the SLSA provenance in it, byte for byte, so the SDK's digest checks pass.
+MOCK_IMAGE_MANIFEST = '{\n  "schemaVersion": 2,\n  "mediaType": "application/vnd.oci.image.manifest.v1+json",\n  "config": {\n    "mediaType": "application/vnd.oci.image.config.v1+json",\n    "digest": "sha256:0cb4ef44c0ffdf98c19362becdb6f6b2b741de29e99a0192b34e3b8cc6be15cf",\n    "size": 3296\n  },\n  "layers": [\n    {\n      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",\n      "digest": "sha256:8f818432a440095b81e4833b54170f95a5934c2f16fe572f2e1791ae8c3b79ca",\n      "size": 28625219\n    },\n    {\n      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",\n      "digest": "sha256:f2b537ef1f87dd6adb06463f85270772ea0a14ea396d332684463ccde9cadc40",\n      "size": 4467\n    },\n    {\n      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",\n      "digest": "sha256:0725fae8f0b806406ac61c4558493006faa255dbd7301d611bf6558aa94203a7",\n      "size": 23185244\n    },\n    {\n      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",\n      "digest": "sha256:ccff92db37f183f4efd233b99346896843ca79ef0598bcfc4fbc879de03b0bcc",\n      "size": 93\n    },\n    {\n      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",\n      "digest": "sha256:af22f00666e2b4235f966bbe6a71eb423403aa7ea9337ddac89ed3290b8c7e30",\n      "size": 124\n    },\n    {\n      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",\n      "digest": "sha256:c37893588bc73b6447f34fcfed6f4ffa9e720df06d04b01064abb818bd5e8918",\n      "size": 684396\n    },\n    {\n      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",\n      "digest": "sha256:4f4fb700ef54461cfa02571ae0db9a0dc1e0cdb5577484a6d75e68dc38e8acc1",\n      "size": 32\n    },\n    {\n      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",\n      "digest": "sha256:dafee94ca1d854961af63a0d5572e282bdaa3925437581bb6dd85baa66615d74",\n      "size": 2378143\n    }\n  ]\n}'
+MOCK_IMAGE_CONFIG = '{"architecture":"amd64","config":{"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["/bin/sh","-c","node /usr/src/app/index.js"],"WorkingDir":"/usr/src/app","ArgsEscaped":true},"created":"2024-10-24T08:19:12.953154473Z","history":[{"created":"2024-10-10T12:31:21.550579666Z","comment":"Imported from -"},{"created":"2024-10-10T12:31:26.40659933Z","created_by":"ARG EULA=@EULA_FILE@","comment":"buildkit.dockerfile.v0","empty_layer":true},{"created":"2024-10-10T12:31:26.40659933Z","created_by":"COPY EULA-Container.txt . # buildkit","comment":"buildkit.dockerfile.v0"},{"created":"2024-10-10T12:31:26.40659933Z","created_by":"CMD [\\"bash\\"]","comment":"buildkit.dockerfile.v0","empty_layer":true},{"created":"2024-10-10T13:09:56.784521431Z","created_by":"ARG RPMS_TO_INSTALL","comment":"buildkit.dockerfile.v0","empty_layer":true},{"created":"2024-10-10T13:09:56.784521431Z","created_by":"RUN |1 RPMS_TO_INSTALL=ca-certificates nodejs18 /bin/sh -c RPMS_PATH=\\"/dockerStage/RPMS\\";     LOCAL_REPO_PATH=\\"/localrepo\\";     mkdir -p $LOCAL_REPO_PATH;     tdnf install -y createrepo;     cp -r ${RPMS_PATH} ${LOCAL_REPO_PATH};     cat /dockerStage/marinerLocalRepo.repo \\u003e\\u003e /etc/yum.repos.d/local.repo;     createrepo --database ${LOCAL_REPO_PATH} --workers 10; tdnf makecache;     tdnf autoremove -y createrepo;     for rpm in \\"${RPMS_TO_INSTALL[@]}\\"; do        echo \\"RPM: $rpm\\";        tdnf install -y $rpm;     done;     tdnf clean all;     rm -f /etc/yum.repos.d/local.repo;     rm -rf /var/cache/tdnf;     rm -rf ${LOCAL_REPO_PATH}; # buildkit","comment":"buildkit.dockerfile.v0"},{"created":"2024-10-10T13:09:58.592979455Z","created_by":"RUN |1 RPMS_TO_INSTALL=ca-certificates nodejs18 /bin/sh -c node --version;     npm --version # buildkit","comment":"buildkit.dockerfile.v0"},{"created":"2024-10-10T13:09:58.592979455Z","created_by":"CMD [\\"node\\"]","comment":"buildkit.dockerfile.v0","empty_layer":true},{"created":"2024-10-24T08:16:52.94332344Z","created_by":"RUN /bin/sh -c mkdir -p /usr/src/app # buildkit","comment":"buildkit.dockerfile.v0"},{"created":"2024-10-24T08:19:08.617099546Z","created_by":"COPY ./app/* /usr/src/app/ # buildkit","comment":"buildkit.dockerfile.v0"},{"created":"2024-10-24T08:19:08.670265577Z","created_by":"WORKDIR /usr/src/app","comment":"buildkit.dockerfile.v0"},{"created":"2024-10-24T08:19:12.953154473Z","created_by":"RUN /bin/sh -c npm install # buildkit","comment":"buildkit.dockerfile.v0"},{"created":"2024-10-24T08:19:12.953154473Z","created_by":"CMD [\\"/bin/sh\\" \\"-c\\" \\"node /usr/src/app/index.js\\"]","comment":"buildkit.dockerfile.v0","empty_layer":true}],"os":"linux","rootfs":{"type":"layers","diff_ids":["sha256:40e54459b81eed8fcad2455b5f50863d8abaf672a833465f3afbcf6408218b04","sha256:926a3c4c8cc8d1aeaac1138dc782c9d8ac5575c15d05f4bc60d5873afad19a97","sha256:15a0b2e0cb5ffd324aeb8629b53318ac6c5442a3f59980ae8c2d712021fa4018","sha256:ed95c22ef22c95542c9f312a1eb2b37c79291ab14e0ab9defcf0af78c363c4f3","sha256:36817324a2e7633b625e62c811cee1108988512494f0463bac00a6843f2b739d","sha256:7ebc158f9b1a091c3a53cc096b13575b1dc7805f0d92db7a968ed9be5db65b5c","sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef","sha256:6588f2750123f490833e3fb4b5fb37d88dc9b7a35604c88b791ed834b8a6f614"]}}'
+MOCK_ATTESTATION_MANIFEST = '{\n  "schemaVersion": 2,\n  "mediaType": "application/vnd.oci.image.manifest.v1+json",\n  "config": {\n    "mediaType": "application/vnd.oci.image.config.v1+json",\n    "digest": "sha256:677e80a7b7988918ddfb6489ad1f93898d4e83d219a95a281466de03b6bed87a",\n    "size": 167\n  },\n  "layers": [\n    {\n      "mediaType": "application/vnd.in-toto+json",\n      "digest": "sha256:da1e2e1261e6974fef9f1736a5d29c49a7a71c51a46dfc3cd052383ff33d9ecc",\n      "size": 1276,\n      "annotations": {\n        "in-toto.io/predicate-type": "https://slsa.dev/provenance/v0.2"\n      }\n    }\n  ]\n}'
+MOCK_PROVENANCE = '{"_type":"https://in-toto.io/Statement/v0.1","predicateType":"https://slsa.dev/provenance/v0.2","subject":[{"name":"pkg:docker/acihelloworld@latest?platform=linux%2Famd64","digest":{"sha256":"b9cec4d6b50c6bf25e3f7f93bdc1628e5dca972cf132d38ed8f5bc955bb179c3"}}],"predicate":{"builder":{"id":""},"buildType":"https://mobyproject.org/buildkit@v1","materials":[{"uri":"pkg:docker/mcr.microsoft.com/cbl-mariner/base/nodejs@18?platform=linux%2Famd64","digest":{"sha256":"f6f2ea378e69c7734a0908088be4953fc83123c581eeaa2d9fdcf5ababc9dbb5"}}],"invocation":{"configSource":{"entryPoint":"Dockerfile"},"parameters":{"frontend":"dockerfile.v0","locals":[{"name":"context"},{"name":"dockerfile"}]},"environment":{"platform":"linux/amd64"}},"metadata":{"buildInvocationID":"vppvj4i62s946qfyr1zcby2as","buildStartedOn":"2024-10-24T08:19:05.694676225Z","buildFinishedOn":"2024-10-24T08:19:13.669407597Z","completeness":{"parameters":true,"environment":true,"materials":false},"reproducible":false,"https://mobyproject.org/buildkit@v1#metadata":{"vcs":{"localdir:context":"src\\\\images\\\\aciHelloworld","localdir:dockerfile":"src\\\\images\\\\aciHelloworld","revision":"a3fcf5e5faad8401b61280133a9416e082ea582e","source":"https://msazure.visualstudio.com/DefaultCollection/One/_git/Compute-ACI"}}}}}'
+
 # get_repositories(): the manifest listing, plus the media type and content of
-# each manifest the listing reports no platform for.
+# each manifest the listing reports no platform for, and the config and
+# provenance of each platform image read for its supply chain.
 MOCK_REPOSITORIES = [
     {
         "name": "base/azurelinux",
@@ -415,6 +425,84 @@ MOCK_REPOSITORIES = [
                 "last_updated_on": "2026-04-10T17:25:59.59801Z",
                 "architecture": "amd64",
                 "operating_system": "linux",
+                "changeable_attributes": {
+                    "can_delete": True,
+                    "can_write": True,
+                    "can_list": True,
+                    "can_read": True,
+                },
+                "supply_chain": {
+                    "config": json.loads(MOCK_IMAGE_CONFIG),
+                    "provenance": json.loads(MOCK_PROVENANCE)["predicate"],
+                },
+            },
+        ],
+    },
+]
+
+# aci-helloworld after `latest` moved from the multi-platform index to its amd64
+# image. The registry keeps the index, untagged.
+MOCK_REPOSITORIES_LATEST_MOVED = [
+    {
+        "name": "aci-helloworld",
+        "manifests": [
+            {
+                "digest": "sha256:3af01ee2d97dd3ec875ea71d31616cac4ca8c75c1b282644b27d947da569fbd1",
+                "size": 2009,
+                "created_on": "2026-04-10T17:25:58.883807Z",
+                "last_updated_on": "2026-04-10T17:25:58.883807Z",
+                "architecture": "unknown",
+                "operating_system": "unknown",
+                "changeable_attributes": {
+                    "can_delete": True,
+                    "can_write": True,
+                    "can_list": True,
+                    "can_read": True,
+                },
+            },
+            {
+                "digest": "sha256:456a1150aa41340a14c7be1342deda2cde9e6e7df9fde6b8a69de0ae04f92fad",
+                "size": 54885688,
+                "created_on": "2026-04-10T17:25:58.639717Z",
+                "last_updated_on": "2026-04-10T17:25:58.639717Z",
+                "changeable_attributes": {
+                    "can_delete": True,
+                    "can_write": True,
+                    "can_list": True,
+                    "can_read": True,
+                },
+                "media_type": "application/vnd.oci.image.index.v1+json",
+                "manifest": {
+                    "schemaVersion": 2,
+                    "mediaType": "application/vnd.oci.image.index.v1+json",
+                    "manifests": [
+                        {
+                            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                            "digest": "sha256:b9cec4d6b50c6bf25e3f7f93bdc1628e5dca972cf132d38ed8f5bc955bb179c3",
+                            "size": 1809,
+                            "platform": {"architecture": "amd64", "os": "linux"},
+                        },
+                        {
+                            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                            "digest": "sha256:3af01ee2d97dd3ec875ea71d31616cac4ca8c75c1b282644b27d947da569fbd1",
+                            "size": 566,
+                            "annotations": {
+                                "vnd.docker.reference.digest": "sha256:b9cec4d6b50c6bf25e3f7f93bdc1628e5dca972cf132d38ed8f5bc955bb179c3",
+                                "vnd.docker.reference.type": "attestation-manifest",
+                            },
+                            "platform": {"architecture": "unknown", "os": "unknown"},
+                        },
+                    ],
+                },
+            },
+            {
+                "digest": "sha256:b9cec4d6b50c6bf25e3f7f93bdc1628e5dca972cf132d38ed8f5bc955bb179c3",
+                "size": 54882823,
+                "created_on": "2026-04-10T17:25:59.59801Z",
+                "last_updated_on": "2026-04-10T17:25:59.59801Z",
+                "architecture": "amd64",
+                "operating_system": "linux",
+                "tags": ["latest"],
                 "changeable_attributes": {
                     "can_delete": True,
                     "can_write": True,

@@ -10,6 +10,7 @@ from cartography.graph.job import GraphJob
 from cartography.intel.azure.util.common import extract_identity_principal_ids
 from cartography.intel.azure.util.tag import transform_tags
 from cartography.intel.container_arch import normalize_architecture
+from cartography.intel.container_image import image_tag_uri
 from cartography.intel.container_image import parse_image_uri
 from cartography.intel.dns_utils import normalize_hostname
 from cartography.intel.dns_utils import normalize_hostname_values
@@ -132,9 +133,11 @@ def transform_container_app_containers(apps: list[dict]) -> list[dict[str, Any]]
                     "init_container": init_container,
                     "image": image,
                     "image_digest": image_digest,
+                    "image_tag_uri": image_tag_uri(image),
                     "architecture": "amd64",
                     "architecture_normalized": normalize_architecture("amd64"),
                     "architecture_source": "platform_requirement",
+                    "os_normalized": "linux",
                     "cpu": resources.get("cpu"),
                     "memory": resources.get("memory"),
                 },
