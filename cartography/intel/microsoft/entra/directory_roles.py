@@ -12,6 +12,7 @@ from cartography.intel.microsoft import credentials
 from cartography.intel.microsoft.entra.utils import (
     get_paginated_values_with_expired_page_retry,
 )
+from cartography.intel.microsoft.util import tenant_scoped_id
 from cartography.models.microsoft.entra.role_assignment import EntraRoleAssignmentSchema
 from cartography.models.microsoft.entra.role_definition import EntraRoleDefinitionSchema
 from cartography.util import timeit
@@ -53,15 +54,21 @@ async def get_role_assignments(
 
 def transform_role_definitions(
     role_definitions: list[UnifiedRoleDefinition],
+    tenant_id: str,
 ) -> list[dict[str, Any]]:
     """
     Transform Entra role definitions for graph loading.
     """
     result = []
     for role_definition in role_definitions:
+        if not role_definition.id:
+            raise ValueError(
+                "Microsoft Graph returned a role definition without an id."
+            )
         result.append(
             {
-                "id": role_definition.id,
+                "id": tenant_scoped_id(tenant_id, role_definition.id),
+                "role_definition_id": role_definition.id,
                 "display_name": role_definition.display_name,
                 "description": role_definition.description,
                 "is_built_in": role_definition.is_built_in,
@@ -74,16 +81,23 @@ def transform_role_definitions(
 
 def transform_role_assignments(
     role_assignments: list[UnifiedRoleAssignment],
+    tenant_id: str,
 ) -> list[dict[str, Any]]:
     """
     Transform Entra role assignments for graph loading.
     """
     result = []
     for role_assignment in role_assignments:
+        role_definition_id = role_assignment.role_definition_id
         result.append(
             {
                 "id": role_assignment.id,
-                "role_definition_id": role_assignment.role_definition_id,
+                "role_definition_id": role_definition_id,
+                "_role_definition_id": (
+                    tenant_scoped_id(tenant_id, role_definition_id)
+                    if role_definition_id
+                    else None
+                ),
                 "principal_id": role_assignment.principal_id,
                 "directory_scope_id": role_assignment.directory_scope_id,
                 "app_scope_id": role_assignment.app_scope_id,
@@ -181,7 +195,7 @@ async def sync_entra_directory_roles(
     role_definitions = await get_role_definitions(client)
     load_role_definitions(
         neo4j_session,
-        transform_role_definitions(role_definitions),
+        transform_role_definitions(role_definitions, tenant_id),
         update_tag,
         tenant_id,
     )
@@ -190,7 +204,7 @@ async def sync_entra_directory_roles(
     role_assignments = await get_role_assignments(client)
     load_role_assignments(
         neo4j_session,
-        transform_role_assignments(role_assignments),
+        transform_role_assignments(role_assignments, tenant_id),
         update_tag,
         tenant_id,
     )

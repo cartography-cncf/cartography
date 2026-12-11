@@ -33,9 +33,10 @@ def requested_microsoft_syncs(config: Config) -> set[str] | None:
 
 
 def tenant_scoped_id(tenant_id: str, provider_id: str) -> str:
-    # Some Microsoft IDs repeat across tenants: Intune keys a detected app on the app
-    # itself rather than on the tenant's record of it, and an unverified domain can
-    # be added to several tenants.
+    # Some Microsoft IDs repeat across tenants: a built-in role definition has the same
+    # ID in every tenant, Intune keys a detected app on the app itself rather than on
+    # the tenant's record of it, and an unverified domain can be added to several
+    # tenants.
     return f"{tenant_id}/{provider_id}"
 
 
