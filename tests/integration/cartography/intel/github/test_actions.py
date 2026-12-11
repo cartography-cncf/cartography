@@ -472,8 +472,8 @@ def test_sync_github_actions_workflows(
 
     # Assert - Verify the actions the workflows use
     assert check_nodes(neo4j_session, "GitHubAction", ["id"]) == {
-        ("simpsoncorp:actions/checkout@v4",),
-        ("simpsoncorp:actions/setup-node@v4",),
+        ("https://fake.github.net/simpsoncorp:actions/checkout@v4",),
+        ("https://fake.github.net/simpsoncorp:actions/setup-node@v4",),
     }
 
     # Act - a later sync against a server without Actions
