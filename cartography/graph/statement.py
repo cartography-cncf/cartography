@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import time
 from pathlib import Path
 from typing import Any
 from typing import Dict
@@ -209,7 +210,7 @@ class GraphStatement:
         tmp.update(parameters)
         self.parameters = tmp
 
-    def run(self, session: neo4j.Session) -> None:
+    def run(self, session: neo4j.Session, deadline: Optional[float] = None) -> bool:
         """
         Run the statement. This will execute the query against the graph.
 
@@ -219,6 +220,15 @@ class GraphStatement:
 
         Args:
             session (neo4j.Session): The Neo4j session to use for executing the query.
+            deadline (Optional[float], optional): A `time.monotonic()` value after which
+                no further batch starts. A batch already in progress finishes. Only a
+                statement with batched transactions takes one. Defaults to None.
+
+        Returns:
+            bool: False if the deadline stopped the statement before it finished.
+
+        Raises:
+            ValueError: If a deadline is given for a statement without batched transactions.
 
         Examples:
             >>> stmt = GraphStatement("MATCH (n:User) RETURN count(n)")
@@ -239,8 +249,13 @@ class GraphStatement:
             the query returns no updates (summary.counters.contains_updates is False).
             Completion is logged with the parent job name and sequence number.
         """
+        if deadline is not None and not self.batched_transactions:
+            raise ValueError(
+                "Only a statement with batched transactions takes a deadline."
+            )
         if self.batched_transactions:
-            self._run_batched_transactions(session)
+            if not self._run_batched_transactions(session, deadline):
+                return False
         elif self.iterative:
             self._run_iterative(session)
         else:
@@ -251,6 +266,7 @@ class GraphStatement:
             self.parent_job_name,
             self.parent_job_sequence_num,
         )
+        return True
 
     def as_dict(self) -> Dict[str, Any]:
         """
@@ -323,7 +339,11 @@ class GraphStatement:
         _record_stats(summary)
         return summary
 
-    def _run_batched_transactions(self, session: neo4j.Session) -> None:
+    def _run_batched_transactions(
+        self,
+        session: neo4j.Session,
+        deadline: Optional[float],
+    ) -> bool:
         """
         Run a statement that commits its own batches until a run makes no updates.
 
@@ -332,6 +352,8 @@ class GraphStatement:
         """
         runs = 0
         while True:
+            if deadline is not None and time.monotonic() >= deadline:
+                return False
             summary = run_autocommit_query_with_retry(
                 session,
                 self.query,
@@ -339,7 +361,7 @@ class GraphStatement:
             )
             _record_stats(summary)
             if not summary.counters.contains_updates:
-                break
+                return True
             runs += 1
             # A statement that needs many runs logs nothing else until it completes.
             logger.info(

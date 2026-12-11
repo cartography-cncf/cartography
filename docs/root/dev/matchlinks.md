@@ -289,13 +289,13 @@ GraphJob.from_matchlink(
 
 ## Example 2: Adding Extended Properties to Relationships
 
-This example shows how to use MatchLinks to add rich properties to relationships between nodes. We'll use AWS Inspector findings and packages as an example, where the relationship includes important metadata like remediation information, fixed versions, and file paths.
+This example shows how to use MatchLinks to add rich properties to relationships between nodes. We'll use AWS Inspector finding contents and packages as an example, where the relationship includes important metadata like remediation information, fixed versions, and file paths.
 
 1. Define the mapping data with properties
 ```python
-finding_to_package_mapping = [
+content_to_package_mapping = [
     {
-        "findingarn": "arn:aws:inspector2:us-east-1:123456789012:finding/abc123",
+        "contentid": "3f2a9c41d6e8b0a75c1e4d92b6a8f017",
         "packageid": "openssl|0:1.1.1k-1.el8.x86_64",
         "filePath": "/usr/lib64/libssl.so.1.1",
         "fixedInVersion": "0:1.1.1l-1.el8",
@@ -304,7 +304,7 @@ finding_to_package_mapping = [
         "sourceLambdaLayerArn": "arn:aws:lambda:us-east-1:123456789012:layer:my-layer:1",
     },
     {
-        "findingarn": "arn:aws:inspector2:us-east-1:123456789012:finding/def456",
+        "contentid": "9b4e17c2a05d6f38e1a7c4b9d2f06e53",
         "packageid": "openssl|0:1.1.1k-1.el8.x86_64",
         "filePath": "/usr/lib64/libssl.so.1.1",
         "fixedInVersion": "0:1.1.1l-1.el8",
@@ -313,7 +313,7 @@ finding_to_package_mapping = [
         "sourceLambdaLayerArn": None,
     },
     {
-        "findingarn": "arn:aws:inspector2:us-east-1:123456789012:finding/abc123",
+        "contentid": "3f2a9c41d6e8b0a75c1e4d92b6a8f017",
         "packageid": "curl|7.61.1-12.el8.x86_64",
         "filePath": "/usr/bin/curl",
         "fixedInVersion": "7.61.1-14.el8",
@@ -327,7 +327,7 @@ finding_to_package_mapping = [
 1. Define the relationship properties with multiple fields
 ```python
 @dataclass(frozen=True)
-class InspectorFindingToPackageRelProperties(CartographyRelProperties):
+class InspectorFindingContentToPackageRelProperties(CartographyRelProperties):
     # Mandatory fields for MatchLinks
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     _sub_resource_label: PropertyRef = PropertyRef("_sub_resource_label", set_in_kwargs=True)
@@ -344,17 +344,17 @@ class InspectorFindingToPackageRelProperties(CartographyRelProperties):
 1. Define the MatchLink relationship schema
 ```python
 @dataclass(frozen=True)
-class InspectorFindingToPackageMatchLink(CartographyRelSchema):
+class InspectorFindingContentToPackageMatchLink(CartographyRelSchema):
     target_node_label: str = "AWSInspectorPackage"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {"id": PropertyRef("packageid")},
     )
-    source_node_label: str = "AWSInspectorFinding"
+    source_node_label: str = "AWSInspectorFindingContent"
     source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
-        {"id": PropertyRef("findingarn")},
+        {"id": PropertyRef("contentid")},
     )
-    properties: InspectorFindingToPackageRelProperties = (
-        InspectorFindingToPackageRelProperties()
+    properties: InspectorFindingContentToPackageRelProperties = (
+        InspectorFindingContentToPackageRelProperties()
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "HAS_VULNERABLE_PACKAGE"
@@ -364,8 +364,8 @@ class InspectorFindingToPackageMatchLink(CartographyRelSchema):
 ```python
 load_matchlinks(
     neo4j_session,
-    InspectorFindingToPackageMatchLink(),
-    finding_to_package_mapping,
+    InspectorFindingContentToPackageMatchLink(),
+    content_to_package_mapping,
     lastupdated=update_tag,
     _sub_resource_label="AWSAccount",
     _sub_resource_id=account_id,
@@ -375,7 +375,7 @@ load_matchlinks(
 1. Cleanup stale relationships
 ```python
 cleanup_job = GraphJob.from_matchlink(
-    InspectorFindingToPackageMatchLink(),
+    InspectorFindingContentToPackageMatchLink(),
     "AWSAccount", # _sub_resource_label
     account_id, # _sub_resource_id
     update_tag,

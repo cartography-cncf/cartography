@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -21,8 +22,11 @@ from cartography.client.core.tx import load
 from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
 from cartography.helpers import backoff_handler
-from cartography.intel.aws.inspector_finding_sets import InstanceFindingSets
-from cartography.intel.aws.inspector_finding_sets import is_ec2_package_finding
+from cartography.intel.aws.inspector_finding_sets import EC2_INSTANCE
+from cartography.intel.aws.inspector_finding_sets import ECR_CONTAINER_IMAGE
+from cartography.intel.aws.inspector_finding_sets import LAMBDA_FUNCTION
+from cartography.intel.aws.inspector_finding_sets import OTHER_RESOURCE
+from cartography.intel.aws.inspector_finding_sets import ResourceFindingSets
 from cartography.intel.aws.inspector_finding_sets import transform_finding_content
 from cartography.intel.aws.inspector_packages import os_distribution
 from cartography.intel.aws.inspector_packages import package_url
@@ -37,7 +41,16 @@ from cartography.models.aws.inspector.finding_sets import (
 )
 from cartography.models.aws.inspector.finding_sets import AWSInspectorFindingSetSchema
 from cartography.models.aws.inspector.finding_sets import (
+    AWSInspectorFunctionFindingsSchema,
+)
+from cartography.models.aws.inspector.finding_sets import (
+    AWSInspectorImageFindingsSchema,
+)
+from cartography.models.aws.inspector.finding_sets import (
     AWSInspectorInstanceFindingsSchema,
+)
+from cartography.models.aws.inspector.finding_sets import (
+    AWSInspectorResourceFindingsSchema,
 )
 from cartography.models.aws.inspector.finding_sets import (
     InspectorFindingContentToPackageMatchLink,
@@ -46,15 +59,14 @@ from cartography.models.aws.inspector.finding_sets import (
     InspectorFindingSetToContentMatchLink,
 )
 from cartography.models.aws.inspector.findings import AWSInspectorFindingSchema
-from cartography.models.aws.inspector.findings import InspectorFindingToPackageMatchLink
 from cartography.models.aws.inspector.packages import AWSInspectorPackageSchema
 from cartography.models.aws.inspector.vulnerabilities import (
     AWSInspectorVulnerabilitySchema,
 )
+from cartography.models.core.nodes import CartographyNodeSchema
 from cartography.util import AWS_REGION_ACCESS_DENIED_ERROR_CODES
 from cartography.util import is_aws_region_skippable_client_error
 from cartography.util import is_throttling_exception
-from cartography.util import run_scoped_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -91,6 +103,19 @@ AWS_INSPECTOR_REGIONS = {
 
 BATCH_SIZE = 1000
 FINDINGS_PER_WRITE = 100_000
+
+RESOURCE_FINDINGS_SCHEMAS: Dict[str, CartographyNodeSchema] = {
+    EC2_INSTANCE: AWSInspectorInstanceFindingsSchema(),
+    ECR_CONTAINER_IMAGE: AWSInspectorImageFindingsSchema(),
+    LAMBDA_FUNCTION: AWSInspectorFunctionFindingsSchema(),
+    OTHER_RESOURCE: AWSInspectorResourceFindingsSchema(),
+}
+
+# Earlier versions wrote a node per finding. On a graph with millions of them,
+# deleting them all would outlast a sync, so each sync deletes them for at most this
+# long, in small transactions, and the next sync carries on.
+LEGACY_FINDINGS_DRAIN_SECONDS = 30 * 60
+LEGACY_FINDINGS_DRAIN_BATCH_SIZE = 100
 
 
 # ListFindings returns at most 100 findings per page, so one paginator spends most
@@ -211,98 +236,13 @@ class _SyncState:
     vulnerabilities: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     loaded_package_ids: Set[str] = field(default_factory=set)
     loaded_content_ids: Set[str] = field(default_factory=set)
-    finding_sets: InstanceFindingSets = field(default_factory=InstanceFindingSets)
+    finding_sets: ResourceFindingSets = field(default_factory=ResourceFindingSets)
     # ListFindings responses for the account being read, so a read that fails after
     # some of them is not mistaken for an account where Inspector is not enabled.
     responses_received: int = 0
 
 
-def transform_inspector_findings(
-    results: List[Dict[str, Any]],
-) -> Tuple[
-    List[Dict[str, Any]],
-    List[Dict[str, Any]],
-    List[Dict[str, str]],
-    List[Dict[str, Any]],
-]:
-    findings_list: List[Dict] = []
-    packages_by_id: Dict[str, Dict[str, Any]] = {}
-    finding_to_package_map: List[Dict[str, str]] = []
-    vulnerabilities: Dict[str, Dict[str, Any]] = {}
-
-    for f in results:
-        finding: Dict = {}
-
-        finding["id"] = f["findingArn"]
-        finding["arn"] = f["findingArn"]
-        finding["severity"] = f["severity"]
-        finding["name"] = f["title"]
-        finding["firstobservedat"] = f["firstObservedAt"]
-        finding["updatedat"] = f["updatedAt"]
-        finding["awsaccount"] = f["awsAccountId"]
-        finding["type"] = f["type"]
-        finding["status"] = f["status"]
-        finding["fixavailable"] = f.get("fixAvailable")
-        finding["exploitavailable"] = f.get("exploitAvailable")
-        if f.get("exploitabilityDetails"):
-            finding["lastknownexploitat"] = f["exploitabilityDetails"].get(
-                "lastKnownExploitAt",
-            )
-        if f.get("epss"):
-            finding["epss_score_inspector"] = f["epss"].get("score")
-        if f.get("inspectorScoreDetails"):
-            finding["cvssscore"] = f["inspectorScoreDetails"]["adjustedCvss"]["score"]
-            finding["cvssvector"] = f["inspectorScoreDetails"]["adjustedCvss"][
-                "scoringVector"
-            ]
-        if f["resources"][0]["type"] == "AWS_EC2_INSTANCE":
-            finding["instanceid"] = f["resources"][0]["id"]
-        if f["resources"][0]["type"] == "AWS_ECR_CONTAINER_IMAGE":
-            finding["ecrimageid"] = f["resources"][0]["id"].split("/")[2]
-        if f["resources"][0]["type"] == "AWS_ECR_REPOSITORY":
-            finding["ecrrepositoryid"] = f["resources"][0]["id"]
-        if f.get("networkReachabilityDetails"):
-            finding["protocol"] = f["networkReachabilityDetails"]["protocol"]
-            finding["portrangebegin"] = f["networkReachabilityDetails"][
-                "openPortRange"
-            ]["begin"]
-            finding["portrangeend"] = f["networkReachabilityDetails"]["openPortRange"][
-                "end"
-            ]
-            finding["portrange"] = _port_range_string(f["networkReachabilityDetails"])
-        details = f.get("packageVulnerabilityDetails")
-        if details:
-            vulnerability_id = details["vulnerabilityId"]
-            finding["vulnerabilityid"] = vulnerability_id
-            finding["cve_id"] = canonical_cve_id(vulnerability_id)
-            finding["vendorseverity"] = details.get("vendorSeverity")
-            _add_vulnerability(vulnerabilities, f, details)
-
-            packages = transform_inspector_packages(details, resource_platform(f))
-            finding["vulnerablepackageids"] = list(packages.keys())
-            packages_by_id.update(packages)
-            for package_id, package in packages.items():
-                finding_to_package_map.append(
-                    {
-                        "findingarn": finding["id"],
-                        "packageid": package_id,
-                        **_package_link_fields(package),
-                    }
-                )
-        else:
-            # Only package vulnerability findings share a description across
-            # resources; a network or code finding describes its own resource.
-            finding["description"] = f["description"]
-        findings_list.append(finding)
-    return (
-        findings_list,
-        list(packages_by_id.values()),
-        finding_to_package_map,
-        list(vulnerabilities.values()),
-    )
-
-
-def transform_ec2_package_findings(
+def transform_findings(
     results: List[Dict[str, Any]],
 ) -> Tuple[
     List[Dict[str, Any]],
@@ -311,7 +251,7 @@ def transform_ec2_package_findings(
     List[Dict[str, Any]],
     List[Tuple[Dict[str, Any], str]],
 ]:
-    """Transform package vulnerability findings on EC2 instances into shared contents.
+    """Transform findings into contents that resources with the same finding share.
 
     Returns the contents, packages, content-to-package links, and vulnerabilities, plus
     each finding paired with its content ID for grouping into finding sets.
@@ -322,11 +262,16 @@ def transform_ec2_package_findings(
     vulnerabilities: Dict[str, Dict[str, Any]] = {}
     finding_contents: List[Tuple[Dict[str, Any], str]] = []
     for f in results:
-        details = f["packageVulnerabilityDetails"]
-        packages = transform_inspector_packages(details, resource_platform(f))
+        details = f.get("packageVulnerabilityDetails")
+        packages = (
+            transform_inspector_packages(details, resource_platform(f))
+            if details
+            else {}
+        )
         content = transform_finding_content(f, list(packages.keys()))
         contents[content["id"]] = content
-        _add_vulnerability(vulnerabilities, f, details)
+        if details:
+            _add_vulnerability(vulnerabilities, f, details)
         packages_by_id.update(packages)
         for package_id, package in packages.items():
             content_to_package_map[(content["id"], package_id)] = {
@@ -487,33 +432,8 @@ def _package_link_fields(package: Dict[str, Any]) -> Dict[str, Any]:
         "remediation": package.get("remediation"),
         "fixedInVersion": package.get("fixedInVersion"),
         "filePath": package.get("filePath"),
-        "sourceLayerHash": package.get("sourceLayerHash"),
         "sourceLambdaLayerArn": package.get("sourceLambdaLayerArn"),
     }
-
-
-def _port_range_string(details: Dict[str, Any]) -> str:
-    begin = details["openPortRange"]["begin"]
-    end = details["openPortRange"]["end"]
-    return f"{begin}-{end}"
-
-
-@timeit
-def load_inspector_findings(
-    neo4j_session: neo4j.Session,
-    findings: List[Dict[str, Any]],
-    region: str,
-    aws_update_tag: int,
-    current_aws_account_id: str,
-) -> None:
-    load(
-        neo4j_session,
-        AWSInspectorFindingSchema(),
-        findings,
-        Region=region,
-        AWS_ID=current_aws_account_id,
-        lastupdated=aws_update_tag,
-    )
 
 
 @timeit
@@ -599,17 +519,18 @@ def load_inspector_finding_set_contents(
 
 
 @timeit
-def load_inspector_instance_findings(
+def load_inspector_resource_findings(
     neo4j_session: neo4j.Session,
-    instance_findings: List[Dict[str, Any]],
+    schema: CartographyNodeSchema,
+    resource_findings: List[Dict[str, Any]],
     region: str,
     aws_update_tag: int,
     current_aws_account_id: str,
 ) -> None:
     load(
         neo4j_session,
-        AWSInspectorInstanceFindingsSchema(),
-        instance_findings,
+        schema,
+        resource_findings,
         Region=region,
         AWS_ID=current_aws_account_id,
         lastupdated=aws_update_tag,
@@ -633,34 +554,28 @@ def load_inspector_packages(
 
 
 @timeit
-def load_inspector_finding_to_package_match_links(
+def drain_legacy_findings(
     neo4j_session: neo4j.Session,
-    finding_to_package_map: List[Dict[str, str]],
-    aws_update_tag: int,
-    current_aws_account_id: str,
-) -> None:
-    load_matchlinks(
-        neo4j_session,
-        InspectorFindingToPackageMatchLink(),
-        finding_to_package_map,
-        lastupdated=aws_update_tag,
-        _sub_resource_label="AWSAccount",
-        _sub_resource_id=current_aws_account_id,
-    )
-
-
-# DEPRECATED: migrates graphs synced by earlier versions; will be removed in v1.0.0.
-@timeit
-def migrate_legacy_cve_labels(
-    neo4j_session: neo4j.Session,
-    current_aws_account_id: str,
     common_job_parameters: Dict[str, Any],
-) -> None:
-    run_scoped_analysis_job(
-        "aws_inspector_cve_migration.json",
-        neo4j_session,
-        {**common_job_parameters, "AWS_ID": current_aws_account_id},
-    )
+    deadline: float,
+) -> bool:
+    """Delete the per-finding nodes that earlier versions wrote; return whether none are left.
+
+    The sync no longer writes them, so every one is stale, whether or not this sync
+    read every region.
+    """
+    drained = GraphJob.from_node_schema(
+        AWSInspectorFindingSchema(),
+        common_job_parameters,
+        iterationsize=LEGACY_FINDINGS_DRAIN_BATCH_SIZE,
+    ).run(neo4j_session, deadline=deadline)
+    if not drained:
+        logger.warning(
+            "Ran out of time deleting legacy AWSInspectorFinding nodes of account %s; "
+            "the next sync continues.",
+            common_job_parameters["AWS_ID"],
+        )
+    return drained
 
 
 @timeit
@@ -670,26 +585,10 @@ def cleanup(
     batch_size: int = BATCH_SIZE,
 ) -> None:
     logger.info("Running AWS Inspector cleanup")
-    # Stale findings go first: deleting them also deletes their HAS rels, which
-    # leaves the matchlink cleanup only the rels of findings that are still current.
-    GraphJob.from_node_schema(
-        AWSInspectorFindingSchema(), common_job_parameters, iterationsize=batch_size
-    ).run(
-        neo4j_session,
-    )
-    GraphJob.from_matchlink(
-        InspectorFindingToPackageMatchLink(),
-        "AWSAccount",
-        common_job_parameters["ACCOUNT_ID"],
-        common_job_parameters["UPDATE_TAG"],
-        iterationsize=batch_size,
-    ).run(
-        neo4j_session,
-    )
-    # An instance that Inspector stopped reporting takes only its own node with it; its
-    # set and contents go once no instance reports them.
+    # A resource that Inspector stopped reporting takes only its own node with it; its
+    # set and contents go once no resource reports them.
     for schema in (
-        AWSInspectorInstanceFindingsSchema(),
+        *RESOURCE_FINDINGS_SCHEMAS.values(),
         AWSInspectorFindingSetSchema(),
         AWSInspectorFindingContentSchema(),
     ):
@@ -739,35 +638,28 @@ def _load_inspector_findings_batch(
     current_aws_account_id: str,
     state: _SyncState,
 ) -> None:
-    ec2_package_findings = [f for f in findings if is_ec2_package_finding(f)]
-    other_findings = [f for f in findings if not is_ec2_package_finding(f)]
-    finding_data, package_data, finding_to_package_map, vulnerability_data = (
-        transform_inspector_findings(other_findings)
-    )
     (
         content_data,
-        content_package_data,
+        package_data,
         content_to_package_map,
-        content_vulnerability_data,
+        vulnerability_data,
         finding_contents,
-    ) = transform_ec2_package_findings(ec2_package_findings)
+    ) = transform_findings(findings)
 
     changed_vulnerability_ids = {
         vulnerability["id"]
-        for vulnerability in vulnerability_data + content_vulnerability_data
+        for vulnerability in vulnerability_data
         if _merge_vulnerability(state.vulnerabilities, vulnerability)
     }
     # A package node holds only what its ID encodes, so it needs one write per sync.
     new_packages = {
-        p["id"]: p
-        for p in package_data + content_package_data
-        if p["id"] not in state.loaded_package_ids
+        p["id"]: p for p in package_data if p["id"] not in state.loaded_package_ids
     }
     new_contents = [c for c in content_data if c["id"] not in state.loaded_content_ids]
     new_content_ids = {c["id"] for c in new_contents}
 
-    # Findings and contents link to their vulnerability and packages on load, so those
-    # must exist first.
+    # Contents link to their vulnerability and packages on load, so those must exist
+    # first.
     load_inspector_vulnerabilities(
         neo4j_session,
         [dict(state.vulnerabilities[id]) for id in changed_vulnerability_ids],
@@ -781,26 +673,9 @@ def _load_inspector_findings_batch(
         current_aws_account_id,
     )
     state.loaded_package_ids.update(new_packages)
-    logger.info(f"Loading {len(finding_data)} findings from account {account_id}")
-    load_inspector_findings(
-        neo4j_session,
-        finding_data,
-        region,
-        update_tag,
-        current_aws_account_id,
-    )
     logger.info(
-        f"Loading {len(finding_to_package_map)} finding to package relationships"
-    )
-    load_inspector_finding_to_package_match_links(
-        neo4j_session,
-        finding_to_package_map,
-        update_tag,
-        current_aws_account_id,
-    )
-    logger.info(
-        f"Loading {len(new_contents)} new finding contents for "
-        f"{len(ec2_package_findings)} EC2 package findings from account {account_id}"
+        f"Loading {len(new_contents)} new finding contents for {len(findings)} "
+        f"findings from account {account_id}"
     )
     load_inspector_finding_contents(
         neo4j_session,
@@ -826,12 +701,13 @@ def _load_inspector_finding_sets(
     current_aws_account_id: str,
     state: _SyncState,
 ) -> None:
-    finding_sets, finding_set_slots, instance_findings = state.finding_sets.build()
+    finding_sets, finding_set_slots, resource_findings = state.finding_sets.build()
     logger.info(
-        f"Loading {len(finding_sets)} finding sets for {len(instance_findings)} "
-        f"EC2 instances in region {region}"
+        f"Loading {len(finding_sets)} finding sets for "
+        f"{sum(len(rows) for rows in resource_findings.values())} resources in region "
+        f"{region}"
     )
-    # Sets carry their content IDs and instances their findings' IDs and times, so
+    # Sets carry their content IDs and resources their findings' IDs and times, so
     # writes are bounded by findings, not rows: a fleet of large instances would
     # otherwise send millions of findings in one transaction.
     for batch in _batches_of_findings(finding_sets, "content_ids"):
@@ -844,10 +720,16 @@ def _load_inspector_finding_sets(
         update_tag,
         current_aws_account_id,
     )
-    for batch in _batches_of_findings(instance_findings, "finding_ids"):
-        load_inspector_instance_findings(
-            neo4j_session, batch, region, update_tag, current_aws_account_id
-        )
+    for kind, rows in resource_findings.items():
+        for batch in _batches_of_findings(rows, "finding_ids"):
+            load_inspector_resource_findings(
+                neo4j_session,
+                RESOURCE_FINDINGS_SCHEMAS[kind],
+                batch,
+                region,
+                update_tag,
+                current_aws_account_id,
+            )
 
 
 def _batches_of_findings(
@@ -1067,7 +949,7 @@ async def _sync_findings(
                 )
                 if not synced:
                     cleanup_safe = False
-            # An instance's finding set is known only once all of the region's findings
+            # A resource's finding set is known only once all of the region's findings
             # have loaded.
             _load_inspector_finding_sets(
                 neo4j_session,
@@ -1114,16 +996,24 @@ def sync(
         ),
     )
 
+    common_job_parameters["ACCOUNT_ID"] = current_aws_account_id
+    common_job_parameters["UPDATE_TAG"] = update_tag
+    # The accounts of one sync share the budget, so a sync spends at most that long
+    # however many of its accounts still hold legacy findings.
+    seconds_left = common_job_parameters.get(
+        "INSPECTOR_LEGACY_DRAIN_SECONDS_LEFT", LEGACY_FINDINGS_DRAIN_SECONDS
+    )
+    started = time.monotonic()
+    drain_legacy_findings(
+        neo4j_session,
+        {**common_job_parameters, "AWS_ID": current_aws_account_id},
+        started + seconds_left,
+    )
+    common_job_parameters["INSPECTOR_LEGACY_DRAIN_SECONDS_LEFT"] = max(
+        0.0, seconds_left - (time.monotonic() - started)
+    )
     if cleanup_safe:
-        common_job_parameters["ACCOUNT_ID"] = current_aws_account_id
-        common_job_parameters["UPDATE_TAG"] = update_tag
         cleanup(neo4j_session, common_job_parameters, batch_size)
-        # Only after a complete read, so every surviving finding already links to
-        # the vulnerability that now carries :CVE, and only after cleanup, so the
-        # findings it deletes are not migrated first.
-        migrate_legacy_cve_labels(
-            neo4j_session, current_aws_account_id, common_job_parameters
-        )
     else:
         logger.warning(
             "Skipping AWS Inspector cleanup for account %s because one or more regions "

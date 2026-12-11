@@ -99,7 +99,7 @@ class AWSInspectorVulnerabilitySchema(CartographyNodeSchema):
     """A vulnerability that AWS [Inspector](https://docs.aws.amazon.com/inspector/v2/APIReference/API_PackageVulnerabilityDetails.html) reports in package vulnerability findings.
 
     Holds the advisory data that is the same for every finding of the vulnerability, so
-    each `AWSInspectorFinding` stores only what is specific to one affected resource.
+    each `AWSInspectorFindingContent` stores only what is specific to one finding.
     Labeled [`CVE`](#ontology-cve) when its identifier is a CVE, so `CVEMetadata` enriches one node per CVE.
     """
 

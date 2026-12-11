@@ -13,8 +13,12 @@ import cartography.intel.ontology.packages
 from cartography.intel.aws import inspector
 from cartography.intel.aws.inspector import sync
 from cartography.intel.trivy.util import make_normalized_package_id
+from tests.data.aws.inspector import LAMBDA_FUNCTION_ARN
 from tests.data.aws.inspector import LIST_FINDINGS_EC2_PACKAGE
+from tests.data.aws.inspector import LIST_FINDINGS_ECR_PACKAGE
+from tests.data.aws.inspector import LIST_FINDINGS_LAMBDA
 from tests.data.aws.inspector import LIST_FINDINGS_NETWORK
+from tests.data.aws.inspector import LIST_FINDINGS_OBSERVED
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
@@ -160,89 +164,326 @@ class FakeAioboto3Session:
         return self._inspector2_client
 
 
-def _add_stale_finding(neo4j_session, finding_arn):
+def _add_stale_instance_findings(neo4j_session, instance_id):
     neo4j_session.run(
         """
         MERGE (a:AWSAccount{id: $acc})
-        MERGE (f:AWSInspectorFinding{id: $arn})
+        MERGE (f:AWSInspectorInstanceFindings{id: $instance})
         SET f.lastupdated = $old_tag
         MERGE (a)-[r:RESOURCE]->(f)
         SET r.lastupdated = $old_tag
         """,
         acc=TEST_ACC_ID_1,
+        instance=instance_id,
+        old_tag=TEST_UPDATE_TAG - 1,
+    )
+
+
+def _add_legacy_finding(neo4j_session, account_id, finding_arn):
+    neo4j_session.run(
+        """
+        MERGE (a:AWSAccount {id: $acc})
+        MERGE (a)-[r:RESOURCE]->(f:AWSInspectorFinding {id: $arn})
+        SET f.lastupdated = $old_tag, r.lastupdated = $old_tag
+        """,
+        acc=account_id,
         arn=finding_arn,
         old_tag=TEST_UPDATE_TAG - 1,
     )
 
 
+def _finding_arns(neo4j_session):
+    return {
+        row["arn"]
+        for row in neo4j_session.run(
+            """
+            MATCH (r)-[o:HAS_FINDING_SET]->(s:AWSInspectorFindingSet)
+            WHERE s.id = r.finding_set_id
+            UNWIND o.finding_ids AS finding_id
+            RETURN o.finding_arn_prefix + finding_id AS arn
+            """,
+        )
+    }
+
+
 def test_sync_inspector_network_findings(neo4j_session):
-    # Arrange
-    aioboto3_session = FakeAioboto3Session(
-        FakeInspector2Client(findings=LIST_FINDINGS_NETWORK),
-    )
-    # Add some fake accounts
+    # Arrange: two instances whose port is reachable through the same internet
+    # gateway, each through its own network interface.
+    network = LIST_FINDINGS_NETWORK[0]
+    details = network["networkReachabilityDetails"]
+    findings = [
+        {
+            **network,
+            "findingArn": f"{NETWORK_FINDING_ARN.rsplit('/', 1)[0]}/{digit * 32}",
+            "description": f"On the instance {instance}, the port is reachable.",
+            "networkReachabilityDetails": {
+                **details,
+                "networkPath": {
+                    "steps": [
+                        {"componentId": "igw-1", "componentType": "IGW"},
+                        {"componentId": f"eni-{instance}", "componentType": "ENI"},
+                    ],
+                },
+            },
+            "resources": [{**network["resources"][0], "id": instance}],
+        }
+        for digit, instance in (("1", "i-instanceid"), ("2", "i-other"))
+    ]
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
     neo4j_session.run(
         """
-        MERGE (:AWSAccount{id: '123456789012'})
-        MERGE (:AWSAccount{id: '123456789011'})
-        """,
-    )
-    # Add some fake instances
-    neo4j_session.run(
-        """
+        MERGE (:AWSAccount{id: $acc})
         MERGE (:AWSEC2Instance{id: 'i-instanceid', instanceid: 'i-instanceid'})
         """,
+        acc=TEST_ACC_ID_1,
     )
 
     # Act
-    sync(
-        neo4j_session,
-        aioboto3_session,
-        [TEST_REGION],
-        TEST_ACC_ID_1,
-        TEST_UPDATE_TAG,
-        {"UPDATE_TAG": TEST_UPDATE_TAG, "AWS_ID": TEST_ACC_ID_1},
+    _sync_package_findings(neo4j_session, findings)
+
+    # Assert: the instances share one content and one set, and each keeps its own
+    # finding.
+    assert (
+        neo4j_session.run(
+            """
+        MATCH (c:AWSInspectorFindingContent)
+        RETURN c.type, c.protocol, c.portrange, c.networkpath, c.description
+        """,
+        ).values()
+        == [["NETWORK_REACHABILITY", "TCP", "123-124", ["igw-1"], None]]
     )
-
-    # The finding's title is its name.
-    assert check_nodes(neo4j_session, "AWSInspectorFinding", ["id", "name"]) == {
-        (NETWORK_FINDING_ARN, "string"),
-    }
-
-    # Assert Finding to AWSEC2Instance exists
+    assert len(check_nodes(neo4j_session, "AWSInspectorFindingSet", ["id"])) == 1
+    assert _finding_arns(neo4j_session) == {f["findingArn"] for f in findings}
     assert check_rels(
         neo4j_session,
-        "AWSInspectorFinding",
+        "AWSInspectorInstanceFindings",
         "id",
         "AWSEC2Instance",
         "id",
         "AFFECTS",
-        rel_direction_right=True,
-    ) == {
-        (NETWORK_FINDING_ARN, "i-instanceid"),
-    }
-
-    # Assert AWSAccount to Finding exists
-    assert check_rels(
-        neo4j_session,
-        "AWSAccount",
-        "id",
-        "AWSInspectorFinding",
-        "id",
-        "RESOURCE",
-        rel_direction_right=True,
-    ) == {
-        ("123456789011", NETWORK_FINDING_ARN),
-    }
+    ) == {("i-instanceid", "i-instanceid")}
 
     # Network-reachability findings are labeled as configuration security issues,
     # not CVEs.
     labels = neo4j_session.run(
-        "MATCH (f:AWSInspectorFinding {id: $arn}) RETURN labels(f) AS labels",
-        arn=NETWORK_FINDING_ARN,
+        "MATCH (f:AWSInspectorFindingContent) RETURN labels(f) AS labels",
     ).single()["labels"]
     assert "SecurityIssue" in labels
     assert "CVE" not in labels
+
+
+def test_sync_inspector_lambda_and_repository_findings(neo4j_session):
+    # Arrange: a function with a package and a code finding, reported on its
+    # $LATEST version, an ECR repository finding, and a code repository finding.
+    package, code = LIST_FINDINGS_LAMBDA
+    repository_arn = f"arn:aws:ecr:us-west-2:{TEST_ACC_ID_1}:repository/team/api"
+    repository_finding = {
+        **code,
+        "findingArn": f"{NETWORK_FINDING_ARN.rsplit('/', 1)[0]}/{'d' * 32}",
+        "resources": [{"id": repository_arn, "type": "AWS_ECR_REPOSITORY"}],
+    }
+    code_repository_finding = {
+        **code,
+        "findingArn": f"{NETWORK_FINDING_ARN.rsplit('/', 1)[0]}/{'e' * 32}",
+        "resources": [{"id": "github/team/api", "type": "CODE_REPOSITORY"}],
+    }
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    neo4j_session.run(
+        """
+        MERGE (:AWSAccount{id: $acc})
+        MERGE (:AWSLambda{id: $function})
+        MERGE (:AWSECRRepository{id: $repository})
+        """,
+        acc=TEST_ACC_ID_1,
+        function=LAMBDA_FUNCTION_ARN,
+        repository=repository_arn,
+    )
+
+    # Act
+    _sync_package_findings(
+        neo4j_session,
+        [package, code, repository_finding, code_repository_finding],
+    )
+
+    # Assert: the function's findings link to the function without its version.
+    assert check_rels(
+        neo4j_session,
+        "AWSInspectorFunctionFindings",
+        "id",
+        "AWSLambda",
+        "id",
+        "AFFECTS",
+    ) == {(f"{LAMBDA_FUNCTION_ARN}:$LATEST", LAMBDA_FUNCTION_ARN)}
+    function_findings = neo4j_session.run(
+        """
+        MATCH (:AWSInspectorFunctionFindings)-[:HAS_FINDING_SET]->(:AWSInspectorFindingSet)
+              -[:CONTAINS]->(c:AWSInspectorFindingContent)
+        OPTIONAL MATCH (c)-[h:HAS]->(p:AWSInspectorPackage)
+        RETURN c.type, c.vulnerabilityid, c.ruleid, c.filepath, c.startline,
+               p.purl, h.filepath
+        ORDER BY c.type
+        """,
+    ).values()
+    assert function_findings == [
+        ["CODE_VULNERABILITY", None, "python-sql-injection", "app/handler.py", 40]
+        + [None, None],
+        ["PACKAGE_VULNERABILITY", "CVE-2023-32681", None, None, None]
+        + ["pkg:pypi/requests@2.28.0", "requirements.txt"],
+    ]
+    # Other resources' findings link to an ECR repository when they are on one.
+    assert check_nodes(
+        neo4j_session, "AWSInspectorResourceFindings", ["id", "resourcetype"]
+    ) == {
+        (repository_arn, "AWS_ECR_REPOSITORY"),
+        ("github/team/api", "CODE_REPOSITORY"),
+    }
+    assert check_rels(
+        neo4j_session,
+        "AWSInspectorResourceFindings",
+        "id",
+        "AWSECRRepository",
+        "id",
+        "AFFECTS",
+    ) == {(repository_arn, repository_arn)}
+
+
+def test_sync_inspector_findings_in_observed_shapes(neo4j_session):
+    # Arrange: findings in the shapes accounts report them: advisories that are not
+    # CVEs and have no score, vendor severities in mixed case, a suppressed finding,
+    # a package with no fix, a package from a Lambda layer, two versions of one
+    # package, and a network path through two load balancers.
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    neo4j_session.run("MERGE (:AWSAccount{id: $acc})", acc=TEST_ACC_ID_1)
+
+    # Act
+    _sync_package_findings(neo4j_session, LIST_FINDINGS_OBSERVED)
+
+    # Assert: every finding is kept.
+    assert _finding_arns(neo4j_session) == {
+        f["findingArn"] for f in LIST_FINDINGS_OBSERVED
+    }
+    # Only CVE IDs are CVEs; Amazon Linux, GitHub, and Ubuntu advisories are not.
+    assert (
+        neo4j_session.run(
+            """
+        MATCH (v:AWSInspectorVulnerability)
+        RETURN v.id, v.cve_id, 'CVE' IN labels(v)
+        ORDER BY v.id
+        """,
+        ).values()
+        == [
+            ["ALAS2023-2026-3601", None, False],
+            ["CVE-2024-35195", "CVE-2024-35195", True],
+            ["CVE-2024-42098", "CVE-2024-42098", True],
+            ["CVE-2026-114940", "CVE-2026-114940", True],
+            ["GHSA-8238-w5pm-2374", None, False],
+            ["USN-8945-1", None, False],
+        ]
+    )
+    # Status, vendor severity, and score are kept as reported, missing ones too.
+    assert (
+        neo4j_session.run(
+            """
+        MATCH (c:AWSInspectorFindingContent {type: 'PACKAGE_VULNERABILITY'})
+        RETURN c.vulnerabilityid, c.status, c.vendorseverity, c.cvssscore
+        ORDER BY c.vulnerabilityid
+        """,
+        ).values()
+        == [
+            ["ALAS2023-2026-3601", "ACTIVE", "high", None],
+            ["CVE-2024-35195", "ACTIVE", "medium", 5.6],
+            ["CVE-2024-42098", "ACTIVE", "Medium", 4.1],
+            ["CVE-2026-114940", "SUPPRESSED", "high", 7.4],
+            ["GHSA-8238-w5pm-2374", "ACTIVE", "high", 7.5],
+            ["USN-8945-1", "ACTIVE", "untriaged", None],
+        ]
+    )
+    # Each package keeps its file, fix version, and Lambda layer.
+    assert (
+        neo4j_session.run(
+            """
+        MATCH (c:AWSInspectorFindingContent)-[h:HAS]->(p:AWSInspectorPackage)
+        RETURN c.vulnerabilityid, p.id, h.filepath, h.fixedinversion,
+               h.sourcelambdalayerarn
+        ORDER BY c.vulnerabilityid, p.id
+        """,
+        ).values()
+        == [
+            [
+                "ALAS2023-2026-3601",
+                "OS|amazon|libyaml|0:0.2.5-5.amzn2023.0.2.AARCH64",
+                None,
+                "0:0.2.5-5.amzn2023.0.3",
+                None,
+            ],
+            [
+                "CVE-2024-35195",
+                "PYTHON|requests|0:2.31.0",
+                "python/requests-2.31.0.dist-info/METADATA",
+                "2.32.0",
+                "arn:aws:lambda:us-west-2:123456789011:layer:layer-1:1",
+            ],
+            [
+                "CVE-2024-42098",
+                "OS|amazon|kernel|0:6.1.25-37.47.amzn2023.X86_64",
+                None,
+                "0:6.1.97-104.177.amzn2023",
+                None,
+            ],
+            [
+                "CVE-2026-114940",
+                "GENERIC|oracle/jdk|0:17.0.19",
+                "/opt/java/dep/dep",
+                "NotAvailable",
+                None,
+            ],
+            [
+                "GHSA-8238-w5pm-2374",
+                "NODE|adm-zip|0:0.5.16",
+                "node_modules/adm-zip/package.json",
+                "0.6.1",
+                None,
+            ],
+            [
+                "GHSA-8238-w5pm-2374",
+                "NODE|adm-zip|0:0.5.9",
+                "node_modules/dep/dep/dep/package-lock.json",
+                "0.6.1",
+                None,
+            ],
+            [
+                "USN-8945-1",
+                "OS|ubuntu|liblzma5|0:5.2.5-2ubuntu1.1.ARM64",
+                None,
+                "0:5.2.5-2ubuntu1.2",
+                None,
+            ],
+            [
+                "USN-8945-1",
+                "OS|ubuntu|xz-utils|0:5.2.5-2ubuntu1.1.ARM64",
+                None,
+                "0:5.2.5-2ubuntu1.2",
+                None,
+            ],
+        ]
+    )
+    # A network path keeps its gateways, ACLs, security groups, route tables, and
+    # load balancers, but not the instance and network interfaces it ends at.
+    network = LIST_FINDINGS_OBSERVED[-1]
+    assert (
+        neo4j_session.run(
+            """
+        MATCH (c:AWSInspectorFindingContent {type: 'NETWORK_REACHABILITY'})
+        RETURN c.networkpath
+        """,
+        ).single()[0]
+        == [
+            step["componentId"]
+            for step in network["networkReachabilityDetails"]["networkPath"]["steps"]
+            if step["componentType"]
+            not in ("AWS::EC2::NetworkInterface", "AWS::EC2::Instance")
+        ]
+    )
 
 
 def _ec2_package_finding(template, instance_id, finding_id, **overrides):
@@ -257,16 +498,23 @@ def _ec2_package_finding(template, instance_id, finding_id, **overrides):
 
 
 def _sync_package_findings(
-    neo4j_session, findings, update_tag=TEST_UPDATE_TAG, batch_size=None, **client
+    neo4j_session,
+    findings,
+    update_tag=TEST_UPDATE_TAG,
+    batch_size=None,
+    account_id=TEST_ACC_ID_1,
+    parameters=None,
+    **client,
 ):
-    parameters = {"UPDATE_TAG": update_tag, "AWS_ID": TEST_ACC_ID_1}
+    parameters = {} if parameters is None else parameters
+    parameters.update({"UPDATE_TAG": update_tag, "AWS_ID": account_id})
     if batch_size:
         parameters["experimental_aws_inspector_batch"] = batch_size
     sync(
         neo4j_session,
         FakeAioboto3Session(FakeInspector2Client(findings=findings, **client)),
         [TEST_REGION],
-        TEST_ACC_ID_1,
+        account_id,
         update_tag,
         parameters,
     )
@@ -347,7 +595,7 @@ def test_sync_inspector_ec2_package_findings_as_finding_sets(neo4j_session):
     )
 
     # Assert: package findings on EC2 instances are stored per instance and content,
-    # not as AWSInspectorFinding nodes, so cleanup removed the old one.
+    # not as AWSInspectorFinding nodes, so the sync deleted the old one.
     assert check_nodes(neo4j_session, "AWSInspectorFinding", ["id"]) == set()
     assert check_rels(
         neo4j_session,
@@ -433,6 +681,176 @@ def test_sync_inspector_ec2_package_findings_as_finding_sets(neo4j_session):
     # The finding IDs rebuild each finding's ARN.
     arns = [row["arn"] for row in neo4j_session.run(_FINDING_ROWS)]
     assert sorted(arns) == sorted([KERNEL_FINDING_ARN, OPENSSL_FINDING_ARN])
+
+
+def _ecr_package_finding(template, repository, digest, finding_id, layer=None):
+    resource = template["resources"][0]
+    image = {
+        **resource["details"]["awsEcrContainerImage"],
+        "imageHash": digest,
+        "repositoryName": repository,
+    }
+    details = template["packageVulnerabilityDetails"]
+    packages = [
+        {**package, "sourceLayerHash": layer or package["sourceLayerHash"]}
+        for package in details["vulnerablePackages"]
+    ]
+    return {
+        **template,
+        "findingArn": f"arn:aws:inspector2:us-west-2:{TEST_ACC_ID_1}:finding/{finding_id}",
+        "packageVulnerabilityDetails": {**details, "vulnerablePackages": packages},
+        "resources": [
+            {
+                **resource,
+                "id": f"arn:aws:ecr:us-west-2:{TEST_ACC_ID_1}:repository/{repository}/{digest}",
+                "details": {"awsEcrContainerImage": image},
+            },
+        ],
+    }
+
+
+def test_sync_inspector_ecr_image_package_findings_as_finding_sets(neo4j_session):
+    # Arrange: two builds of team/api and a build of team/worker report the same two
+    # findings, but the worker build installed its dependencies in a layer of its
+    # own. A finding on an image from before ECR findings moved to finding sets is
+    # still in the graph.
+    openssl, lodash = LIST_FINDINGS_ECR_PACKAGE
+    api_1 = "sha256:" + "1" * 64
+    api_2 = "sha256:" + "2" * 64
+    worker = "sha256:" + "3" * 64
+    worker_dependencies = "sha256:" + "d" * 64
+    findings = [
+        _ecr_package_finding(openssl, "team/api", api_1, "1" + "a" * 31),
+        _ecr_package_finding(lodash, "team/api", api_1, "2" + "a" * 31),
+        _ecr_package_finding(openssl, "team/api", api_2, "3" + "b" * 31),
+        _ecr_package_finding(lodash, "team/api", api_2, "4" + "b" * 31),
+        _ecr_package_finding(openssl, "team/worker", worker, "5" + "c" * 31),
+        _ecr_package_finding(
+            lodash, "team/worker", worker, "6" + "c" * 31, layer=worker_dependencies
+        ),
+    ]
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    neo4j_session.run(
+        "UNWIND $digests AS digest MERGE (:AWSECRImage {id: digest})",
+        digests=[api_1, api_2, worker],
+    )
+    neo4j_session.run(
+        "MERGE (:AWSECRRepository {id: $arn})",
+        arn=f"arn:aws:ecr:us-west-2:{TEST_ACC_ID_1}:repository/team/api",
+    )
+    neo4j_session.run(
+        """
+        MERGE (a:AWSAccount {id: $acc})
+        MERGE (a)-[r:RESOURCE]->(f:AWSInspectorFinding {id: $arn})
+        SET f.lastupdated = $old_tag, r.lastupdated = $old_tag,
+            f.type = 'PACKAGE_VULNERABILITY', f.ecrimageid = $digest
+        """,
+        acc=TEST_ACC_ID_1,
+        arn=openssl["findingArn"],
+        digest=api_1,
+        old_tag=TEST_UPDATE_TAG - 1,
+    )
+
+    # Act
+    _sync_package_findings(neo4j_session, findings)
+
+    # Assert: package findings on ECR images are stored per image and content, so
+    # the sync deleted the old finding node.
+    assert check_nodes(neo4j_session, "AWSInspectorFinding", ["id"]) == set()
+    # Each image's findings link to its image by digest, also in a repository whose
+    # name has a slash.
+    assert check_rels(
+        neo4j_session,
+        "AWSInspectorImageFindings",
+        "imagedigest",
+        "AWSECRImage",
+        "id",
+        "AFFECTS",
+    ) == {(api_1, api_1), (api_2, api_2), (worker, worker)}
+    # And to their repository.
+    assert check_rels(
+        neo4j_session,
+        "AWSInspectorImageFindings",
+        "imagedigest",
+        "AWSECRRepository",
+        "id",
+        "AFFECTS",
+    ) == {
+        (api_1, f"arn:aws:ecr:us-west-2:{TEST_ACC_ID_1}:repository/team/api"),
+        (api_2, f"arn:aws:ecr:us-west-2:{TEST_ACC_ID_1}:repository/team/api"),
+    }
+    assert check_rels(
+        neo4j_session,
+        "AWSAccount",
+        "id",
+        "AWSInspectorImageFindings",
+        "imagedigest",
+        "MEMBER",
+    ) == {(TEST_ACC_ID_1, api_1), (TEST_ACC_ID_1, api_2), (TEST_ACC_ID_1, worker)}
+
+    # Each finding is one content for all three images, whatever layer holds its
+    # package, so the images share a set.
+    assert len(check_nodes(neo4j_session, "AWSInspectorFindingContent", ["id"])) == 2
+    assert len(check_nodes(neo4j_session, "AWSInspectorFindingSet", ["id"])) == 1
+
+    # Each image keeps its own finding IDs and the layer each finding's package is in.
+    rows = neo4j_session.run(
+        """
+        MATCH (i:AWSInspectorImageFindings)-[o:HAS_FINDING_SET]->(s:AWSInspectorFindingSet)
+        WHERE s.id = i.finding_set_id
+        MATCH (s)-[c:CONTAINS]->(f:AWSInspectorFindingContent)
+        UNWIND c.slots AS k
+        RETURN i.repositoryname AS repository, i.imagedigest AS digest,
+               f.vulnerabilityid AS vulnerability,
+               o.finding_arn_prefix + o.finding_ids[k] AS arn,
+               o.source_layer_hashes[k] AS layer
+        ORDER BY digest, vulnerability
+        """,
+    ).values()
+    prefix = f"arn:aws:inspector2:us-west-2:{TEST_ACC_ID_1}:finding/"
+    base = openssl["packageVulnerabilityDetails"]["vulnerablePackages"][0][
+        "sourceLayerHash"
+    ]
+    dependencies = lodash["packageVulnerabilityDetails"]["vulnerablePackages"][0][
+        "sourceLayerHash"
+    ]
+    assert rows == [
+        ["team/api", api_1, "CVE-2021-23337", prefix + "2" + "a" * 31, dependencies],
+        ["team/api", api_1, "CVE-2024-0727", prefix + "1" + "a" * 31, base],
+        ["team/api", api_2, "CVE-2021-23337", prefix + "4" + "b" * 31, dependencies],
+        ["team/api", api_2, "CVE-2024-0727", prefix + "3" + "b" * 31, base],
+        [
+            "team/worker",
+            worker,
+            "CVE-2021-23337",
+            prefix + "6" + "c" * 31,
+            worker_dependencies,
+        ],
+        ["team/worker", worker, "CVE-2024-0727", prefix + "5" + "c" * 31, base],
+    ]
+
+    # Each content links to its vulnerability and package, with the file that the
+    # package came from on the relationship.
+    packages = neo4j_session.run(
+        """
+        MATCH (:AWSInspectorImageFindings {imagedigest: $worker})
+              -[:HAS_FINDING_SET]->(:AWSInspectorFindingSet)
+              -[:CONTAINS]->(c:AWSInspectorFindingContent)
+              -[:HAS_VULNERABILITY]->(v:AWSInspectorVulnerability)
+        MATCH (c)-[h:HAS]->(p:AWSInspectorPackage)
+        RETURN v.id, p.id, h.filepath
+        ORDER BY v.id
+        """,
+        worker=worker,
+    ).values()
+    assert packages == [
+        [
+            "CVE-2021-23337",
+            "NODEPKG|lodash|0:4.17.20",
+            "app/node_modules/lodash/package.json",
+        ],
+        ["CVE-2024-0727", "OS|debian|openssl|0:3.0.11-1~deb12u1.AMD64", None],
+    ]
 
 
 def test_sync_inspector_instances_with_the_same_findings_share_a_set(neo4j_session):
@@ -578,25 +996,32 @@ def test_sync_inspector_keeps_every_finding_arn(neo4j_session, newer_first):
     ).value() == [[0, 1]]
 
 
-def test_sync_inspector_removes_instances_that_inspector_stopped_reporting(
+def test_sync_inspector_removes_resources_that_inspector_stopped_reporting(
     neo4j_session,
 ):
-    # Arrange: a previous sync stored i-kept with the kernel finding and i-gone with
-    # the openssl finding.
+    # Arrange: a previous sync stored i-kept with the kernel finding, i-gone with
+    # the openssl finding, and an image with an ECR openssl finding.
     kernel, openssl = LIST_FINDINGS_EC2_PACKAGE
     neo4j_session.run("MATCH (n) DETACH DELETE n")
     neo4j_session.run("MERGE (:AWSAccount{id: $acc})", acc=TEST_ACC_ID_1)
     kept = _ec2_package_finding(kernel, "i-kept", "1" + "f" * 31)
     gone = _ec2_package_finding(openssl, "i-gone", "2" + "f" * 31)
-    _sync_package_findings(neo4j_session, [kept, gone], update_tag=TEST_UPDATE_TAG - 1)
+    gone_image = _ecr_package_finding(
+        LIST_FINDINGS_ECR_PACKAGE[0], "team/api", "sha256:" + "9" * 64, "3" + "f" * 31
+    )
+    _sync_package_findings(
+        neo4j_session, [kept, gone, gone_image], update_tag=TEST_UPDATE_TAG - 1
+    )
 
-    # Act: Inspector no longer reports i-gone.
+    # Act: Inspector no longer reports i-gone or the image.
     _sync_package_findings(neo4j_session, [kept])
 
-    # Assert: i-gone, its set, and its content are gone; i-kept is untouched.
+    # Assert: i-gone, the image, their sets, and their contents are gone; i-kept is
+    # untouched.
     assert check_nodes(neo4j_session, "AWSInspectorInstanceFindings", ["id"]) == {
         ("i-kept",),
     }
+    assert check_nodes(neo4j_session, "AWSInspectorImageFindings", ["id"]) == set()
     assert [r["instance"] for r in _instance_findings(neo4j_session)] == ["i-kept"]
     assert len(check_nodes(neo4j_session, "AWSInspectorFindingSet", ["id"])) == 1
     assert check_nodes(
@@ -604,45 +1029,46 @@ def test_sync_inspector_removes_instances_that_inspector_stopped_reporting(
     ) == {("CVE-2017-9059",)}
 
 
-def test_sync_inspector_migrates_only_the_synced_accounts_cve_findings(
-    neo4j_session,
+def test_sync_inspector_drains_legacy_findings_within_its_time_budget(
+    neo4j_session, monkeypatch
 ):
-    # Arrange: two admin accounts each hold a finding that an earlier version
-    # labeled :CVE and CVEMetadata enriched. The synced account also holds one
-    # that CVEMetadata never enriched. Only one account syncs.
-    _kernel, openssl = LIST_FINDINGS_EC2_PACKAGE
+    # Arrange: the synced account and another admin account each hold per-finding
+    # nodes that an earlier version wrote.
     neo4j_session.run("MATCH (n) DETACH DELETE n")
-    neo4j_session.run(
-        """
-        MERGE (m:CVEMetadata {id: 'CVE-2023-1234'})
-        MERGE (a:AWSAccount {id: $acc})-[:RESOURCE]->(synced:AWSInspectorFinding:CVE {id: $arn})
-        MERGE (a)-[:RESOURCE]->(:AWSInspectorFinding:CVE {id: 'arn:never-enriched'})
-        MERGE (:AWSAccount {id: '999999999999'})
-              -[:RESOURCE]->(other:AWSInspectorFinding:CVE {id: 'arn:other-admin'})
-        MERGE (m)-[:ENRICHES]->(synced)
-        MERGE (m)-[:ENRICHES]->(other)
-        """,
-        acc=TEST_ACC_ID_1,
-        arn=OPENSSL_FINDING_ARN,
+    for finding_id in ("a1", "a2", "a3"):
+        _add_legacy_finding(neo4j_session, TEST_ACC_ID_1, f"arn:{finding_id}")
+    _add_legacy_finding(neo4j_session, "999999999999", "arn:other-admin")
+    unreachable = {
+        "list_members_error": botocore.exceptions.ConnectTimeoutError(
+            endpoint_url="https://inspector2.us-west-2.amazonaws.com/members/list",
+        ),
+    }
+
+    # Act: a sync of both accounts whose time budget runs out on the first.
+    monkeypatch.setattr(inspector, "LEGACY_FINDINGS_DRAIN_SECONDS", 0)
+    one_sync = {}
+    _sync_package_findings(neo4j_session, [], parameters=one_sync, **unreachable)
+    monkeypatch.undo()
+    _sync_package_findings(
+        neo4j_session,
+        [],
+        account_id="999999999999",
+        parameters=one_sync,
+        **unreachable,
     )
 
-    # Act
-    _sync_package_findings(neo4j_session, [openssl])
+    # Assert: the accounts share the sync's budget, so it left every node for a
+    # later sync.
+    assert len(check_nodes(neo4j_session, "AWSInspectorFinding", ["id"])) == 4
 
-    # Assert: the other account's finding keeps :CVE until that account syncs and
-    # its findings link to their vulnerability.
-    assert check_nodes(neo4j_session, "CVE", ["id"]) == {
-        ("CVE-2023-1234",),
+    # Act: a sync with time, whose region is unreachable.
+    _sync_package_findings(neo4j_session, [], **unreachable)
+
+    # Assert: the nodes are stale whether or not the region was read, so the synced
+    # account's are gone, and the other account's wait for its own sync.
+    assert check_nodes(neo4j_session, "AWSInspectorFinding", ["id"]) == {
         ("arn:other-admin",),
     }
-    assert check_rels(
-        neo4j_session,
-        "CVEMetadata",
-        "id",
-        "AWSInspectorFinding",
-        "id",
-        "ENRICHES",
-    ) == {("CVE-2023-1234", "arn:other-admin")}
 
 
 def test_sync_inspector_keeps_an_instance_whose_findings_were_read_partially(
@@ -684,8 +1110,8 @@ def test_sync_inspector_keeps_an_instance_whose_findings_were_read_partially(
 def test_sync_inspector_preserves_data_when_a_read_fails_after_some_findings(
     neo4j_session, rejection
 ):
-    # Arrange: a finding from a previous run, and an account whose network findings
-    # Inspector rejects part of the way through.
+    # Arrange: an instance's findings from a previous run, and an account whose
+    # network findings Inspector rejects part of the way through.
     findings = [
         {
             **LIST_FINDINGS_NETWORK[0],
@@ -694,14 +1120,14 @@ def test_sync_inspector_preserves_data_when_a_read_fails_after_some_findings(
         for digit in "12"
     ]
     neo4j_session.run("MATCH (n) DETACH DELETE n")
-    _add_stale_finding(neo4j_session, "arn:aws:stale")
+    _add_stale_instance_findings(neo4j_session, "i-stale")
 
     # Act
     _sync_package_findings(neo4j_session, findings, batch_size=1, **rejection)
 
     # Assert: the read was incomplete, so cleanup kept the previous run's finding.
-    assert ("arn:aws:stale",) in check_nodes(
-        neo4j_session, "AWSInspectorFinding", ["id"]
+    assert ("i-stale",) in check_nodes(
+        neo4j_session, "AWSInspectorInstanceFindings", ["id"]
     )
 
 
@@ -846,9 +1272,7 @@ def test_sync_inspector_loads_findings_from_every_finding_id_prefix(neo4j_sessio
     )
 
     # Assert: every finding was loaded, and fetched exactly once.
-    assert check_nodes(neo4j_session, "AWSInspectorFinding", ["id"]) == {
-        (arn,) for arn in finding_arns
-    }
+    assert _finding_arns(neo4j_session) == finding_arns
     assert sorted(inspector2.served_finding_arns) == sorted(finding_arns)
 
 
@@ -866,7 +1290,7 @@ def test_sync_inspector_resumes_failed_pages(neo4j_session, page_error):
     inspector2 = FakeInspector2Client(findings=findings, fail_each_page_once=page_error)
     aioboto3_session = FakeAioboto3Session(inspector2)
     neo4j_session.run("MATCH (n) DETACH DELETE n")
-    _add_stale_finding(neo4j_session, "arn:aws:stale")
+    _add_stale_instance_findings(neo4j_session, "i-stale")
 
     # Act
     sync(
@@ -882,10 +1306,9 @@ def test_sync_inspector_resumes_failed_pages(neo4j_session, page_error):
     # fetched exactly once, and the sync completed, so cleanup removed the finding
     # the previous run left behind.
     assert inspector2.served_finding_arns == finding_arns
-    assert check_nodes(neo4j_session, "AWSInspectorFinding", ["id"]) == {
-        (finding_arns[0],),
-        (finding_arns[1],),
-        (finding_arns[2],),
+    assert _finding_arns(neo4j_session) == set(finding_arns)
+    assert check_nodes(neo4j_session, "AWSInspectorInstanceFindings", ["id"]) == {
+        ("i-instanceid",),
     }
 
 
@@ -901,7 +1324,7 @@ def test_sync_inspector_fetches_pages_while_a_batch_loads(neo4j_session, monkeyp
     findings = [{**LIST_FINDINGS_NETWORK[0], "findingArn": arn} for arn in finding_arns]
     inspector2 = FakeInspector2Client(findings=findings)
     served_during_first_load = []
-    load_findings = inspector.load_inspector_findings
+    load_findings = inspector.load_inspector_finding_contents
 
     def slow_first_load(*args, **kwargs):
         if not served_during_first_load:
@@ -909,7 +1332,7 @@ def test_sync_inspector_fetches_pages_while_a_batch_loads(neo4j_session, monkeyp
             served_during_first_load.extend(inspector2.served_finding_arns)
         load_findings(*args, **kwargs)
 
-    monkeypatch.setattr(inspector, "load_inspector_findings", slow_first_load)
+    monkeypatch.setattr(inspector, "load_inspector_finding_contents", slow_first_load)
     neo4j_session.run("MATCH (n) DETACH DELETE n")
 
     # Act
@@ -929,11 +1352,7 @@ def test_sync_inspector_fetches_pages_while_a_batch_loads(neo4j_session, monkeyp
     # Assert: the shard fetched its remaining pages while the first batch was still
     # loading, and every finding was loaded.
     assert served_during_first_load == finding_arns
-    assert check_nodes(neo4j_session, "AWSInspectorFinding", ["id"]) == {
-        (finding_arns[0],),
-        (finding_arns[1],),
-        (finding_arns[2],),
-    }
+    assert _finding_arns(neo4j_session) == set(finding_arns)
 
 
 def test_sync_inspector_cleans_up_when_inspector_is_not_enabled(neo4j_session):
@@ -950,7 +1369,7 @@ def test_sync_inspector_cleans_up_when_inspector_is_not_enabled(neo4j_session):
         ),
     )
     neo4j_session.run("MATCH (n) DETACH DELETE n")
-    _add_stale_finding(neo4j_session, "arn:aws:stale")
+    _add_stale_instance_findings(neo4j_session, "i-stale")
 
     # Act
     sync(
@@ -963,8 +1382,8 @@ def test_sync_inspector_cleans_up_when_inspector_is_not_enabled(neo4j_session):
     )
 
     # Assert: the region counts as having no findings, so cleanup removed the
-    # finding the previous run left behind.
-    assert check_nodes(neo4j_session, "AWSInspectorFinding", ["id"]) == set()
+    # findings the previous run left behind.
+    assert check_nodes(neo4j_session, "AWSInspectorInstanceFindings", ["id"]) == set()
 
 
 def test_sync_inspector_survives_connection_timeout(neo4j_session):
@@ -978,7 +1397,7 @@ def test_sync_inspector_survives_connection_timeout(neo4j_session):
         ),
     )
     neo4j_session.run("MATCH (n) DETACH DELETE n")
-    _add_stale_finding(neo4j_session, "arn:aws:stale")
+    _add_stale_instance_findings(neo4j_session, "i-stale")
 
     # Act: a fresh sync hits a transient connection failure for the region.
     sync(
@@ -992,8 +1411,8 @@ def test_sync_inspector_survives_connection_timeout(neo4j_session):
 
     # Assert: the account sync completed without raising, and cleanup was skipped
     # so the last-known-good finding from the previous run was preserved.
-    assert check_nodes(neo4j_session, "AWSInspectorFinding", ["id"]) == {
-        ("arn:aws:stale",),
+    assert check_nodes(neo4j_session, "AWSInspectorInstanceFindings", ["id"]) == {
+        ("i-stale",),
     }
 
 
@@ -1010,7 +1429,7 @@ def test_sync_inspector_preserves_data_on_member_listing_timeout(neo4j_session):
     )
     neo4j_session.run("MATCH (n) DETACH DELETE n")
     # A delegated-member finding from a previous successful run, stamped older.
-    _add_stale_finding(neo4j_session, "arn:aws:stale-member")
+    _add_stale_instance_findings(neo4j_session, "i-stale-member")
 
     # Act: list_members connect-times-out for the region.
     sync(
@@ -1024,8 +1443,8 @@ def test_sync_inspector_preserves_data_on_member_listing_timeout(neo4j_session):
 
     # Assert: the region was skipped, cleanup was skipped, and the stale member
     # finding was preserved rather than deleted.
-    assert check_nodes(neo4j_session, "AWSInspectorFinding", ["id"]) == {
-        ("arn:aws:stale-member",),
+    assert check_nodes(neo4j_session, "AWSInspectorInstanceFindings", ["id"]) == {
+        ("i-stale-member",),
     }
 
 
@@ -1042,7 +1461,7 @@ def test_sync_inspector_preserves_data_when_one_shard_times_out(neo4j_session):
         ),
     )
     neo4j_session.run("MATCH (n) DETACH DELETE n")
-    _add_stale_finding(neo4j_session, "arn:aws:stale")
+    _add_stale_instance_findings(neo4j_session, "i-stale")
 
     # Act
     sync(
@@ -1056,8 +1475,8 @@ def test_sync_inspector_preserves_data_when_one_shard_times_out(neo4j_session):
 
     # Assert: the timeout, not the rejection, decides the outcome, so cleanup was
     # skipped and the finding from the previous run was preserved.
-    assert check_nodes(neo4j_session, "AWSInspectorFinding", ["id"]) == {
-        ("arn:aws:stale",),
+    assert check_nodes(neo4j_session, "AWSInspectorInstanceFindings", ["id"]) == {
+        ("i-stale",),
     }
 
 
@@ -1115,7 +1534,7 @@ def test_sync_inspector_raises_a_load_that_fails_while_a_shard_is_rejected(
         time.sleep(0.2)
         raise RuntimeError("Neo4j write failed")
 
-    monkeypatch.setattr(inspector, "load_inspector_findings", load_that_fails)
+    monkeypatch.setattr(inspector, "load_inspector_finding_contents", load_that_fails)
     list_findings = inspector2.list_findings
 
     async def reject_shard_b_during_load(filterCriteria, nextToken="0"):

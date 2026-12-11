@@ -670,18 +670,30 @@ class CVEFindingSource(NamedTuple):
     vulnerability_label: str
     finding_label: str
     asset_labels: tuple[str, ...]
+    # For a scanner that stores a finding once and shares it through finding sets: the
+    # path from the finding to the node that affects the asset, and the condition that
+    # keeps only that node's current set.
+    holder_path: str = ""
+    holder_where: str = ""
 
 
 # These scanners keep one :CVE node per vulnerability, and only their findings name
 # the affected asset. Readers match the (:CVE)-[:AFFECTS]->(asset) edge that the
-# ontology declares, so these jobs derive it from the findings. Inspector's
-# per-instance finding sets aren't expanded, because one edge per instance and CVE
-# would recreate the duplication that the sets remove.
+# ontology declares, so these jobs derive it from the findings. Inspector shares a
+# finding between resources through finding sets. Its EC2 instances get no edges:
+# autoscaled fleets replace most instances every day, so the edges would be
+# rewritten daily, the churn that finding sets remove. Read an instance's CVEs
+# through its set instead.
 CVE_FINDING_SOURCES: tuple[CVEFindingSource, ...] = (
     CVEFindingSource(
         "AWSInspectorVulnerability",
-        "AWSInspectorFinding",
-        ("Image", "ComputeInstance"),
+        "AWSInspectorFindingContent",
+        ("Image", "Function"),
+        holder_path=(
+            "<-[:CONTAINS]-(finding_set:AWSInspectorFindingSet)"
+            "<-[:HAS_FINDING_SET]-(holder)"
+        ),
+        holder_where="finding_set.id = holder.finding_set_id",
     ),
     CVEFindingSource(
         "OrcaVulnerability",
@@ -710,7 +722,8 @@ CVE_AFFECTS_LINKING_JOBS = tuple(
                 match=(
                     f"MATCH (cve:CVE:{source.vulnerability_label})"
                     f"<-[:HAS_VULNERABILITY]-(:{source.finding_label})"
-                    f"-[:AFFECTS]->(asset:{asset_label})"
+                    f"{source.holder_path}-[:AFFECTS]->(asset:{asset_label})"
+                    + (f" WHERE {source.holder_where}" if source.holder_where else "")
                 ),
                 effects=(
                     AddRelationship(
