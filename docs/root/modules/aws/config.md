@@ -225,10 +225,21 @@ CloudFront is not available in AWS GovCloud (US), so Cartography skips the
 
 ## Troubleshooting
 
+### Organizations hierarchy
+
 If hierarchy APIs are unavailable, Cartography skips AWS Organizations cleanup
 and continues account resource sync. Verify that the selected Organizations
 account is the management account or a delegated administrator and can
 enumerate the complete hierarchy.
+
+### Unavailable regions
+
+Cartography skips `me-south-1` (Middle East (Bahrain)) when it discovers an
+account's regions, because AWS can't restore the region and its endpoints
+refuse connections. Cleanup removes the data that earlier syncs loaded from
+it. To sync the region anyway, pass every region to sync, including
+`me-south-1`, in `--aws-regions`. That list replaces autodiscovery, so cleanup
+removes the data of any region you leave out.
 
 ## References
 
