@@ -18,6 +18,7 @@ from tests.data.aws.inspector import LIST_FINDINGS_EC2_PACKAGE
 from tests.data.aws.inspector import LIST_FINDINGS_ECR_PACKAGE
 from tests.data.aws.inspector import LIST_FINDINGS_LAMBDA
 from tests.data.aws.inspector import LIST_FINDINGS_NETWORK
+from tests.data.aws.inspector import LIST_FINDINGS_OBSERVED
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
@@ -344,6 +345,145 @@ def test_sync_inspector_lambda_and_repository_findings(neo4j_session):
         "id",
         "AFFECTS",
     ) == {(repository_arn, repository_arn)}
+
+
+def test_sync_inspector_findings_in_observed_shapes(neo4j_session):
+    # Arrange: findings in the shapes accounts report them: advisories that are not
+    # CVEs and have no score, vendor severities in mixed case, a suppressed finding,
+    # a package with no fix, a package from a Lambda layer, two versions of one
+    # package, and a network path through two load balancers.
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    neo4j_session.run("MERGE (:AWSAccount{id: $acc})", acc=TEST_ACC_ID_1)
+
+    # Act
+    _sync_package_findings(neo4j_session, LIST_FINDINGS_OBSERVED)
+
+    # Assert: every finding is kept.
+    assert _finding_arns(neo4j_session) == {
+        f["findingArn"] for f in LIST_FINDINGS_OBSERVED
+    }
+    # Only CVE IDs are CVEs; Amazon Linux, GitHub, and Ubuntu advisories are not.
+    assert (
+        neo4j_session.run(
+            """
+        MATCH (v:AWSInspectorVulnerability)
+        RETURN v.id, v.cve_id, 'CVE' IN labels(v)
+        ORDER BY v.id
+        """,
+        ).values()
+        == [
+            ["ALAS2023-2026-3601", None, False],
+            ["CVE-2024-35195", "CVE-2024-35195", True],
+            ["CVE-2024-42098", "CVE-2024-42098", True],
+            ["CVE-2026-114940", "CVE-2026-114940", True],
+            ["GHSA-8238-w5pm-2374", None, False],
+            ["USN-8945-1", None, False],
+        ]
+    )
+    # Status, vendor severity, and score are kept as reported, missing ones too.
+    assert (
+        neo4j_session.run(
+            """
+        MATCH (c:AWSInspectorFindingContent {type: 'PACKAGE_VULNERABILITY'})
+        RETURN c.vulnerabilityid, c.status, c.vendorseverity, c.cvssscore
+        ORDER BY c.vulnerabilityid
+        """,
+        ).values()
+        == [
+            ["ALAS2023-2026-3601", "ACTIVE", "high", None],
+            ["CVE-2024-35195", "ACTIVE", "medium", 5.6],
+            ["CVE-2024-42098", "ACTIVE", "Medium", 4.1],
+            ["CVE-2026-114940", "SUPPRESSED", "high", 7.4],
+            ["GHSA-8238-w5pm-2374", "ACTIVE", "high", 7.5],
+            ["USN-8945-1", "ACTIVE", "untriaged", None],
+        ]
+    )
+    # Each package keeps its file, fix version, and Lambda layer.
+    assert (
+        neo4j_session.run(
+            """
+        MATCH (c:AWSInspectorFindingContent)-[h:HAS]->(p:AWSInspectorPackage)
+        RETURN c.vulnerabilityid, p.id, h.filepath, h.fixedinversion,
+               h.sourcelambdalayerarn
+        ORDER BY c.vulnerabilityid, p.id
+        """,
+        ).values()
+        == [
+            [
+                "ALAS2023-2026-3601",
+                "OS|amazon|libyaml|0:0.2.5-5.amzn2023.0.2.AARCH64",
+                None,
+                "0:0.2.5-5.amzn2023.0.3",
+                None,
+            ],
+            [
+                "CVE-2024-35195",
+                "PYTHON|requests|0:2.31.0",
+                "python/requests-2.31.0.dist-info/METADATA",
+                "2.32.0",
+                "arn:aws:lambda:us-west-2:123456789011:layer:layer-1:1",
+            ],
+            [
+                "CVE-2024-42098",
+                "OS|amazon|kernel|0:6.1.25-37.47.amzn2023.X86_64",
+                None,
+                "0:6.1.97-104.177.amzn2023",
+                None,
+            ],
+            [
+                "CVE-2026-114940",
+                "GENERIC|oracle/jdk|0:17.0.19",
+                "/opt/java/dep/dep",
+                "NotAvailable",
+                None,
+            ],
+            [
+                "GHSA-8238-w5pm-2374",
+                "NODE|adm-zip|0:0.5.16",
+                "node_modules/adm-zip/package.json",
+                "0.6.1",
+                None,
+            ],
+            [
+                "GHSA-8238-w5pm-2374",
+                "NODE|adm-zip|0:0.5.9",
+                "node_modules/dep/dep/dep/package-lock.json",
+                "0.6.1",
+                None,
+            ],
+            [
+                "USN-8945-1",
+                "OS|ubuntu|liblzma5|0:5.2.5-2ubuntu1.1.ARM64",
+                None,
+                "0:5.2.5-2ubuntu1.2",
+                None,
+            ],
+            [
+                "USN-8945-1",
+                "OS|ubuntu|xz-utils|0:5.2.5-2ubuntu1.1.ARM64",
+                None,
+                "0:5.2.5-2ubuntu1.2",
+                None,
+            ],
+        ]
+    )
+    # A network path keeps its gateways, ACLs, security groups, route tables, and
+    # load balancers, but not the instance and network interfaces it ends at.
+    network = LIST_FINDINGS_OBSERVED[-1]
+    assert (
+        neo4j_session.run(
+            """
+        MATCH (c:AWSInspectorFindingContent {type: 'NETWORK_REACHABILITY'})
+        RETURN c.networkpath
+        """,
+        ).single()[0]
+        == [
+            step["componentId"]
+            for step in network["networkReachabilityDetails"]["networkPath"]["steps"]
+            if step["componentType"]
+            not in ("AWS::EC2::NetworkInterface", "AWS::EC2::Instance")
+        ]
+    )
 
 
 def _ec2_package_finding(template, instance_id, finding_id, **overrides):
