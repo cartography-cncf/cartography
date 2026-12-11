@@ -1,4 +1,4 @@
-"""Group Inspector package vulnerability findings on EC2 instances and ECR images into shared finding sets."""
+"""Group Inspector findings into finding sets that resources with the same findings share."""
 
 import hashlib
 import json
@@ -20,14 +20,19 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 EC2_INSTANCE = "AWS_EC2_INSTANCE"
 ECR_CONTAINER_IMAGE = "AWS_ECR_CONTAINER_IMAGE"
+ECR_REPOSITORY = "AWS_ECR_REPOSITORY"
+LAMBDA_FUNCTION = "AWS_LAMBDA_FUNCTION"
+# Resources of every other type, such as code repositories, share one kind of node.
+OTHER_RESOURCE = "OTHER"
+RESOURCE_KINDS = (EC2_INSTANCE, ECR_CONTAINER_IMAGE, LAMBDA_FUNCTION, OTHER_RESOURCE)
+
+PACKAGE_VULNERABILITY = "PACKAGE_VULNERABILITY"
+NETWORK_REACHABILITY = "NETWORK_REACHABILITY"
+CODE_VULNERABILITY = "CODE_VULNERABILITY"
 
 
-def is_finding_set_finding(finding: Dict[str, Any]) -> bool:
-    resource_type = finding["resources"][0]["type"]
-    return finding["type"] == "PACKAGE_VULNERABILITY" and resource_type in (
-        EC2_INSTANCE,
-        ECR_CONTAINER_IMAGE,
-    )
+def resource_kind(resource_type: str) -> str:
+    return resource_type if resource_type in RESOURCE_KINDS else OTHER_RESOURCE
 
 
 def ecr_image_digest(resource: Dict[str, Any]) -> str:
@@ -37,15 +42,35 @@ def ecr_image_digest(resource: Dict[str, Any]) -> str:
     return image.get("imageHash") or resource["id"].rsplit("/", 1)[1]
 
 
+def lambda_function_arn(resource_id: str) -> str:
+    """Drop the version or alias that Inspector appends to a function's ARN."""
+    return ":".join(resource_id.split(":")[:7])
+
+
 def _resource_properties(resource: Dict[str, Any]) -> Dict[str, Any]:
     details = resource.get("details") or {}
-    if resource["type"] == EC2_INSTANCE:
+    kind = resource_kind(resource["type"])
+    if kind == EC2_INSTANCE:
         instance = details.get("awsEc2Instance") or {}
         return {"instanceid": resource["id"], "imageid": instance.get("imageId")}
-    image = details.get("awsEcrContainerImage") or {}
+    if kind == ECR_CONTAINER_IMAGE:
+        image = details.get("awsEcrContainerImage") or {}
+        return {
+            "imagedigest": ecr_image_digest(resource),
+            "repositoryname": image.get("repositoryName"),
+            "repositoryarn": resource["id"].rsplit("/", 1)[0],
+        }
+    if kind == LAMBDA_FUNCTION:
+        function = details.get("awsLambdaFunction") or {}
+        return {
+            "functionarn": lambda_function_arn(resource["id"]),
+            "functionname": function.get("functionName"),
+        }
     return {
-        "imagedigest": ecr_image_digest(resource),
-        "repositoryname": image.get("repositoryName"),
+        "resourcetype": resource["type"],
+        "ecrrepositoryarn": (
+            resource["id"] if resource["type"] == ECR_REPOSITORY else None
+        ),
     }
 
 
@@ -57,34 +82,81 @@ def transform_finding_content(
     finding: Dict[str, Any],
     package_ids: List[str],
 ) -> Dict[str, Any]:
-    """Return the parts of a package finding that do not depend on the affected resource."""
-    details = finding["packageVulnerabilityDetails"]
+    """Return the parts of a finding that do not depend on the affected resource."""
     adjusted = (finding.get("inspectorScoreDetails") or {}).get("adjustedCvss") or {}
-    content = {
+    content: Dict[str, Any] = {
         "title": finding.get("title"),
         "type": finding["type"],
         "status": finding["status"],
         "severity": finding["severity"],
         "cvssscore": adjusted.get("score"),
         "cvssvector": adjusted.get("scoringVector"),
-        "vulnerabilityid": details["vulnerabilityId"],
-        "cve_id": canonical_cve_id(details["vulnerabilityId"]),
-        "vendorseverity": details.get("vendorSeverity"),
-        "vulnerablepackageids": sorted(package_ids),
-        "fixavailable": finding.get("fixAvailable"),
-        "exploitavailable": finding.get("exploitAvailable"),
-        "lastknownexploitat": (finding.get("exploitabilityDetails") or {}).get(
-            "lastKnownExploitAt",
-        ),
-        "epss_score_inspector": (finding.get("epss") or {}).get("score"),
     }
-    # Package details (fix version, remediation, file path) are part of the finding too,
-    # so two findings that differ only there must not share a content.
-    packages = sorted(
-        json.dumps(p, sort_keys=True, default=str)
-        for p in details["vulnerablePackages"]
+    # Only a type's own keys are added, so the IDs of package contents written by
+    # earlier versions stay the same.
+    detail: Any = None
+    if finding["type"] == PACKAGE_VULNERABILITY:
+        details = finding["packageVulnerabilityDetails"]
+        content.update(
+            {
+                "vulnerabilityid": details["vulnerabilityId"],
+                "cve_id": canonical_cve_id(details["vulnerabilityId"]),
+                "vendorseverity": details.get("vendorSeverity"),
+                "vulnerablepackageids": sorted(package_ids),
+            }
+        )
+        # Package details (fix version, remediation, file path) are part of the
+        # finding too, so two findings that differ only there must not share a content.
+        detail = sorted(
+            json.dumps(p, sort_keys=True, default=str)
+            for p in details["vulnerablePackages"]
+        )
+    elif finding["type"] == NETWORK_REACHABILITY:
+        # The description names the instance and its network interface, so a content
+        # keeps only what instances behind the same path have in common.
+        details = finding["networkReachabilityDetails"]
+        ports = details["openPortRange"]
+        content.update(
+            {
+                "protocol": details["protocol"],
+                "portrangebegin": ports["begin"],
+                "portrangeend": ports["end"],
+                "portrange": f"{ports['begin']}-{ports['end']}",
+                "networkpath": [
+                    component
+                    for step in (details.get("networkPath") or {}).get("steps", [])
+                    if (component := step.get("componentId"))
+                    and not component.startswith(("eni-", "i-"))
+                ],
+            }
+        )
+    else:
+        details = finding.get("codeVulnerabilityDetails") or {}
+        location = details.get("filePath") or {}
+        content.update(
+            {
+                "description": finding.get("description"),
+                "detectorname": details.get("detectorName"),
+                "ruleid": details.get("ruleId"),
+                "cwes": details.get("cwes"),
+                "filepath": location.get("filePath"),
+                "startline": location.get("startLine"),
+                "endline": location.get("endLine"),
+            }
+        )
+        detail = details
+    content.update(
+        {
+            "fixavailable": finding.get("fixAvailable"),
+            "exploitavailable": finding.get("exploitAvailable"),
+            "lastknownexploitat": (finding.get("exploitabilityDetails") or {}).get(
+                "lastKnownExploitAt",
+            ),
+            "epss_score_inspector": (finding.get("epss") or {}).get("score"),
+        }
     )
-    content["id"] = _hash(json.dumps([content, packages], sort_keys=True, default=str))
+    key: List[Any] = [content] if detail is None else [content, detail]
+    content["id"] = _hash(json.dumps(key, sort_keys=True, default=str))
     return content
 
 
@@ -108,7 +180,7 @@ def _ms(microseconds: int) -> int:
 
 @dataclass
 class _ResourceFindings:
-    resource_type: str
+    resource_kind: str
     awsaccount: str
     properties: Dict[str, Any]
     finding_arn_prefix: str
@@ -122,7 +194,7 @@ class _ResourceFindings:
 
 @dataclass
 class ResourceFindingSets:
-    """Collects one region's package findings on EC2 instances and ECR images until every batch has loaded.
+    """Collects one region's findings until every batch has loaded.
 
     A resource's set is known only after all of its findings arrive, and Inspector
     returns them spread across finding ID shards and load batches.
@@ -138,7 +210,7 @@ class ResourceFindingSets:
         collected = self._resources.get(resource["id"])
         if collected is None:
             collected = _ResourceFindings(
-                resource_type=resource["type"],
+                resource_kind=resource_kind(resource["type"]),
                 awsaccount=finding["awsAccountId"],
                 properties=_resource_properties(resource),
                 finding_arn_prefix=arn_prefix,
@@ -169,10 +241,9 @@ class ResourceFindingSets:
     ) -> Tuple[
         List[Dict[str, Any]],
         List[Dict[str, Any]],
-        List[Dict[str, Any]],
-        List[Dict[str, Any]],
+        Dict[str, List[Dict[str, Any]]],
     ]:
-        """Return the region's finding sets, their content slots, and instance and image findings, and start over.
+        """Return the region's finding sets, their content slots, and each kind of resource's findings, and start over.
 
         A set lists its contents in a fixed order, repeating a content once per finding
         that reports it, and every resource on the set lists its findings in that order.
@@ -180,8 +251,7 @@ class ResourceFindingSets:
         """
         sets: Dict[str, List[str]] = {}
         resources: Dict[str, List[Dict[str, Any]]] = {
-            EC2_INSTANCE: [],
-            ECR_CONTAINER_IMAGE: [],
+            kind: [] for kind in RESOURCE_KINDS
         }
         for resource_id, collected in self._resources.items():
             # Inspector can return a finding twice while it pages; keep its latest version.
@@ -207,7 +277,7 @@ class ResourceFindingSets:
             content_ids = [content_id for content_id, _, _ in occurrences]
             set_id = _hash("\n".join(content_ids))
             sets[set_id] = content_ids
-            resources[collected.resource_type].append(
+            resources[collected.resource_kind].append(
                 {
                     "id": resource_id,
                     **collected.properties,
@@ -241,6 +311,5 @@ class ResourceFindingSets:
         return (
             [{"id": set_id, "content_ids": ids} for set_id, ids in sets.items()],
             slots,
-            resources[EC2_INSTANCE],
-            resources[ECR_CONTAINER_IMAGE],
+            resources,
         )

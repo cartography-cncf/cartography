@@ -455,3 +455,79 @@ LIST_FINDINGS_ECR_PACKAGE = [
         "updatedAt": datetime(2024, 2, 3, 9, 30, 0, 125000),
     },
 ]
+
+LAMBDA_FUNCTION_ARN = "arn:aws:lambda:us-west-2:123456789011:function:api-handler"
+
+_LAMBDA_RESOURCE = {
+    "details": {
+        "awsLambdaFunction": {
+            "functionName": "api-handler",
+            "runtime": "PYTHON_3_12",
+            "version": "$LATEST",
+        },
+    },
+    "id": f"{LAMBDA_FUNCTION_ARN}:$LATEST",
+    "partition": "aws",
+    "region": "us-west-2",
+    "type": "AWS_LAMBDA_FUNCTION",
+}
+
+LIST_FINDINGS_LAMBDA = [
+    {
+        "awsAccountId": "123456789011",
+        "description": "Requests forwards proxy credentials to the destination server.",
+        "findingArn": "arn:aws:inspector2:us-west-2:123456789011:finding/c123456789abcdef0123456789abc001",
+        "firstObservedAt": datetime(2024, 3, 1, 8, 0),
+        "fixAvailable": "YES",
+        "lastObservedAt": datetime(2024, 3, 2, 8, 0),
+        "packageVulnerabilityDetails": {
+            "referenceUrls": ["https://nvd.nist.gov/vuln/detail/CVE-2023-32681"],
+            "relatedVulnerabilities": [],
+            "source": "NVD",
+            "sourceUrl": "https://nvd.nist.gov/vuln/detail/CVE-2023-32681",
+            "vendorSeverity": "MEDIUM",
+            "vulnerabilityId": "CVE-2023-32681",
+            "vulnerablePackages": [
+                {
+                    "name": "requests",
+                    "packageManager": "PYTHONPKG",
+                    "version": "2.28.0",
+                    "fixedInVersion": "2.31.0",
+                    "filePath": "requirements.txt",
+                },
+            ],
+        },
+        "resources": [_LAMBDA_RESOURCE],
+        "severity": "MEDIUM",
+        "status": "ACTIVE",
+        "title": "CVE-2023-32681 - requests",
+        "type": "PACKAGE_VULNERABILITY",
+        "updatedAt": datetime(2024, 3, 2, 8, 0),
+    },
+    {
+        "awsAccountId": "123456789011",
+        "codeVulnerabilityDetails": {
+            "cwes": ["CWE-89"],
+            "detectorId": "python/sql-injection@v1.0",
+            "detectorName": "SQL injection",
+            "detectorTags": ["injection"],
+            "filePath": {
+                "endLine": 42,
+                "fileName": "handler.py",
+                "filePath": "app/handler.py",
+                "startLine": 40,
+            },
+            "ruleId": "python-sql-injection",
+        },
+        "description": "User input reaches a SQL query without parameterization.",
+        "findingArn": "arn:aws:inspector2:us-west-2:123456789011:finding/c123456789abcdef0123456789abc002",
+        "firstObservedAt": datetime(2024, 3, 1, 8, 0),
+        "lastObservedAt": datetime(2024, 3, 2, 8, 0),
+        "resources": [_LAMBDA_RESOURCE],
+        "severity": "HIGH",
+        "status": "ACTIVE",
+        "title": "CWE-89 - SQL injection",
+        "type": "CODE_VULNERABILITY",
+        "updatedAt": datetime(2024, 3, 2, 8, 0),
+    },
+]
