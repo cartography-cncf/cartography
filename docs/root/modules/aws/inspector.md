@@ -297,6 +297,60 @@ RETURN f.protocol, f.portrange, f.severity, f.networkpath,
        o.finding_arn_prefix + o.finding_ids[k] AS finding_arn
 ```
 
+### Example: code findings on a function or code repository
+
+Earlier versions did not link code findings to their function or repository, so a query
+reached them only through the account.
+
+```cypher
+// Before
+MATCH (:AWSAccount {id: $account_id})-[:RESOURCE]->
+      (f:AWSInspectorFinding {type: 'CODE_VULNERABILITY'})
+RETURN f.name, f.severity, f.description, f.arn
+
+// After: a Lambda function
+MATCH (:AWSLambda {id: $function_arn})<-[:AFFECTS]-(fi:AWSInspectorFunctionFindings)
+      -[o:HAS_FINDING_SET]->(s:AWSInspectorFindingSet)
+WHERE s.id = fi.finding_set_id
+MATCH (s)-[c:CONTAINS]->(f:AWSInspectorFindingContent {type: 'CODE_VULNERABILITY'})
+UNWIND c.slots AS k
+RETURN f.name, f.severity, f.description, f.ruleid, f.cwes, f.filepath, f.startline,
+       o.finding_arn_prefix + o.finding_ids[k] AS finding_arn
+
+// After: every code repository
+MATCH (fi:AWSInspectorResourceFindings {resourcetype: 'CODE_REPOSITORY'})
+      -[o:HAS_FINDING_SET]->(s:AWSInspectorFindingSet)
+WHERE s.id = fi.finding_set_id
+MATCH (s)-[c:CONTAINS]->(f:AWSInspectorFindingContent {type: 'CODE_VULNERABILITY'})
+UNWIND c.slots AS k
+RETURN fi.id AS repository, f.name, f.severity, f.ruleid, f.filepath, f.startline,
+       o.finding_arn_prefix + o.finding_ids[k] AS finding_arn
+```
+
+### Example: open findings of every type in an account
+
+Start from the account's finding sets to read every resource type at once. Accounts can
+share a set, so also match the findings node to the account. Each slot is one finding, so
+`sum(size(c.slots))` counts findings without expanding them:
+
+```cypher
+// Before
+MATCH (:AWSAccount {id: $account_id})-[:RESOURCE]->(f:AWSInspectorFinding {status: 'ACTIVE'})
+RETURN f.type AS type, f.severity AS severity, count(f) AS findings
+ORDER BY type, severity
+
+// After
+MATCH (a:AWSAccount {id: $account_id})-[:RESOURCE]->(s:AWSInspectorFindingSet)
+      <-[:HAS_FINDING_SET]-(fi)<-[:RESOURCE]-(a)
+WHERE s.id = fi.finding_set_id
+MATCH (s)-[c:CONTAINS]->(f:AWSInspectorFindingContent {status: 'ACTIVE'})
+RETURN f.type AS type, f.severity AS severity, sum(size(c.slots)) AS findings
+ORDER BY type, severity
+```
+
+To count each resource's findings, also return `fi.id`, Inspector's ID of the resource,
+which every findings node has.
+
 ### Example: a remediation SLA report
 
 ```cypher
