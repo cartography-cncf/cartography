@@ -17,6 +17,18 @@ Use a key that can list all account users, roles, groups, and destinations, and
 read all user memberships and connections in those groups. See
 [Coverage and permissions](coverage.md) for endpoint details and plan limitations.
 
+For optional team, direct-grant, and log forwarding inventory, use a scoped
+key for an active **Account Administrator**. Cartography verifies the caller
+using the account-info response and the listed user role. A service-account
+key qualifies only if Fivetran identifies it in both responses with that role.
+Cartography skips these inventories for legacy system keys or when it can't
+verify visibility, because successful list responses can still be filtered.
+
+[External logging](https://fivetran.com/docs/logs/external-logs) requires
+Enterprise or Business Critical. Team and connection role availability also
+depends on the [Fivetran plan and role](https://fivetran.com/docs/getting-started/fivetran-dashboard/account-settings/role-based-access-control).
+Unavailable optional inventory doesn't stop the base sync.
+
 ## Configure Cartography
 
 | Option | Value |

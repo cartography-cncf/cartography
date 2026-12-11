@@ -17,11 +17,30 @@ All operations are `GET` requests to `https://api.fivetran.com`.
 | Destinations | [`/v1/destinations`](https://fivetran.com/docs/rest-api/api-reference/destinations/list-destinations) | All account destinations |
 | Connections in each group | [`/v1/groups/{groupId}/connections`](https://fivetran.com/docs/developer-resources/rest-api/api-reference/groups/list-all-connections-in-group) | All connections across groups |
 
-Cartography stores only allowlisted fields. It doesn't store raw API responses,
-connection or destination configuration payloads, credential material, or
-replicated records. It doesn't enumerate team or direct connection grants, so the
-graph isn't a complete effective-access calculation. See the [schema](schema.md)
-for the fields and relationships the module stores.
+### Optional inventory
+
+| Data | API endpoint |
+| --- | --- |
+| Teams | [`/v1/teams`](https://fivetran.com/docs/rest-api/api-reference/teams) |
+| Team membership and explicit team grants | [`/v1/teams/{teamId}/users`, `/groups`, and `/connections`](https://fivetran.com/docs/rest-api/api-reference/teams) |
+| Direct user connection grants | [`/v1/users/{userId}/connections`](https://fivetran.com/docs/rest-api/api-reference/users/get-user-memberships-in-connections) |
+| Destination-level log forwarding | [`/v1/external-logging`](https://fivetran.com/docs/rest-api/api-reference/log-service-management/list-log-services) |
+| Account-level log forwarding | [`/v1/external-logging/account`](https://fivetran.com/docs/rest-api/api-reference/log-service-management) |
+
+Cartography uses the user and team membership resources, not effective-access
+lists. Grants from those resources stay separate in the graph. `CONNECTED_BY`
+identifies an actor, not a grant. Cartography doesn't expand team, group, or
+account roles into effective user permissions.
+
+For external logging, Cartography stores only the service ID, provider type,
+enabled flag, and scope links. Fivetran's
+[Terraform provider](https://github.com/fivetran/terraform-provider-fivetran/blob/cf03c92406930c60232012485151bcfe83c2efee/fivetran/framework/resources/external_logging_v2_api.go)
+identifies a destination log service by its group ID. Cartography only links a
+listed service to a group with that ID in the same account. The account endpoint
+can include configuration in its response; Cartography discards it, doesn't call
+destination log-service detail endpoints, and never reads log events. It doesn't
+persist raw responses, configs, credentials, or replicated records. See the
+[schema](schema.md) for the stored fields and relationships.
 
 ## Permissions and plan limitations
 
@@ -60,3 +79,18 @@ The sync fails closed if it exceeds 1,000 groups, 10,000 pages per listing, or
 After a successful sync, Cartography removes stale nodes and relationships for
 the configured account only. This lets the graph reflect membership and role
 revocations without affecting other synced accounts.
+
+The optional inventories are independent: teams (including memberships and both
+team grant types), direct connection grants, destination log forwarding, and
+account log forwarding. The corresponding `*_collected` properties on
+`FivetranAccount` report whether each inventory was collected in the latest sync.
+Only a complete inventory can remove stale records in its scope. A denied,
+unavailable, malformed, or incomplete response preserves prior records at
+their old update tags. If cleaning up a base node would remove a retained edge,
+Cartography defers cleanup of that node type for this account. A successful
+empty list is meaningful only when visibility is verified. An account-level
+logging `404` is not proof that forwarding is disabled or absent.
+
+Team and direct-grant collection are each limited to 1,000 principals to bound
+API fan-out. The shared snapshot record and pagination limits also apply to
+optional lists.
