@@ -432,7 +432,6 @@ def _package_link_fields(package: Dict[str, Any]) -> Dict[str, Any]:
         "remediation": package.get("remediation"),
         "fixedInVersion": package.get("fixedInVersion"),
         "filePath": package.get("filePath"),
-        "sourceLayerHash": package.get("sourceLayerHash"),
         "sourceLambdaLayerArn": package.get("sourceLambdaLayerArn"),
     }
 

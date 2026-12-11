@@ -238,10 +238,6 @@ class InspectorFindingContentToPackageRelProperties(CartographyRelProperties):
         "remediation",
         description="Recommended remediation for the finding in this relationship.",
     )
-    sourcelayerhash: PropertyRef = PropertyRef(
-        "sourceLayerHash",
-        description="Content hash of the Lambda layer from which this relationship originated.",
-    )
     sourcelambdalayerarn: PropertyRef = PropertyRef(
         "sourceLambdaLayerArn",
         description="ARN of the Lambda layer from which this relationship originated.",
@@ -437,6 +433,32 @@ class InspectorResourceFindingsToSetRel(CartographyRelSchema):
     )
 
 
+@dataclass(frozen=True)
+class InspectorImageFindingsToSetRelProperties(
+    InspectorResourceFindingsToSetRelProperties
+):
+    source_layer_hashes: PropertyRef = PropertyRef(
+        "source_layer_hashes",
+        description=(
+            "Hashes of the image layers that hold each finding's vulnerable packages, "
+            "comma-separated, or an empty string when Inspector reports none."
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class InspectorImageFindingsToSetRel(InspectorResourceFindingsToSetRel):
+    """Links an image's findings to their finding set, with each finding's image layers.
+
+    The layer is specific to the image, so it is kept here rather than on the shared
+    `AWSInspectorFindingContent`.
+    """
+
+    properties: InspectorImageFindingsToSetRelProperties = (
+        InspectorImageFindingsToSetRelProperties()
+    )
+
+
 _FINDING_SET_ID_DESCRIPTION = (
     "ID of the resource's current `AWSInspectorFindingSet`. Match it on the set when "
     "reading `HAS_FINDING_SET`: until cleanup runs, a resource whose findings changed "
@@ -585,7 +607,7 @@ class AWSInspectorImageFindingsSchema(CartographyNodeSchema):
             InspectorResourceFindingsToMemberAccountRel(),
             InspectorImageFindingsToECRImageRel(),
             InspectorImageFindingsToECRRepositoryRel(),
-            InspectorResourceFindingsToSetRel(),
+            InspectorImageFindingsToSetRel(),
         ],
     )
 

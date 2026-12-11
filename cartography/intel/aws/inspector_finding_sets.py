@@ -107,8 +107,14 @@ def transform_finding_content(
         )
         # Package details (fix version, remediation, file path) are part of the
         # finding too, so two findings that differ only there must not share a content.
+        # The image layer is not: a build that installs packages writes them into a
+        # layer of its own, so keeping it would give every image its own contents.
         detail = sorted(
-            json.dumps(p, sort_keys=True, default=str)
+            json.dumps(
+                {k: v for k, v in p.items() if k != "sourceLayerHash"},
+                sort_keys=True,
+                default=str,
+            )
             for p in details["vulnerablePackages"]
         )
     elif finding["type"] == NETWORK_REACHABILITY:
@@ -190,6 +196,16 @@ class _ResourceFindings:
     first_observed_us: array = field(default_factory=lambda: array("q"))
     last_observed_us: array = field(default_factory=lambda: array("q"))
     updated_us: array = field(default_factory=lambda: array("q"))
+    source_layer_hashes: List[str] = field(default_factory=list)
+
+
+def _source_layer_hashes(finding: Dict[str, Any]) -> str:
+    packages = (finding.get("packageVulnerabilityDetails") or {}).get(
+        "vulnerablePackages", []
+    )
+    return ",".join(
+        sorted({p["sourceLayerHash"] for p in packages if p.get("sourceLayerHash")})
+    )
 
 
 @dataclass
@@ -226,6 +242,8 @@ class ResourceFindingSets:
         collected.first_observed_us.append(_epoch_us(finding["firstObservedAt"]))
         collected.last_observed_us.append(_epoch_us(finding["lastObservedAt"]))
         collected.updated_us.append(_epoch_us(finding["updatedAt"]))
+        if collected.resource_kind == ECR_CONTAINER_IMAGE:
+            collected.source_layer_hashes.append(_source_layer_hashes(finding))
 
     def discard_account(self, awsaccount: str) -> None:
         """Drop an account's resources after an incomplete read.
@@ -277,8 +295,18 @@ class ResourceFindingSets:
             content_ids = [content_id for content_id, _, _ in occurrences]
             set_id = _hash("\n".join(content_ids))
             sets[set_id] = content_ids
+            layers = (
+                {
+                    "source_layer_hashes": [
+                        collected.source_layer_hashes[p] for _, _, p in occurrences
+                    ],
+                }
+                if collected.resource_kind == ECR_CONTAINER_IMAGE
+                else {}
+            )
             resources[collected.resource_kind].append(
                 {
+                    **layers,
                     "id": resource_id,
                     **collected.properties,
                     "awsaccount": collected.awsaccount,

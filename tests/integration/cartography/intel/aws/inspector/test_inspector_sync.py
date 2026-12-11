@@ -563,9 +563,9 @@ def _ecr_package_finding(template, repository, digest, finding_id, layer=None):
 
 
 def test_sync_inspector_ecr_image_package_findings_as_finding_sets(neo4j_session):
-    # Arrange: two builds of team/api share the Debian base layer and the dependency
-    # layer. A build of team/worker shares the base layer but not the dependency
-    # layer. A finding on an image from before ECR findings moved to finding sets is
+    # Arrange: two builds of team/api and a build of team/worker report the same two
+    # findings, but the worker build installed its dependencies in a layer of its
+    # own. A finding on an image from before ECR findings moved to finding sets is
     # still in the graph.
     openssl, lodash = LIST_FINDINGS_ECR_PACKAGE
     api_1 = "sha256:" + "1" * 64
@@ -641,17 +641,12 @@ def test_sync_inspector_ecr_image_package_findings_as_finding_sets(neo4j_session
         "MEMBER",
     ) == {(TEST_ACC_ID_1, api_1), (TEST_ACC_ID_1, api_2), (TEST_ACC_ID_1, worker)}
 
-    # The base layer's finding is one content for all three images, and the two api
-    # builds share a set.
-    assert len(check_nodes(neo4j_session, "AWSInspectorFindingContent", ["id"])) == 3
-    finding_sets = dict(
-        neo4j_session.run(
-            "MATCH (i:AWSInspectorImageFindings) RETURN i.imagedigest, i.finding_set_id",
-        ).values(),
-    )
-    assert finding_sets[api_1] == finding_sets[api_2] != finding_sets[worker]
+    # Each finding is one content for all three images, whatever layer holds its
+    # package, so the images share a set.
+    assert len(check_nodes(neo4j_session, "AWSInspectorFindingContent", ["id"])) == 2
+    assert len(check_nodes(neo4j_session, "AWSInspectorFindingSet", ["id"])) == 1
 
-    # Each image keeps its own finding IDs.
+    # Each image keeps its own finding IDs and the layer each finding's package is in.
     rows = neo4j_session.run(
         """
         MATCH (i:AWSInspectorImageFindings)-[o:HAS_FINDING_SET]->(s:AWSInspectorFindingSet)
@@ -660,22 +655,35 @@ def test_sync_inspector_ecr_image_package_findings_as_finding_sets(neo4j_session
         UNWIND c.slots AS k
         RETURN i.repositoryname AS repository, i.imagedigest AS digest,
                f.vulnerabilityid AS vulnerability,
-               o.finding_arn_prefix + o.finding_ids[k] AS arn
+               o.finding_arn_prefix + o.finding_ids[k] AS arn,
+               o.source_layer_hashes[k] AS layer
         ORDER BY digest, vulnerability
         """,
     ).values()
     prefix = f"arn:aws:inspector2:us-west-2:{TEST_ACC_ID_1}:finding/"
+    base = openssl["packageVulnerabilityDetails"]["vulnerablePackages"][0][
+        "sourceLayerHash"
+    ]
+    dependencies = lodash["packageVulnerabilityDetails"]["vulnerablePackages"][0][
+        "sourceLayerHash"
+    ]
     assert rows == [
-        ["team/api", api_1, "CVE-2021-23337", prefix + "2" + "a" * 31],
-        ["team/api", api_1, "CVE-2024-0727", prefix + "1" + "a" * 31],
-        ["team/api", api_2, "CVE-2021-23337", prefix + "4" + "b" * 31],
-        ["team/api", api_2, "CVE-2024-0727", prefix + "3" + "b" * 31],
-        ["team/worker", worker, "CVE-2021-23337", prefix + "6" + "c" * 31],
-        ["team/worker", worker, "CVE-2024-0727", prefix + "5" + "c" * 31],
+        ["team/api", api_1, "CVE-2021-23337", prefix + "2" + "a" * 31, dependencies],
+        ["team/api", api_1, "CVE-2024-0727", prefix + "1" + "a" * 31, base],
+        ["team/api", api_2, "CVE-2021-23337", prefix + "4" + "b" * 31, dependencies],
+        ["team/api", api_2, "CVE-2024-0727", prefix + "3" + "b" * 31, base],
+        [
+            "team/worker",
+            worker,
+            "CVE-2021-23337",
+            prefix + "6" + "c" * 31,
+            worker_dependencies,
+        ],
+        ["team/worker", worker, "CVE-2024-0727", prefix + "5" + "c" * 31, base],
     ]
 
-    # Each content links to its vulnerability and package, with the layer and file
-    # that the package came from on the relationship.
+    # Each content links to its vulnerability and package, with the file that the
+    # package came from on the relationship.
     packages = neo4j_session.run(
         """
         MATCH (:AWSInspectorImageFindings {imagedigest: $worker})
@@ -683,7 +691,7 @@ def test_sync_inspector_ecr_image_package_findings_as_finding_sets(neo4j_session
               -[:CONTAINS]->(c:AWSInspectorFindingContent)
               -[:HAS_VULNERABILITY]->(v:AWSInspectorVulnerability)
         MATCH (c)-[h:HAS]->(p:AWSInspectorPackage)
-        RETURN v.id, p.id, h.sourcelayerhash, h.filepath
+        RETURN v.id, p.id, h.filepath
         ORDER BY v.id
         """,
         worker=worker,
@@ -692,17 +700,9 @@ def test_sync_inspector_ecr_image_package_findings_as_finding_sets(neo4j_session
         [
             "CVE-2021-23337",
             "NODEPKG|lodash|0:4.17.20",
-            worker_dependencies,
             "app/node_modules/lodash/package.json",
         ],
-        [
-            "CVE-2024-0727",
-            "OS|debian|openssl|0:3.0.11-1~deb12u1.AMD64",
-            openssl["packageVulnerabilityDetails"]["vulnerablePackages"][0][
-                "sourceLayerHash"
-            ],
-            None,
-        ],
+        ["CVE-2024-0727", "OS|debian|openssl|0:3.0.11-1~deb12u1.AMD64", None],
     ]
 
 
