@@ -1,3 +1,4 @@
+from unittest.mock import AsyncMock
 from unittest.mock import patch
 
 import pytest
@@ -11,6 +12,8 @@ from cartography.analysis.microsoft.intune.analysis import (
 from cartography.intel.microsoft.intune.compliance_policies import (
     sync_compliance_policies,
 )
+from cartography.intel.microsoft.intune.detected_apps import APPINVAGGREGATE_COLUMNS
+from cartography.intel.microsoft.intune.detected_apps import APPINVRAWDATA_COLUMNS
 from cartography.intel.microsoft.intune.detected_apps import sync_detected_apps
 from cartography.intel.microsoft.intune.managed_devices import sync_managed_devices
 from cartography.intel.microsoft.intune.reports import ExportedReportRows
@@ -178,7 +181,9 @@ async def test_sync_intune(
         (TEST_USER_ID_2, "device-002"),
     }
 
-    assert check_nodes(neo4j_session, "IntuneDetectedApp", ["id", "display_name"]) == {
+    assert check_nodes(
+        neo4j_session, "IntuneDetectedApp", ["application_key", "display_name"]
+    ) == {
         (APP_KEY_DEVICE_INVENTORY_AGENT, "Microsoft Device Inventory Agent"),
         (APP_KEY_CHROME, "Google Chrome"),
         (APP_KEY_CURSOR, "Cursor (User)"),
@@ -190,7 +195,7 @@ async def test_sync_intune(
         "IntuneManagedDevice",
         "id",
         "IntuneDetectedApp",
-        "id",
+        "application_key",
         "HAS_APP",
     ) == {
         ("device-001", APP_KEY_CHROME),
@@ -233,7 +238,7 @@ async def test_sync_intune(
     assert check_rels(
         neo4j_session,
         "IntuneDetectedApp",
-        "id",
+        "application_key",
         "AzureTenant",
         "id",
         "RESOURCE",
@@ -277,3 +282,71 @@ async def test_sync_intune(
         ("policy-002", "device-001"),
         ("policy-002", "device-002"),
     }
+
+
+async def _sync_detected_app_aggregate_rows(
+    neo4j_session, tenant_id, update_tag, aggregate_rows
+):
+    with (
+        patch.object(
+            cartography.intel.microsoft.intune.detected_apps,
+            "get_detected_app_aggregate_rows",
+            new=AsyncMock(
+                return_value=ExportedReportRows(
+                    fieldnames=tuple(APPINVAGGREGATE_COLUMNS), rows=aggregate_rows
+                ),
+            ),
+        ),
+        patch.object(
+            cartography.intel.microsoft.intune.detected_apps,
+            "get_detected_app_raw_rows",
+            new=AsyncMock(
+                return_value=ExportedReportRows(
+                    fieldnames=tuple(APPINVRAWDATA_COLUMNS), rows=[]
+                ),
+            ),
+        ),
+    ):
+        await sync_detected_apps(
+            neo4j_session,
+            None,
+            tenant_id,
+            update_tag,
+            {"UPDATE_TAG": update_tag, "TENANT_ID": tenant_id},
+        )
+
+
+@pytest.mark.asyncio
+async def test_each_tenant_holds_its_own_detected_app_node(neo4j_session):
+    # Arrange
+    tenant_a = "aaaaaaaa-0000-4000-8000-000000000001"
+    tenant_b = "bbbbbbbb-0000-4000-8000-000000000002"
+    for tenant_id in (tenant_a, tenant_b):
+        neo4j_session.run("MERGE (:AzureTenant:EntraTenant {id: $id})", id=tenant_id)
+    chrome = MOCK_DETECTED_APP_AGGREGATE_ROWS[0]
+    query = """
+        MATCH (t:AzureTenant)-[:RESOURCE]->(a:IntuneDetectedApp)
+        WHERE t.id IN $tenant_ids
+        RETURN t.id, a.id, a.device_count ORDER BY t.id
+    """
+
+    # Act: both tenants report the same ApplicationKey, each with its own device
+    # count and update tag.
+    await _sync_detected_app_aggregate_rows(
+        neo4j_session, tenant_a, 1, [{**chrome, "DeviceCount": "2"}]
+    )
+    await _sync_detected_app_aggregate_rows(
+        neo4j_session, tenant_b, 2, [{**chrome, "DeviceCount": "5"}]
+    )
+
+    # Assert
+    assert neo4j_session.run(query, tenant_ids=[tenant_a, tenant_b]).values() == [
+        [tenant_a, f"{tenant_a}/{APP_KEY_CHROME}", 2],
+        [tenant_b, f"{tenant_b}/{APP_KEY_CHROME}", 5],
+    ]
+
+    # Act and assert: dropping the app from one tenant deletes only that tenant's node.
+    await _sync_detected_app_aggregate_rows(neo4j_session, tenant_a, 3, [])
+    assert neo4j_session.run(query, tenant_ids=[tenant_a, tenant_b]).values() == [
+        [tenant_b, f"{tenant_b}/{APP_KEY_CHROME}", 5],
+    ]

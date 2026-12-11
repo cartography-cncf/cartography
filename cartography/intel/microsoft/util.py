@@ -32,6 +32,13 @@ def requested_microsoft_syncs(config: Config) -> set[str] | None:
     )
 
 
+def tenant_scoped_id(tenant_id: str, provider_id: str) -> str:
+    # Some Microsoft IDs repeat across tenants: Intune keys a detected app on the app
+    # itself rather than on the tenant's record of it, and an unverified domain can
+    # be added to several tenants.
+    return f"{tenant_id}/{provider_id}"
+
+
 def normalize_azure_ad_device_id(value: str | None) -> str | None:
     """Normalize the Entra device join key; empty and zero IDs cannot identify a device."""
     normalized = (value or "").lower() or None
