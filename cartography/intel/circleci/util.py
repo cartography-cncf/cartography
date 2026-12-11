@@ -12,6 +12,12 @@ logger = logging.getLogger(__name__)
 _TIMEOUT = (60, 60)
 
 
+# A project slug such as gh/acme/web names no instance, so circleci.com and a CircleCI
+# server that build a repository with the same name share it. The project ID is a UUID.
+def project_scoped_id(project_id: str, key: str) -> str:
+    return f"{project_id}/{key}"
+
+
 def flatten_labels(labels: list[dict[str, Any]] | None) -> list[str]:
     """
     CircleCI deploy labels come back as a list of {key, value} objects. Neo4j

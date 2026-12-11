@@ -116,12 +116,17 @@ class ImagePackagedByCircleCIProjectMatchLink(CartographyRelSchema):
     reliably carries project_slug). Analogous to the GitHub ImagePackagedByWorkflowMatchLink;
     the PACKAGED_FROM edge to the repo follows either the matcher's own repo edge or the
     project's existing CircleCIProject-[:BUILDS]->repo hop.
+
+    The feed names the project by its slug only, and circleci.com and a CircleCI server can
+    each have a project with the same slug, so the match also requires the project's
+    organization ID.
     """
 
     target_node_label: str = "CircleCIProject"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {
             "slug": PropertyRef("project_slug"),
+            "organization_id": PropertyRef("organization_id"),
         }
     )
     source_node_label: str = "Image"

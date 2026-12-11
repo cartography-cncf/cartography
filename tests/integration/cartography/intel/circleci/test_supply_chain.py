@@ -47,8 +47,12 @@ def _seed_repo_and_project(neo4j_session):
         tag=TEST_UPDATE_TAG,
     )
     neo4j_session.run(
-        "MERGE (p:CircleCIProject {slug: $slug}) SET p.id = 'proj-1', p.lastupdated = $tag",
+        """
+        MERGE (p:CircleCIProject {id: 'proj-1'})
+        SET p.slug = $slug, p.organization_id = $org_id, p.lastupdated = $tag
+        """,
         slug=PROJECT_SLUG,
+        org_id=TEST_ORG_ID,
         tag=TEST_UPDATE_TAG,
     )
 
@@ -101,10 +105,19 @@ def _cleanup(neo4j_session):
 
 
 def test_tag_revision_packaged_from_and_packaged_by(neo4j_session):
-    # Arrange: an image whose tag is the build SHA, plus the repo and CircleCI project.
+    # Arrange: an image whose tag is the build SHA, plus the repo and CircleCI project,
+    # and a project with the same slug on another CircleCI instance.
     _cleanup(neo4j_session)
     _seed_image(neo4j_session, DIGEST, FULL_SHA)
     _seed_repo_and_project(neo4j_session)
+    neo4j_session.run(
+        """
+        CREATE (:CircleCIProject {
+            id: 'proj-other', slug: $slug, organization_id: 'org-uuid-other'
+        })
+        """,
+        slug=PROJECT_SLUG,
+    )
     nodes_before = _count_nodes(neo4j_session)
 
     # Act
@@ -128,15 +141,16 @@ def test_tag_revision_packaged_from_and_packaged_by(neo4j_session):
         == circleci_supply_chain.CIRCLECI_TAG_REVISION_CONFIDENCE
     )
 
-    # Assert: PACKAGED_BY to the building CircleCI project.
+    # Assert: PACKAGED_BY to the building CircleCI project, and not to the project with
+    # the same slug on the other instance.
     packaged_by = neo4j_session.run(
         """
         MATCH (img:Image {digest: $digest})-[:PACKAGED_BY]->(p:CircleCIProject)
-        RETURN p.slug AS slug
+        RETURN p.id
         """,
         digest=DIGEST,
-    ).single()
-    assert packaged_by["slug"] == PROJECT_SLUG
+    ).value()
+    assert packaged_by == ["proj-1"]
 
     # Assert: no ephemeral pipeline-run nodes were created.
     assert _count_nodes(neo4j_session) == nodes_before
