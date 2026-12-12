@@ -7,6 +7,7 @@ from botocore.exceptions import EndpointConnectionError
 
 from cartography.intel.aws import lambda_function
 from cartography.intel.aws.util.botocore_config import get_lambda_botocore_config
+from tests.data.aws.lambda_function import FUNCTION_URL_CONFIG
 from tests.data.aws.lambda_function import LIST_LAMBDA_FUNCTIONS
 
 
@@ -88,6 +89,33 @@ def test_get_lambda_data_skips_endpoint_connection_error():
     )
 
     assert lambda_function.get_lambda_data(boto3_session, "us-iso-east-1") == []
+
+
+def test_list_function_urls_preserves_aliases_and_skips_unreadable_enrichment():
+    # Arrange
+    session = MagicMock()
+    functions = [dict(function) for function in LIST_LAMBDA_FUNCTIONS[:2]]
+    arn = functions[0]["FunctionArn"]
+    functions_paginator = MagicMock()
+    functions_paginator.paginate.return_value = [{"Functions": functions}]
+    urls_paginator = MagicMock()
+    alias = dict(FUNCTION_URL_CONFIG, FunctionArn=arn + ":live", AuthType="NONE")
+    urls_paginator.paginate.side_effect = [
+        [{"FunctionUrlConfigs": []}, {"FunctionUrlConfigs": [alias]}],
+        _client_error("AccessDeniedException", "denied", 403),
+    ]
+    session.client.return_value.get_paginator.side_effect = {
+        "list_functions": functions_paginator,
+        "list_function_url_configs": urls_paginator,
+    }.__getitem__
+
+    # Act
+    results = lambda_function.get_lambda_data(session, "us-east-1")
+
+    # Assert
+    assert len(results) == 2
+    assert results[0]["UrlConfigs"] == [alias]
+    assert "UrlConfigs" not in results[1]
 
 
 def test_get_lambda_permissions_uses_lambda_retry_profile():

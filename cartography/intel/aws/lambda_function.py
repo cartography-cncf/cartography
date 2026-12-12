@@ -26,6 +26,9 @@ from cartography.models.aws.lambda_function.event_source_mapping import (
     AWSLambdaEventSourceMappingSchema,
 )
 from cartography.models.aws.lambda_function.lambda_function import AWSLambdaSchema
+from cartography.models.aws.lambda_function.lambda_function import (
+    AWSLambdaUrlConfigSchema,
+)
 from cartography.models.aws.lambda_function.layer import AWSLambdaLayerSchema
 from cartography.util import aws_handle_regions
 from cartography.util import timeit
@@ -70,7 +73,8 @@ def _is_retryable_lambda_error(error: ClientError) -> bool:
 @aws_handle_regions
 def get_lambda_data(boto3_session: boto3.session.Session, region: str) -> List[Dict]:
     """
-    Create an Lambda boto3 client and grab all the lambda functions.
+    Create an Lambda boto3 client and grab all the lambda functions, then
+    enrich each function with its function URL configuration, if one exists.
     """
     client = create_boto3_client(
         boto3_session,
@@ -101,6 +105,28 @@ def get_lambda_data(boto3_session: boto3.session.Session, region: str) -> List[D
         raise LambdaTransientRegionFailure(
             "Encountered a transient regional Lambda endpoint failure while calling ListFunctions"
         ) from error
+
+    url_paginator = client.get_paginator("list_function_url_configs")
+    for function in lambda_functions:
+        try:
+            function["UrlConfigs"] = [
+                config
+                for page in url_paginator.paginate(FunctionName=function["FunctionArn"])
+                for config in page["FunctionUrlConfigs"]
+            ]
+        except (
+            ClientError,
+            ConnectionClosedError,
+            ConnectTimeoutError,
+            EndpointConnectionError,
+            ReadTimeoutError,
+            ResponseParserError,
+        ) as error:
+            logger.warning(
+                "Could not read URL configs for %s. Preserving previous URLs: %s",
+                function["FunctionArn"],
+                error,
+            )
     return lambda_functions
 
 
@@ -253,6 +279,40 @@ def load_lambda_functions(
         Region=region,
         lastupdated=aws_update_tag,
     )
+
+    url_rows = []
+    for function in data:
+        if "UrlConfigs" not in function:
+            continue
+        arn = function["FunctionArn"]
+        configs = sorted(
+            function["UrlConfigs"], key=lambda config: config["FunctionArn"]
+        )
+        unqualified: dict[str, Any] = next(
+            (
+                config
+                for config in configs
+                if config["FunctionArn"] in (arn, arn + ":$LATEST")
+            ),
+            {},
+        )
+        url_rows.append(
+            {
+                "FunctionArn": arn,
+                "functionurl": unqualified.get("FunctionUrl"),
+                "functionurlauthtype": unqualified.get("AuthType"),
+                "url_function_arns": [config["FunctionArn"] for config in configs],
+                "urls": [config["FunctionUrl"] for config in configs],
+                "url_auth_types": [config["AuthType"] for config in configs],
+            }
+        )
+    if url_rows:
+        load(
+            neo4j_session,
+            AWSLambdaUrlConfigSchema(),
+            url_rows,
+            lastupdated=aws_update_tag,
+        )
 
 
 @timeit
