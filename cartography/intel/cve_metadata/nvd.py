@@ -129,6 +129,8 @@ def _transform_cve(cve: dict[str, Any]) -> dict[str, Any]:
     cvss_metric, cvss_version = _get_best_cvss(cve.get("metrics", {}))
     if cvss_metric:
         cvss_data = cvss_metric.get("cvssData", {})
+        # NVD puts v2 severity on the metric, outside cvssData.
+        severity_data = cvss_metric if cvss_version == "2.0" else cvss_data
         transformed.update(
             {
                 "cvss_version": cvss_version,
@@ -143,7 +145,7 @@ def _transform_cve(cve: dict[str, Any]) -> dict[str, Any]:
                 "integrityImpact": cvss_data.get("integrityImpact"),
                 "availabilityImpact": cvss_data.get("availabilityImpact"),
                 "baseScore": cvss_data.get("baseScore"),
-                "baseSeverity": cvss_data.get("baseSeverity"),
+                "baseSeverity": severity_data.get("baseSeverity"),
                 "exploitabilityScore": cvss_metric.get("exploitabilityScore"),
                 "impactScore": cvss_metric.get("impactScore"),
             },
