@@ -119,9 +119,9 @@ def get_workbench_instances_for_location(
     aiplatform: Resource,
     project_id: str,
     location: str,
-) -> list[dict]:
+) -> list[dict] | None:
     """
-    Gets all Vertex AI Workbench instances for a specific location.
+    Gets all Vertex AI Workbench instances for a specific location, or None when a request timed out.
     Note: This queries the Notebooks API v2 for Workbench instances. The v2 API is used
     by the GCP Console for creating new Workbench instances. The v1 API is deprecated.
     """
@@ -245,10 +245,14 @@ def sync_workbench_instances(
 
     # Collect instances from all locations
     all_instances = []
+    incomplete = False
     for location in locations:
         instances = get_workbench_instances_for_location(
             aiplatform, project_id, location
         )
+        if instances is None:
+            incomplete = True
+            continue
         all_instances.extend(instances)
 
     # Transform and load instances
@@ -256,6 +260,13 @@ def sync_workbench_instances(
     load_workbench_instances(
         neo4j_session, transformed_instances, project_id, gcp_update_tag
     )
+
+    if incomplete:
+        logger.warning(
+            "Skipping Vertex AI Workbench instance cleanup for project %s because a location request timed out.",
+            project_id,
+        )
+        return
 
     # Clean up stale data
     cleanup_workbench_instances(neo4j_session, common_job_parameters)

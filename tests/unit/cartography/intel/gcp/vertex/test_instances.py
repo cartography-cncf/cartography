@@ -140,3 +140,61 @@ def test_sync_workbench_instances_skips_cleanup_on_location_discovery_failure(
         in rec.message
         for rec in caplog.records
     )
+
+
+def test_sync_workbench_instances_skips_cleanup_when_a_location_times_out(
+    monkeypatch,
+    caplog,
+):
+    mock_neo4j_session = MagicMock()
+    mock_aiplatform = MagicMock()
+    common_job_parameters = {"PROJECT_ID": "test-project"}
+
+    cleanup_called = False
+    loaded = []
+
+    def _mock_cleanup(*args, **kwargs):
+        nonlocal cleanup_called
+        cleanup_called = True
+
+    def _mock_load(session, instances, project_id, gcp_update_tag):
+        loaded.extend(instances)
+
+    def _instances_for_location(aiplatform, project_id, location):
+        if location == "us-east1":
+            return None
+        return [{"name": "instance-1", "creator": None, "state": "ACTIVE"}]
+
+    monkeypatch.setattr(
+        "cartography.intel.gcp.vertex.instances.get_workbench_api_locations",
+        lambda aiplatform, project_id: ["us-central1", "us-east1"],
+    )
+    monkeypatch.setattr(
+        "cartography.intel.gcp.vertex.instances.get_workbench_instances_for_location",
+        _instances_for_location,
+    )
+    monkeypatch.setattr(
+        "cartography.intel.gcp.vertex.instances.load_workbench_instances",
+        _mock_load,
+    )
+    monkeypatch.setattr(
+        "cartography.intel.gcp.vertex.instances.cleanup_workbench_instances",
+        _mock_cleanup,
+    )
+
+    with caplog.at_level("WARNING"):
+        sync_workbench_instances(
+            mock_neo4j_session,
+            mock_aiplatform,
+            "test-project",
+            123,
+            common_job_parameters,
+        )
+
+    assert [instance["name"] for instance in loaded] == ["instance-1"]
+    assert not cleanup_called
+    assert any(
+        "Skipping Vertex AI Workbench instance cleanup for project test-project"
+        in rec.message
+        for rec in caplog.records
+    )
