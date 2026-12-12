@@ -45,7 +45,6 @@ from cartography.config import Config
 
 config = Config(
     neo4j_uri="bolt://localhost:7687",
-    update_tag=update_tag,
     oci_sdk_config={
         "tenancy": "ocid1.tenancy.oc1..exampleuniqueID",
         "user": "ocid1.user.oc1..exampleuniqueID",
