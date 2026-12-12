@@ -55,6 +55,38 @@ def test_sync_repositories(mock_get, neo4j_session):
         (TEST_REPO_WITH_PROJECT_ID,),
         (TEST_REPO_WITHOUT_PROJECT_ID,),
     }
+    assert check_nodes(
+        neo4j_session,
+        "BitbucketRepository",
+        [
+            "id",
+            "_ont_name",
+            "_ont_fullname",
+            "_ont_url",
+            "_ont_default_branch",
+            "_ont_public",
+            "_ont_source",
+        ],
+    ) == {
+        (
+            TEST_REPO_WITH_PROJECT_ID,
+            "repo-with-project",
+            "my-workspace/repo-with-project",
+            "https://bitbucket.org/my-workspace/repo-with-project",
+            "main",
+            False,
+            "bitbucket",
+        ),
+        (
+            TEST_REPO_WITHOUT_PROJECT_ID,
+            "repo-without-project",
+            "my-workspace/repo-without-project",
+            "https://bitbucket.org/my-workspace/repo-without-project",
+            "master",
+            True,
+            "bitbucket",
+        ),
+    }
 
     assert check_rels(
         neo4j_session,
