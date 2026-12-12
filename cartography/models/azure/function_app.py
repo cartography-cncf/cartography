@@ -139,6 +139,26 @@ class AzureFunctionAppToGitLabContainerImageRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class AzureFunctionAppToOCIRegistryImageRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class AzureFunctionAppToOCIRegistryImageRel(CartographyRelSchema):
+    """An Azure Function App uses an OCI Distribution registry container image with the same digest."""
+
+    target_node_label: str = "OCIRegistryImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"digest": PropertyRef("image_digest")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "HAS_IMAGE"
+    properties: AzureFunctionAppToOCIRegistryImageRelProperties = (
+        AzureFunctionAppToOCIRegistryImageRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class AzureFunctionAppToGCPArtifactRegistryImageRelProperties(CartographyRelProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
@@ -270,6 +290,7 @@ class AzureFunctionAppSchema(CartographyNodeSchema):
         [
             AzureFunctionAppToECRImageRel(),
             AzureFunctionAppToGitLabContainerImageRel(),
+            AzureFunctionAppToOCIRegistryImageRel(),
             AzureFunctionAppToGCPArtifactRegistryImageRel(),
             AzureFunctionAppToGitHubContainerImageRel(),
             AzureFunctionAppToAzureContainerRegistryImageRel(),

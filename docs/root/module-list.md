@@ -49,6 +49,7 @@ modules/neon/index
 modules/netlify/index
 modules/notion/index
 modules/oci/index
+modules/oci_registry/index
 modules/okta/index
 modules/onepassword/index
 modules/ontology/index

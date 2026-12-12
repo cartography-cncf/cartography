@@ -679,6 +679,19 @@ def test_sync_ecs_comprehensive(
         ImageDigest="sha256:0000000000000000000000000000000000000000000000000000000000000000",
         aws_update_tag=TEST_UPDATE_TAG,
     )
+    # The same image in an OCI registry, and an unrelated one that no container runs.
+    neo4j_session.run(
+        """
+        UNWIND $digests AS digest
+        MERGE (img:OCIRegistryImage {id: 'registry.example.com@' + digest})
+        SET img.digest = digest, img.lastupdated = $aws_update_tag
+        """,
+        digests=[
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        ],
+        aws_update_tag=TEST_UPDATE_TAG,
+    )
 
     # Act
     cartography.intel.aws.ecs.sync(
@@ -992,6 +1005,21 @@ def test_sync_ecs_comprehensive(
             "sha256:0000000000000000000000000000000000000000000000000000000000000000",
         ),
     }, "ECSContainers to AWSECRImage (HAS_IMAGE)"
+
+    assert check_rels(
+        neo4j_session,
+        "AWSECSContainer",
+        "id",
+        "OCIRegistryImage",
+        "id",
+        "HAS_IMAGE",
+        rel_direction_right=True,
+    ) == {
+        (
+            "arn:aws:ecs:us-east-1:000000000000:container/test_instance/00000000000000000000000000000000/00000000-0000-0000-0000-000000000000",
+            "registry.example.com@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        ),
+    }, "ECSContainers to OCIRegistryImage (HAS_IMAGE)"
 
     # AWSECSService to ECSTasks
     assert check_rels(

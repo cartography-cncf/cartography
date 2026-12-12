@@ -60,6 +60,7 @@ PANEL_CROWDSTRIKE = "CrowdStrike Options"
 PANEL_HUNTRESS = "Huntress Options"
 PANEL_JAMF = "Jamf Options"
 PANEL_KANDJI = "Kandji Options"
+PANEL_OCI_REGISTRY = "OCI Registry Options"
 PANEL_MIRADORE = "Miradore Options"
 PANEL_KUBERNETES = "Kubernetes Options"
 PANEL_CVE = "CVE Options"
@@ -145,6 +146,7 @@ MODULE_PANELS = {
     "huntress": PANEL_HUNTRESS,
     "jamf": PANEL_JAMF,
     "kandji": PANEL_KANDJI,
+    "oci_registry": PANEL_OCI_REGISTRY,
     "miradore": PANEL_MIRADORE,
     "kubernetes": PANEL_KUBERNETES,
     "cve": PANEL_CVE,
@@ -1350,6 +1352,45 @@ class CLI:
                     help="Environment variable name containing Jamf password.",
                     rich_help_panel=PANEL_JAMF,
                     hidden=PANEL_JAMF not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
+            # OCI Registry Options
+            # =================================================================
+            oci_registry_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--oci-registry-url",
+                    help="Base URL of a registry that implements the OCI Distribution Specification, e.g. https://registry.example.com. Required to enable the oci_registry module.",
+                    rich_help_panel=PANEL_OCI_REGISTRY,
+                    hidden=PANEL_OCI_REGISTRY not in visible_panels,
+                ),
+            ] = None,
+            oci_registry_username: Annotated[
+                str | None,
+                typer.Option(
+                    "--oci-registry-username",
+                    help="Username to authenticate to the OCI registry. Omit for anonymous access.",
+                    rich_help_panel=PANEL_OCI_REGISTRY,
+                    hidden=PANEL_OCI_REGISTRY not in visible_panels,
+                ),
+            ] = None,
+            oci_registry_password_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--oci-registry-password-env-var",
+                    help="Environment variable name containing the OCI registry password or access token.",
+                    rich_help_panel=PANEL_OCI_REGISTRY,
+                    hidden=PANEL_OCI_REGISTRY not in visible_panels,
+                ),
+            ] = None,
+            oci_registry_repositories: Annotated[
+                str | None,
+                typer.Option(
+                    "--oci-registry-repositories",
+                    help="Optional comma-separated repository names to sync, e.g. team/app,team/worker. Required when the registry does not serve /v2/_catalog.",
+                    rich_help_panel=PANEL_OCI_REGISTRY,
+                    hidden=PANEL_OCI_REGISTRY not in visible_panels,
                 ),
             ] = None,
             # =================================================================
@@ -3836,6 +3877,17 @@ class CLI:
                 if jamf_user and not jamf_password:
                     logger.warning("A Jamf password could not be found.")
 
+            # Read OCI registry password
+            oci_registry_password = None
+            if oci_registry_url and oci_registry_password_env_var:
+                logger.debug(
+                    "Reading OCI registry password from environment variable %s",
+                    oci_registry_password_env_var,
+                )
+                oci_registry_password = os.environ.get(oci_registry_password_env_var)
+                if not oci_registry_password:
+                    logger.warning("An OCI registry password could not be found.")
+
             # Read Kandji token
             kandji_token = None
             if kandji_base_uri:
@@ -4738,6 +4790,18 @@ class CLI:
                 jamf_base_uri=jamf_base_uri,
                 jamf_user=jamf_user,
                 jamf_password=jamf_password,
+                oci_registry_url=oci_registry_url,
+                oci_registry_username=oci_registry_username,
+                oci_registry_password=oci_registry_password,
+                oci_registry_repositories=(
+                    [
+                        r.strip()
+                        for r in oci_registry_repositories.split(",")
+                        if r.strip()
+                    ]
+                    if oci_registry_repositories
+                    else None
+                ),
                 kandji_base_uri=kandji_base_uri,
                 kandji_tenant_id=kandji_tenant_id,
                 kandji_token=kandji_token,

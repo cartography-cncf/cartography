@@ -20,6 +20,7 @@ from cartography.models.aws.ecs.containers import (
 )
 from cartography.models.aws.ecs.containers import ECSContainerToGitHubContainerImageRel
 from cartography.models.aws.ecs.containers import ECSContainerToGitLabContainerImageRel
+from cartography.models.aws.ecs.containers import ECSContainerToOCIRegistryImageRel
 from cartography.models.aws.ecs.containers import ECSContainerToTaskRel
 from cartography.models.aws.ecs.services import ECSServiceToECSClusterRel
 from cartography.models.aws.ecs.services import ECSServiceToECSTaskRel
@@ -72,6 +73,9 @@ from cartography.models.azure.container_app_container import (
 from cartography.models.azure.container_app_container import (
     AzureContainerAppContainerToGitLabContainerImageRel,
 )
+from cartography.models.azure.container_app_container import (
+    AzureContainerAppContainerToOCIRegistryImageRel,
+)
 from cartography.models.azure.container_instance import (
     AzureContainerInstanceToAzureContainerRegistryImageRel,
 )
@@ -86,6 +90,9 @@ from cartography.models.azure.container_instance import (
 )
 from cartography.models.azure.container_instance import (
     AzureContainerInstanceToGitLabContainerImageRel,
+)
+from cartography.models.azure.container_instance import (
+    AzureContainerInstanceToOCIRegistryImageRel,
 )
 from cartography.models.azure.container_instance import (
     AzureGroupContainerToContainerInstanceRel,
@@ -103,6 +110,7 @@ from cartography.models.azure.function_app import (
 from cartography.models.azure.function_app import (
     AzureFunctionAppToGitLabContainerImageRel,
 )
+from cartography.models.azure.function_app import AzureFunctionAppToOCIRegistryImageRel
 from cartography.models.datadog.credential import DatadogServiceAccountCreatedAPIKeyRel
 from cartography.models.duo.user import DuoGroupToDuoUserRel
 from cartography.models.gcp.cloudrun.job import CloudRunJobToServiceAccountRel
@@ -118,6 +126,9 @@ from cartography.models.gcp.cloudrun.job_container import (
 from cartography.models.gcp.cloudrun.job_container import (
     CloudRunJobContainerToGitLabContainerImageRel,
 )
+from cartography.models.gcp.cloudrun.job_container import (
+    CloudRunJobContainerToOCIRegistryImageRel,
+)
 from cartography.models.gcp.cloudrun.job_container import CloudRunJobToContainerRel
 from cartography.models.gcp.cloudrun.service import CloudRunServiceToServiceAccountRel
 from cartography.models.gcp.cloudrun.service_container import (
@@ -131,6 +142,9 @@ from cartography.models.gcp.cloudrun.service_container import (
 )
 from cartography.models.gcp.cloudrun.service_container import (
     CloudRunServiceContainerToGitLabContainerImageRel,
+)
+from cartography.models.gcp.cloudrun.service_container import (
+    CloudRunServiceContainerToOCIRegistryImageRel,
 )
 from cartography.models.gcp.cloudrun.service_container import (
     CloudRunServiceToContainerRel,
@@ -183,6 +197,9 @@ from cartography.models.kubernetes.containers import (
 from cartography.models.kubernetes.containers import (
     KubernetesContainerToKubernetesPodRel,
 )
+from cartography.models.kubernetes.containers import (
+    KubernetesContainerToOCIRegistryImageRel,
+)
 from cartography.models.kubernetes.cronjobs import (
     KubernetesCronJobToKubernetesClusterRel,
 )
@@ -225,6 +242,7 @@ from cartography.models.railway.deployment import (
 )
 from cartography.models.railway.deployment import RailwayDeploymentToGitHubImageRel
 from cartography.models.railway.deployment import RailwayDeploymentToGitLabImageRel
+from cartography.models.railway.deployment import RailwayDeploymentToOCIRegistryImageRel
 from cartography.models.scaleway.iam.apikey import ScalewayApiKeyToApplicationRel
 from cartography.models.scaleway.iam.apikey import ScalewayApiKeyToUserRel
 from cartography.models.scaleway.serverless.container import (
@@ -396,30 +414,37 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         KubernetesContainerToGCPArtifactRegistryImageRel,
         KubernetesContainerToGitHubContainerImageRel,
         KubernetesContainerToAzureContainerRegistryImageRel,
+        KubernetesContainerToOCIRegistryImageRel,
         ECSContainerToECRImageRel,
         ECSContainerToGitLabContainerImageRel,
+        ECSContainerToOCIRegistryImageRel,
         ECSContainerToGCPArtifactRegistryImageRel,
         ECSContainerToGitHubContainerImageRel,
         CloudRunServiceContainerToECRImageRel,
         CloudRunServiceContainerToGitLabContainerImageRel,
+        CloudRunServiceContainerToOCIRegistryImageRel,
         CloudRunServiceContainerToArtifactRegistryImageRel,
         CloudRunServiceContainerToGitHubContainerImageRel,
         CloudRunJobContainerToECRImageRel,
         CloudRunJobContainerToGitLabContainerImageRel,
+        CloudRunJobContainerToOCIRegistryImageRel,
         CloudRunJobContainerToArtifactRegistryImageRel,
         CloudRunJobContainerToGitHubContainerImageRel,
         AzureContainerInstanceToECRImageRel,
         AzureContainerInstanceToGitLabContainerImageRel,
+        AzureContainerInstanceToOCIRegistryImageRel,
         AzureContainerInstanceToGCPArtifactRegistryImageRel,
         AzureContainerInstanceToGitHubContainerImageRel,
         AzureContainerInstanceToAzureContainerRegistryImageRel,
         AzureContainerAppContainerToECRImageRel,
         AzureContainerAppContainerToGitLabContainerImageRel,
+        AzureContainerAppContainerToOCIRegistryImageRel,
         AzureContainerAppContainerToGCPArtifactRegistryImageRel,
         AzureContainerAppContainerToGitHubContainerImageRel,
         AzureContainerAppContainerToAzureContainerRegistryImageRel,
         RailwayDeploymentToECRImageRel,
         RailwayDeploymentToGitLabImageRel,
+        RailwayDeploymentToOCIRegistryImageRel,
         RailwayDeploymentToGCPArtifactRegistryImageRel,
         RailwayDeploymentToGitHubImageRel,
         ScalewayServerlessContainerToImageRel,
@@ -430,6 +455,7 @@ LEGACY_REL_WHITELIST: frozenset[type] = frozenset(
         AWSLambdaToGitHubContainerImageRel,
         AzureFunctionAppToECRImageRel,
         AzureFunctionAppToGitLabContainerImageRel,
+        AzureFunctionAppToOCIRegistryImageRel,
         AzureFunctionAppToGCPArtifactRegistryImageRel,
         AzureFunctionAppToGitHubContainerImageRel,
         AzureFunctionAppToAzureContainerRegistryImageRel,
