@@ -34,6 +34,10 @@ def test_analysis_jobs_cypher_syntax(neo4j_session):
         "org_id": "my_org_id",
         "LEGACY_REALM_ID": "my_legacy_keycloak_realm_id",
         "LEGACY_ORG_ID": "my_legacy_sentry_organization_id",
+        "LEGACY_TENANT_ID": "my_legacy_snipeit_tenant_id",
+        "TAILNET_ID": "my_tailnet_id",
+        "ORGANIZATION": "my_github_organization",
+        "host_url": "my_github_host_url",
     }
 
     for job_name in contents("cartography.data.jobs.analysis"):
