@@ -409,6 +409,40 @@ class ELBV2ListenerNodeProperties(CartographyNodeProperties):
         "AdvertiseTrustStoreCaNames",
         description="Whether the listener advertises certificate-authority names from its trust store.",
     )
+    # Lists follow listener priority order, with the default rule last. For
+    # a candidate with no definitive ARN, inspect its complete conditions
+    # and weighted targets before considering lower-priority rules.
+    rule_path_patterns: PropertyRef = PropertyRef(
+        "rule_path_patterns",
+        description="Per-rule path-pattern conditions joined by '|', in priority order (default last). Empty entry means no path condition (matches any path).",
+    )
+    rule_path_regexes: PropertyRef = PropertyRef(
+        "rule_path_regexes",
+        description="Anchored regex translation of each rule_path_patterns entry ('*' any chars incl '/', '?' exactly one), aligned by index. Empty entry matches any path.",
+    )
+    rule_host_regexes: PropertyRef = PropertyRef(
+        "rule_host_regexes",
+        description="Anchored case-insensitive regex of each rule's host-header conditions, aligned by index. Empty entry matches any host.",
+    )
+    rule_target_group_arns: PropertyRef = PropertyRef(
+        "rule_target_group_arns",
+        description="Single eligible target for host/path-only rules, aligned by priority. Empty for ambiguous or non-forwarding rules.",
+    )
+    rule_conditions: PropertyRef = PropertyRef(
+        "rule_conditions", description="All conditions per priority as JSON arrays."
+    )
+    rule_forward_targets: PropertyRef = PropertyRef(
+        "rule_forward_targets",
+        description="Forwarding target groups and weights per priority as JSON arrays.",
+    )
+    rule_priorities: PropertyRef = PropertyRef(
+        "rule_priorities",
+        description="Rule priority per entry, aligned by index; 'default' for the default rule.",
+    )
+    rule_is_default: PropertyRef = PropertyRef(
+        "rule_is_default",
+        description="Whether each rule is the listener default rule, aligned by index.",
+    )
 
 
 @dataclass(frozen=True)
