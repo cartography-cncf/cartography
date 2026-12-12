@@ -127,6 +127,16 @@ def load_ec2_vpcs(
         Region=region,
         AWS_ID=aws_account_id,
     )
+    # A VPC can be first seen through a peering and later described by this sync, which tags it
+    # as a placeholder. Clear the marker once real data has been written so the peering cleanup
+    # never treats this node as disposable. The peering cleanup also checks for a real CIDR, so
+    # this is not the only guard - just the one that keeps the flag honest.
+    neo4j_session.run(
+        "UNWIND $vpc_ids AS vpc_id "
+        "MATCH (vpc:AWSVpc {id: vpc_id}) "
+        "REMOVE vpc._created_by_peering_sync",
+        vpc_ids=[vpc["VpcId"] for vpc in vpcs if vpc.get("VpcId")],
+    )
 
 
 @timeit
