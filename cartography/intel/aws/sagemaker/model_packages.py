@@ -33,7 +33,7 @@ def get_model_packages(
 
     # Get all model package ARNs
     model_package_arns: list[str] = []
-    for page in paginator.paginate():
+    for page in paginator.paginate(ModelPackageType="Both"):
         for package in page.get("ModelPackageSummaryList", []):
             model_package_arns.append(package["ModelPackageArn"])
 
