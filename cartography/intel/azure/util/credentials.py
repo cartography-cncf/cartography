@@ -1,4 +1,5 @@
 import logging
+import uuid
 from typing import Any
 from typing import Optional
 
@@ -27,7 +28,21 @@ def _get_tenant_id_from_token(credential: Any) -> str:
     """
     token = credential.get_token("https://management.azure.com/.default")
     decoded_token = jwt.decode(token.token, options={"verify_signature": False})
-    return decoded_token.get("tid", "").lower()
+    tenant_id = decoded_token.get("tid")
+    if not tenant_id:
+        raise ValueError("The Azure access token has no tid claim")
+    return str(tenant_id).lower()
+
+
+def _tenant_guid(tenant_id: Optional[str], credential: Any) -> str:
+    """
+    Return the lowercase GUID of a configured tenant, which can be a GUID in any
+    case or a domain. Only a domain needs a token to resolve.
+    """
+    try:
+        return str(uuid.UUID(tenant_id or ""))
+    except ValueError:
+        return _get_tenant_id_from_token(credential)
 
 
 class Credentials:
@@ -92,12 +107,11 @@ class Authenticator:
                 client_secret=client_secret,
                 tenant_id=tenant_id,
             )
-            # The configured tenant can be a domain or a GUID in any case. Key
-            # the tenant on the token's GUID, as CLI and token auth do, so one
-            # tenant never gets two nodes.
+            # Key the tenant on its lowercase GUID, as CLI and token auth do, so
+            # one tenant never gets two nodes.
             return Credentials(
                 credential=credential,
-                tenant_id=_get_tenant_id_from_token(credential),
+                tenant_id=_tenant_guid(tenant_id, credential),
                 subscription_id=subscription_id,
             )
         except Exception as e:
