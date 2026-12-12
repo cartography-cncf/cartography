@@ -168,3 +168,13 @@ def test_get_nvd_cves_from_feeds_maps_pre_2002_years_to_2002_feed(monkeypatch):
     result = nvd._get_nvd_cves_from_feeds(http_session, cve_ids_in_graph)
     assert set(result) == {"CVE-1999-0001"}
     assert captured_years == ["2002"]
+
+
+def test_transform_cves_reads_cvss_v2_severity_from_metric():
+    """CVSS v2 stores baseSeverity on the metric, not inside cvssData."""
+    cve_ids_in_graph = {"CVE-1999-0001"}
+    result = transform_cves(_fresh_data(), cve_ids_in_graph)
+    cve = result["CVE-1999-0001"]
+    assert cve["cvss_version"] == "2.0"
+    assert cve["baseScore"] == 5.0
+    assert cve["baseSeverity"] == "MEDIUM"
