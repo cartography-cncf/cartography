@@ -1789,7 +1789,7 @@ class CLI:
                 str | None,
                 typer.Option(
                     "--jumpcloud-org-id",
-                    help="JumpCloud organization ID used as the tenant identifier.",
+                    help="JumpCloud organization ID to sync. Required when the API key reaches several organizations, such as a multi-tenant admin key; otherwise Cartography uses the one organization the key reaches.",
                     rich_help_panel=PANEL_JUMPCLOUD,
                     hidden=PANEL_JUMPCLOUD not in visible_panels,
                 ),

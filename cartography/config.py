@@ -709,7 +709,8 @@ class Config:
     :type jumpcloud_api_key: str
     :param jumpcloud_api_key: JumpCloud API key for authentication. Optional.
     :type jumpcloud_org_id: str
-    :param jumpcloud_org_id: JumpCloud organization ID used as the tenant identifier. Optional.
+    :param jumpcloud_org_id: JumpCloud organization ID to sync, sent as ``x-org-id``. Optional: when unset,
+        Cartography syncs the one organization the API key reaches.
     :type orca_api_endpoint: str
     :param orca_api_endpoint: Region-specific Orca Security API origin. Optional.
     :type orca_api_token: str
