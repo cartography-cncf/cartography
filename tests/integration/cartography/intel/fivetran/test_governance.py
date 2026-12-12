@@ -6,6 +6,7 @@ from cartography.intel.fivetran.governance import sync
 from cartography.intel.ontology.users import sync as sync_users
 from tests.data.fivetran.governance import account_payloads
 from tests.data.fivetran.governance import mock_api
+from tests.data.fivetran.governance import optional_payloads
 from tests.data.fivetran.governance import SECRET_FIELDS
 
 
@@ -207,3 +208,117 @@ def test_graph_stores_only_allowlisted_metadata_and_links_canonical_user(
     ).values() == [
         ["tenant@example.test", "tenant@example.test", "tenant@example.test", "user"]
     ]
+
+
+def test_optional_inventory_updates_and_preserves_incomplete_account(
+    neo4j_session, mocker
+):
+    # Arrange
+    neo4j_session.run("MATCH (n) DETACH DELETE n").consume()
+    payloads = optional_payloads("one")
+    mock_api(mocker, payloads)
+    # Act
+    sync(neo4j_session, "one", "key", "secret", 10)
+    payloads.update(optional_payloads("two"))
+    sync(neo4j_session, "two", "key", "secret", 10)
+
+    def optional_edges():
+        return set(
+            map(
+                tuple,
+                neo4j_session.run(
+                    "MATCH (a)-[r]->(b) WHERE b:FivetranTeam OR b:FivetranGroupLogService "
+                    "OR b:FivetranAccountLogService OR type(r) STARTS WITH 'HAS_TEAM_' "
+                    "OR type(r) = 'HAS_DIRECT_CONNECTION_ROLE' "
+                    "RETURN a.id, type(r), b.id, r.role, r.lastupdated"
+                ).values(),
+            )
+        )
+
+    def expected(account, tag):
+        return {
+            (account, "RESOURCE", f"{account}/team", None, tag),
+            (account, "RESOURCE", f"{account}/group", None, tag),
+            (f"{account}/user", "MEMBER_OF", f"{account}/team", "Team Member", tag),
+            (
+                f"{account}/team",
+                "HAS_TEAM_GROUP_ROLE",
+                f"{account}/group",
+                "Manage Destination",
+                tag,
+            ),
+            (
+                f"{account}/team",
+                "HAS_TEAM_CONNECTION_ROLE",
+                f"{account}/connection",
+                "View Connection",
+                tag,
+            ),
+            (
+                f"{account}/user",
+                "HAS_DIRECT_CONNECTION_ROLE",
+                f"{account}/connection",
+                "Manage Connection",
+                tag,
+            ),
+            (f"{account}/group", "FORWARDS_LOGS_TO", f"{account}/group", None, tag),
+        }
+
+    # Assert
+    assert optional_edges() == expected("one", 10) | expected("two", 10)
+    assert set(
+        map(
+            tuple,
+            neo4j_session.run(
+                "MATCH (n) WHERE n:FivetranGroupLogService OR n:FivetranAccountLogService "
+                "RETURN n.id, n.service, n.enabled"
+            ).values(),
+        )
+    ) == {
+        (f"{account}/group", service, enabled)
+        for account in ("one", "two")
+        for service, enabled in (("cloudwatch", True), ("datadog_log", False))
+    }
+    assert all(
+        SECRET_FIELDS.keys().isdisjoint(props) and "fixture-" not in repr(props)
+        for props in neo4j_session.run(
+            "MATCH (n) WHERE n:FivetranTeam OR n:FivetranGroupLogService OR n:FivetranAccountLogService "
+            "RETURN properties(n) AS props"
+        ).value("props")
+    )
+
+    # Arrange
+    payloads.update(optional_payloads("one"))
+    payloads["/v1/teams/team/connections"] = 403
+    payloads["/v1/users/user/connections"] = 404
+    payloads["/v1/external-logging"] = 403
+    payloads["/v1/external-logging/account"] = 404
+    payloads["/v1/groups/group/connections"] = {"items": []}
+    # Act
+    sync(neo4j_session, "one", "key", "secret", 20)
+
+    # Assert
+    assert optional_edges() == expected("one", 10) | expected("two", 10)
+    assert neo4j_session.run(
+        "MATCH (a:FivetranAccount {id: 'one'}) "
+        "RETURN a.lastupdated, a.team_access_collected, a.direct_connection_roles_collected, "
+        "a.group_log_forwarding_collected, a.account_log_forwarding_collected"
+    ).values() == [[20, False, False, False, False]]
+
+    # Arrange
+    payloads.update(optional_payloads("one"))
+    for path in ("/v1/teams", "/v1/users/user/connections", "/v1/external-logging"):
+        payloads[path] = {"items": []}
+    payloads["/v1/external-logging/account"]["id"] = "replacement"
+    payloads["/v1/external-logging/account"]["enabled"] = False
+    # Act
+    sync(neo4j_session, "one", "key", "secret", 30)
+
+    # Assert
+    assert optional_edges() == expected("two", 10) | {
+        ("one", "RESOURCE", "one/replacement", None, 30)
+    }
+    assert neo4j_session.run(
+        "MATCH (:FivetranAccount {id: 'one'})-[:RESOURCE]->(n:FivetranAccountLogService) "
+        "RETURN n.enabled"
+    ).values() == [[False]]
