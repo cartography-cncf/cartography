@@ -1,6 +1,15 @@
 from cartography.rules.data.rules.aws_admin_users_with_access_keys import (
     aws_admin_users_with_access_keys,
 )
+from cartography.rules.data.rules.aws_iam_role_trust_and_usage import (
+    aws_iam_role_bedrock_access_stale,
+)
+from cartography.rules.data.rules.aws_iam_role_trust_and_usage import (
+    aws_iam_role_service_trust_source_account,
+)
+from cartography.rules.data.rules.aws_iam_role_trust_and_usage import (
+    aws_iam_user_bedrock_access_stale,
+)
 from cartography.rules.data.rules.cis_4_0_gcp import (
     gcp_bigquery_datasets_publicly_accessible,
 )
@@ -403,6 +412,10 @@ from cartography.rules.data.rules.zoom_security_review import zoom_security_revi
 
 # Rule registry - all available rules
 RULES = {
+    # IAM role trust and stale usage
+    aws_iam_role_bedrock_access_stale.id: aws_iam_role_bedrock_access_stale,
+    aws_iam_user_bedrock_access_stale.id: aws_iam_user_bedrock_access_stale,
+    aws_iam_role_service_trust_source_account.id: aws_iam_role_service_trust_source_account,
     zoom_security_review.id: zoom_security_review,
     # GitHub Rules
     github_secret_scanning_disabled.id: github_secret_scanning_disabled,
