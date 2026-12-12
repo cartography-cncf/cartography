@@ -1,5 +1,6 @@
 import copy
 import logging
+import uuid
 
 import neo4j
 
@@ -20,15 +21,20 @@ def _with_tenant_guid(config: Config) -> Config:
     """
     Return a copy of config whose Microsoft tenant ID is the tenant's lowercase
     GUID, so every Microsoft node keys on the same tenant ID as the Azure module.
+    The configured tenant can be a GUID in any case or a domain. Only a domain
+    needs a token to resolve.
     """
-    credential = credentials.make_credential(
-        config.microsoft_tenant_id or "",
-        config.microsoft_client_id,
-        config.microsoft_client_secret,
-        delegated_auth=config.microsoft_delegated_auth,
-        access_token=config.microsoft_access_token,
-    )
-    tenant_id = credentials.tenant_guid(credential)
+    try:
+        tenant_id = str(uuid.UUID(config.microsoft_tenant_id or ""))
+    except ValueError:
+        credential = credentials.make_credential(
+            config.microsoft_tenant_id or "",
+            config.microsoft_client_id,
+            config.microsoft_client_secret,
+            delegated_auth=config.microsoft_delegated_auth,
+            access_token=config.microsoft_access_token,
+        )
+        tenant_id = credentials.tenant_guid(credential)
     resolved = copy.copy(config)
     resolved.microsoft_tenant_id = tenant_id
     # DEPRECATED: legacy alias of microsoft_tenant_id, kept in step with it.

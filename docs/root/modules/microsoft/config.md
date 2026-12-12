@@ -190,7 +190,7 @@ required.
 
 Provide these options:
 
-- `--microsoft-tenant-id`: Microsoft tenant ID, as a GUID or a domain such as `contoso.onmicrosoft.com`. Cartography keys the tenant on its lowercase GUID, the same ID the `azure` module uses, so both modules share one tenant node.
+- `--microsoft-tenant-id`: Microsoft tenant ID, as a GUID or a domain such as `contoso.onmicrosoft.com`. Cartography keys the tenant on its lowercase GUID, the same ID the `azure` module uses, so both modules share one tenant node. With `--microsoft-access-token-env-var`, pass the GUID. If an existing graph has the tenant keyed on a domain or an uppercase GUID, delete the old tenant node as described in the [Azure configuration](../azure/config.md#configure-cartography).
 - `--microsoft-client-id`: App registration client ID.
 - `--microsoft-client-secret-env-var`: Name of the environment variable containing the client secret.
 
@@ -316,7 +316,7 @@ your own delegated sign-in flow. `--microsoft-access-token-env-var` implies
 `--microsoft-delegated-auth`, with the same limitations.
 
 The token must be issued for Microsoft Graph (`https://graph.microsoft.com`)
-and for the tenant passed in `--microsoft-tenant-id`. An Azure Resource Manager
+and for the tenant whose GUID is passed in `--microsoft-tenant-id`. An Azure Resource Manager
 token is rejected: use `--azure-access-token-env-var` for the Azure module.
 
 ```bash
