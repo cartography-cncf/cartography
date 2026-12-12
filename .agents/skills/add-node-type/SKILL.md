@@ -13,7 +13,7 @@ Add a new `CartographyNodeSchema` (and its `CartographyNodeProperties`) to a Car
 2. **Only the standard schema fields are recognised.** Custom fields on `CartographyNodeSchema` / `CartographyRelSchema` subclasses are silently ignored — see "Standard fields" below.
 3. **`sub_resource_relationship` always points to a tenant-like node** (`AWSAccount`, `AzureSubscription`, `GCPProject`, `GitHubOrganization`, your `<Service>Tenant`).
 4. **`scoped_cleanup` defaults to `True`.** Override to `False` only for genuinely global data (CVE feeds, public threat intel, public DNS).
-5. **Node IDs are unique across every tenant of the module in the graph**, such as every OpenAI organization a user syncs. If the provider reuses an ID across those tenants, build the ID from the tenant ID and the provider ID, and keep tenant-specific values on that node. The exception is a node the module shares across tenants on purpose, such as `GitHubUser`, whose tenant-specific values go on its relationships to each tenant. See "Tenancy and node identity" in `AGENTS.md`.
+5. **Node IDs are unique across every tenant and instance of the module in the graph**, such as every OpenAI organization a user syncs, or a self-hosted server next to the vendor's cloud. Numeric IDs a server assigns, names the customer chooses, and IDs an import copies all repeat. If the provider reuses an ID across those tenants, build the ID from the tenant ID and the provider ID, and keep tenant-specific values on that node. The exception is a node the module shares across tenants on purpose, such as `GitHubUser`, whose tenant-specific values go on its relationships to each tenant. See "Tenancy and node identity" in `AGENTS.md`.
 
 ## Instructions
 

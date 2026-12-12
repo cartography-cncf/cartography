@@ -11,6 +11,7 @@ from cartography.client.core.tx import read_list_of_dicts_tx
 from cartography.graph.job import GraphJob
 from cartography.intel.github.util import call_github_rest_api
 from cartography.intel.github.util import get_retry_sleep_seconds_for_http_error
+from cartography.intel.github.util import github_org_url
 from cartography.intel.github.util import rest_api_base_url
 from cartography.intel.supply_chain import ContainerImage
 from cartography.intel.supply_chain import convert_layer_history_records
@@ -32,6 +33,7 @@ from cartography.models.github.packaged_matchlink import (
 from cartography.models.github.packaged_matchlink import (
     ImagePackagedByWorkflowMatchLink,
 )
+from cartography.util import run_analysis_job
 from cartography.util import run_typed_analysis_job
 from cartography.util import timeit
 
@@ -49,12 +51,12 @@ _PACKAGE_OWNER_FALLBACK_CONFIDENCE: float = 0.6
 
 def _get_unmatched_ghcr_image_owner_repos(
     neo4j_session: neo4j.Session,
-    organization: str,
+    org_url: str,
     update_tag: int,
 ) -> list[dict[str, Any]]:
     """
-    Return ``[{image_digest, repo_url}, ...]`` for every GHCR image scoped to
-    ``organization`` that has no ``PACKAGED_FROM`` relationship after the
+    Return ``[{image_digest, repo_url}, ...]`` for every GHCR image of the
+    organization at ``org_url`` that has no ``PACKAGED_FROM`` relationship after the
     higher-confidence steps ran, but whose owning ``GitHubPackage`` has a
     single ``HAS_PACKAGE`` link back to a ``GitHubRepository``.
     """
@@ -73,7 +75,6 @@ def _get_unmatched_ghcr_image_owner_repos(
     WHERE size(repo_ids) = 1
     RETURN img.digest AS image_digest, repo_ids[0] AS repo_url
     """
-    org_url = f"https://github.com/{organization}"
     result = neo4j_session.execute_read(
         read_list_of_dicts_tx, query, org_url=org_url, update_tag=update_tag
     )
@@ -87,7 +88,7 @@ def _get_unmatched_ghcr_image_owner_repos(
 @timeit
 def get_unmatched_container_images_with_history(
     neo4j_session: neo4j.Session,
-    organization: str,
+    org_url: str,
     update_tag: int,
     limit: int | None = None,
 ) -> list[ContainerImage]:
@@ -105,7 +106,7 @@ def get_unmatched_container_images_with_history(
     - Have a provenance PACKAGED_FROM, or a source_uri naming a known repository
 
     :param neo4j_session: Neo4j session
-    :param organization: The GitHub organization name, used for cross-org scoping
+    :param org_url: The GitHub organization's URL, which scopes its PACKAGED_FROM links
     :param update_tag: The current sync update tag
     :param limit: Optional limit on number of images to return
     :return: List of ContainerImage objects with layer history populated
@@ -122,7 +123,7 @@ def get_unmatched_container_images_with_history(
         + """
           AND (
               NOT exists((img)-[:PACKAGED_FROM {_sub_resource_label: 'GitHubOrganization'}]->())
-              OR exists((img)-[:PACKAGED_FROM {_sub_resource_id: $organization}]->())
+              OR exists((img)-[:PACKAGED_FROM {_sub_resource_id: $org_url}]->())
           )
         // Retain one candidate per repository; DESC timestamps put nulls first.
         WITH repo, max([
@@ -171,7 +172,7 @@ def get_unmatched_container_images_with_history(
     """
 
     result = neo4j_session.execute_read(
-        read_list_of_dicts_tx, query, update_tag=update_tag, organization=organization
+        read_list_of_dicts_tx, query, update_tag=update_tag, org_url=org_url
     )
     images = []
 
@@ -432,6 +433,24 @@ def get_dockerfiles_for_repos(
     return all_dockerfiles
 
 
+def migrate_login_scoped_links(
+    neo4j_session: neo4j.Session,
+    organization: str,
+    org_url: str,
+) -> None:
+    # DEPRECATED: moves the PACKAGED_BY and PACKAGED_FROM links that earlier versions
+    # scoped by the organization's login. Remove in v1.0.0.
+    run_analysis_job(
+        "github_supply_chain_scope_migration.json",
+        neo4j_session,
+        {
+            "ORGANIZATION": organization,
+            "org_url": org_url,
+            "host_url": org_url.rsplit("/", 1)[0] + "/",
+        },
+    )
+
+
 @timeit
 def sync(
     neo4j_session: neo4j.Session,
@@ -474,6 +493,10 @@ def sync(
     logger.info("Starting supply chain sync for %s", organization)
 
     base_url = rest_api_base_url(api_url)
+    # The links are scoped by the organization's URL, since github.com and a GitHub
+    # Enterprise server can each have an organization with the same login.
+    org_url = github_org_url(api_url, organization)
+    migrate_login_scoped_links(neo4j_session, organization, org_url)
 
     # 1. PACKAGED_BY matchlinks (workflow provenance — no pre-query needed)
     workflow_data = [
@@ -489,7 +512,7 @@ def sync(
             workflow_data,
             lastupdated=update_tag,
             _sub_resource_label="GitHubOrganization",
-            _sub_resource_id=organization,
+            _sub_resource_id=org_url,
         )
 
     # 2. PACKAGED_FROM matchlinks (SLSA provenance — no pre-query needed)
@@ -517,13 +540,13 @@ def sync(
             provenance_data,
             lastupdated=update_tag,
             _sub_resource_label="GitHubOrganization",
-            _sub_resource_id=organization,
+            _sub_resource_id=org_url,
         )
 
     # 3. Get images WITHOUT existing PACKAGED_FROM for dockerfile analysis
     unmatched = get_unmatched_container_images_with_history(
         neo4j_session,
-        organization,
+        org_url,
         update_tag,
         limit=image_limit,
     )
@@ -534,7 +557,7 @@ def sync(
         unmatched += get_unmatched_gcp_images_with_history(
             neo4j_session,
             sub_resource_label="GitHubOrganization",
-            sub_resource_id=organization,
+            sub_resource_id=org_url,
             update_tag=update_tag,
             limit=remaining_limit,
         )
@@ -545,7 +568,7 @@ def sync(
         unmatched += get_unmatched_scaleway_images_with_history(
             neo4j_session,
             sub_resource_label="GitHubOrganization",
-            sub_resource_id=organization,
+            sub_resource_id=org_url,
             update_tag=update_tag,
             limit=remaining_limit,
         )
@@ -575,14 +598,14 @@ def sync(
                         matchlink_data,
                         lastupdated=update_tag,
                         _sub_resource_label="GitHubOrganization",
-                        _sub_resource_id=organization,
+                        _sub_resource_id=org_url,
                     )
 
     # 5. PACKAGED_FROM (package-owner fallback): GHCR images still without a
     # PACKAGED_FROM after steps 1-4 inherit the repo that owns their package.
     package_owner_data = _get_unmatched_ghcr_image_owner_repos(
         neo4j_session,
-        organization,
+        org_url,
         update_tag,
     )
     if package_owner_data:
@@ -605,35 +628,35 @@ def sync(
             package_owner_data,
             lastupdated=update_tag,
             _sub_resource_label="GitHubOrganization",
-            _sub_resource_id=organization,
+            _sub_resource_id=org_url,
         )
 
     # 6. Cleanup stale relationships
     GraphJob.from_matchlink(
         ImagePackagedByWorkflowMatchLink(),
         "GitHubOrganization",
-        organization,
+        org_url,
         update_tag,
     ).run(neo4j_session)
 
     GraphJob.from_matchlink(
         GitHubRepoProvenancePackagedFromMatchLink(),
         "GitHubOrganization",
-        organization,
+        org_url,
         update_tag,
     ).run(neo4j_session)
 
     GraphJob.from_matchlink(
         GitHubRepoDockerfilePackagedFromMatchLink(),
         "GitHubOrganization",
-        organization,
+        org_url,
         update_tag,
     ).run(neo4j_session)
 
     GraphJob.from_matchlink(
         GitHubRepoPackageOwnerPackagedFromMatchLink(),
         "GitHubOrganization",
-        organization,
+        org_url,
         update_tag,
     ).run(neo4j_session)
 

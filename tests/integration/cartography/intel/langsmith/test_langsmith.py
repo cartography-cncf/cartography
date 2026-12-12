@@ -404,7 +404,7 @@ def test_sync_loads_workspace_resources(neo4j_session):
         "LangSmithWorkspace",
         "id",
         "LangSmithOAuthClient",
-        "id",
+        "client_id",
         "CONTAINS",
     ) == {(WORKSPACE_PROD_ID, "langsmith-mcp-client")}
     assert check_rels(
@@ -699,7 +699,7 @@ STALE_CASES = [
         ("/api/v1/platform/oauth/clients", WORKSPACE_PROD_ID),
         {"clients": []},
         "LangSmithOAuthClient",
-        "langsmith-mcp-client",
+        f"{LANGSMITH_ORG_ID}|langsmith-mcp-client",
         id="oauth-client",
     ),
 ]
@@ -898,6 +898,83 @@ def test_resync_keeps_credential_providers_when_providers_cannot_be_read(
         "id",
         "FOR_PROVIDER",
     )
+
+
+def _oauth_clients_by_organization(neo4j_session) -> set[tuple[str, str, str]]:
+    return {
+        tuple(row)
+        for row in neo4j_session.run(
+            """
+            MATCH (o:LangSmithOrganization)-[:RESOURCE]->(c:LangSmithOAuthClient)
+            RETURN o.id, c.id, c.name
+            """,
+        ).values()
+    }
+
+
+def test_each_organization_holds_its_own_oauth_client_node(neo4j_session):
+    # Arrange
+    other_org_id = "00000000-0000-4000-8000-000000000003"
+    other_workspace_id = "dddddddd-4444-4444-8444-dddddddddddd"
+    oauth_clients_route = "/api/v1/platform/oauth/clients"
+    other_org = FakeLangSmithClient(
+        routes={
+            ("/api/v1/orgs/current/info", None): {"display_name": "Flanders Ltd"},
+            ("/api/v1/workspaces", None): [
+                {
+                    "id": other_workspace_id,
+                    "organization_id": other_org_id,
+                    "display_name": "Main",
+                },
+            ],
+            ("/api/v1/orgs/current/members/active", None): [],
+            ("/api/v1/orgs/current/members/pending", None): [],
+            ("/api/v1/workspaces/current/members", other_workspace_id): {
+                "members": [],
+                "pending": [],
+            },
+            (oauth_clients_route, other_workspace_id): {
+                "clients": [
+                    {
+                        "client_id": "langsmith-mcp-client",
+                        "client_name": "Flanders MCP Client",
+                    },
+                ],
+            },
+        },
+    )
+    _sync(neo4j_session, FakeLangSmithClient(), TEST_UPDATE_TAG)
+    _sync(neo4j_session, other_org, NEXT_UPDATE_TAG, org_id=other_org_id)
+    assert _oauth_clients_by_organization(neo4j_session) == {
+        (
+            LANGSMITH_ORG_ID,
+            f"{LANGSMITH_ORG_ID}|langsmith-mcp-client",
+            "Internal MCP Client",
+        ),
+        (
+            other_org_id,
+            f"{other_org_id}|langsmith-mcp-client",
+            "Flanders MCP Client",
+        ),
+    }
+    client_removed = FakeLangSmithClient(
+        routes={
+            **SIMPSON_CORP_ROUTES,
+            (oauth_clients_route, WORKSPACE_PROD_ID): {"clients": []},
+        },
+    )
+
+    # Act
+    _sync(neo4j_session, client_removed, NEXT_UPDATE_TAG + 1)
+
+    # Assert
+    assert _oauth_clients_by_organization(neo4j_session) == {
+        (
+            other_org_id,
+            f"{other_org_id}|langsmith-mcp-client",
+            "Flanders MCP Client",
+        ),
+    }
 
 
 def test_syncing_another_organization_keeps_this_organizations_graph(neo4j_session):

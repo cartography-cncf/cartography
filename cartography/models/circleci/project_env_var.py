@@ -12,9 +12,9 @@ from cartography.models.core.relationships import TargetNodeMatcher
 
 @dataclass(frozen=True)
 class CircleCIProjectEnvVarNodeProperties(CartographyNodeProperties):
-    # Synthesized stable id: "{project_slug}:{name}" (API returns no id here).
     id: PropertyRef = PropertyRef(
-        "id", description="Synthesized project environment variable ID."
+        "id",
+        description="The CircleCI project ID and the variable name, joined by a slash.",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     name: PropertyRef = PropertyRef(
@@ -53,7 +53,12 @@ class CircleCIProjectEnvVarToProjectRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class CircleCIProjectEnvVarSchema(CartographyNodeSchema):
-    """A project-level CircleCI environment variable with a masked value."""
+    """A project-level CircleCI environment variable with a masked value.
+
+    The API returns no ID for a variable. The node ID starts with the project ID rather
+    than the project slug, because circleci.com and a CircleCI server can each have a
+    project with the same slug.
+    """
 
     label: str = "CircleCIProjectEnvVar"
     properties: CircleCIProjectEnvVarNodeProperties = (

@@ -28,6 +28,7 @@ from cartography.intel.gitlab.ci_config_parser import parse_ci_config
 from cartography.intel.gitlab.ci_config_parser import parse_lint_includes
 from cartography.intel.gitlab.ci_config_parser import ParsedCIConfig
 from cartography.intel.gitlab.util import make_request_with_retry
+from cartography.intel.gitlab.util import project_node_id
 from cartography.models.gitlab.ci_config import GitLabCIConfigSchema
 from cartography.models.gitlab.ci_include import GitLabCIIncludeSchema
 from cartography.util import timeit
@@ -189,6 +190,10 @@ def fetch_ci_config_yaml(
     return None, None, False, denied, None
 
 
+def _ci_config_id(gitlab_url: str, project_id: int, file_path: str) -> str:
+    return f"{project_node_id(gitlab_url, project_id)}/ci_config/{file_path}"
+
+
 def transform_ci_config(
     parsed: ParsedCIConfig,
     project_id: int,
@@ -220,7 +225,7 @@ def transform_ci_config(
         v["id"] for v in project_variables if v.get("key") in referenced_keys
     ]
     return {
-        "id": f"{project_id}:{file_path}",
+        "id": _ci_config_id(gitlab_url, project_id, file_path),
         "project_id": project_id,
         "file_path": file_path,
         "is_valid": parsed.is_valid,
@@ -245,14 +250,16 @@ def transform_ci_includes(
     file_path: str,
 ) -> list[dict[str, Any]]:
     """One record per ParsedCIInclude. ID composite to avoid cross-project collisions."""
-    config_id = f"{project_id}:{file_path}"
+    scoped_project_id = project_node_id(gitlab_url, project_id)
+    config_id = _ci_config_id(gitlab_url, project_id, file_path)
     records: list[dict[str, Any]] = []
     for include in parsed.includes:
         ref_part = include.ref or "none"
         records.append(
             {
                 "id": (
-                    f"{project_id}:{include.include_type}:{include.location}:{ref_part}"
+                    f"{scoped_project_id}/ci_includes/"
+                    f"{include.include_type}:{include.location}:{ref_part}"
                 ),
                 "include_type": include.include_type,
                 "location": include.location,
@@ -279,8 +286,7 @@ def load_ci_config(
         GitLabCIConfigSchema(),
         [record],
         lastupdated=update_tag,
-        project_id=project_id,
-        gitlab_url=gitlab_url,
+        project_id=project_node_id(gitlab_url, project_id),
     )
 
 
@@ -299,8 +305,7 @@ def load_ci_includes(
         GitLabCIIncludeSchema(),
         records,
         lastupdated=update_tag,
-        project_id=project_id,
-        gitlab_url=gitlab_url,
+        project_id=project_node_id(gitlab_url, project_id),
     )
 
 
@@ -313,8 +318,7 @@ def cleanup_ci_configs(
 ) -> None:
     cleanup_params = {
         **common_job_parameters,
-        "project_id": project_id,
-        "gitlab_url": gitlab_url,
+        "project_id": project_node_id(gitlab_url, project_id),
     }
     GraphJob.from_node_schema(GitLabCIConfigSchema(), cleanup_params).run(neo4j_session)
 
@@ -328,8 +332,7 @@ def cleanup_ci_includes(
 ) -> None:
     cleanup_params = {
         **common_job_parameters,
-        "project_id": project_id,
-        "gitlab_url": gitlab_url,
+        "project_id": project_node_id(gitlab_url, project_id),
     }
     GraphJob.from_node_schema(GitLabCIIncludeSchema(), cleanup_params).run(
         neo4j_session

@@ -8,6 +8,7 @@ import neo4j
 from cartography.client.core.tx import load
 from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
+from cartography.intel.tailscale.utils import tailnet_scoped_id
 from cartography.models.tailscale.grant import TailscaleDeviceToDeviceAccessMatchLink
 from cartography.models.tailscale.grant import TailscaleGrantSchema
 from cartography.models.tailscale.grant import TailscaleGroupToDeviceAccessMatchLink
@@ -45,7 +46,7 @@ def sync(
     """
     logger.info("Starting Tailscale Grants sync")
 
-    transformed_grants = transform(grants)
+    transformed_grants = transform(grants, org)
     load_grants(neo4j_session, transformed_grants, org, update_tag)
 
     user_access, group_access, device_access, user_svc_access, group_svc_access = (
@@ -63,11 +64,11 @@ def sync(
         neo4j_session,
         org,
         update_tag,
-        user_access,
-        group_access,
-        device_access,
-        user_svc_access,
-        group_svc_access,
+        transform_access(user_access, org),
+        transform_access(group_access, org),
+        transform_access(device_access, org),
+        transform_access(user_svc_access, org),
+        transform_access(group_svc_access, org),
     )
     cleanup(neo4j_session, org, update_tag)
 
@@ -84,7 +85,7 @@ def sync(
     )
 
 
-def transform(grants: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def transform(grants: list[dict[str, Any]], org: str) -> list[dict[str, Any]]:
     """Transform grants for loading into Neo4j.
 
     Keeps list-of-string fields as native Neo4j lists and serializes only
@@ -94,14 +95,24 @@ def transform(grants: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for grant in grants:
         transformed.append(
             {
-                "id": grant["id"],
+                "id": tailnet_scoped_id(org, grant["id"]),
+                "tailscale_id": grant["id"],
                 "sources": grant["sources"],
                 "destinations": grant["destinations"],
-                "source_groups": grant["source_groups"],
+                "source_groups": [
+                    tailnet_scoped_id(org, group_id)
+                    for group_id in grant["source_groups"]
+                ],
                 "source_users": grant["source_users"],
                 "source_any": grant.get("source_any", False),
-                "destination_tags": grant["destination_tags"],
-                "destination_groups": grant["destination_groups"],
+                "destination_tags": [
+                    tailnet_scoped_id(org, tag_id)
+                    for tag_id in grant["destination_tags"]
+                ],
+                "destination_groups": [
+                    tailnet_scoped_id(org, group_id)
+                    for group_id in grant["destination_groups"]
+                ],
                 "ip_rules": grant["ip_rules"] or None,
                 "app_capabilities": (
                     json.dumps(
@@ -114,6 +125,26 @@ def transform(grants: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "src_posture": grant["src_posture"] or None,
             },
         )
+    return transformed
+
+
+def transform_access(
+    access: list[dict[str, Any]],
+    org: str,
+) -> list[dict[str, Any]]:
+    """Build matchlink rows from resolve_access() output, which uses policy file IDs."""
+    transformed: list[dict[str, Any]] = []
+    for row in access:
+        scoped_row = {
+            **row,
+            "granted_by": [
+                tailnet_scoped_id(org, grant_id) for grant_id in row["granted_by"]
+            ],
+        }
+        for field in ("group_id", "service_id"):
+            if field in row:
+                scoped_row[field] = tailnet_scoped_id(org, row[field])
+        transformed.append(scoped_row)
     return transformed
 
 

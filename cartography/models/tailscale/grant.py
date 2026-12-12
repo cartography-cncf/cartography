@@ -17,6 +17,11 @@ from cartography.models.core.relationships import TargetNodeMatcher
 class TailscaleGrantNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
+        description="The tailnet ID and the grant ID, joined by a slash (eg. `T1234CNTRL/grant:a1b2c3d4e5f6`).",
+    )
+    tailscale_id: PropertyRef = PropertyRef(
+        "tailscale_id",
+        extra_index=True,
         description="Stable content-hash ID (eg. `grant:a1b2c3d4e5f6`). Computed from the grant's src, dst, ip, app, and srcPosture fields.",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
@@ -151,6 +156,8 @@ class TailscaleGrantSchema(CartographyNodeSchema):
     """
     A grant rule from the Tailscale ACL/policy file. Grants define access rules with
     sources, destinations, and capabilities.
+
+    Two tailnets with the same grant get the same content hash, so the node ID starts with the tailnet ID.
     """
 
     label: str = "TailscaleGrant"
@@ -184,7 +191,8 @@ class TailscaleGrantAccessRelProperties(CartographyRelProperties):
         description="Identifier used to scope relationship cleanup.",
     )
     granted_by: PropertyRef = PropertyRef(
-        "granted_by", description="Grant IDs that justify the resolved access."
+        "granted_by",
+        description="IDs of the TailscaleGrant nodes that justify the resolved access.",
     )
 
 

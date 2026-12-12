@@ -13,19 +13,19 @@ FILE_PATH = ".gitlab-ci.yml"
 def _project_variables():
     return [
         {
-            "id": "project:123:DATABASE_URL:production",
+            "id": "https://gitlab.example.com/projects/123/variables/DATABASE_URL:production",
             "key": "DATABASE_URL",
             "protected": True,
             "environment_scope": "production",
         },
         {
-            "id": "project:123:DEPLOY_TOKEN:*",
+            "id": "https://gitlab.example.com/projects/123/variables/DEPLOY_TOKEN:*",
             "key": "DEPLOY_TOKEN",
             "protected": True,
             "environment_scope": "*",
         },
         {
-            "id": "project:123:UNUSED:*",
+            "id": "https://gitlab.example.com/projects/123/variables/UNUSED:*",
             "key": "UNUSED",
             "protected": False,
             "environment_scope": "*",
@@ -43,7 +43,9 @@ def test_transform_ci_config_records_referenced_protected_variables():
         file_path=FILE_PATH,
         project_variables=_project_variables(),
     )
-    assert record["id"] == f"{TEST_PROJECT_ID}:{FILE_PATH}"
+    assert record["id"] == (
+        "https://gitlab.example.com/projects/123/ci_config/.gitlab-ci.yml"
+    )
     assert record["is_merged"] is True
     # Both DATABASE_URL and DEPLOY_TOKEN are referenced AND protected.
     assert set(record["referenced_protected_variables"]) == {
@@ -68,8 +70,8 @@ def test_transform_ci_config_referenced_variable_ids_drives_other_rel():
     )
     # DATABASE_URL and DEPLOY_TOKEN match referenced keys; UNUSED does not.
     assert set(record["referenced_variable_ids"]) == {
-        "project:123:DATABASE_URL:production",
-        "project:123:DEPLOY_TOKEN:*",
+        "https://gitlab.example.com/projects/123/variables/DATABASE_URL:production",
+        "https://gitlab.example.com/projects/123/variables/DEPLOY_TOKEN:*",
     }
 
 
@@ -91,7 +93,9 @@ def test_transform_ci_includes_records_one_per_include():
     records = transform_ci_includes(parsed, TEST_PROJECT_ID, TEST_GITLAB_URL, FILE_PATH)
     assert len(records) == len(parsed.includes)
     # Each record links to the parent config_id.
-    expected_config_id = f"{TEST_PROJECT_ID}:{FILE_PATH}"
+    expected_config_id = (
+        "https://gitlab.example.com/projects/123/ci_config/.gitlab-ci.yml"
+    )
     assert all(r["config_id"] == expected_config_id for r in records)
 
 

@@ -16,6 +16,7 @@ from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
 TEST_ORG_ID = 10
+TEST_PROJECT_NODE_ID = "https://gitlab.example.com/projects/123"
 
 
 def _reset_db_and_create_project(neo4j_session):
@@ -27,7 +28,7 @@ def _reset_db_and_create_project(neo4j_session):
         ON CREATE SET p.firstseen = timestamp()
         SET p.lastupdated = $update_tag, p.default_branch = 'main'
         """,
-        project_id=TEST_PROJECT_ID,
+        project_id=TEST_PROJECT_NODE_ID,
         gitlab_url=TEST_GITLAB_URL,
         update_tag=TEST_UPDATE_TAG,
     )
@@ -37,7 +38,7 @@ def _common_job_parameters():
     return {
         "UPDATE_TAG": TEST_UPDATE_TAG,
         "ORGANIZATION_ID": TEST_ORG_ID,
-        "org_id": TEST_ORG_ID,
+        "org_id": "https://gitlab.example.com/groups/10",
         "gitlab_url": TEST_GITLAB_URL,
     }
 
@@ -145,7 +146,7 @@ def test_sync_ci_config_uses_lint_path_when_available(neo4j_session, monkeypatch
         "GitLabCIConfig",
         ["id", "is_merged", "is_valid"],
     )
-    assert configs == {(f"{TEST_PROJECT_ID}:.gitlab-ci.yml", True, True)}
+    assert configs == {(f"{TEST_PROJECT_NODE_ID}/ci_config/.gitlab-ci.yml", True, True)}
 
     # Variables referenced by the merged pipeline (DATABASE_URL, DEPLOY_TOKEN).
     var_rels = check_rels(
@@ -186,7 +187,7 @@ def test_sync_ci_config_falls_back_to_raw_when_lint_denied(neo4j_session, monkey
         "GitLabCIConfig",
         ["id", "is_merged"],
     )
-    assert configs == {(f"{TEST_PROJECT_ID}:.gitlab-ci.yml", False)}
+    assert configs == {(f"{TEST_PROJECT_NODE_ID}/ci_config/.gitlab-ci.yml", False)}
 
     # Includes are visible because the raw fixture still has them.
     include_pinning = check_nodes(
@@ -230,7 +231,9 @@ def test_sync_ci_config_falls_back_to_raw_when_lint_denied(neo4j_session, monkey
         "id",
         "RESOURCE",
     )
-    assert config_rels == {(TEST_PROJECT_ID, f"{TEST_PROJECT_ID}:.gitlab-ci.yml")}
+    assert config_rels == {
+        (TEST_PROJECT_NODE_ID, f"{TEST_PROJECT_NODE_ID}/ci_config/.gitlab-ci.yml")
+    }
 
 
 def test_sync_ci_config_skips_project_when_no_yaml(neo4j_session, monkeypatch):

@@ -24,6 +24,9 @@ from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.gitlab.util import get_paginated
 from cartography.intel.gitlab.util import get_single
+from cartography.intel.gitlab.util import group_node_id
+from cartography.intel.gitlab.util import project_node_id
+from cartography.intel.gitlab.util import runner_node_id
 from cartography.models.gitlab.runners import GitLabGroupRunnerSchema
 from cartography.models.gitlab.runners import GitLabInstanceRunnerSchema
 from cartography.models.gitlab.runners import GitLabProjectRunnerSchema
@@ -153,6 +156,7 @@ def get_runner_details(
 
 def transform_runners(
     raw_runners: list[dict[str, Any]],
+    org_id: str,
     gitlab_url: str,
 ) -> list[dict[str, Any]]:
     """
@@ -166,7 +170,8 @@ def transform_runners(
             continue
         transformed.append(
             {
-                "id": runner.get("id"),
+                "id": runner_node_id(org_id, runner["id"]),
+                "gitlab_id": runner["id"],
                 "description": runner.get("description"),
                 "runner_type": runner.get("runner_type"),
                 "is_shared": runner.get("is_shared"),
@@ -218,8 +223,7 @@ def _enrich_with_details(
 def load_instance_runners(
     neo4j_session: neo4j.Session,
     runners: list[dict[str, Any]],
-    org_id: int,
-    gitlab_url: str,
+    org_id: str,
     update_tag: int,
 ) -> None:
     load(
@@ -228,7 +232,6 @@ def load_instance_runners(
         runners,
         lastupdated=update_tag,
         org_id=org_id,
-        gitlab_url=gitlab_url,
     )
 
 
@@ -245,8 +248,7 @@ def load_group_runners(
         GitLabGroupRunnerSchema(),
         runners,
         lastupdated=update_tag,
-        group_id=group_id,
-        gitlab_url=gitlab_url,
+        group_id=group_node_id(gitlab_url, group_id),
     )
 
 
@@ -263,8 +265,7 @@ def load_project_runners(
         GitLabProjectRunnerSchema(),
         runners,
         lastupdated=update_tag,
-        project_id=project_id,
-        gitlab_url=gitlab_url,
+        project_id=project_node_id(gitlab_url, project_id),
     )
 
 
@@ -272,14 +273,9 @@ def load_project_runners(
 def cleanup_instance_runners(
     neo4j_session: neo4j.Session,
     common_job_parameters: dict[str, Any],
-    org_id: int,
-    gitlab_url: str,
+    org_id: str,
 ) -> None:
-    cleanup_params = {
-        **common_job_parameters,
-        "org_id": org_id,
-        "gitlab_url": gitlab_url,
-    }
+    cleanup_params = {**common_job_parameters, "org_id": org_id}
     GraphJob.from_node_schema(GitLabInstanceRunnerSchema(), cleanup_params).run(
         neo4j_session
     )
@@ -294,8 +290,7 @@ def cleanup_group_runners(
 ) -> None:
     cleanup_params = {
         **common_job_parameters,
-        "group_id": group_id,
-        "gitlab_url": gitlab_url,
+        "group_id": group_node_id(gitlab_url, group_id),
     }
     GraphJob.from_node_schema(GitLabGroupRunnerSchema(), cleanup_params).run(
         neo4j_session
@@ -311,8 +306,7 @@ def cleanup_project_runners(
 ) -> None:
     cleanup_params = {
         **common_job_parameters,
-        "project_id": project_id,
-        "gitlab_url": gitlab_url,
+        "project_id": project_node_id(gitlab_url, project_id),
     }
     GraphJob.from_node_schema(GitLabProjectRunnerSchema(), cleanup_params).run(
         neo4j_session
@@ -337,7 +331,7 @@ def sync_gitlab_runners(
     scope we couldn't read would delete every previously-ingested runner
     for that scope (cleanup matches by stale `lastupdated`).
     """
-    org_id: int = common_job_parameters["org_id"]
+    org_id: str = common_job_parameters["org_id"]
     skipped: dict[str, Any] = {
         "instance": False,
         "groups": set(),
@@ -350,10 +344,8 @@ def sync_gitlab_runners(
         skipped["instance"] = True
     else:
         instance_enriched = _enrich_with_details(gitlab_url, token, instance_listed)
-        instance_transformed = transform_runners(instance_enriched, gitlab_url)
-        load_instance_runners(
-            neo4j_session, instance_transformed, org_id, gitlab_url, update_tag
-        )
+        instance_transformed = transform_runners(instance_enriched, org_id, gitlab_url)
+        load_instance_runners(neo4j_session, instance_transformed, org_id, update_tag)
         logger.info("Loaded %d instance-level runners", len(instance_transformed))
 
     logger.info("Syncing GitLab group-level runners for %d groups", len(groups))
@@ -366,7 +358,7 @@ def sync_gitlab_runners(
         if not group_listed:
             continue
         group_enriched = _enrich_with_details(gitlab_url, token, group_listed)
-        group_transformed = transform_runners(group_enriched, gitlab_url)
+        group_transformed = transform_runners(group_enriched, org_id, gitlab_url)
         load_group_runners(
             neo4j_session, group_transformed, group_id, gitlab_url, update_tag
         )
@@ -381,7 +373,7 @@ def sync_gitlab_runners(
         if not project_listed:
             continue
         project_enriched = _enrich_with_details(gitlab_url, token, project_listed)
-        project_transformed = transform_runners(project_enriched, gitlab_url)
+        project_transformed = transform_runners(project_enriched, org_id, gitlab_url)
         load_project_runners(
             neo4j_session, project_transformed, project_id, gitlab_url, update_tag
         )

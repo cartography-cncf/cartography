@@ -1,0 +1,10 @@
+{
+  "name": "Snipe-IT tenant ID migration",
+  "statements": [
+    {
+      "__comment__": "DEPRECATED: earlier versions keyed SnipeitTenant on --snipeit-tenant-id alone, which two Snipe-IT servers can share. Give the old node the server-scoped ID before the load, so the node keeps its RESOURCE edges and this sync's cleanups delete the assets and users it still holds under their old IDs. The NOT EXISTS check skips the rename once a node with the new ID exists. Remove in v1.0.0.",
+      "query": "MATCH (tenant:SnipeitTenant {id: $LEGACY_TENANT_ID}) WHERE NOT EXISTS { MATCH (:SnipeitTenant {id: $TENANT_ID}) } SET tenant.id = $TENANT_ID",
+      "iterative": false
+    }
+  ]
+}

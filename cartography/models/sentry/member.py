@@ -15,7 +15,13 @@ from cartography.models.ontology.labels import USER_ACCOUNT
 
 @dataclass(frozen=True)
 class SentryUserNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="Sentry membership ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description="The organization ID and the Sentry membership ID, in the form `{organization ID}/members/{Sentry ID}`.",
+    )
+    sentry_id: PropertyRef = PropertyRef(
+        "sentry_id", extra_index=True, description="The Sentry membership ID."
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     email: PropertyRef = PropertyRef(
         "email",

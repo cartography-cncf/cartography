@@ -15,7 +15,8 @@ def test_transform_commit_activity_falls_back_to_author_name():
     users_by_name = {"Alice Smith": 1}
     user_records = [
         {
-            "id": 1,
+            "id": "https://gitlab.example.com/groups/100/users/1",
+            "gitlab_id": 1,
             "username": "alice",
             "name": "Alice Smith",
             "web_url": "https://gitlab.example.com/alice",
@@ -28,9 +29,10 @@ def test_transform_commit_activity_falls_back_to_author_name():
         users_by_email,
         users_by_name,
         user_records,
+        "https://gitlab.example.com",
     )
 
     assert len(records) == 1
-    assert records[0]["id"] == 1
-    assert records[0]["project_id"] == 123
+    assert records[0]["id"] == "https://gitlab.example.com/groups/100/users/1"
+    assert records[0]["project_id"] == "https://gitlab.example.com/projects/123"
     assert records[0]["commit_count"] == 1

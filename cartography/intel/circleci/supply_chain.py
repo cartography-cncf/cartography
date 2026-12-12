@@ -332,6 +332,7 @@ def _load_provider_routed_matchlinks(
         {
             "image_digest": m["image_digest"],
             "project_slug": m["project_slug"],
+            "organization_id": org_id,
             "match_method": m["match_method"],
         }
         for m in matches

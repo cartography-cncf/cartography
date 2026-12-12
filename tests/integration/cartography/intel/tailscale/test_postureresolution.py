@@ -101,7 +101,7 @@ def test_resolve_tailscale_device_posture_compliance(
             "TailscaleDevice",
             "id",
             "TailscaleDevicePostureCondition",
-            "id",
+            "tailscale_id",
             "CONFORMS_TO",
             rel_direction_right=True,
         )
@@ -119,7 +119,7 @@ def test_resolve_tailscale_device_posture_compliance(
             "TailscaleDevice",
             "id",
             "TailscaleDevicePosture",
-            "id",
+            "tailscale_id",
             "CONFORMS_TO",
             rel_direction_right=True,
         )

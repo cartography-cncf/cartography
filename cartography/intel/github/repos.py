@@ -34,6 +34,7 @@ from cartography.intel.github.util import fetch_all_rest_api_pages
 from cartography.intel.github.util import fetch_all_rest_api_pages_or_none
 from cartography.intel.github.util import fetch_page
 from cartography.intel.github.util import get_file_content
+from cartography.intel.github.util import github_org_scoped_id
 from cartography.intel.github.util import github_org_url
 from cartography.intel.github.util import handle_rate_limit_sleep
 from cartography.intel.github.util import PaginatedGraphqlData
@@ -1347,6 +1348,7 @@ def transform(
         _transform_branch_protection_rules(
             branch_protection_rules.get("nodes", []),
             repo_url,
+            repo_object["owner"]["url"],
             transformed_branch_protection_rules,
             (repo_object.get("defaultBranchProtectionRule") or {}).get("id"),
         )
@@ -1355,6 +1357,7 @@ def transform(
         _transform_rulesets(
             rulesets.get("nodes", []),
             repo_url,
+            repo_object["owner"]["url"],
             transformed_rulesets,
             transformed_ruleset_rules,
             set(rulesets.get("defaultBranchRulesetIds") or []),
@@ -2132,6 +2135,7 @@ def _transform_python_requirements(
 def _transform_branch_protection_rules(
     branch_protection_rules_data: List[Dict[str, Any]],
     repo_url: str,
+    org_url: str,
     out_branch_protection_rules: List[Dict],
     default_branch_rule_id: Optional[str] = None,
 ) -> None:
@@ -2140,13 +2144,15 @@ def _transform_branch_protection_rules(
     :param branch_protection_rules_data: List of branch protection rule objects from GitHub's branchProtectionRules API.
         See tests.data.github.branch_protection_rules for data shape.
     :param repo_url: The URL of the GitHub repository.
+    :param org_url: The URL of the organization that owns the repository.
     :param out_branch_protection_rules: Output array to append transformed results to.
     :return: Nothing.
     """
     for rule in branch_protection_rules_data:
         out_branch_protection_rules.append(
             {
-                "id": rule["id"],
+                "id": github_org_scoped_id(org_url, rule["id"]),
+                "node_id": rule["id"],
                 "pattern": rule["pattern"],
                 "allows_deletions": rule["allowsDeletions"],
                 "allows_force_pushes": rule["allowsForcePushes"],
@@ -2170,6 +2176,7 @@ def _transform_branch_protection_rules(
 def _transform_rulesets(
     rulesets_data: List[Optional[Dict[str, Any]]],
     repo_url: str,
+    org_url: str,
     out_rulesets: List[Dict],
     out_rules: List[Dict],
     default_branch_ruleset_ids: Optional[set[int]] = None,
@@ -2180,7 +2187,7 @@ def _transform_rulesets(
     for ruleset in rulesets_data:
         if ruleset is None:
             continue
-        ruleset_id = ruleset["id"]
+        ruleset_id = github_org_scoped_id(org_url, ruleset["id"])
 
         conditions = ruleset.get("conditions", {}) or {}
         ref_name = conditions.get("refName", {}) or {}
@@ -2192,6 +2199,7 @@ def _transform_rulesets(
         out_rulesets.append(
             {
                 "id": ruleset_id,
+                "node_id": ruleset["id"],
                 "database_id": ruleset.get("databaseId"),
                 "name": ruleset.get("name"),
                 "target": ruleset.get("target"),
@@ -2233,7 +2241,7 @@ def _transform_rulesets(
         for rule in rules.get("nodes") or []:
             if rule is None:
                 continue
-            rule_id = rule["id"]
+            rule_id = github_org_scoped_id(org_url, rule["id"])
             parameters = rule.get("parameters")
             parameters_json = json.dumps(parameters) if parameters is not None else None
             parameters_dict = parameters if isinstance(parameters, dict) else {}

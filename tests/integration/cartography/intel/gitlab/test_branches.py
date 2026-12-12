@@ -9,6 +9,7 @@ from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
+TEST_PROJECT_NODE_ID = "https://gitlab.example.com/projects/123"
 
 
 def _create_test_project(neo4j_session):
@@ -22,7 +23,7 @@ def _create_test_project(neo4j_session):
             p.web_url = $project_url,
             p.gitlab_url = $gitlab_url
         """,
-        project_id=TEST_PROJECT_ID,
+        project_id=TEST_PROJECT_NODE_ID,
         project_url=TEST_PROJECT_URL,
         gitlab_url=TEST_GITLAB_URL,
         update_tag=TEST_UPDATE_TAG,
@@ -72,15 +73,15 @@ def test_load_gitlab_branches_resource_relationships(neo4j_session):
     # Assert - Check RESOURCE relationships from Project to Branch
     expected = {
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project/tree/main",
         ),
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project/tree/develop",
         ),
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project/tree/feature/new-api",
         ),
     }
@@ -114,15 +115,15 @@ def test_load_gitlab_branches_has_branch_relationships(neo4j_session):
     # Assert - Check HAS_BRANCH relationships
     expected = {
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project/tree/main",
         ),
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project/tree/develop",
         ),
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project/tree/feature/new-api",
         ),
     }

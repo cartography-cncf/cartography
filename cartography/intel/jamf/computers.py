@@ -9,6 +9,7 @@ from cartography.graph.job import GraphJob
 from cartography.intel.jamf.tenant import load_tenant
 from cartography.intel.jamf.util import get_http_status_code
 from cartography.intel.jamf.util import get_paginated_jamf_results
+from cartography.intel.jamf.util import jamf_scoped_id
 from cartography.intel.jamf.util import normalize_group_id
 from cartography.models.jamf.computer import JamfComputerSchema
 from cartography.util import timeit
@@ -58,7 +59,10 @@ def get(
         return []
 
 
-def transform(api_result: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def transform(
+    api_result: list[dict[str, Any]],
+    jamf_base_uri: str,
+) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     for device in api_result:
         general = device.get("general") or {}
@@ -70,7 +74,8 @@ def transform(api_result: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
         result.append(
             {
-                "id": device["id"],
+                "id": jamf_scoped_id(jamf_base_uri, "computers", device["id"]),
+                "computer_id": device["id"],
                 "udid": device.get("udid"),
                 "name": general.get("name"),
                 "platform": general.get("platform"),
@@ -110,7 +115,7 @@ def transform(api_result: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "user_real_name": user_and_location.get("realname"),
                 "email": user_and_location.get("email"),
                 "group_ids": [
-                    group_id
+                    jamf_scoped_id(jamf_base_uri, "computergroups", group_id)
                     for group_id in (
                         normalize_group_id(group.get("groupId"))
                         for group in (device.get("groupMemberships") or [])
@@ -157,6 +162,6 @@ def sync(
     common_job_parameters: dict[str, Any],
 ) -> None:
     raw_data = get(api_session, jamf_base_uri)
-    computers = transform(raw_data)
+    computers = transform(raw_data, jamf_base_uri)
     load_computers(neo4j_session, computers, jamf_base_uri, update_tag)
     cleanup(neo4j_session, common_job_parameters)

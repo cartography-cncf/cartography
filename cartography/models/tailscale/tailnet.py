@@ -12,7 +12,7 @@ class TailscaleTailnetNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "org",
         set_in_kwargs=True,
-        description="The tailnet identifier passed to --tailscale-org: the Tailnet ID, or a legacy ID for tailnets created before Oct 2025.",
+        description="The tailnet identifier passed to --tailscale-org: the Tailnet ID, or a legacy ID for tailnets created before Oct 2025. The '-' shorthand is resolved to the Tailnet ID.",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     devices_approval_on: PropertyRef = PropertyRef(

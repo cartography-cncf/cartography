@@ -20,6 +20,7 @@ import requests
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.gitlab.util import get_paginated
+from cartography.intel.gitlab.util import project_node_id
 from cartography.models.gitlab.environments import GitLabEnvironmentSchema
 from cartography.util import timeit
 
@@ -85,7 +86,7 @@ def transform_environments(
     """
     Transform raw environment data. Pure: no I/O.
 
-    The composite ``id`` includes ``project_id`` because GitLab's environment
+    The ``id`` starts with the project's node ID because GitLab's environment
     IDs are unique per-project, not globally.
 
     Each record carries a ``linked_variable_ids`` list — the IDs of the
@@ -110,7 +111,7 @@ def transform_environments(
         )
         transformed.append(
             {
-                "id": f"{project_id}:{gitlab_env_id}",
+                "id": f"{project_node_id(gitlab_url, project_id)}/environments/{gitlab_env_id}",
                 "gitlab_id": gitlab_env_id,
                 "name": env_name,
                 "slug": env.get("slug"),
@@ -141,8 +142,7 @@ def load_environments(
         GitLabEnvironmentSchema(),
         environments,
         lastupdated=update_tag,
-        project_id=project_id,
-        gitlab_url=gitlab_url,
+        project_id=project_node_id(gitlab_url, project_id),
     )
 
 
@@ -155,8 +155,7 @@ def cleanup_environments(
 ) -> None:
     cleanup_params = {
         **common_job_parameters,
-        "project_id": project_id,
-        "gitlab_url": gitlab_url,
+        "project_id": project_node_id(gitlab_url, project_id),
     }
     GraphJob.from_node_schema(GitLabEnvironmentSchema(), cleanup_params).run(
         neo4j_session

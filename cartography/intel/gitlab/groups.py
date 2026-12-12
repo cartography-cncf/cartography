@@ -14,6 +14,7 @@ from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.gitlab.organizations import get_organization
 from cartography.intel.gitlab.util import get_paginated
+from cartography.intel.gitlab.util import group_node_id
 from cartography.models.gitlab.groups import GitLabGroupSchema
 from cartography.util import timeit
 
@@ -33,7 +34,7 @@ def get_groups(gitlab_url: str, token: str, org_id: int) -> list[dict[str, Any]]
 
 
 def transform_groups(
-    raw_groups: list[dict[str, Any]], org_id: int, gitlab_url: str
+    raw_groups: list[dict[str, Any]], gitlab_url: str
 ) -> list[dict[str, Any]]:
     """
     Transform raw GitLab group data to match our schema.
@@ -41,15 +42,20 @@ def transform_groups(
     transformed = []
 
     for group in raw_groups:
+        parent_id = group.get("parent_id")
         transformed_group = {
-            "id": group.get("id"),
+            "id": group_node_id(gitlab_url, group["id"]),
+            "gitlab_id": group["id"],
             "web_url": group.get("web_url"),
             "name": group.get("name"),
             "path": group.get("path"),
             "full_path": group.get("full_path"),
             "description": group.get("description"),
             "visibility": group.get("visibility"),
-            "parent_id": group.get("parent_id"),
+            "parent_id": parent_id,
+            "parent_group_id": (
+                group_node_id(gitlab_url, parent_id) if parent_id is not None else None
+            ),
             "created_at": group.get("created_at"),
             "gitlab_url": gitlab_url,
         }
@@ -63,8 +69,7 @@ def transform_groups(
 def load_groups(
     neo4j_session: neo4j.Session,
     groups: list[dict[str, Any]],
-    org_id: int,
-    gitlab_url: str,
+    org_id: str,
     update_tag: int,
 ) -> None:
     """
@@ -76,7 +81,6 @@ def load_groups(
         groups,
         lastupdated=update_tag,
         org_id=org_id,
-        gitlab_url=gitlab_url,
     )
 
 
@@ -84,19 +88,14 @@ def load_groups(
 def cleanup_groups(
     neo4j_session: neo4j.Session,
     common_job_parameters: dict[str, Any],
-    org_id: int,
-    gitlab_url: str,
+    org_id: str,
 ) -> None:
     """
     Remove stale GitLab groups from the graph for a specific organization.
     Uses cascade delete to also remove child projects and nested groups.
     """
     logger.info(f"Running GitLab groups cleanup for organization {org_id}")
-    cleanup_params = {
-        **common_job_parameters,
-        "org_id": org_id,
-        "gitlab_url": gitlab_url,
-    }
+    cleanup_params = {**common_job_parameters, "org_id": org_id}
     GraphJob.from_node_schema(
         GitLabGroupSchema(), cleanup_params, cascade_delete=True
     ).run(neo4j_session)
@@ -137,14 +136,13 @@ def sync_gitlab_groups(
         return []
 
     # Transform to match our schema
-    transformed_groups = transform_groups(raw_groups, organization_id, gitlab_url)
+    transformed_groups = transform_groups(raw_groups, gitlab_url)
 
     # Load into Neo4j
     load_groups(
         neo4j_session,
         transformed_groups,
-        organization_id,
-        gitlab_url,
+        group_node_id(gitlab_url, organization_id),
         update_tag,
     )
 

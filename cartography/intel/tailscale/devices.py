@@ -9,6 +9,7 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.tailscale.utils import tailnet_scoped_id
 from cartography.models.tailscale.device import TailscaleDeviceSchema
 from cartography.models.tailscale.tag import TailscaleTagSchema
 from cartography.util import timeit
@@ -233,7 +234,10 @@ def load_tags(
     load(
         neo4j_session,
         TailscaleTagSchema(),
-        data,
+        [
+            {**tag, "id": tailnet_scoped_id(org, tag["id"]), "tailscale_id": tag["id"]}
+            for tag in data
+        ],
         lastupdated=update_tag,
         org=org,
     )

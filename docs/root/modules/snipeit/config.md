@@ -9,7 +9,7 @@ Generate an API token by following the [SnipeIT API token documentation](https:/
 Provide these options:
 
 - `--snipeit-base-uri`: SnipeIT API base URI.
-- `--snipeit-tenant-id`: SnipeIT tenant ID used to establish relationships.
+- `--snipeit-tenant-id`: A name for this SnipeIT tenant. Cartography keys the tenant node on the server URL and this name, so two servers can share a name.
 - `--snipeit-token-env-var`: Name of the environment variable containing the API token. If omitted, Cartography uses `SNIPEIT_TOKEN`.
 
 ## Run Cartography

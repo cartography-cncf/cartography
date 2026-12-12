@@ -21,13 +21,15 @@ def test_transform_azure_management_groups_preserves_root_and_child_hierarchy():
     # Act
     transformed = transform_azure_management_groups(
         [root_management_group],
+        TEST_TENANT_ID,
     )
 
     # Assert
     assert len(transformed) == 2
 
     transformed_by_id = {
-        management_group["id"]: management_group for management_group in transformed
+        management_group["resource_id"]: management_group
+        for management_group in transformed
     }
 
     assert set(transformed_by_id) == {
@@ -36,6 +38,7 @@ def test_transform_azure_management_groups_preserves_root_and_child_hierarchy():
     }
 
     parent = transformed_by_id[TEST_PARENT_MANAGEMENT_GROUP_ID]
+    assert parent["id"] == f"/tenants/{TEST_TENANT_ID}{TEST_PARENT_MANAGEMENT_GROUP_ID}"
     assert parent["name"] == "test-management-group"
     assert parent["tenantId"] == TEST_TENANT_ID
     assert parent["parent_tenant_id"] == TEST_TENANT_ID
@@ -46,6 +49,7 @@ def test_transform_azure_management_groups_preserves_root_and_child_hierarchy():
     assert child["displayName"] == "test-child-mgmt-group"
     assert child["tenantId"] is None
     assert child["parent_management_group_id"] == TEST_PARENT_MANAGEMENT_GROUP_ID
+    assert child["_parent_management_group_id"] == parent["id"]
     assert child["parent_tenant_id"] is None
     assert child["updatedBy"] is None
     assert child["updatedTime"] is None
@@ -65,11 +69,13 @@ def test_transform_azure_management_groups_supports_sdk_2_properties_shape():
     # Act
     transformed = transform_azure_management_groups(
         [root_management_group],
+        TEST_TENANT_ID,
     )
 
     # Assert
     transformed_by_id = {
-        management_group["id"]: management_group for management_group in transformed
+        management_group["resource_id"]: management_group
+        for management_group in transformed
     }
     assert set(transformed_by_id) == {
         TEST_PARENT_MANAGEMENT_GROUP_ID,

@@ -65,7 +65,7 @@ The only required field for each report entry is:
 
 | Field name | Description |
 |------------|-------------|
-| `Employee_ID` | Unique employee identifier used as the `WorkdayHuman.id` |
+| `Employee_ID` | Employee identifier, unique within the Workday tenant. Cartography stores it in `WorkdayHuman.employee_id` and joins it to the tenant ID to form `WorkdayHuman.id` |
 
 These fields are optional, but enable additional properties or relationships:
 

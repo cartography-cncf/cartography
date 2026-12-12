@@ -15,6 +15,21 @@ _LINK_NEXT_RE = re.compile(
 )
 
 
+# Every self-hosted Sentry numbers its organizations, teams, members, projects and alert
+# rules from 1, so two instances, or one and sentry.io, reuse the same IDs. The
+# organization ID carries the instance's API URL, and every other ID builds on it.
+def organization_node_id(base_url: str, organization_id: str) -> str:
+    return f"{base_url}/organizations/{organization_id}"
+
+
+def child_node_id(parent_id: str, collection: str, sentry_id: str) -> str:
+    return f"{parent_id}/{collection}/{sentry_id}"
+
+
+def team_node_id(org_id: str, team_id: str) -> str:
+    return child_node_id(org_id, "teams", team_id)
+
+
 def call_sentry_api(
     api_session: requests.Session,
     url: str,

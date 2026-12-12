@@ -300,7 +300,7 @@ def test_get_unmatched_container_images_applies_limit_before_layer_history(
     ) as execute_read:
         images = cartography.intel.github.supply_chain.get_unmatched_container_images_with_history(
             isolated_neo4j_session,
-            organization="example",
+            org_url="https://github.com/example",
             update_tag=TEST_UPDATE_TAG,
             limit=2,
         )
@@ -423,7 +423,8 @@ def test_sync_links_labeled_image_to_its_source_repo_across_orgs(
     mock_rest_api, isolated_neo4j_session, stored_source_uri
 ):
     # Arrange: the platform image carries an OCI source label; the demo org
-    # syncs first and holds a stale Dockerfile link from an earlier run.
+    # syncs first and holds a stale Dockerfile link from an earlier version,
+    # scoped by the organization's login.
     session = isolated_neo4j_session
     session.run(
         """
@@ -490,4 +491,48 @@ def test_sync_links_labeled_image_to_its_source_repo_across_orgs(
     assert (stored["source_uri"], stored["ont_source_uri"]) == (
         "https://github.com/example-platform/api",
         "https://github.com/example-platform/api",
+    )
+
+
+def test_sync_keeps_each_hosts_provenance_for_the_same_login(isolated_neo4j_session):
+    # Arrange: github.com and a GitHub Enterprise server each have an organization
+    # named acme, and each one's api repository built an image.
+    session = isolated_neo4j_session
+    hosts = {
+        "https://api.github.com/graphql": "https://github.com/acme/api",
+        "https://ghes.example.com/api/graphql": "https://ghes.example.com/acme/api",
+    }
+    session.run(
+        """
+        UNWIND $repos AS url
+        CREATE (:GitHubRepository {id: url})
+        CREATE (:Image {id: url + '@sha256', digest: url + '@sha256', source_uri: url})
+        """,
+        repos=list(hosts.values()),
+    ).consume()
+
+    # Act: each organization syncs on its own, with its own update tag.
+    for update_tag, (api_url, repo_url) in enumerate(hosts.items(), TEST_UPDATE_TAG):
+        cartography.intel.github.supply_chain.sync(
+            session,
+            "test_token",
+            api_url,
+            "acme",
+            update_tag,
+            {"UPDATE_TAG": update_tag},
+            [{"url": repo_url}],
+        )
+
+    # Assert: the Enterprise sync's cleanup left github.com's link in place.
+    assert (
+        session.run(
+            """
+        MATCH (:Image)-[rel:PACKAGED_FROM]->(repo:GitHubRepository)
+        RETURN repo.id, rel._sub_resource_id ORDER BY repo.id
+        """
+        ).values()
+        == [
+            ["https://ghes.example.com/acme/api", "https://ghes.example.com/acme"],
+            ["https://github.com/acme/api", "https://github.com/acme"],
+        ]
     )

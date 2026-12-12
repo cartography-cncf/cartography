@@ -11,33 +11,26 @@ TEST_UPDATE_TAG = 1234
 TEST_SNIPEIT_TENANT_ID = tests.data.snipeit.tenants.TENANTS["simpson_corp"]["id"]
 
 
-def _ensure_local_neo4j_has_test_snipeit_users(neo4j_session):
-    """Helper function to populate Neo4j with test SnipeIt users."""
-    common_job_parameters = {
-        "UPDATE_TAG": TEST_UPDATE_TAG,
-        "TENANT_ID": TEST_SNIPEIT_TENANT_ID,
-    }
+def _load_tenant_users(neo4j_session, tenant_name, update_tag):
+    tenant = tests.data.snipeit.tenants.TENANTS[tenant_name]
     cartography.intel.snipeit.user.load_users(
         neo4j_session,
-        common_job_parameters,
-        tests.data.snipeit.users.USERS["simpson_corp"],
+        {"UPDATE_TAG": update_tag, "TENANT_ID": tenant["id"]},
+        cartography.intel.snipeit.user.transform(
+            tests.data.snipeit.users.USERS[tenant_name],
+            tenant["base_uri"],
+        ),
     )
+
+
+def _ensure_local_neo4j_has_test_snipeit_users(neo4j_session):
+    """Helper function to populate Neo4j with test SnipeIt users."""
+    _load_tenant_users(neo4j_session, "simpson_corp", TEST_UPDATE_TAG)
 
 
 def test_load_snipeit_user_relationship(neo4j_session):
-    # Arrange
-    common_job_parameters = {
-        "UPDATE_TAG": TEST_UPDATE_TAG,
-        "TENANT_ID": TEST_SNIPEIT_TENANT_ID,
-    }
-    data = tests.data.snipeit.users.USERS["simpson_corp"]
-
     # Act
-    cartography.intel.snipeit.user.load_users(
-        neo4j_session,
-        common_job_parameters,
-        data,
-    )
+    _load_tenant_users(neo4j_session, "simpson_corp", TEST_UPDATE_TAG)
 
     # Assert
     # Make sure the expected Tenant is created
@@ -55,14 +48,14 @@ def test_load_snipeit_user_relationship(neo4j_session):
 
     # Make sure the expected Devices are created
     expected_nodes = {
-        (1, "mbsimpson@simpson.corp"),
-        (2, "hjsimpson@simpson.corp"),
+        ("https://snipeit.simpson.corp/users/1", 1, "mbsimpson@simpson.corp"),
+        ("https://snipeit.simpson.corp/users/2", 2, "hjsimpson@simpson.corp"),
     }
     assert (
         check_nodes(
             neo4j_session,
             "SnipeitUser",
-            ["id", "email"],
+            ["id", "user_id", "email"],
         )
         == expected_nodes
     )
@@ -78,7 +71,7 @@ def test_load_snipeit_user_relationship(neo4j_session):
             "SnipeitTenant",
             "id",
             "SnipeitUser",
-            "id",
+            "user_id",
             "RESOURCE",
             rel_direction_right=True,
         )
@@ -98,33 +91,11 @@ def test_load_snipeit_user_relationship(neo4j_session):
 
 def test_cleanup_snipeit_users(neo4j_session):
     # Arrange
-    common_job_parameters = {
-        "UPDATE_TAG": TEST_UPDATE_TAG,
-        "TENANT_ID": TEST_SNIPEIT_TENANT_ID,
-    }
-    data = tests.data.snipeit.users.USERS["simpson_corp"]
-
-    # Act
-    cartography.intel.snipeit.user.load_users(
-        neo4j_session,
-        common_job_parameters,
-        data,
-    )
+    _load_tenant_users(neo4j_session, "simpson_corp", TEST_UPDATE_TAG)
 
     # Arrange: load in an unrelated data with different UPDATE_TAG
     UNRELATED_UPDATE_TAG = TEST_UPDATE_TAG + 1
-    OTHER_TENANT_ID = tests.data.snipeit.tenants.TENANTS["south_park"]["id"]
-    common_job_parameters = {
-        "UPDATE_TAG": UNRELATED_UPDATE_TAG,
-        "TENANT_ID": OTHER_TENANT_ID,
-    }
-    data = tests.data.snipeit.users.USERS["south_park"]
-
-    cartography.intel.snipeit.user.load_users(
-        neo4j_session,
-        common_job_parameters,
-        data,
-    )
+    _load_tenant_users(neo4j_session, "south_park", UNRELATED_UPDATE_TAG)
 
     # # [Pre-test] Assert
 
@@ -141,7 +112,7 @@ def test_cleanup_snipeit_users(neo4j_session):
             "SnipeitTenant",
             "id",
             "SnipeitUser",
-            "id",
+            "user_id",
             "RESOURCE",
             rel_direction_right=True,
         )
@@ -168,7 +139,7 @@ def test_cleanup_snipeit_users(neo4j_session):
         check_nodes(
             neo4j_session,
             "SnipeitUser",
-            ["id", "email"],
+            ["user_id", "email"],
         )
         == expected_nodes_unrelated
     )

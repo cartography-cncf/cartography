@@ -17,6 +17,10 @@ TEST_UPDATE_TAG = 123456789
 TEST_JAMF_URI = "https://test.jamfcloud.com"
 
 
+def _jamf_id(resource, resource_id):
+    return f"{TEST_JAMF_URI}/{resource}/{resource_id}"
+
+
 @patch.object(cartography.intel.jamf.groups, "get", return_value=GROUPS)
 def test_sync_groups(mock_get, neo4j_session):
     common_job_parameters = {
@@ -39,19 +43,47 @@ def test_sync_groups(mock_get, neo4j_session):
     assert check_nodes(
         neo4j_session,
         "JamfComputerGroup",
-        ["id", "name", "description", "membership_count", "is_smart"],
+        ["id", "group_id", "name", "description", "membership_count", "is_smart"],
     ) == {
-        (101, "Springfield Managed Macs", "All managed macOS endpoints", 42, True),
-        (102, "Sector 7G Workstations", "Power plant engineering fleet", 12, False),
+        (
+            _jamf_id("computergroups", 101),
+            101,
+            "Springfield Managed Macs",
+            "All managed macOS endpoints",
+            42,
+            True,
+        ),
+        (
+            _jamf_id("computergroups", 102),
+            102,
+            "Sector 7G Workstations",
+            "Power plant engineering fleet",
+            12,
+            False,
+        ),
     }
 
     assert check_nodes(
         neo4j_session,
         "JamfMobileDeviceGroup",
-        ["id", "name", "description", "membership_count", "is_smart"],
+        ["id", "group_id", "name", "description", "membership_count", "is_smart"],
     ) == {
-        (201, "Springfield iPhones", "Managed iPhone fleet", 85, True),
-        (202, "Springfield iPads", "Managed iPad fleet", 19, True),
+        (
+            _jamf_id("mobiledevicegroups", 201),
+            201,
+            "Springfield iPhones",
+            "Managed iPhone fleet",
+            85,
+            True,
+        ),
+        (
+            _jamf_id("mobiledevicegroups", 202),
+            202,
+            "Springfield iPads",
+            "Managed iPad fleet",
+            19,
+            True,
+        ),
     }
 
     assert check_rels(
@@ -63,8 +95,8 @@ def test_sync_groups(mock_get, neo4j_session):
         "RESOURCE",
         rel_direction_right=True,
     ) == {
-        (TEST_JAMF_URI, 101),
-        (TEST_JAMF_URI, 102),
+        (TEST_JAMF_URI, _jamf_id("computergroups", 101)),
+        (TEST_JAMF_URI, _jamf_id("computergroups", 102)),
     }
 
     assert check_rels(
@@ -76,8 +108,8 @@ def test_sync_groups(mock_get, neo4j_session):
         "RESOURCE",
         rel_direction_right=True,
     ) == {
-        (TEST_JAMF_URI, 201),
-        (TEST_JAMF_URI, 202),
+        (TEST_JAMF_URI, _jamf_id("mobiledevicegroups", 201)),
+        (TEST_JAMF_URI, _jamf_id("mobiledevicegroups", 202)),
     }
 
 
@@ -110,6 +142,7 @@ def test_sync_computers(mock_get, mock_groups_get, neo4j_session):
         "JamfComputer",
         [
             "id",
+            "computer_id",
             "name",
             "serial_number",
             "os_version",
@@ -119,6 +152,7 @@ def test_sync_computers(mock_get, mock_groups_get, neo4j_session):
         ],
     ) == {
         (
+            _jamf_id("computers", 7001),
             7001,
             "Springfield-Admin-Mac-01",
             "C02SPRING001",
@@ -128,6 +162,7 @@ def test_sync_computers(mock_get, mock_groups_get, neo4j_session):
             "h.simpson",
         ),
         (
+            _jamf_id("computers", 7002),
             7002,
             "Springfield-Design-Mac-02",
             "C02SPRING002",
@@ -147,8 +182,8 @@ def test_sync_computers(mock_get, mock_groups_get, neo4j_session):
         "RESOURCE",
         rel_direction_right=True,
     ) == {
-        (TEST_JAMF_URI, 7001),
-        (TEST_JAMF_URI, 7002),
+        (TEST_JAMF_URI, _jamf_id("computers", 7001)),
+        (TEST_JAMF_URI, _jamf_id("computers", 7002)),
     }
 
     assert check_rels(
@@ -160,9 +195,9 @@ def test_sync_computers(mock_get, mock_groups_get, neo4j_session):
         "MEMBER_OF",
         rel_direction_right=True,
     ) == {
-        (7001, 101),
-        (7001, 102),
-        (7002, 101),
+        (_jamf_id("computers", 7001), _jamf_id("computergroups", 101)),
+        (_jamf_id("computers", 7001), _jamf_id("computergroups", 102)),
+        (_jamf_id("computers", 7002), _jamf_id("computergroups", 101)),
     }
 
 
@@ -203,6 +238,7 @@ def test_sync_mobile_devices(mock_get, mock_groups_get, neo4j_session):
         "JamfMobileDevice",
         [
             "id",
+            "mobile_device_id",
             "display_name",
             "serial_number",
             "os",
@@ -212,6 +248,7 @@ def test_sync_mobile_devices(mock_get, mock_groups_get, neo4j_session):
         ],
     ) == {
         (
+            _jamf_id("mobiledevices", 9001),
             9001,
             "Bart-iPhone-01",
             "IPHONESPRING001",
@@ -221,6 +258,7 @@ def test_sync_mobile_devices(mock_get, mock_groups_get, neo4j_session):
             "b.simpson",
         ),
         (
+            _jamf_id("mobiledevices", 9002),
             9002,
             "Lisa-iPad-01",
             "IPADSPRING001",
@@ -240,8 +278,8 @@ def test_sync_mobile_devices(mock_get, mock_groups_get, neo4j_session):
         "RESOURCE",
         rel_direction_right=True,
     ) == {
-        (TEST_JAMF_URI, 9001),
-        (TEST_JAMF_URI, 9002),
+        (TEST_JAMF_URI, _jamf_id("mobiledevices", 9001)),
+        (TEST_JAMF_URI, _jamf_id("mobiledevices", 9002)),
     }
 
     assert check_rels(
@@ -253,5 +291,49 @@ def test_sync_mobile_devices(mock_get, mock_groups_get, neo4j_session):
         "MEMBER_OF",
         rel_direction_right=True,
     ) == {
-        (9001, 201),
+        (_jamf_id("mobiledevices", 9001), _jamf_id("mobiledevicegroups", 201)),
     }
+
+
+@patch.object(cartography.intel.jamf.computers, "get")
+@patch.object(cartography.intel.jamf.groups, "get")
+def test_each_jamf_server_holds_its_own_computer_node(
+    mock_groups_get, mock_get, neo4j_session
+):
+    # Arrange: two Jamf Pro servers both number a computer 7001 and a group 101.
+    springfield = "https://springfield.jamfcloud.com"
+    shelbyville = "https://shelbyville.jamfcloud.com"
+    query = """
+        MATCH (t:JamfTenant)-[:RESOURCE]->(c:JamfComputer {serial_number: 'C02SPRING001'})
+        WHERE t.id IN $servers
+        OPTIONAL MATCH (c)-[:MEMBER_OF]->(g:JamfComputerGroup)
+        RETURN t.id, c.name, collect(g.name) ORDER BY t.id
+    """
+
+    def sync(server, town, computers, update_tag):
+        mock_groups_get.return_value = [{**GROUPS[0], "groupName": f"{town} Macs"}]
+        mock_get.return_value = [
+            {**c, "general": {**c["general"], "name": f"{town}-Mac"}} for c in computers
+        ]
+        params = {"UPDATE_TAG": update_tag, "TENANT_ID": server}
+        sync_groups(neo4j_session, MagicMock(), server, update_tag, params)
+        sync_computers(neo4j_session, MagicMock(), server, update_tag, params)
+
+    def computers_by_server():
+        return neo4j_session.run(query, servers=[springfield, shelbyville]).values()
+
+    # Act: each server syncs on its own, with its own update tag.
+    sync(springfield, "Springfield", COMPUTERS[:1], 1)
+    sync(shelbyville, "Shelbyville", COMPUTERS[:1], 2)
+
+    # Assert: each server holds its own computer, in its own group.
+    assert computers_by_server() == [
+        [shelbyville, "Shelbyville-Mac", ["Shelbyville Macs"]],
+        [springfield, "Springfield-Mac", ["Springfield Macs"]],
+    ]
+
+    # Act and assert: dropping the computer from one server leaves the other's node.
+    sync(springfield, "Springfield", [], 3)
+    assert computers_by_server() == [
+        [shelbyville, "Shelbyville-Mac", ["Shelbyville Macs"]],
+    ]

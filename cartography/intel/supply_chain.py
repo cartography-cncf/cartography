@@ -849,7 +849,7 @@ def normalize_vcs_url(url: str) -> str:
     - https://github.com/org/repo
     - https://github.com/org/repo/tree/main/services/api (a monorepo folder)
 
-    Downstream matching compares source_uri against GitHubRepository.id / GitLabProject.id,
+    Downstream matching compares source_uri against GitHubRepository.id / GitLabProject.web_url,
     which use the canonical HTTPS URL without .git suffix (e.g., https://github.com/org/repo).
 
     :param url: The raw VCS URL from provenance

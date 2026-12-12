@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 
-from cartography.intel.zizmor.transform import _build_action_id
 from cartography.intel.zizmor.transform import _extract_uses_reference
 from cartography.intel.zizmor.transform import _format_route
 from cartography.intel.zizmor.transform import _looks_like_uses_reference
@@ -175,7 +174,7 @@ def test_normalize_workflow_path(key, expected):
 
 
 # =============================================================================
-# _extract_uses_reference and _build_action_id
+# _extract_uses_reference
 # =============================================================================
 
 
@@ -289,7 +288,7 @@ def test_transform_zizmor_report_resolves_action_for_ref_version_mismatch():
     assert rows[0]["audit_id"] == "ref-version-mismatch"
     assert (
         rows[0]["action_id"]
-        == "simpsoncorp:actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683"
+        == "https://github.com/simpsoncorp:actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683"
     )
 
 
@@ -309,17 +308,6 @@ def test_transform_zizmor_report_resolves_action_for_ref_version_mismatch():
 )
 def test_looks_like_uses_reference(candidate, expected):
     assert _looks_like_uses_reference(candidate) is expected
-
-
-def test_build_action_id_matches_github_module():
-    assert (
-        _build_action_id("simpsoncorp", "sample_repo", "actions/checkout@v4")
-        == "simpsoncorp:actions/checkout@v4"
-    )
-    assert (
-        _build_action_id("simpsoncorp", "sample_repo", "./.github/actions/build")
-        == "simpsoncorp/sample_repo:./.github/actions/build"
-    )
 
 
 # =============================================================================
@@ -383,12 +371,16 @@ def test_transform_zizmor_report_resolves_action_for_uses_findings():
 
     remote_action = _by_route(rows, "jobs.greet.steps.1")
     assert remote_action["uses_reference"] == "actions/checkout@v4"
-    assert remote_action["action_id"] == "simpsoncorp:actions/checkout@v4"
+    assert (
+        remote_action["action_id"]
+        == "https://github.com/simpsoncorp:actions/checkout@v4"
+    )
 
     local_action = _by_route(rows, "jobs.greet.steps.2.uses")
     assert local_action["uses_reference"] == "./.github/actions/build"
     assert (
-        local_action["action_id"] == "simpsoncorp/sample_repo:./.github/actions/build"
+        local_action["action_id"]
+        == "https://github.com/simpsoncorp/sample_repo:./.github/actions/build"
     )
 
 

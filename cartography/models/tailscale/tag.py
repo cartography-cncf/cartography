@@ -13,7 +13,13 @@ from cartography.models.core.relationships import TargetNodeMatcher
 
 @dataclass(frozen=True)
 class TailscaleTagNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="Tag ID (eg. `tag:example`).")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description="The tailnet ID and the tag ID, joined by a slash (eg. `T1234CNTRL/tag:example`).",
+    )
+    tailscale_id: PropertyRef = PropertyRef(
+        "tailscale_id", extra_index=True, description="Tag ID (eg. `tag:example`)."
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     name: PropertyRef = PropertyRef("name", description="The tag name (eg. `example`).")
 
@@ -98,7 +104,10 @@ class TailscaleTagToDeviceRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class TailscaleTagSchema(CartographyNodeSchema):
-    """A tag in Tailscale (defined and used by ACL)."""
+    """A tag in Tailscale (defined and used by ACL).
+
+    Every tailnet can define the same tag IDs, so the node ID starts with the tailnet ID.
+    """
 
     label: str = "TailscaleTag"
     properties: TailscaleTagNodeProperties = TailscaleTagNodeProperties()

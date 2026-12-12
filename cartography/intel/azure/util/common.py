@@ -38,6 +38,12 @@ def extract_identity_principal_ids(identity: Any) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
+def tenant_scoped_management_group_id(tenant_id: str, management_group_id: str) -> str:
+    # A management group's ARM ID names only the group, and a group name is unique only
+    # within its tenant.
+    return f"/tenants/{tenant_id}{management_group_id}"
+
+
 def copy_properties(data: dict, mapping: Mapping[str, tuple[str, ...]]) -> dict:
     """
     Lift fields out of an ARM `properties` block onto the top level of `data`.

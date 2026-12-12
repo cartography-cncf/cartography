@@ -15,7 +15,7 @@ Build a brand new Cartography intel module from scratch using the modern declara
 4. **Only standard schema fields**: any custom field added to a `CartographyNodeSchema` / `CartographyRelSchema` subclass is ignored. See the `add-node-type` and `add-relationship` skills.
 5. **Integration tests must call `sync()`**, not individual `load()` calls. Mock only external boundaries (API clients, credentials).
 6. **Stream collections that grow with the tenant.** A paginated getter yields one page at a time, `transform()` runs on each page, and `sync()` passes the resulting generator to `load()`, which writes it in batches. Never hold every raw record and a transformed copy at once: a large tenant runs the sync out of memory before its first write. See `references/sync-pattern.md#streaming-large-collections`.
-7. **Expect one graph to hold several tenants of your module**, such as two OpenAI organizations or many AWS accounts, each synced separately. Key nodes on IDs that are unique across those tenants, and keep tenant-specific values on tenant-scoped nodes or on relationships to the tenant. See "Tenancy and node identity" in `AGENTS.md`.
+7. **Expect one graph to hold several tenants of your module**, such as two OpenAI organizations, many AWS accounts, or two servers of a self-hosted product, each synced separately. Key nodes, the tenant node included, on IDs that are unique across those tenants and instances, and keep tenant-specific values on tenant-scoped nodes or on relationships to the tenant. See "Tenancy and node identity" in `AGENTS.md`.
 8. **All commits use `git commit -s`** (DCO).
 
 ## Instructions
@@ -175,7 +175,8 @@ Sign every commit: `git commit -s -m "..."`. Update the PR description to match 
 - [ ] Sync follows GET -> TRANSFORM -> LOAD -> CLEANUP
 - [ ] Paginated getters yield pages, `sync()` passes `load()` a generator, and no step holds every record the tenant returns
 - [ ] All schemas use only standard fields (`label`, `properties`, `sub_resource_relationship`, `other_relationships`, `extra_node_labels`, `scoped_cleanup`)
-- [ ] Sub-resource relationship targets a tenant-like node
+- [ ] Sub-resource relationship targets a tenant-like node and matches it on `id` alone
+- [ ] If the provider reuses IDs across tenants or instances, an integration test syncs the same provider ID from two tenants and checks that each keeps its own node
 - [ ] Required fields use `data["x"]`, optional use `data.get("x")` with `None` default
 - [ ] `extra_index=True` set on frequently queried fields
 - [ ] Integration test exercises `sync()`, asserts nodes + rels with `check_nodes` / `check_rels`

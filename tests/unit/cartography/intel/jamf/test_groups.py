@@ -109,4 +109,5 @@ def test_transform_requires_group_id() -> None:
                     "groupType": "COMPUTER",
                 },
             ],
+            "https://test.jamfcloud.com",
         )

@@ -12,7 +12,20 @@ from cartography.models.core.relationships import TargetNodeMatcher
 
 @dataclass(frozen=True)
 class EntraRoleDefinitionNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="Entra role definition ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description=(
+            "Microsoft tenant ID and `role_definition_id`, joined by a slash. A "
+            "built-in role has one node per tenant."
+        ),
+    )
+    role_definition_id: PropertyRef = PropertyRef(
+        "role_definition_id",
+        extra_index=True,
+        description=(
+            "Entra role definition ID. A built-in role has the same ID in every tenant."
+        ),
+    )
     display_name: PropertyRef = PropertyRef(
         "display_name", description="Display name of the directory role."
     )
@@ -54,7 +67,12 @@ class EntraRoleDefinitionToTenantRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class EntraRoleDefinitionSchema(CartographyNodeSchema):
-    """A directory role definition in Microsoft Entra ID."""
+    """
+    A directory role definition in Microsoft Entra ID.
+
+    The node belongs to one Microsoft tenant, so its ID starts with the tenant ID,
+    and `role_definition_id` holds the Entra role definition ID.
+    """
 
     label: str = "EntraRoleDefinition"
     properties: EntraRoleDefinitionNodeProperties = EntraRoleDefinitionNodeProperties()

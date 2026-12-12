@@ -199,10 +199,22 @@ def test_sync_organization_settings(mock_graphql, mock_rest, _, __, neo4j_sessio
     assert check_nodes(
         neo4j_session,
         "GitHubOrganizationDomain",
-        ["id", "domain", "is_verified", "is_approved"],
+        ["id", "node_id", "domain", "is_verified", "is_approved"],
     ) == {
-        ("VD_kwDOAAABcc4AAAAA", "simpsoncorp.com", True, False),
-        ("VD_kwDOAAABcc4AAAAB", "springfield-nuclear.example", False, True),
+        (
+            f"{ORG_URL}/VD_kwDOAAABcc4AAAAA",
+            "VD_kwDOAAABcc4AAAAA",
+            "simpsoncorp.com",
+            True,
+            False,
+        ),
+        (
+            f"{ORG_URL}/VD_kwDOAAABcc4AAAAB",
+            "VD_kwDOAAABcc4AAAAB",
+            "springfield-nuclear.example",
+            False,
+            True,
+        ),
     }
     assert check_rels(
         neo4j_session,

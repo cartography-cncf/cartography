@@ -32,8 +32,9 @@ class GitLabCIIncludeNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
         description=(
-            "Composite identifier formed from the project ID, include type, location, "
-            "and ref."
+            "GitLab project node ID, include type, location, and ref, in the form "
+            "`{gitlab_url}/projects/{gitlab project id}/ci_includes/{include_type}:{location}:{ref}`, "
+            "with `none` as the ref when the include has none."
         ),
     )
     include_type: PropertyRef = PropertyRef(
@@ -77,10 +78,7 @@ class GitLabCIConfigUsesIncludeRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabCIConfig"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("config_id"),
-            "gitlab_url": PropertyRef("gitlab_url"),
-        },
+        {"id": PropertyRef("config_id")},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "USES_INCLUDE"
@@ -100,10 +98,7 @@ class GitLabCIIncludeToProjectRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabProject"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("project_id", set_in_kwargs=True),
-            "gitlab_url": PropertyRef("gitlab_url", set_in_kwargs=True),
-        },
+        {"id": PropertyRef("project_id", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"

@@ -6,6 +6,7 @@ import requests
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.keycloak.util import get_paginated
+from cartography.intel.keycloak.util import realm_scoped_id
 from cartography.models.keycloak.group import KeycloakGroupSchema
 from cartography.util import timeit
 
@@ -22,11 +23,11 @@ def sync(
         base_url,
         common_job_parameters["REALM"],
     )
-    transformed_groups = transform(groups)
+    transformed_groups = transform(groups, common_job_parameters["REALM_ID"])
     load_groups(
         neo4j_session,
         transformed_groups,
-        common_job_parameters["REALM"],
+        common_job_parameters["REALM_ID"],
         common_job_parameters["UPDATE_TAG"],
     )
     cleanup(neo4j_session, common_job_parameters)
@@ -80,10 +81,18 @@ def get(
     return result
 
 
-def transform(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def transform(groups: list[dict[str, Any]], realm_id: str) -> list[dict[str, Any]]:
     for group in groups:
+        group["keycloak_id"] = group["id"]
+        group["id"] = realm_scoped_id(realm_id, group["keycloak_id"])
+        parent_id = group.get("parentId")
+        group["_parent_id"] = (
+            realm_scoped_id(realm_id, parent_id) if parent_id else None
+        )
         # Transform members to a list of IDs for easier relationship handling
-        group["_member_ids"] = [m["id"] for m in group["_members"]]
+        group["_member_ids"] = [
+            realm_scoped_id(realm_id, m["id"]) for m in group["_members"]
+        ]
         group.pop("_members")
         # Transform roles to a list of role names for easier relationship handling
         group["_roles"] = []
@@ -101,7 +110,7 @@ def transform(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def load_groups(
     neo4j_session: neo4j.Session,
     data: list[dict[str, Any]],
-    realm: str,
+    realm_id: str,
     update_tag: int,
 ) -> None:
     load(
@@ -109,7 +118,7 @@ def load_groups(
         KeycloakGroupSchema(),
         data,
         LASTUPDATED=update_tag,
-        REALM=realm,
+        REALM_ID=realm_id,
     )
 
 

@@ -16,7 +16,10 @@ from cartography.models.ontology.labels import USER_GROUP
 @dataclass(frozen=True)
 class KeycloakGroupNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
-        "id", description="The unique identifier of the group"
+        "id", description="The realm ID and the Keycloak group ID, joined by a slash"
+    )
+    keycloak_id: PropertyRef = PropertyRef(
+        "keycloak_id", extra_index=True, description="The Keycloak group ID"
     )
     name: PropertyRef = PropertyRef("name", description="The name of the group")
     description: PropertyRef = PropertyRef(
@@ -40,7 +43,7 @@ class KeycloakGroupToRealmRel(CartographyRelSchema):
 
     target_node_label: str = "KeycloakRealm"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"name": PropertyRef("REALM", set_in_kwargs=True)},
+        {"id": PropertyRef("REALM_ID", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"
@@ -62,7 +65,7 @@ class KeycloakGroupToGroupRel(CartographyRelSchema):
 
     target_node_label: str = "KeycloakGroup"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("parentId")},
+        {"id": PropertyRef("_parent_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "SUBGROUP_OF"
@@ -81,7 +84,7 @@ class KeycloakGroupToGroupMemberOfRel(CartographyRelSchema):
 
     target_node_label: str = "KeycloakGroup"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("parentId")},
+        {"id": PropertyRef("_parent_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "MEMBER_OF"
@@ -126,7 +129,7 @@ class KeycloakGroupToRoleRel(CartographyRelSchema):
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {
             "name": PropertyRef("_roles", one_to_many=True),
-            "realm": PropertyRef("REALM", set_in_kwargs=True),
+            "realm_id": PropertyRef("REALM_ID", set_in_kwargs=True),
         },
     )
     direction: LinkDirection = LinkDirection.OUTWARD
@@ -148,7 +151,7 @@ class KeycloakGroupToRoleHasRoleRel(CartographyRelSchema):
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {
             "name": PropertyRef("_roles", one_to_many=True),
-            "realm": PropertyRef("REALM", set_in_kwargs=True),
+            "realm_id": PropertyRef("REALM_ID", set_in_kwargs=True),
         },
     )
     direction: LinkDirection = LinkDirection.OUTWARD

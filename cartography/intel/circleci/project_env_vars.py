@@ -7,6 +7,7 @@ import requests
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.circleci.util import paginated_get
+from cartography.intel.circleci.util import project_scoped_id
 from cartography.models.circleci.project_env_var import CircleCIProjectEnvVarSchema
 from cartography.util import timeit
 
@@ -21,7 +22,7 @@ def sync(
     project_slug: str,
 ) -> None:
     raw = get(api_session, common_job_parameters["BASE_URL"], project_slug)
-    env_vars = transform(raw, project_slug)
+    env_vars = transform(raw, common_job_parameters["PROJECT_ID"], project_slug)
     load_project_env_vars(
         neo4j_session,
         env_vars,
@@ -45,12 +46,13 @@ def get(
 
 def transform(
     raw: list[dict[str, Any]],
+    project_id: str,
     project_slug: str,
 ) -> list[dict[str, Any]]:
     # The API returns only a masked value ("xxxx" + last 4 chars), never the real secret.
     return [
         {
-            "id": f"{project_slug}:{item['name']}",
+            "id": project_scoped_id(project_id, item["name"]),
             "name": item["name"],
             "project_slug": project_slug,
             "value": item.get("value"),

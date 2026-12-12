@@ -25,7 +25,21 @@ class GitHubBranchProtectionRuleNodeProperties(CartographyNodeProperties):
     Maps to GitHub's BranchProtectionRule GraphQL type.
     """
 
-    id: PropertyRef = PropertyRef("id", description="GitHub branch protection rule ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description=(
+            "Organization URL and GitHub GraphQL node ID, in the form "
+            "`<organization URL>/<node ID>`."
+        ),
+    )
+    node_id: PropertyRef = PropertyRef(
+        "node_id",
+        extra_index=True,
+        description=(
+            "GitHub GraphQL node ID. It is unique only within one GitHub host, "
+            "such as github.com or one GitHub Enterprise Server."
+        ),
+    )
     pattern: PropertyRef = PropertyRef(
         "pattern", description="Branch name pattern protected by the rule."
     )

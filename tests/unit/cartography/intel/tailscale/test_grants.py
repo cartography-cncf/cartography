@@ -199,7 +199,7 @@ def test_transform__transform_serializes_lists() -> None:
             "src_posture": [],
         }
     ]
-    result = transform(grants)
+    result = transform(grants, "T1")
     assert result[0]["sources"] == ["group:eng"]
     assert result[0]["destinations"] == ["tag:web"]
     assert result[0]["ip_rules"] == ["tcp:443"]
@@ -222,9 +222,11 @@ def test_transform__transform_preserves_relationship_fields() -> None:
             "src_posture": ["posture:x"],
         }
     ]
-    result = transform(grants)
+    result = transform(grants, "T1")
+    assert result[0]["id"] == "T1/grant:0"
+    assert result[0]["tailscale_id"] == "grant:0"
     assert result[0]["source_users"] == ["alice@ex.com"]
-    assert result[0]["destination_tags"] == ["tag:db"]
+    assert result[0]["destination_tags"] == ["T1/tag:db"]
     assert result[0]["app_capabilities"] == '{"cap": "val"}'
     assert result[0]["src_posture"] == ["posture:x"]
 

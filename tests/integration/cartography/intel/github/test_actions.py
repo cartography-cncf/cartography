@@ -418,18 +418,33 @@ def test_sync_github_actions_workflows(
 
     # Assert - Verify workflow nodes were created
     assert check_nodes(
-        neo4j_session, "GitHubWorkflow", ["id", "name", "path", "state"]
+        neo4j_session, "GitHubWorkflow", ["id", "workflow_id", "name", "state"]
     ) == {
-        (12345678, "CI", ".github/workflows/ci.yml", "active"),
-        (12345679, "Deploy", ".github/workflows/deploy.yml", "active"),
-        (12345680, "Stale Check", ".github/workflows/stale.yml", "disabled_manually"),
+        (
+            "https://fake.github.net/simpsoncorp/sample_repo/actions/workflows/12345678",
+            12345678,
+            "CI",
+            "active",
+        ),
+        (
+            "https://fake.github.net/simpsoncorp/sample_repo/actions/workflows/12345679",
+            12345679,
+            "Deploy",
+            "active",
+        ),
+        (
+            "https://fake.github.net/simpsoncorp/sample_repo/actions/workflows/12345680",
+            12345680,
+            "Stale Check",
+            "disabled_manually",
+        ),
     }
 
     # Assert - Verify HAS_WORKFLOW relationships to repository
     assert check_rels(
         neo4j_session,
         "GitHubWorkflow",
-        "id",
+        "workflow_id",
         "GitHubRepository",
         "id",
         "HAS_WORKFLOW",
@@ -444,7 +459,7 @@ def test_sync_github_actions_workflows(
     assert check_rels(
         neo4j_session,
         "GitHubWorkflow",
-        "id",
+        "workflow_id",
         "GitHubOrganization",
         "id",
         "RESOURCE",
@@ -457,8 +472,8 @@ def test_sync_github_actions_workflows(
 
     # Assert - Verify the actions the workflows use
     assert check_nodes(neo4j_session, "GitHubAction", ["id"]) == {
-        ("simpsoncorp:actions/checkout@v4",),
-        ("simpsoncorp:actions/setup-node@v4",),
+        ("https://fake.github.net/simpsoncorp:actions/checkout@v4",),
+        ("https://fake.github.net/simpsoncorp:actions/setup-node@v4",),
     }
 
     # Act - a later sync against a server without Actions
@@ -577,16 +592,26 @@ def test_sync_github_actions_environments(
     )
 
     # Assert - Verify environment nodes were created
-    assert check_nodes(neo4j_session, "GitHubEnvironment", ["id", "name"]) == {
-        (987654321, "production"),
-        (987654322, "staging"),
+    assert check_nodes(
+        neo4j_session, "GitHubEnvironment", ["id", "environment_id", "name"]
+    ) == {
+        (
+            "https://fake.github.net/simpsoncorp/sample_repo/environments/987654321",
+            987654321,
+            "production",
+        ),
+        (
+            "https://fake.github.net/simpsoncorp/sample_repo/environments/987654322",
+            987654322,
+            "staging",
+        ),
     }
 
     # Assert - Verify HAS_ENVIRONMENT relationships to repository
     assert check_rels(
         neo4j_session,
         "GitHubEnvironment",
-        "id",
+        "environment_id",
         "GitHubRepository",
         "id",
         "HAS_ENVIRONMENT",
@@ -600,7 +625,7 @@ def test_sync_github_actions_environments(
     assert check_rels(
         neo4j_session,
         "GitHubEnvironment",
-        "id",
+        "environment_id",
         "GitHubOrganization",
         "id",
         "RESOURCE",
@@ -943,7 +968,7 @@ def test_sync_github_actions_env_secrets(
         "GitHubActionsSecret",
         "id",
         "GitHubEnvironment",
-        "id",
+        "environment_id",
         "HAS_SECRET",
         rel_direction_right=False,
     ) == {
@@ -1068,7 +1093,7 @@ def test_sync_github_actions_env_variables(
         "GitHubActionsVariable",
         "id",
         "GitHubEnvironment",
-        "id",
+        "environment_id",
         "HAS_VARIABLE",
         rel_direction_right=False,
     ) == {
@@ -1245,7 +1270,7 @@ def test_sync_github_actions_workflow_parsing(
 
     # Assert - Verify workflows have parsed fields
     workflow = neo4j_session.run(
-        "MATCH (w:GitHubWorkflow {id: 12345678}) RETURN w",
+        "MATCH (w:GitHubWorkflow {workflow_id: 12345678}) RETURN w",
     ).single()["w"]
     assert workflow["permissions_contents"] == "read"
     assert workflow["permissions_pull_requests"] == "write"
@@ -1257,7 +1282,7 @@ def test_sync_github_actions_workflow_parsing(
         "MATCH (a:GitHubAction) RETURN count(a) as count",
     ).single()["count"]
     # WORKFLOW_CI_CONTENT has 2 unique actions (checkout@v4 and setup-node@v4).
-    # Action IDs are {org}:{raw_uses}, so the same action across workflows is merged.
+    # Action IDs are {org_url}:{raw_uses}, so the same action across workflows is merged.
     assert action_nodes == 2
 
     # Assert - Verify USES_ACTION relationships were created
@@ -1271,10 +1296,106 @@ def test_sync_github_actions_workflow_parsing(
         check_rels(
             neo4j_session,
             "GitHubWorkflow",
-            "id",
+            "workflow_id",
             "GitHubActionsSecret",
             "id",
             "REFERENCES_SECRET",
         )
         == expected_secret_rels
     )
+
+
+def test_each_github_host_holds_its_own_actions_nodes(neo4j_session):
+    # Arrange: github.com and a GitHub Enterprise Server each hold an organization
+    # with the same login, and each host numbers its workflows and environments
+    # independently, so both report the same IDs.
+    dotcom_api, dotcom_org = (
+        "https://api.github.com/graphql",
+        "https://github.com/simpsoncorp",
+    )
+    ghes_api, ghes_org = (
+        "https://ghe.example.com/api/graphql",
+        "https://ghe.example.com/simpsoncorp",
+    )
+    query = """
+        MATCH (org:GitHubOrganization)-[:RESOURCE]->(w:GitHubWorkflow {path: '.github/workflows/ci.yml'})
+        WHERE org.id IN $org_urls
+        MATCH (org)-[:RESOURCE]->(e:GitHubEnvironment {name: 'production'})
+            -[:HAS_SECRET]->(:GitHubActionsSecret)<-[:RESOURCE]-(org)
+        MATCH (w)-[:USES_ACTION]->(a:GitHubAction {full_name: 'actions/checkout', version: 'v4'})
+            <-[:RESOURCE]-(org)
+        RETURN org.id, w.id, w.state, e.id, a.id ORDER BY org.id
+    """
+    for org_url in (dotcom_org, ghes_org):
+        neo4j_session.run(
+            """
+            MERGE (org:GitHubOrganization {id: $org_url})
+            MERGE (repo:GitHubRepository {id: $org_url + '/sample_repo'})
+            SET repo.name = 'sample_repo'
+            MERGE (repo)-[:OWNER]->(org)
+            """,
+            org_url=org_url,
+        )
+
+    def sync(api_url, workflows, environments, tag):
+        with patch.multiple(
+            cartography.intel.github.actions,
+            get_org_secrets=lambda *_: [],
+            get_org_variables=lambda *_: [],
+            get_repo_workflows=lambda *_: workflows,
+            get_repo_environments=lambda *_: environments,
+            get_repo_secrets=lambda *_: [],
+            get_repo_variables=lambda *_: [],
+            get_env_secrets=lambda *_: GET_ENV_SECRETS_PRODUCTION,
+            get_env_variables=lambda *_: [],
+            get_workflow_content=lambda *_: WORKFLOW_CI_CONTENT,
+        ):
+            cartography.intel.github.actions.sync(
+                neo4j_session,
+                {"UPDATE_TAG": tag},
+                FAKE_API_KEY,
+                api_url,
+                TEST_ORGANIZATION,
+            )
+
+    ci, production = GET_REPO_WORKFLOWS[0], GET_REPO_ENVIRONMENTS[0]
+
+    def expected_row(org_url, state):
+        repo_url = f"{org_url}/sample_repo"
+        return [
+            org_url,
+            f"{repo_url}/actions/workflows/{ci['id']}",
+            state,
+            f"{repo_url}/environments/{production['id']}",
+            f"{org_url}:actions/checkout@v4",
+        ]
+
+    # Act: each host syncs on its own, with its own update tag.
+    sync(dotcom_api, [ci], [production], 1)
+    sync(ghes_api, [{**ci, "state": "disabled_manually"}], [production], 2)
+
+    # Assert: each host holds its own nodes with its own values.
+    assert neo4j_session.run(query, org_urls=[dotcom_org, ghes_org]).values() == [
+        expected_row(ghes_org, "disabled_manually"),
+        expected_row(dotcom_org, "active"),
+    ]
+
+    # Act and assert: dropping them from one host deletes only that host's nodes.
+    sync(dotcom_api, [], [], 3)
+    assert neo4j_session.run(query, org_urls=[dotcom_org, ghes_org]).values() == [
+        expected_row(ghes_org, "disabled_manually"),
+    ]
+    owned_labels = """
+        MATCH (:GitHubOrganization {id: $org_url})-[:RESOURCE]->(n)
+        UNWIND labels(n) AS label
+        WITH label
+        WHERE label IN ['GitHubWorkflow', 'GitHubEnvironment', 'GitHubAction', 'GitHubActionsSecret']
+        RETURN DISTINCT label ORDER BY label
+    """
+    assert neo4j_session.run(owned_labels, org_url=dotcom_org).value() == []
+    assert neo4j_session.run(owned_labels, org_url=ghes_org).value() == [
+        "GitHubAction",
+        "GitHubActionsSecret",
+        "GitHubEnvironment",
+        "GitHubWorkflow",
+    ]

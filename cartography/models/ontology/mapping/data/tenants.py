@@ -506,6 +506,8 @@ jumpcloud_mapping = OntologyMapping(
 # Tailscale
 # TailscaleTailnet: No field to map in TailscaleTailnet (minimal properties)
 
+# Workday: No field to map in WorkdayTenant (minimal properties)
+
 
 # Sentra
 sentra_mapping = OntologyMapping(

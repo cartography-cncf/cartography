@@ -27,6 +27,7 @@ from cartography.intel.container_image_layers import refresh_layer_closures
 from cartography.intel.github.packages import get_package_versions
 from cartography.intel.github.util import fetch_ghcr_blob
 from cartography.intel.github.util import fetch_ghcr_manifest
+from cartography.intel.github.util import github_org_url
 from cartography.intel.supply_chain import image_config_label_provenance
 from cartography.intel.supply_chain import LABEL_PROVENANCE_VERSION
 from cartography.models.github.container_image_layers import (
@@ -504,7 +505,7 @@ def sync_container_images(
     set[str],
 ]:
     """Returns ``(raw_manifests, manifest_lists, tag_rows, observed_and_skipped)``."""
-    org_url = f"https://github.com/{organization}"
+    org_url = github_org_url(api_url, organization)
     skip_digests = get_complete_layer_digests(
         neo4j_session,
         GHCR_LAYER_GRAPH,

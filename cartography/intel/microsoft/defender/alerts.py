@@ -9,6 +9,7 @@ from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.microsoft.defender.client import get_collection
 from cartography.intel.microsoft.defender.client import parse_timestamps
+from cartography.intel.microsoft.util import tenant_scoped_id
 from cartography.models.microsoft.defender.alert import DefenderAlertSchema
 from cartography.util import timeit
 
@@ -59,11 +60,11 @@ def transform_alerts(
         result.append(
             {
                 **alert,
-                "id": f"{tenant_id}/{alert['id']}",
+                "id": tenant_scoped_id(tenant_id, alert["id"]),
                 "alert_id": alert["id"],
                 "machine_ids": sorted(
                     {
-                        f"{tenant_id}/{item['mdeDeviceId']}"
+                        tenant_scoped_id(tenant_id, item["mdeDeviceId"])
                         for item in evidence
                         if item.get("@odata.type")
                         == "#microsoft.graph.security.deviceEvidence"

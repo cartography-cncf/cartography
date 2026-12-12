@@ -24,6 +24,7 @@ from cartography.client.core.tx import load
 from cartography.client.github.container_images import get_ghcr_enriched_attestations
 from cartography.graph.job import GraphJob
 from cartography.intel.github.util import fetch_all_rest_api_pages
+from cartography.intel.github.util import github_org_url
 from cartography.intel.github.util import rest_api_base_url
 from cartography.models.github.container_image_attestations import (
     GitHubContainerImageAttestationSchema,
@@ -296,7 +297,7 @@ def sync_container_image_attestations(
     they are still live in GHCR even though their manifest was not re-fetched,
     so we must refresh ``lastupdated`` on their attestation nodes too.
     """
-    org_url = f"https://github.com/{organization}"
+    org_url = github_org_url(api_url, organization)
     digests = list(_digests_from_manifests(raw_manifests))
     if additional_observed_digests:
         seen = set(digests)

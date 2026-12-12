@@ -10,7 +10,7 @@ the `masked`, `masked_and_hidden`, and `protected` flags carry the security
 metadata. The variable's `value` is intentionally NOT ingested: only the
 metadata is stored.
 
-The composite `id` uses {scope_type}:{scope_id}:{key}:{environment_scope}
+The `id` is {group or project id}/variables/{key}:{environment_scope}
 because GitLab allows the same key to coexist with different
 environment_scope values within the same scope.
 """
@@ -41,8 +41,8 @@ class GitLabCIVariableNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
         description=(
-            "Composite identifier formed from scope type, scope ID, key, and "
-            "environment scope."
+            "Group or project ID, key, and environment scope, in the form "
+            "`{group or project id}/variables/{key}:{environment_scope}`."
         ),
     )
     key: PropertyRef = PropertyRef(
@@ -108,10 +108,7 @@ class GitLabGroupCIVariableToGroupRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabGroup"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("group_id", set_in_kwargs=True),
-            "gitlab_url": PropertyRef("gitlab_url", set_in_kwargs=True),
-        },
+        {"id": PropertyRef("group_id", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"
@@ -131,10 +128,7 @@ class GitLabGroupHasCIVariableRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabGroup"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("group_id", set_in_kwargs=True),
-            "gitlab_url": PropertyRef("gitlab_url", set_in_kwargs=True),
-        },
+        {"id": PropertyRef("group_id", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "HAS_CI_VARIABLE"
@@ -173,10 +167,7 @@ class GitLabProjectCIVariableToProjectRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabProject"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("project_id", set_in_kwargs=True),
-            "gitlab_url": PropertyRef("gitlab_url", set_in_kwargs=True),
-        },
+        {"id": PropertyRef("project_id", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"
@@ -196,10 +187,7 @@ class GitLabProjectHasCIVariableRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabProject"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("project_id", set_in_kwargs=True),
-            "gitlab_url": PropertyRef("gitlab_url", set_in_kwargs=True),
-        },
+        {"id": PropertyRef("project_id", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "HAS_CI_VARIABLE"

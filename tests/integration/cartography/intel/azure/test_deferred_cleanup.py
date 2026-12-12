@@ -126,6 +126,6 @@ def test_management_group_cleanup_skipped_after_management_group_access_loss(
     management_group_nodes = check_nodes(
         neo4j_session,
         "AzureManagementGroup",
-        ["id"],
+        ["resource_id"],
     )
     assert (TEST_CHILD_MANAGEMENT_GROUP_ID,) in management_group_nodes

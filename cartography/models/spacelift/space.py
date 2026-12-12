@@ -17,7 +17,14 @@ class SpaceliftSpaceNodeProperties(CartographyNodeProperties):
     Properties for a Spacelift Space node.
     """
 
-    id: PropertyRef = PropertyRef("id", description="Spacelift space ID.")
+    id: PropertyRef = PropertyRef(
+        "id", description="Spacelift account ID and space ID, joined by a slash."
+    )
+    spacelift_id: PropertyRef = PropertyRef(
+        "spacelift_id",
+        extra_index=True,
+        description="Spacelift space ID, such as `root`, unique only within its account.",
+    )
     name: PropertyRef = PropertyRef("name", extra_index=True, description="Space name.")
     description: PropertyRef = PropertyRef(
         "description", description="Space description."
@@ -79,7 +86,7 @@ class SpaceliftSpaceToSpaceRel(CartographyRelSchema):
 
     target_node_label: str = "SpaceliftSpace"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("parent_space_id")},
+        {"id": PropertyRef("_parent_space_id")},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "CONTAINS"

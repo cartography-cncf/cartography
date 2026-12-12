@@ -44,8 +44,10 @@ def test_load_circleci_checkout_keys(mock_api, neo4j_session):
     )
 
     # Assert checkout keys exist
-    assert check_nodes(neo4j_session, "CircleCICheckoutKey", ["id", "type"]) == {
-        ("gh/acme/web:c9:0b:1c:4f:d5:65:56:b9", "deploy-key"),
+    assert check_nodes(
+        neo4j_session, "CircleCICheckoutKey", ["id", "fingerprint", "type"]
+    ) == {
+        ("proj-1/c9:0b:1c:4f:d5:65:56:b9", "c9:0b:1c:4f:d5:65:56:b9", "deploy-key"),
     }
 
     # Assert (Project)-[:RESOURCE]->(CheckoutKey)
@@ -58,5 +60,5 @@ def test_load_circleci_checkout_keys(mock_api, neo4j_session):
         "RESOURCE",
         rel_direction_right=False,
     ) == {
-        ("gh/acme/web:c9:0b:1c:4f:d5:65:56:b9", TEST_PROJECT_ID),
+        ("proj-1/c9:0b:1c:4f:d5:65:56:b9", TEST_PROJECT_ID),
     }

@@ -5,6 +5,7 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.sentry.util import child_node_id
 from cartography.intel.sentry.util import get_paginated_results
 from cartography.models.sentry.release import SentryReleaseSchema
 from cartography.util import timeit
@@ -43,8 +44,7 @@ def transform(raw_releases: list[dict[str, Any]], org_id: str) -> list[dict[str,
     result: list[dict[str, Any]] = []
     for release in raw_releases:
         r = release.copy()
-        # Scope id to org to prevent collisions if the same version exists in multiple orgs
-        r["id"] = f"{org_id}/{release['version']}"
+        r["id"] = child_node_id(org_id, "releases", release["version"])
         r["date_created"] = release.get("dateCreated")
         r["date_released"] = release.get("dateReleased")
         result.append(r)

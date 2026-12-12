@@ -17,7 +17,19 @@ from cartography.models.core.relationships import TargetNodeMatcher
 @dataclass(frozen=True)
 class IntuneDetectedAppNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
-        "id", description="Intune report application key for the detected app."
+        "id",
+        description=(
+            "Microsoft tenant ID and `application_key`, joined by a slash. An app "
+            "that several tenants report has one node per tenant."
+        ),
+    )
+    application_key: PropertyRef = PropertyRef(
+        "application_key",
+        extra_index=True,
+        description=(
+            "`ApplicationKey` from the Intune discovered apps reports. Every tenant "
+            "that reports the same app can report the same key."
+        ),
     )
     application_id: PropertyRef = PropertyRef(
         "application_id",
@@ -108,7 +120,12 @@ class IntuneManagedDeviceToDetectedAppMatchLink(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class IntuneDetectedAppSchema(CartographyNodeSchema):
-    """An application detected on devices managed by Microsoft Intune."""
+    """
+    An application detected on devices managed by Microsoft Intune.
+
+    The node belongs to one Microsoft tenant, so its ID starts with the tenant ID,
+    and `application_key` holds the key from the Intune reports.
+    """
 
     label: str = "IntuneDetectedApp"
     properties: IntuneDetectedAppNodeProperties = IntuneDetectedAppNodeProperties()

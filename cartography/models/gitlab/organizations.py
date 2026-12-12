@@ -22,7 +22,18 @@ class GitLabOrganizationNodeProperties(CartographyNodeProperties):
 
     id: PropertyRef = PropertyRef(
         "id",
-        description="Numeric GitLab ID of the top-level group.",
+        description=(
+            "GitLab instance URL and numeric group ID, in the form "
+            "`{gitlab_url}/groups/{gitlab_id}`."
+        ),
+    )
+    gitlab_id: PropertyRef = PropertyRef(
+        "gitlab_id",
+        extra_index=True,
+        description=(
+            "Numeric GitLab ID of the top-level group. Two GitLab instances can "
+            "use the same ID."
+        ),
     )
     name: PropertyRef = PropertyRef(
         "name",

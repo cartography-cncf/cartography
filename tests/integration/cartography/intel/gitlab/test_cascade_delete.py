@@ -16,9 +16,9 @@ from tests.integration.util import check_nodes
 TEST_UPDATE_TAG = 123456789
 TEST_UPDATE_TAG_V2 = 123456790
 TEST_GITLAB_URL = "https://gitlab.example.com"
-TEST_ORG_ID = 100
+TEST_ORG_ID = "https://gitlab.example.com/groups/100"
 TEST_ORG_URL = "https://gitlab.example.com/myorg"
-TEST_PROJECT_ID = 123
+TEST_PROJECT_ID = "https://gitlab.example.com/projects/123"
 TEST_PROJECT_URL = "https://gitlab.example.com/myorg/test-project"
 
 
