@@ -25,7 +25,10 @@ def get_org_id(session: requests.Session) -> str:
             "exactly one organization. Set --jumpcloud-org-id to the organization "
             "to sync.",
         )
-    return organizations[0]["_id"]
+    org_id = organizations[0].get("_id")
+    if not org_id:
+        raise ValueError("JumpCloud: the organization response has no _id.")
+    return org_id
 
 
 def load_tenant(neo4j_session: neo4j.Session, org_id: str, update_tag: int) -> None:
