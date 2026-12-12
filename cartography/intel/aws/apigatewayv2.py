@@ -6,14 +6,18 @@ import neo4j
 from botocore.exceptions import ClientError
 from botocore.exceptions import ConnectionClosedError
 from botocore.exceptions import ConnectTimeoutError
+from botocore.exceptions import EndpointConnectionError
 from botocore.exceptions import ReadTimeoutError
+from botocore.exceptions import SSLError
 from botocore.parsers import ResponseParserError
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.aws.util.arns import get_partition
 from cartography.intel.aws.util.botocore_config import create_boto3_client
 from cartography.models.aws.apigatewayv2.apigatewayv2 import APIGatewayV2APISchema
-from cartography.util import aws_handle_regions
+from cartography.models.aws.apigatewayv2.apigatewayv2 import APIGatewayV2StageSchema
+from cartography.util import is_aws_region_skippable_client_error
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -25,7 +29,7 @@ class APIGatewayV2TransientRegionFailure(Exception):
     pass
 
 
-def _is_retryable_apigatewayv2_error(error: ClientError) -> bool:
+def _is_incomplete_apigatewayv2_read(error: ClientError) -> bool:
     error_code = error.response.get("Error", {}).get("Code", "")
     error_message = error.response.get("Error", {}).get("Message", "")
     status_code = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
@@ -45,6 +49,8 @@ def _is_retryable_apigatewayv2_error(error: ClientError) -> bool:
             "ThrottlingException",
             "TooManyRequestsException",
         }
+        or status_code == 403
+        or is_aws_region_skippable_client_error(error)
         or status_code in _RETRYABLE_HTTP_STATUS_CODES
         or (
             error_code == "AuthorizerConfigurationException"
@@ -54,7 +60,6 @@ def _is_retryable_apigatewayv2_error(error: ClientError) -> bool:
 
 
 @timeit
-@aws_handle_regions
 def get_apigatewayv2_apis(
     boto3_session: boto3.session.Session,
     region: str,
@@ -66,13 +71,15 @@ def get_apigatewayv2_apis(
         for page in paginator.paginate():
             apis.extend(page.get("Items", []))
     except ClientError as error:
-        if _is_retryable_apigatewayv2_error(error):
+        if _is_incomplete_apigatewayv2_read(error):
             raise APIGatewayV2TransientRegionFailure(
-                "AWS SDK retries were exhausted for transient GetApis failure"
+                "Incomplete GetApis inventory"
             ) from error
         raise
     except (
         ConnectionClosedError,
+        EndpointConnectionError,
+        SSLError,
         ConnectTimeoutError,
         ReadTimeoutError,
         ResponseParserError,
@@ -103,6 +110,91 @@ def transform_apigatewayv2_apis(apis: list[dict[str, Any]]) -> list[dict[str, An
 
 
 @timeit
+def get_apigatewayv2_stages(
+    boto3_session: boto3.session.Session,
+    region: str,
+    api_ids: list[str],
+) -> dict[str, list[dict[str, Any]]]:
+    """
+    Fetches the stages of each API Gateway v2 API in the region, keyed by API id.
+    """
+    client = create_boto3_client(boto3_session, "apigatewayv2", region_name=region)
+    stages_by_api: dict[str, list[dict[str, Any]]] = {}
+    for api_id in api_ids:
+        try:
+            paginator = client.get_paginator("get_stages")
+            stages: list[dict[str, Any]] = []
+            for page in paginator.paginate(ApiId=api_id):
+                stages.extend(page.get("Items", []))
+        except ClientError as error:
+            if _is_incomplete_apigatewayv2_read(error):
+                raise APIGatewayV2TransientRegionFailure(
+                    "Incomplete GetStages inventory"
+                ) from error
+            # A failed GetStages must not look like an empty success: cleanup
+            # would otherwise delete the API's last-known-good stage nodes.
+            logger.warning(f"Failed to retrieve Stages for Api Id - {api_id} - {error}")
+            raise
+        except (
+            ConnectionClosedError,
+            EndpointConnectionError,
+            SSLError,
+            ConnectTimeoutError,
+            ReadTimeoutError,
+            ResponseParserError,
+        ) as error:
+            raise APIGatewayV2TransientRegionFailure(
+                "Encountered a transient regional API Gateway v2 endpoint failure while calling GetStages"
+            ) from error
+        stages_by_api[api_id] = stages
+    return stages_by_api
+
+
+def transform_apigatewayv2_stages(
+    stages: list[dict[str, Any]],
+    region: str,
+    api_id: str,
+) -> list[dict[str, Any]]:
+    transformed: list[dict[str, Any]] = []
+    for stage in stages:
+        # GetStages omits the ARN. Build the partition-specific v2 resource identifier.
+        arn = f"arn:{get_partition(region)}:apigateway:{region}::/apis/{api_id}/stages/{stage['StageName']}"
+        transformed.append(
+            {
+                "arn": arn,
+                "apiId": api_id,
+                "stageName": stage.get("StageName"),
+                "autoDeploy": stage.get("AutoDeploy"),
+                "deploymentId": stage.get("DeploymentId"),
+                "description": stage.get("Description"),
+                "createdDate": stage.get("CreatedDate"),
+                "lastUpdatedDate": stage.get("LastUpdatedDate"),
+                "apiGatewayManaged": stage.get("ApiGatewayManaged"),
+                "clientCertificateId": stage.get("ClientCertificateId"),
+            },
+        )
+    return transformed
+
+
+@timeit
+def load_apigatewayv2_stages(
+    neo4j_session: neo4j.Session,
+    data: list[dict[str, Any]],
+    region: str,
+    current_aws_account_id: str,
+    update_tag: int,
+) -> None:
+    load(
+        neo4j_session,
+        APIGatewayV2StageSchema(),
+        data,
+        lastupdated=update_tag,
+        AWS_ID=current_aws_account_id,
+        region=region,
+    )
+
+
+@timeit
 def load_apigatewayv2_apis(
     neo4j_session: neo4j.Session,
     data: list[dict[str, Any]],
@@ -128,6 +220,10 @@ def cleanup(
         APIGatewayV2APISchema(),
         common_job_parameters,
     ).run(neo4j_session)
+    GraphJob.from_node_schema(
+        APIGatewayV2StageSchema(),
+        common_job_parameters,
+    ).run(neo4j_session)
 
 
 @timeit
@@ -147,6 +243,16 @@ def sync_apigatewayv2_apis(
         current_aws_account_id,
         aws_update_tag,
     )
+    api_ids = [api["ApiId"] for api in apis if api.get("ApiId")]
+    stages_by_api = get_apigatewayv2_stages(boto3_session, region, api_ids)
+    for api_id, stages in stages_by_api.items():
+        load_apigatewayv2_stages(
+            neo4j_session,
+            transform_apigatewayv2_stages(stages, region, api_id),
+            region,
+            current_aws_account_id,
+            aws_update_tag,
+        )
 
 
 @timeit
@@ -174,7 +280,7 @@ def sync(
         except APIGatewayV2TransientRegionFailure as error:
             cleanup_safe = False
             logger.warning(
-                "Skipping API Gateway v2 sync for account %s in region %s after transient GetApis failure: %s",
+                "Skipping API Gateway v2 sync for account %s in region %s after incomplete regional inventory: %s",
                 current_aws_account_id,
                 region,
                 error,
