@@ -110,6 +110,20 @@ def _parse_datetime(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value)
 
 
+def _base_severity(
+    cvss_metric: dict[str, Any], cvss_data: dict[str, Any]
+) -> str | None:
+    """Return the NVD severity band for the selected CVSS metric.
+
+    CVSS v3 and v4 put ``baseSeverity`` inside ``cvssData``. CVSS v2 puts it on
+    the metric itself, next to the scores, and leaves ``cvssData`` without it.
+    Prefer the nested field when NVD sent it so a v3/v4 record is unchanged.
+    """
+    if "baseSeverity" in cvss_data:
+        return cvss_data.get("baseSeverity")
+    return cvss_metric.get("baseSeverity")
+
+
 def _transform_cve(cve: dict[str, Any]) -> dict[str, Any]:
     transformed = {
         "id": cve["id"],
@@ -143,7 +157,7 @@ def _transform_cve(cve: dict[str, Any]) -> dict[str, Any]:
                 "integrityImpact": cvss_data.get("integrityImpact"),
                 "availabilityImpact": cvss_data.get("availabilityImpact"),
                 "baseScore": cvss_data.get("baseScore"),
-                "baseSeverity": cvss_data.get("baseSeverity"),
+                "baseSeverity": _base_severity(cvss_metric, cvss_data),
                 "exploitabilityScore": cvss_metric.get("exploitabilityScore"),
                 "impactScore": cvss_metric.get("impactScore"),
             },

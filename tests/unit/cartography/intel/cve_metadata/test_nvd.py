@@ -43,6 +43,45 @@ def test_transform_cves_extracts_cvss():
     assert cve["impactScore"] == 2.7
 
 
+def test_transform_cves_reads_cvss_v2_severity_from_the_metric():
+    """NVD stores CVSS v2 baseSeverity on the metric, not inside cvssData."""
+    # Arrange
+    cve_json = {
+        "vulnerabilities": [
+            {
+                "cve": {
+                    "id": "CVE-1999-0001",
+                    "descriptions": [{"lang": "en", "value": "example"}],
+                    "metrics": {
+                        "cvssMetricV2": [
+                            {
+                                "type": "Primary",
+                                "baseSeverity": "MEDIUM",
+                                "exploitabilityScore": 10.0,
+                                "impactScore": 2.9,
+                                "cvssData": {
+                                    "version": "2.0",
+                                    "vectorString": "AV:N/AC:L/Au:N/C:N/I:N/A:P",
+                                    "baseScore": 5.0,
+                                },
+                            }
+                        ]
+                    },
+                }
+            }
+        ]
+    }
+
+    # Act
+    result = transform_cves(cve_json, {"CVE-1999-0001"})
+
+    # Assert
+    cve = result["CVE-1999-0001"]
+    assert cve["cvss_version"] == "2.0"
+    assert cve["baseScore"] == 5.0
+    assert cve["baseSeverity"] == "MEDIUM"
+
+
 def test_transform_cves_parses_dates():
     cve_ids_in_graph = {"CVE-2023-41782"}
     result = transform_cves(_fresh_data(), cve_ids_in_graph)
