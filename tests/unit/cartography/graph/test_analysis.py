@@ -126,8 +126,6 @@ def test_typed_analysis_jobs_do_not_declare_conflicting_cleanup_guards():
 # Properties that both ingestion and an analysis job write on purpose.
 INGESTED_AND_ANALYZED_PROPERTIES = {
     ("AWSAccount", "foreign"),
-    ("AWSS3Bucket", "anonymous_access"),
-    ("AWSS3Bucket", "anonymous_actions"),
 }
 
 
