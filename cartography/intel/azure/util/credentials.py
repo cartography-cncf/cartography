@@ -22,11 +22,12 @@ def _first_subscription_id(credential: Any) -> Optional[str]:
 
 def _get_tenant_id_from_token(credential: Any) -> str:
     """
-    A helper function to get the tenant ID from the claims in an access token.
+    Return the tenant GUID from the ``tid`` claim of an ARM access token, in
+    lowercase, so every authentication method keys the tenant on the same ID.
     """
     token = credential.get_token("https://management.azure.com/.default")
     decoded_token = jwt.decode(token.token, options={"verify_signature": False})
-    return decoded_token.get("tid", "")
+    return decoded_token.get("tid", "").lower()
 
 
 class Credentials:
@@ -91,9 +92,12 @@ class Authenticator:
                 client_secret=client_secret,
                 tenant_id=tenant_id,
             )
+            # The configured tenant can be a domain or a GUID in any case. Key
+            # the tenant on the token's GUID, as CLI and token auth do, so one
+            # tenant never gets two nodes.
             return Credentials(
                 credential=credential,
-                tenant_id=tenant_id,
+                tenant_id=_get_tenant_id_from_token(credential),
                 subscription_id=subscription_id,
             )
         except Exception as e:
@@ -126,6 +130,6 @@ class Authenticator:
             )
         return Credentials(
             credential=credential,
-            tenant_id=claims.tenant_id,
+            tenant_id=claims.tenant_id.lower(),
             subscription_id=subscription_id,
         )
