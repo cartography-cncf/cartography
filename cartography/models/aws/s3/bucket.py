@@ -94,6 +94,10 @@ class S3BucketPolicyProperties(CartographyNodeProperties):
 
     id: PropertyRef = PropertyRef("Name", description="Same as `name`, as seen below")
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    denies_insecure_transport: PropertyRef = PropertyRef(
+        "denies_insecure_transport",
+        description="The observed policy denies insecure transport for all S3 actions on this bucket and its objects.",
+    )
     anonymous_access: PropertyRef = PropertyRef(
         "anonymous_access",
         extra_index=True,
