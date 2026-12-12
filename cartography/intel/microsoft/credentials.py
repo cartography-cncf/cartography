@@ -16,6 +16,7 @@ import threading
 import time
 from typing import Any
 
+import jwt
 from azure.core.credentials import AccessToken
 from azure.core.credentials import TokenCredential
 from azure.identity import AzureCliCredential
@@ -23,6 +24,7 @@ from azure.identity import ClientSecretCredential
 
 from cartography.intel.common.access_token import make_static_credential
 from cartography.intel.common.access_token import MICROSOFT_GRAPH
+from cartography.intel.microsoft.client import GRAPH_SCOPES
 
 
 class CachingTokenCredential:
@@ -93,3 +95,14 @@ def make_credential(
         client_id=client_id,
         client_secret=client_secret,
     )
+
+
+def tenant_guid(credential: TokenCredential) -> str:
+    """
+    Return the lowercase tenant GUID from the ``tid`` claim of a Microsoft Graph
+    token. The configured tenant can be a domain or a GUID in any case, and the
+    Azure module keys the same ``AzureTenant`` node on this GUID.
+    """
+    token = credential.get_token(*GRAPH_SCOPES)
+    claims = jwt.decode(token.token, options={"verify_signature": False})
+    return str(claims["tid"]).lower()

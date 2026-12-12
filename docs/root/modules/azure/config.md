@@ -113,7 +113,9 @@ cover the management groups that Cartography should sync.
 
 - Omit `--azure-sp-auth` to use the active Azure CLI session.
 - Set `--azure-sp-auth` to use the tenant ID, client ID, and client secret
-  options.
+  options. The tenant ID can be a GUID or a domain such as
+  `contoso.onmicrosoft.com`. Cartography keys the tenant on its lowercase GUID
+  with every authentication method, the same ID the `microsoft` module uses.
 - Set `--azure-access-token-env-var` to the name of an environment variable
   holding an ARM access token. It cannot be combined with `--azure-sp-auth`.
 - Set `--azure-subscription-id` to sync one specific subscription.

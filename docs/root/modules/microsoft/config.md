@@ -190,7 +190,7 @@ required.
 
 Provide these options:
 
-- `--microsoft-tenant-id`: Microsoft tenant ID.
+- `--microsoft-tenant-id`: Microsoft tenant ID, as a GUID or a domain such as `contoso.onmicrosoft.com`. Cartography keys the tenant on its lowercase GUID, the same ID the `azure` module uses, so both modules share one tenant node.
 - `--microsoft-client-id`: App registration client ID.
 - `--microsoft-client-secret-env-var`: Name of the environment variable containing the client secret.
 
