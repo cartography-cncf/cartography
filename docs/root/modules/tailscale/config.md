@@ -43,6 +43,9 @@ Tailnets created before October 2025 also have a **Legacy ID**, such as
 `example.com`, and the Tailscale API still accepts it. If you already sync
 with the legacy ID, keep it.
 
+You can also pass `-`, Tailscale's shorthand for the credential's own tailnet.
+Cartography resolves it to the Tailnet ID before it writes anything.
+
 ````{warning}
 Cartography uses this value as the `TailscaleTailnet` node ID, and Tailscale
 gives no way to tell that two IDs name the same tailnet. Switching an existing

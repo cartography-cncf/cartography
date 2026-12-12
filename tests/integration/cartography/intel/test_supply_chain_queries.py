@@ -94,7 +94,10 @@ def test_unlimited_github_images_aggregate_history_per_image(
 ):
     _check_unlimited_image_history(
         image_graph,
-        partial(get_unmatched_container_images_with_history, organization="example"),
+        partial(
+            get_unmatched_container_images_with_history,
+            org_url="https://github.com/example",
+        ),
         "ContainerRegistry",
         "ImageTag",
         "Image",
@@ -242,13 +245,14 @@ def _check_unlimited_image_history(
     params=[
         (
             partial(
-                get_unmatched_container_images_with_history, organization="example"
+                get_unmatched_container_images_with_history,
+                org_url="https://github.com/example",
             ),
             "ContainerRegistry",
             "ImageTag",
             "Image",
             "GitHubOrganization",
-            "example",
+            "https://github.com/example",
         ),
         (
             partial(

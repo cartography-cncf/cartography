@@ -51,17 +51,16 @@ def cleanup_container_image_tags(
 @timeit
 def sync_container_image_tags(
     neo4j_session: neo4j.Session,
-    organization: str,
+    org_url: str,
     tag_rows: list[dict[str, Any]],
     update_tag: int,
     common_job_parameters: dict[str, Any],
 ) -> None:
-    org_url = f"https://github.com/{organization}"
     if tag_rows:
         logger.info(
             "Loading %d GHCR tag nodes for %s",
             len(tag_rows),
-            organization,
+            org_url,
         )
         load_container_image_tags(neo4j_session, tag_rows, org_url, update_tag)
     cleanup_params = dict(common_job_parameters)

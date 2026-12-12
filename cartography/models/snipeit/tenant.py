@@ -9,7 +9,10 @@ from cartography.models.ontology.labels import TENANT
 
 @dataclass(frozen=True)
 class SnipeitTenantNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="Snipe-IT tenant ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description="The Snipe-IT server URL and the configured --snipeit-tenant-id, as {base_uri}/tenants/{tenant_id}.",
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
 

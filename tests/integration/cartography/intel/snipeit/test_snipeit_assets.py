@@ -5,6 +5,7 @@ import cartography.intel.snipeit
 import tests.data.snipeit.assets
 import tests.data.snipeit.tenants
 import tests.data.snipeit.users
+from cartography.config import Config
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
@@ -214,36 +215,59 @@ def test_cleanup_snipeit_assets(neo4j_session):
 def test_each_snipeit_server_holds_its_own_asset_node(
     mock_get_assets, mock_get_users, neo4j_session
 ):
-    # Arrange: two Snipe-IT servers both number an asset 1373, checked out to their user 2.
+    # Arrange: two Snipe-IT servers configured with the same tenant id both number an
+    # asset 1373, checked out to their user 2. An earlier version keyed the tenant on
+    # that id alone and left an asset under its old id.
     asset = tests.data.snipeit.assets.ASSETS["simpson_corp"][0]
     user = tests.data.snipeit.users.USERS["simpson_corp"][1]
+    springfield = "https://snipeit.springfield.example.com/tenants/prod"
+    shelbyville = "https://snipeit.shelbyville.example.com/tenants/prod"
+    neo4j_session.run(
+        """
+        CREATE (:SnipeitTenant {id: 'prod'})-[:RESOURCE]->(:SnipeitAsset {
+            id: 1373, serial: 'SIMP-MAC-HOMER-01', name: 'legacy-mac', lastupdated: 0
+        })
+        """
+    )
     query = """
         MATCH (t:SnipeitTenant)-[:RESOURCE]->(a:SnipeitAsset {serial: 'SIMP-MAC-HOMER-01'})
-        WHERE t.id IN ['Springfield', 'Shelbyville']
+        WHERE t.id IN ['prod', $springfield, $shelbyville]
         OPTIONAL MATCH (u:SnipeitUser)-[:HAS_CHECKED_OUT]->(a)
         RETURN t.id, a.name, collect(u.username) ORDER BY t.id
     """
 
     def sync(town, assets, update_tag):
-        base_uri = f"https://snipeit.{town.lower()}.example.com"
         mock_get_users.return_value = [{**user, "username": f"{town}-homer"}]
         mock_get_assets.return_value = [{**a, "name": f"{town}-mac"} for a in assets]
-        params = {"UPDATE_TAG": update_tag, "TENANT_ID": town}
-        cartography.intel.snipeit.user.sync(neo4j_session, params, base_uri, "token")
-        cartography.intel.snipeit.asset.sync(neo4j_session, params, base_uri, "token")
+        cartography.intel.snipeit.start_snipeit_ingestion(
+            neo4j_session,
+            Config(
+                neo4j_uri="bolt://localhost:7687",
+                update_tag=update_tag,
+                snipeit_base_uri=f"https://snipeit.{town.lower()}.example.com",
+                snipeit_token="token",
+                snipeit_tenant_id="prod",
+            ),
+        )
+
+    def holdings():
+        return neo4j_session.run(
+            query, springfield=springfield, shelbyville=shelbyville
+        ).values()
 
     # Act: each server syncs on its own, with its own update tag.
     sync("Springfield", [asset], 1)
     sync("Shelbyville", [asset], 2)
 
-    # Assert: each server holds its own asset, checked out to its own user.
-    assert neo4j_session.run(query).values() == [
-        ["Shelbyville", "Shelbyville-mac", ["Shelbyville-homer"]],
-        ["Springfield", "Springfield-mac", ["Springfield-homer"]],
+    # Assert: the first server took over the old tenant node and deleted the asset it
+    # held under its old id, and each server holds its own asset and user.
+    assert holdings() == [
+        [shelbyville, "Shelbyville-mac", ["Shelbyville-homer"]],
+        [springfield, "Springfield-mac", ["Springfield-homer"]],
     ]
 
     # Act and assert: dropping the asset from one server leaves the other's node.
     sync("Springfield", [], 3)
-    assert neo4j_session.run(query).values() == [
-        ["Shelbyville", "Shelbyville-mac", ["Shelbyville-homer"]],
+    assert holdings() == [
+        [shelbyville, "Shelbyville-mac", ["Shelbyville-homer"]],
     ]

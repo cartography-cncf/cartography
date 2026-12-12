@@ -27,6 +27,7 @@ import cartography.intel.supply_chain
 from cartography.client.core.tx import read_list_of_values_tx
 from cartography.config import Config
 from cartography.intel.github.app_auth import make_credential
+from cartography.intel.github.util import github_org_url
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -137,7 +138,7 @@ def sync_ghcr(
     )
     cartography.intel.github.container_image_tags.sync_container_image_tags(
         neo4j_session,
-        organization,
+        github_org_url(api_url, organization),
         ghcr_tag_rows,
         update_tag,
         common_job_parameters,

@@ -15,11 +15,13 @@ import cartography.intel.tailscale.services
 import cartography.intel.tailscale.tailnets
 import cartography.intel.tailscale.users
 from cartography.config import Config
+from cartography.util import run_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
 
 _OAUTH_TIMEOUT = (10, 30)
+_TIMEOUT = (60, 60)
 
 
 def _get_oauth_client_credentials(config: Config) -> tuple[str, str] | None:
@@ -95,6 +97,39 @@ def _attach_oauth_refresh(
     api_session.hooks["response"].append(_refresh_on_unauthorized)
 
 
+def resolve_tailnet(api_session: requests.Session, base_url: str, org: str) -> str:
+    """
+    Return the tailnet ID behind ``-``, Tailscale's shorthand for the credential's own
+    tailnet. Two credentials configured with ``-`` would otherwise share one tailnet node
+    and delete each other's inventory.
+    """
+    if org != "-":
+        return org
+    # Shared-in users belong to another tailnet, so only members name this one.
+    response = api_session.get(
+        f"{base_url}/tailnet/-/users",
+        params={"type": "member"},
+        timeout=_TIMEOUT,
+    )
+    response.raise_for_status()
+    for member in response.json()["users"]:
+        if member.get("tailnetId"):
+            return member["tailnetId"]
+    raise ValueError(
+        "Tailscale named no tailnet for the '-' shorthand; set --tailscale-org to the Tailnet ID.",
+    )
+
+
+def migrate_shorthand_tailnet(neo4j_session: neo4j.Session, tailnet_id: str) -> None:
+    # DEPRECATED: renames the tailnet node that earlier versions keyed on the literal "-".
+    # Remove in v1.0.0.
+    run_analysis_job(
+        "tailscale_tailnet_id_migration.json",
+        neo4j_session,
+        {"TAILNET_ID": tailnet_id},
+    )
+
+
 @timeit
 def start_tailscale_ingestion(neo4j_session: neo4j.Session, config: Config) -> None:
     """
@@ -148,45 +183,48 @@ def start_tailscale_ingestion(neo4j_session: neo4j.Session, config: Config) -> N
             {"Authorization": f"Bearer {config.tailscale_token}"},
         )
 
+    org = resolve_tailnet(api_session, config.tailscale_base_url, config.tailscale_org)
+    if org != config.tailscale_org:
+        migrate_shorthand_tailnet(neo4j_session, org)
     common_job_parameters = {
         "UPDATE_TAG": config.update_tag,
         "BASE_URL": config.tailscale_base_url,
-        "org": config.tailscale_org,
+        "org": org,
     }
 
     cartography.intel.tailscale.tailnets.sync(
         neo4j_session,
         api_session,
         common_job_parameters,
-        org=config.tailscale_org,
+        org=org,
     )
 
     users = cartography.intel.tailscale.users.sync(
         neo4j_session,
         api_session,
         common_job_parameters,
-        org=config.tailscale_org,
+        org=org,
     )
 
     devices, device_posture_attributes = cartography.intel.tailscale.devices.sync(
         neo4j_session,
         api_session,
         common_job_parameters,
-        org=config.tailscale_org,
+        org=org,
     )
 
     cartography.intel.tailscale.postureintegrations.sync(
         neo4j_session,
         api_session,
         common_job_parameters,
-        org=config.tailscale_org,
+        org=org,
     )
 
     services = cartography.intel.tailscale.services.sync(
         neo4j_session,
         api_session,
         common_job_parameters,
-        org=config.tailscale_org,
+        org=org,
     )
 
     postures, posture_conditions, grants, groups = (
@@ -194,14 +232,14 @@ def start_tailscale_ingestion(neo4j_session: neo4j.Session, config: Config) -> N
             neo4j_session,
             api_session,
             common_job_parameters,
-            org=config.tailscale_org,
+            org=org,
             users=users,
         )
     )
 
     posture_matches = cartography.intel.tailscale.postureresolution.sync(
         neo4j_session,
-        org=config.tailscale_org,
+        org=org,
         update_tag=config.update_tag,
         postures=postures,
         posture_conditions=posture_conditions,
@@ -210,7 +248,7 @@ def start_tailscale_ingestion(neo4j_session: neo4j.Session, config: Config) -> N
 
     cartography.intel.tailscale.grants.sync(
         neo4j_session,
-        org=config.tailscale_org,
+        org=org,
         update_tag=config.update_tag,
         grants=grants,
         devices=devices,
