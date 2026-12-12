@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -185,6 +186,10 @@ class Config:
     :param analysis_job_directory: Path to a directory tree containing analysis jobs to run. Optional.
     :type oci_sync_all_profiles: bool
     :param oci_sync_all_profiles: whether OCI will sync non-default profiles in OCI_CONFIG_FILE. Optional.
+    :type oci_sdk_config: dict[str, Any] | None
+    :param oci_sdk_config: An OCI SDK config dict (``tenancy``, ``user``, ``fingerprint``, ``region``,
+        ``key_content``, and an optional ``pass_phrase``) to sync instead of reading ``~/.oci/config``.
+        Cannot be combined with ``oci_sync_all_profiles``. Optional.
     :type okta_org_id: str
     :param okta_org_id: Okta organization id. Optional.
     :type okta_api_key: str
@@ -704,7 +709,8 @@ class Config:
     :type jumpcloud_api_key: str
     :param jumpcloud_api_key: JumpCloud API key for authentication. Optional.
     :type jumpcloud_org_id: str
-    :param jumpcloud_org_id: JumpCloud organization ID used as the tenant identifier. Optional.
+    :param jumpcloud_org_id: JumpCloud organization ID to sync, sent as ``x-org-id``. Optional: when unset,
+        Cartography syncs the one organization the API key reaches.
     :type orca_api_endpoint: str
     :param orca_api_endpoint: Region-specific Orca Security API origin. Optional.
     :type orca_api_token: str
@@ -1024,6 +1030,7 @@ class Config:
         oci_registry_username: str | None = None,
         oci_registry_password: str | None = None,
         oci_registry_repositories: list[str] | None = None,
+        oci_sdk_config: dict[str, Any] | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1132,6 +1139,7 @@ class Config:
         self.oci_registry_username = oci_registry_username
         self.oci_registry_password = oci_registry_password
         self.oci_registry_repositories = oci_registry_repositories
+        self.oci_sdk_config = oci_sdk_config
         self.kandji_base_uri = kandji_base_uri
         self.kandji_tenant_id = kandji_tenant_id
         self.kandji_token = kandji_token

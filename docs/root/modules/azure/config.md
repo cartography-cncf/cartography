@@ -113,7 +113,9 @@ cover the management groups that Cartography should sync.
 
 - Omit `--azure-sp-auth` to use the active Azure CLI session.
 - Set `--azure-sp-auth` to use the tenant ID, client ID, and client secret
-  options.
+  options. The tenant ID can be a GUID or a domain such as
+  `contoso.onmicrosoft.com`. Cartography keys the tenant on its lowercase GUID
+  with every authentication method, the same ID the `microsoft` module uses.
 - Set `--azure-access-token-env-var` to the name of an environment variable
   holding an ARM access token. It cannot be combined with `--azure-sp-auth`.
 - Set `--azure-subscription-id` to sync one specific subscription.
@@ -125,6 +127,29 @@ authentication select the first subscription returned by the Azure
 subscription API, which may not be the CLI's current subscription. Service principal authentication has no
 default subscription ID and cannot sync a single subscription without
 `--azure-subscription-id`.
+
+````{warning}
+Earlier Cartography versions keyed the tenant on the tenant ID as typed for
+service principal authentication and for the `microsoft` module. If that ID was
+a domain or a GUID with uppercase letters, the graph keeps that old
+`AzureTenant` node next to the lowercase-GUID node, still linked to the nodes it
+held, and cleanup never removes it.
+
+After the `azure` and `microsoft` modules have each synced the tenant once with
+the lowercase GUID, delete the old tenant and the nodes that only it holds:
+
+```cypher
+MATCH (old:AzureTenant {id: "contoso.onmicrosoft.com"})
+OPTIONAL MATCH (old)-[:RESOURCE]->(n)
+WHERE NOT EXISTS {
+    MATCH (n)<-[:RESOURCE]-(owner:AzureTenant)
+    WHERE owner <> old
+}
+DETACH DELETE n, old
+```
+
+Replace `contoso.onmicrosoft.com` with the old tenant ID.
+````
 
 ## Run Cartography
 

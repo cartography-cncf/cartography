@@ -155,9 +155,10 @@ def _initialize_resources(credentials: Dict[str, Any]) -> Resources:
 
 def start_oci_ingestion(neo4j_session: neo4j.Session, config: Config) -> None:
     """
-    Starts the OCI ingestion process by initializing OCI Application Default Credentials, creating the necessary
-    resource objects, listing all OCI organizations and projects available to the OCI identity, and supplying that
-    context to all intel modules.
+    Starts the OCI ingestion process by initializing OCI credentials, creating the necessary resource objects,
+    listing all OCI organizations and projects available to the OCI identity, and supplying that context to all
+    intel modules. Credentials come from ``config.oci_sdk_config`` when it is set, and from ``~/.oci/config``
+    otherwise.
     :param neo4j_session: The Neo4j session
     :param config: A `cartography.config` object
     :return: Nothing
@@ -165,29 +166,41 @@ def start_oci_ingestion(neo4j_session: neo4j.Session, config: Config) -> None:
     common_job_parameters = {
         "UPDATE_TAG": config.update_tag,
     }
-    try:
-        # Explicitly use Application Default Credentials.
-        credentials = oci.config.from_file("~/.oci/config", "DEFAULT")
-        oci.config.validate_config(credentials)
-        # computeClient = oci.core.ComputeClient(credentials)
-    except (ConfigFileNotFound, ProfileNotFound, InvalidConfig) as e:
-        logger.debug("Error occurred calling oci.config.from_file.", exc_info=True)
-        logger.error(
-            (
-                "Unable to initialize OCI creds. If you don't have OCI data or don't want to load "
-                "OCI data then you can ignore this message. Otherwise, the error code is: %s "
-                "Make sure your OCI credentials are configured correctly, your credentials file (if any) is valid, and "
-                "that the identity you are authenticating to has the required Audit policies attached "
-                "(https://docs.cloud.oracle.com/iaas/Content/Identity/Concepts/commonpolicies.htm)."
-            ),
-            e,
-        )
-        return
-
-    if config.oci_sync_all_profiles:
-        oci_accounts = organizations.get_oci_accounts_from_config()
+    if config.oci_sdk_config is not None:
+        if config.oci_sync_all_profiles:
+            raise ValueError(
+                "oci_sdk_config cannot be combined with oci_sync_all_profiles, which "
+                "reads profiles from ~/.oci/config.",
+            )
+        # The caller passed credentials it expects to sync, so an invalid config
+        # fails the sync instead of skipping OCI the way a missing file does.
+        oci.config.validate_config(config.oci_sdk_config)
+        # Name the tenancy like the file's DEFAULT profile, so a caller moving
+        # from the file to an in-memory config keeps the same OCITenancy.name.
+        oci_accounts = {"DEFAULT": config.oci_sdk_config}
     else:
-        oci_accounts = organizations.get_oci_account_default()
+        try:
+            # Explicitly use Application Default Credentials.
+            credentials = oci.config.from_file("~/.oci/config", "DEFAULT")
+            oci.config.validate_config(credentials)
+        except (ConfigFileNotFound, ProfileNotFound, InvalidConfig) as e:
+            logger.debug("Error occurred calling oci.config.from_file.", exc_info=True)
+            logger.error(
+                (
+                    "Unable to initialize OCI creds. If you don't have OCI data or don't want to load "
+                    "OCI data then you can ignore this message. Otherwise, the error code is: %s "
+                    "Make sure your OCI credentials are configured correctly, your credentials file (if any) is valid, and "
+                    "that the identity you are authenticating to has the required Audit policies attached "
+                    "(https://docs.cloud.oracle.com/iaas/Content/Identity/Concepts/commonpolicies.htm)."
+                ),
+                e,
+            )
+            return
+
+        if config.oci_sync_all_profiles:
+            oci_accounts = organizations.get_oci_accounts_from_config()
+        else:
+            oci_accounts = organizations.get_oci_account_default()
 
     tenancy_list = []
     for x in oci_accounts:

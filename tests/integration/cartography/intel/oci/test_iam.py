@@ -2,13 +2,18 @@
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+from oci.exceptions import ConfigFileNotFound
+
 import cartography.intel.oci.iam as iam
+from cartography.config import Config
+from cartography.intel.oci import start_oci_ingestion
 from tests.data.oci.iam import LIST_COMPARTMENTS
 from tests.data.oci.iam import LIST_GROUP_MEMBERSHIPS
 from tests.data.oci.iam import LIST_GROUPS
 from tests.data.oci.iam import LIST_POLICIES
 from tests.data.oci.iam import LIST_REGION_SUBSCRIPTIONS
 from tests.data.oci.iam import LIST_USERS
+from tests.integration import settings
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
@@ -17,6 +22,14 @@ TEST_TENANCY_ID = (
 )
 TEST_REGION = "us-phoenix-1"
 TEST_UPDATE_TAG = 123456789
+OTHER_TENANCY_ID = "ocid1.tenancy.oc1..othertenancy"
+TEST_SDK_CONFIG = {
+    "tenancy": TEST_TENANCY_ID,
+    "user": "ocid1.user.oc1..exampleuser",
+    "fingerprint": "12:34:56:78:90:ab:cd:ef:12:34:56:78:90:ab:cd:ef",
+    "region": TEST_REGION,
+    "key_content": "-----BEGIN PRIVATE KEY-----\nexample\n-----END PRIVATE KEY-----",
+}
 
 
 def _create_test_tenancy(neo4j_session):
@@ -484,4 +497,39 @@ def test_sync(
     ) == {
         (TEST_TENANCY_ID, "PHX"),
         (TEST_TENANCY_ID, "IAD"),
+    }
+
+
+@patch("cartography.intel.oci._sync_one_account")
+@patch("cartography.intel.oci._initialize_resources")
+@patch("oci.config.from_file", side_effect=ConfigFileNotFound("no ~/.oci/config"))
+def test_start_oci_ingestion_syncs_in_memory_config(
+    mock_from_file,
+    mock_initialize_resources,
+    mock_sync_one_account,
+    neo4j_session,
+):
+    # Arrange
+    neo4j_session.run("MATCH (t:OCITenancy) DETACH DELETE t")
+    neo4j_session.run(
+        "MERGE (t:OCITenancy{id: $id}) SET t.ocid = $id, t.lastupdated = $tag",
+        id=OTHER_TENANCY_ID,
+        tag=TEST_UPDATE_TAG - 1,
+    )
+    config = Config(
+        neo4j_uri=settings.get("NEO4J_URL"),
+        update_tag=TEST_UPDATE_TAG,
+        oci_sdk_config=TEST_SDK_CONFIG,
+    )
+
+    # Act
+    start_oci_ingestion(neo4j_session, config)
+
+    # Assert
+    mock_from_file.assert_not_called()
+    mock_initialize_resources.assert_called_once_with(TEST_SDK_CONFIG)
+    assert mock_sync_one_account.call_args.args[2] == TEST_TENANCY_ID
+    assert check_nodes(neo4j_session, "OCITenancy", ["id", "name"]) == {
+        (TEST_TENANCY_ID, "DEFAULT"),
+        (OTHER_TENANCY_ID, None),
     }
