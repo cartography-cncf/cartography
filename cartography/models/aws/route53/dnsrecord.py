@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from cartography.models.aws.elasticsearch.endpoint import ESDomainEndpointIpSchema
 from cartography.models.core.common import PropertyRef
 from cartography.models.core.nodes import CartographyNodeProperties
 from cartography.models.core.nodes import CartographyNodeSchema
@@ -221,6 +222,11 @@ class AWSDNSRecordToDNSRecordRel(CartographyRelSchema):
     properties: AWSDNSRecordToDNSRecordRelProperties = (
         AWSDNSRecordToDNSRecordRelProperties()
     )
+
+
+# An address an A or AAAA record points at is the same Ip node an Elasticsearch
+# endpoint points at: one label, id and ip properties, no owning account.
+AWSDNSRecordIpSchema = ESDomainEndpointIpSchema
 
 
 @dataclass(frozen=True)
