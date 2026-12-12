@@ -1,0 +1,2240 @@
+<!DOCTYPE html>
+<html lang="en" data-accent-color="cyan" data-content_root="../../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Datadog Schema - Cartography Documentation</title><link rel="shortcut icon" href="../../_static/logo-vertical.svg"/><link rel="search" title="Search" href="../../search.html" /><link rel="next" title="DigitalOcean" href="../digitalocean/index.html" /><link rel="prev" title="Datadog coverage and sync safety" href="coverage.html" />
+      <link rel="canonical" href="https://docs.cartography.dev/modules/datadog/schema.html" /><script>
+    function setColorMode(t){let e=document.documentElement;e.setAttribute("data-color-mode",t);let a=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches,s=t;"auto"===t&&(s=a?"dark":"light"),"light"===s?(e.classList.remove("dark"),e.classList.add("light")):(e.classList.remove("light"),e.classList.add("dark"))}
+    setColorMode(localStorage._theme||"auto");
+  </script><link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=e1a1ceaf" />
+    <link rel="stylesheet" type="text/css" href="../../_static/shibuya.css?v=2ceb65ce" />
+    <link rel="stylesheet" type="text/css" href="../../_static/copybutton.css?v=76b2166b" />
+    <link media="print" rel="stylesheet" type="text/css" href="../../_static/print.css?v=20ff2c19" />
+    <link rel="stylesheet" type="text/css" href="../../_static/custom.css?v=4f8dd3c3" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --sy-f-heading: 'Inter', var(--sy-f-sys), sans-serif;
+}
+</style>
+    
+  <meta property="og:type" content="website"/>
+  <meta property="og:url" content="https://docs.cartography.dev/modules/datadog/schema.html"/>
+  <meta property="og:title" content="Datadog Schema"/>
+    <meta name="twitter:card" content="summary"/>
+  <meta property="og:site_name" content="Cartography" />
+</head>
+<body><div class="sy-head">
+  <div class="sy-head-blur"></div>
+  <div class="sy-head-inner sy-container mx-auto">
+    <a class="sy-head-brand" href="../../index.html">
+      <img class="light-logo" src="../../_static/logo-vertical.svg" alt="Cartography" height="28" loading="lazy" />
+      <img class="dark-logo" src="../../_static/logo-vertical.svg" alt="Cartography" height="28" loading="lazy" />
+      <strong>Cartography</strong>
+    </a>
+    <div class="sy-head-nav" id="head-nav">
+      <nav class="sy-head-links"></nav>
+      <div class="sy-head-extra flex items-center print:hidden"><form class="searchbox flex items-center" action="../../search.html" method="get">
+  <input type="text" name="q" placeholder="Search" />
+  <kbd>/</kbd>
+</form><div class="sy-head-socials">
+  <a href="https://github.com/cartography-cncf/cartography" aria-label="GitHub">
+    <iconify-icon icon="simple-icons:github"></iconify-icon>
+  </a>
+  <a href="https://slack.cncf.io/" aria-label="Slack">
+    <iconify-icon icon="simple-icons:slack"></iconify-icon>
+  </a></div></div>
+    </div>
+    <div class="sy-head-actions flex items-center shrink-0 print:hidden"><button class="js-theme theme-switch flex items-center"
+data-aria-auto="Switch to light color mode"
+data-aria-light="Switch to dark color mode"
+data-aria-dark="Switch to auto color mode">
+<i class="i-lucide theme-icon"></i>
+</button><button class="md:hidden flex items-center js-menu" aria-label="Menu" type="button" aria-controls="head-nav" aria-expanded="false">
+        <div class="hamburger">
+          <span class="hamburger_1"></span>
+          <span class="hamburger_2"></span>
+          <span class="hamburger_3"></span>
+        </div>
+      </button>
+    </div>
+  </div>
+</div>
+<div class="sy-page sy-container flex mx-auto">
+  <aside id="lside" class="sy-lside md:w-72 md:shrink-0 print:hidden">
+    <div class="sy-lside-inner md:sticky">
+      <div class="sy-scrollbar p-6">
+        <div class="globaltoc" data-expand-depth="0"><p class="caption" role="heading" aria-level="3"><span class="caption-text">Basic Use</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../install.html">Quick start: Install and Run Cartography On Test Machine</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../usage/index.html">Usage</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../usage/cli.html">Command Line Interface</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../usage/rules.html">Cartography Rules</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../usage/tutorial.html">Usage Tutorial</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../usage/drift-detect.html">How to use Drift-Detection</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../usage/applications.html">Building around Cartography</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../usage/samplequeries.html">Sample queries</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../usage/schema.html">Cartography Schema</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../_cartography-metadata/schema.html">Cartography metadata schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../../usage/aws-privilege-escalation-queries.html">AWS IAM Privilege Escalation Permission Candidates</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../../ops.html">Cartography Production Operations</a></li>
+</ul>
+<p class="caption" role="heading" aria-level="3"><span class="caption-text">Intel Modules</span></p>
+<ul class="current">
+<li class="toctree-l1 current"><a class="reference internal" href="../../module-list.html">Intel Modules</a><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="../aibom/index.html">AIBOM</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../aibom/config.html">AIBOM Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../aibom/schema.html">AIBOM Schema</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../aibom/examples.html">AIBOM Examples</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../airbyte/index.html">Airbyte</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../airbyte/config.html">Airbyte Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../airbyte/schema.html">Airbyte Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../anthropic/index.html">Anthropic</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../anthropic/config.html">Anthropic Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../anthropic/schema.html">Anthropic Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../aws/index.html">Amazon Web Services (AWS)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../aws/config.html">AWS Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../aws/permissions-mapping.html">Permissions Mapping</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../aws/organizations.html">AWS Organizations</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../aws/infrastructure-investigations.html">AWS Infrastructure Investigations</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../aws/container-images.html">AWS Container Images</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../aws/inspector.html">Amazon Inspector</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../aws/identity-access.html">AWS Identity and Access Investigations</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../aws/tagging-and-labels.html">AWS Tagging and Labels</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../aws/analysis.html">AWS Analysis</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../aws/schema.html">AWS Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../azure/index.html">Microsoft Azure</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../azure/config.html">Azure Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../azure/permission-mapping.html">Permissions Mapping</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../azure/architecture.html">Azure Modeling Notes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../azure/queries.html">Azure Queries</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../azure/security.html">Azure Network Security Analysis</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../azure/schema.html">Azure Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../baseten/index.html">Baseten</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../baseten/config.html">Baseten configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../baseten/schema.html">Baseten Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../bbot/index.html">BBOT</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../bbot/config.html">BBOT Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../bbot/schema.html">Bbot Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../bigfix/index.html">BigFix</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../bigfix/config.html">BigFix Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../bigfix/schema.html">Bigfix Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../bitbucket/index.html">Bitbucket Cloud</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../bitbucket/config.html">Bitbucket Cloud Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../bitbucket/schema.html">Bitbucket Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../circleci/index.html">CircleCI</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../circleci/config.html">CircleCI Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../circleci/schema.html">Circleci Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../cloudflare/index.html">Cloudflare</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../cloudflare/config.html">Cloudflare Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../cloudflare/schema.html">Cloudflare Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../crowdstrike/index.html">Crowdstrike</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../crowdstrike/config.html">CrowdStrike Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../crowdstrike/schema.html">Crowdstrike Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../cve/index.html">CVE</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../cve/config.html">CVE Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../cve/schema.html">Cve Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../cve_metadata/index.html">CVE Metadata</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../cve_metadata/config.html">CVE Metadata Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../cve_metadata/schema.html">Cve Metadata Schema</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../cve_metadata/queries.html">CVE Metadata Queries</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../databricks/index.html">Databricks</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../databricks/config.html">Databricks Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../databricks/queries.html">Databricks Queries</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../databricks/schema.html">Databricks Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2 current"><a class="reference internal" href="index.html">Datadog</a><ul class="current">
+<li class="toctree-l3"><a class="reference internal" href="config.html">Datadog configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="coverage.html">Datadog coverage and sync safety</a></li>
+<li class="toctree-l3 current"><a class="current reference internal" href="#">Datadog Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../digitalocean/index.html">DigitalOcean</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../digitalocean/config.html">DigitalOcean Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../digitalocean/schema.html">Digitalocean Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../docker_scout/index.html">Docker Scout</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../docker_scout/config.html">Docker Scout Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../docker_scout/schema.html">Docker Scout Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../duo/index.html">Duo</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../duo/config.html">Duo Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../duo/schema.html">Duo Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../fireworks/index.html">Fireworks AI</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../fireworks/config.html">Fireworks AI configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../fireworks/schema.html">Fireworks AI Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../fivetran/index.html">Fivetran</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../fivetran/config.html">Fivetran configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../fivetran/coverage.html">Fivetran coverage and permissions</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../fivetran/schema.html">Fivetran Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../gcp/index.html">Google Cloud Platform (GCP)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../gcp/config.html">GCP Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../gcp/artifact-registry.html">Artifact Registry</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../gcp/cloud-run.html">Cloud Run</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../gcp/permission-mapping.html">Permissions Mapping</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../gcp/schema.html">GCP Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../github/index.html">GitHub</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../github/config.html">GitHub Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../github/schema.html">Github Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../gitlab/index.html">GitLab</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../gitlab/config.html">GitLab Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../gitlab/queries.html">GitLab Example Queries</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../gitlab/schema.html">Gitlab Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../googleworkspace/index.html">Google Workspace</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../googleworkspace/config.html">Google Workspace Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../googleworkspace/schema.html">Googleworkspace Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../gsuite/index.html">Google GSuite</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../gsuite/config.html">GSuite Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../gsuite/schema.html">Gsuite Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../hex/index.html">Hex</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../hex/config.html">Hex configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../hex/schema.html">Hex Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../huntress/index.html">Huntress</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../huntress/config.html">Huntress Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../huntress/schema.html">Huntress Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../jamf/index.html">Jamf</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../jamf/config.html">Jamf Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../jamf/schema.html">Jamf Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../jira/index.html">Jira</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../jira/config.html">Jira Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../jira/schema.html">Jira Schema</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../jira/queries.html">Jira Queries</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../jumpcloud/index.html">JumpCloud</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../jumpcloud/config.html">JumpCloud Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../jumpcloud/schema.html">Jumpcloud Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../kandji/index.html">Kandji</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../kandji/config.html">Kandji Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../kandji/schema.html">Kandji Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../keycloak/index.html">Keycloak</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../keycloak/config.html">Keycloak Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../keycloak/schema.html">Keycloak Schema</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../keycloak/analysis.html">Keycloak Built-In Analysis</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../kubernetes/index.html">Kubernetes</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../kubernetes/config.html">Kubernetes Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../kubernetes/queries.html">Kubernetes Queries</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../kubernetes/schema.html">Kubernetes Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../langsmith/index.html">LangSmith</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../langsmith/config.html">LangSmith Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../langsmith/schema.html">Langsmith Schema</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../langsmith/queries.html">LangSmith Queries</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../lastpass/index.html">LastPass</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../lastpass/config.html">LastPass Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../lastpass/schema.html">Lastpass Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../microsoft/index.html">Microsoft</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../microsoft/config.html">Microsoft configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../microsoft/schema.html">Microsoft Schema</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../microsoft/examples.html">Microsoft Examples</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../microsoft/analysis.html">Microsoft Analysis</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../miradore/index.html">Miradore</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../miradore/config.html">Miradore Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../miradore/schema.html">Miradore Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../modal/index.html">Modal</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../modal/config.html">Modal Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../modal/schema.html">Modal Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../neon/index.html">Neon</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../neon/config.html">Neon Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../neon/schema.html">Neon Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../netlify/index.html">Netlify</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../netlify/config.html">Netlify Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../netlify/schema.html">Netlify Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../notion/index.html">Notion</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../notion/config.html">Notion Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../notion/schema.html">Notion Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../oci/index.html">Oracle Cloud Infrastructure</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../oci/config.html">OCI Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../oci/schema.html">OCI Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../oci_registry/index.html">OCI Registry</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../oci_registry/config.html">OCI Registry configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../oci_registry/schema.html">Oci Registry Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../okta/index.html">Okta</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../okta/config.html">Okta Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../okta/schema.html">Okta Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../onepassword/index.html">1Password</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../onepassword/config.html">1Password Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../onepassword/schema.html">1Password Schema</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../onepassword/queries.html">1Password Queries</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../ontology/index.html">Ontology in Cartography</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../ontology/config.html">Ontology Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../ontology/schema.html">Ontology Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../openai/index.html">OpenAI</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../openai/config.html">OpenAI Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../openai/schema.html">Openai Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../orca/index.html">Orca Security</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../orca/config.html">Orca Security Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../orca/schema.html">Orca Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../opsgenie/index.html">Opsgenie</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../opsgenie/config.html">Opsgenie Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../opsgenie/schema.html">Opsgenie Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../pagerduty/index.html">PagerDuty</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../pagerduty/config.html">PagerDuty Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../pagerduty/schema.html">Pagerduty Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../pylon/index.html">Pylon</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../pylon/config.html">Pylon configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../pylon/schema.html">Pylon Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../railway/index.html">Railway</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../railway/config.html">Railway Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../railway/schema.html">Railway Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../salesforce/index.html">Salesforce</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../salesforce/config.html">Salesforce Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../salesforce/schema.html">Salesforce Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../scaleway/index.html">Scaleway</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../scaleway/config.html">Scaleway Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../scaleway/schema.html">Scaleway Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../semgrep/index.html">Semgrep</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../semgrep/config.html">Semgrep Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../semgrep/schema.html">Semgrep Schema</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../semgrep/analysis.html">Semgrep Analysis</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../sentinelone/index.html">SentinelOne</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../sentinelone/config.html">SentinelOne Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../sentinelone/schema.html">SentinelOne Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../sentra/index.html">Sentra</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../sentra/config.html">Sentra configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../sentra/schema.html">Sentra Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../sentry/index.html">Sentry</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../sentry/config.html">Sentry Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../sentry/schema.html">Sentry Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../slack/index.html">Slack</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../slack/config.html">Slack Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../slack/schema.html">Slack Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../snipeit/index.html">SnipeIT</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../snipeit/config.html">SnipeIT Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../snipeit/schema.html">Snipeit Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../snowflake/index.html">Snowflake</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../snowflake/config.html">Snowflake Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../snowflake/schema.html">Snowflake Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../socketdev/index.html">Socket.dev</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../socketdev/config.html">Socket.dev Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../socketdev/schema.html">Socket.dev Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../spacelift/index.html">Spacelift</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../spacelift/config.html">Spacelift Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../spacelift/schema.html">Spacelift Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../subimage/index.html">SubImage</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../subimage/config.html">SubImage Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../subimage/schema.html">Subimage Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../supabase/index.html">Supabase</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../supabase/config.html">Supabase Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../supabase/schema.html">Supabase Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../sweet/index.html">Sweet Security</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../sweet/config.html">Sweet Security Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../sweet/schema.html">Sweet Security Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../syft/index.html">Syft</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../syft/config.html">Syft Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../syft/schema.html">Syft Schema</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../syft/queries.html">Syft Queries</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../tailscale/index.html">Tailscale</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../tailscale/config.html">Tailscale Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../tailscale/schema.html">Tailscale Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../tenable/index.html">Tenable</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../tenable/config.html">Tenable Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../tenable/schema.html">Tenable Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../trivy/index.html">Trivy</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../trivy/config.html">Trivy Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../trivy/schema.html">Trivy Schema</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../trivy/queries.html">Trivy Queries</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../trufflehog/index.html">TruffleHog</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../trufflehog/config.html">TruffleHog configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../trufflehog/schema.html">TruffleHog Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../ubuntu/index.html">Ubuntu Security</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../ubuntu/config.html">Ubuntu Security Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../ubuntu/schema.html">Ubuntu Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../vercel/index.html">Vercel</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../vercel/config.html">Vercel Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../vercel/schema.html">Vercel Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../wiz/index.html">Wiz</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../wiz/config.html">Wiz Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../wiz/schema.html">Wiz Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../workday/index.html">Workday</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../workday/config.html">Workday Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../workday/schema.html">Workday Schema</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../workday/examples.html">Sample Cypher Queries</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../workos/index.html">WorkOS</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../workos/config.html">WorkOS Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../workos/schema.html">Workos Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../zendesk/index.html">Zendesk</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../zendesk/config.html">Zendesk Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../zendesk/schema.html">Zendesk Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../zizmor/index.html">Zizmor</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../zizmor/config.html">Zizmor Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../zizmor/schema.html">Zizmor Schema</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="../zoom/index.html">Zoom</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../zoom/config.html">Zoom Configuration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../zoom/schema.html">Zoom Schema</a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading" aria-level="3"><span class="caption-text">Development Docs</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../dev/index.html">Developer docs</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../dev/developer-guide.html">Cartography Developer Guide</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../dev/writing-analysis-jobs.html">How to extend Cartography with Analysis Jobs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../dev/writing-intel-modules.html">How to write a new intel module</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../dev/matchlinks.html">MatchLinks</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading" aria-level="3"><span class="caption-text">References</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../references/index.html">References</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../references/model.html">Model</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../references/orm.html">ORM</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../references/sync.html">Sync</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../references/aws_client.html">AWS Client</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../references/driftdetect.html">DriftDetect</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../references/rules.html">Rules</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading" aria-level="3"><span class="caption-text">Get In Touch</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../contact.html">Contact</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../contact.html#community-meeting">Community Meeting</a></li>
+</ul>
+
+        </div>
+      </div>
+    </div>
+  </aside>
+  <div class="lside-overlay js-menu" role="button" aria-label="Close left sidebar" aria-controls="lside" aria-expanded="false"></div>
+  <aside id="rside" class="sy-rside pb-3 w-64 shrink-0 order-last">
+    <button class="rside-close js-menu xl:hidden" aria-label="Close Table of Contents" type="button" aria-controls="rside" aria-expanded="false">
+      <i class="i-lucide close"></i>
+    </button>
+    <div class="sy-scrollbar sy-rside-inner px-6 xl:top-16 xl:sticky xl:pl-0 pt-6 pb-4"><div class="localtoc"><h3>On this page</h3><ul>
+<li><a class="reference internal" href="#datadogaccesstoken">DatadogAccessToken</a><ul>
+<li><a class="reference internal" href="#properties">Properties</a></li>
+<li><a class="reference internal" href="#relationships">Relationships</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#datadogapikey">DatadogAPIKey</a><ul>
+<li><a class="reference internal" href="#id1">Properties</a></li>
+<li><a class="reference internal" href="#id2">Relationships</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#datadogapplicationkey">DatadogApplicationKey</a><ul>
+<li><a class="reference internal" href="#id3">Properties</a></li>
+<li><a class="reference internal" href="#id4">Relationships</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#datadogauthnmapping">DatadogAuthNMapping</a><ul>
+<li><a class="reference internal" href="#id5">Properties</a></li>
+<li><a class="reference internal" href="#id6">Relationships</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#datadogawsintegration">DatadogAWSIntegration</a><ul>
+<li><a class="reference internal" href="#id7">Properties</a></li>
+<li><a class="reference internal" href="#id8">Relationships</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#datadogazureintegration">DatadogAzureIntegration</a><ul>
+<li><a class="reference internal" href="#id9">Properties</a></li>
+<li><a class="reference internal" href="#id10">Relationships</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#datadoggcpintegration">DatadogGCPIntegration</a><ul>
+<li><a class="reference internal" href="#id11">Properties</a></li>
+<li><a class="reference internal" href="#id12">Relationships</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#datadogorganization">DatadogOrganization</a><ul>
+<li><a class="reference internal" href="#id13">Properties</a></li>
+<li><a class="reference internal" href="#id14">Relationships</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#datadogpermission">DatadogPermission</a><ul>
+<li><a class="reference internal" href="#id15">Properties</a></li>
+<li><a class="reference internal" href="#id16">Relationships</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#datadogrole">DatadogRole</a><ul>
+<li><a class="reference internal" href="#id17">Properties</a></li>
+<li><a class="reference internal" href="#id18">Relationships</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#datadogserviceaccount">DatadogServiceAccount</a><ul>
+<li><a class="reference internal" href="#id19">Properties</a></li>
+<li><a class="reference internal" href="#id20">Relationships</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#datadogteam">DatadogTeam</a><ul>
+<li><a class="reference internal" href="#id21">Properties</a></li>
+<li><a class="reference internal" href="#id22">Relationships</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#datadoguser">DatadogUser</a><ul>
+<li><a class="reference internal" href="#id23">Properties</a></li>
+<li><a class="reference internal" href="#id24">Relationships</a></li>
+</ul>
+</li>
+</ul>
+</div><a class="js-repo-stats repo-stats flex items-center" href="https://github.com/cartography-cncf/cartography"
+  data-type="github" data-user="cartography-cncf" data-repo="cartography">
+  <span class="w-8 flex items-center justify-around shrink-0 text-3xl">
+    <iconify-icon icon="simple-icons:github"></iconify-icon>
+  </span>
+  <span class="flex-grow px-2 break-all">
+    
+    
+      <span>cartography</span>
+    
+    <span class="flex text-sm repo-stats-count">
+      <span class="flex items-center pr-3">
+        <iconify-icon icon="lucide:star"></iconify-icon>
+        <strong class="js-repo-stars ml-1">0</strong>
+      </span>
+      <span class="flex items-center">
+        <iconify-icon icon="lucide:git-fork"></iconify-icon>
+        <strong class="js-repo-forks ml-1">0</strong>
+      </span>
+    </span>
+  </span>
+</a><div id="ethical-ad-placement" data-ea-publisher="readthedocs"></div></div>
+  </aside>
+  <div class="rside-overlay js-menu" role="button" aria-label="Close Table of Contents" aria-controls="rside" aria-expanded="false"></div>
+  <main class="sy-main w-full max-sm:max-w-full print:pt-6">
+<div class="sy-breadcrumbs" role="navigation">
+  <div class="sy-breadcrumbs-inner flex items-center">
+    <div class="md:hidden mr-3">
+      <button class="js-menu" aria-label="Menu" type="button" aria-controls="lside" aria-expanded="false">
+        <i class="i-lucide menu"></i>
+      </button>
+    </div>
+    <ol class="flex-1" itemscope itemtype="https://schema.org/BreadcrumbList"><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../../index.html"><span itemprop="name">Cartography</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="1" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../../module-list.html"><span itemprop="name">Intel Modules</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="2" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="index.html"><span itemprop="name">Datadog</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="3" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <strong itemprop="name">Datadog Schema</strong>
+        <meta itemprop="position" content="4" />
+      </li></ol>
+    <div class="xl:hidden ml-1">
+      <button class="js-menu" aria-label="Show table of contents" type="button" aria-controls="rside"
+        aria-expanded="false">
+        <i class="i-lucide outdent"></i>
+      </button>
+    </div>
+  </div>
+</div><div class="flex flex-col break-words justify-between">
+      <div class="relative min-w-0 max-w-6xl px-6 pb-6 pt-8 xl:px-12">
+  <div class="copy-page-wrapper relative pb-4 lg:absolute lg:top-8 lg:right-6 xl:right-12">
+  <div id="copy-page-trigger">
+    <button
+      type="button"
+      class="js-copy px-3 py-1 inline-flex items-center gap-1"
+      data-url="https://docs.cartography.dev/_sources/modules/datadog/schema.md"
+    >
+      <i class="i-lucide" data-icon="copy"></i>
+      <span>Copy page</span>
+    </button>
+    <button class="js-menu px-2 py-1" type="button" aria-label="More actions"
+      aria-haspopup="menu" aria-expanded="false" aria-controls="copy-page-content">
+      <i class="i-lucide chevron-down"></i>
+    </button>
+  </div>
+  <div id="copy-page-content" role="menu" aria-orientation="vertical" aria-hidden="true">
+    <div role="presentation">
+      <div class="flex flex-col" role="group">
+        <button class="js-copy" type="button" role="menuitem"
+          data-url="https://docs.cartography.dev/_sources/modules/datadog/schema.md">
+          <span class="iconify-icon">
+            <i class="i-lucide" data-icon="copy"></i>
+          </span>
+          <span>Copy page</span>
+        </button>
+        <a role="menuitem" href="https://docs.cartography.dev/_sources/modules/datadog/schema.md" target="_blank" rel="nofollow"><iconify-icon icon="bi:code-slash"></iconify-icon>
+            <span>View Source</span></a><a role="menuitem" href="https://chatgpt.com/?hints=search&q=Read%20https%3A//docs.cartography.dev/_sources/modules/datadog/schema.md%20so%20I%20can%20ask%20questions%20about%20it." target="_blank" rel="nofollow">
+          <iconify-icon icon="bi:openai"></iconify-icon>
+          <span>Open in ChatGPT</span>
+        </a><a role="menuitem" href="https://claude.ai/new?q=Read%20https%3A//docs.cartography.dev/_sources/modules/datadog/schema.md%20so%20I%20can%20ask%20questions%20about%20it." target="_blank" rel="nofollow">
+          <iconify-icon icon="bi:claude"></iconify-icon>
+          <span>Open in Claude</span>
+        </a></div>
+    </div>
+  </div>
+</div><article class="yue" role="main">
+          <!-- Generated from the data model. Do not edit manually. -->
+<section id="datadog-schema">
+<h1>Datadog Schema<a class="headerlink" href="#datadog-schema" title="Link to this heading">#</a></h1>
+<pre  class="mermaid">
+        graph LR
+    DatadogAccessToken -- OWNED_BY --&gt; DatadogServiceAccount
+    DatadogAccessToken -- OWNED_BY --&gt; DatadogUser
+    DatadogApplicationKey -- OWNED_BY --&gt; DatadogServiceAccount
+    DatadogApplicationKey -- OWNED_BY --&gt; DatadogUser
+    DatadogAuthNMapping -- ASSIGNS --&gt; DatadogRole
+    DatadogAuthNMapping -- ASSIGNS --&gt; DatadogTeam
+    DatadogOrganization -- RESOURCE --&gt; DatadogAPIKey
+    DatadogOrganization -- RESOURCE --&gt; DatadogAWSIntegration
+    DatadogOrganization -- RESOURCE --&gt; DatadogAccessToken
+    DatadogOrganization -- RESOURCE --&gt; DatadogApplicationKey
+    DatadogOrganization -- RESOURCE --&gt; DatadogAuthNMapping
+    DatadogOrganization -- RESOURCE --&gt; DatadogAzureIntegration
+    DatadogOrganization -- RESOURCE --&gt; DatadogGCPIntegration
+    DatadogOrganization -- RESOURCE --&gt; DatadogPermission
+    DatadogOrganization -- RESOURCE --&gt; DatadogRole
+    DatadogOrganization -- RESOURCE --&gt; DatadogServiceAccount
+    DatadogOrganization -- RESOURCE --&gt; DatadogTeam
+    DatadogOrganization -- RESOURCE --&gt; DatadogUser
+    DatadogRole -- GRANTS --&gt; DatadogPermission
+    DatadogServiceAccount -- ADMIN_OF --&gt; DatadogTeam
+    DatadogServiceAccount -- CREATED --&gt; DatadogAPIKey
+    DatadogServiceAccount -- HAS_ROLE --&gt; DatadogRole
+    DatadogServiceAccount -- MEMBER_OF --&gt; DatadogTeam
+    DatadogTeam -- HAS_SUBTEAM --&gt; DatadogTeam
+    DatadogUser -- ADMIN_OF --&gt; DatadogTeam
+    DatadogUser -- CREATED --&gt; DatadogAPIKey
+    DatadogUser -- HAS_ROLE --&gt; DatadogRole
+    DatadogUser -- MEMBER_OF --&gt; DatadogTeam
+    </pre><section id="datadogaccesstoken">
+<h2>DatadogAccessToken<a class="headerlink" href="#datadogaccesstoken" title="Link to this heading">#</a></h2>
+<p>A Datadog personal or service access token, read from <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/personal_access_tokens</span></code>.</p>
+<p>The endpoint lists both personal access tokens, which a user owns, and
+service access tokens, which a service account owns. Cartography keeps
+only metadata and links the token to its owner with <code class="docutils literal notranslate"><span class="pre">OWNED_BY</span></code>. It never stores the token
+or its public portion.</p>
+<blockquote>
+<div><p><strong>Ontology Mapping</strong>: This node uses the ontology label <a class="reference internal" href="../ontology/schema.html#ontology-apikey"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">APIKey</span></code></span></a>.</p>
+</div></blockquote>
+<section id="properties">
+<h3>Properties<a class="headerlink" href="#properties" title="Link to this heading">#</a></h3>
+<p>Ontology-generated fields are shown in <em>italics</em>.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Index</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>id</p></td>
+<td><p>Yes</p></td>
+<td><p>Organization-scoped access token ID.</p></td>
+</tr>
+<tr class="row-odd"><td><p>firstseen</p></td>
+<td><p></p></td>
+<td><p>Timestamp when a sync job first created this node.</p></td>
+</tr>
+<tr class="row-even"><td><p>lastupdated</p></td>
+<td><p>Yes</p></td>
+<td><p>Timestamp of the last sync that observed this node.</p></td>
+</tr>
+<tr class="row-odd"><td><p>created_at</p></td>
+<td><p></p></td>
+<td><p>Time that the token was created.</p></td>
+</tr>
+<tr class="row-even"><td><p>expires_at</p></td>
+<td><p></p></td>
+<td><p>Time that the token expires. Empty when it never expires.</p></td>
+</tr>
+<tr class="row-odd"><td><p>last_used_at</p></td>
+<td><p></p></td>
+<td><p>Time that Datadog last saw the token used.</p></td>
+</tr>
+<tr class="row-even"><td><p>leaked</p></td>
+<td><p></p></td>
+<td><p>Whether Datadog has detected the token in a leak.</p></td>
+</tr>
+<tr class="row-odd"><td><p>modified_at</p></td>
+<td><p></p></td>
+<td><p>Time that the token was last modified.</p></td>
+</tr>
+<tr class="row-even"><td><p>name</p></td>
+<td><p></p></td>
+<td><p>Access token name.</p></td>
+</tr>
+<tr class="row-odd"><td><p>provider_id</p></td>
+<td><p>Yes</p></td>
+<td><p>Access token ID returned by Datadog. This is not the token itself.</p></td>
+</tr>
+<tr class="row-even"><td><p>scopes</p></td>
+<td><p></p></td>
+<td><p>Sorted authorization scopes of the token.</p></td>
+</tr>
+<tr class="row-odd"><td><p>token_type</p></td>
+<td><p></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">personal</span></code> for a personal access token (<code class="docutils literal notranslate"><span class="pre">ddpat_</span></code>) or <code class="docutils literal notranslate"><span class="pre">service</span></code> for a service access token (<code class="docutils literal notranslate"><span class="pre">ddsat_</span></code>).</p></td>
+</tr>
+<tr class="row-even"><td><p><em>_ont_created_at</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">created_at</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><em>_ont_expires_at</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">expires_at</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><em>_ont_last_used_at</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">last_used_at</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><em>_ont_name</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">name</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><em>_ont_source</em></p></td>
+<td><p></p></td>
+<td><p>Module that populated this node’s ontology fields.</p></td>
+</tr>
+<tr class="row-odd"><td><p><em>_ont_updated_at</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">modified_at</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="relationships">
+<h3>Relationships<a class="headerlink" href="#relationships" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogAccessToken)-[:OWNED_BY]-&gt;(:DatadogServiceAccount)</span></code>: The service account owns the credential, which acts with its permissions.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogAccessToken)-[:OWNED_BY]-&gt;(:DatadogUser)</span></code>: The user owns the credential, which acts with the user’s permissions.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:User)-[:OWNS]-&gt;(:DatadogAccessToken)</span></code>: generated by analysis job <code class="docutils literal notranslate"><span class="pre">Ontology</span> <span class="pre">-</span> <span class="pre">User</span> <span class="pre">OWNS</span> <span class="pre">APIKey</span> <span class="pre">linking</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogAccessToken)</span></code>: The organization contains the credential.</p></li>
+</ul>
+</section>
+</section>
+<section id="datadogapikey">
+<h2>DatadogAPIKey<a class="headerlink" href="#datadogapikey" title="Link to this heading">#</a></h2>
+<p>A Datadog API key, read from <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/api_keys</span></code>.</p>
+<p>API keys belong to the organization and submit telemetry. Cartography
+keeps only metadata: never the key, its last four characters, or any
+included user details. The account that created the key links to it with
+<code class="docutils literal notranslate"><span class="pre">CREATED</span></code>. API keys have no owner.</p>
+<blockquote>
+<div><p><strong>Ontology Mapping</strong>: This node uses the ontology label <a class="reference internal" href="../ontology/schema.html#ontology-apikey"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">APIKey</span></code></span></a>.</p>
+</div></blockquote>
+<section id="id1">
+<h3>Properties<a class="headerlink" href="#id1" title="Link to this heading">#</a></h3>
+<p>Ontology-generated fields are shown in <em>italics</em>.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Index</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>id</p></td>
+<td><p>Yes</p></td>
+<td><p>Organization-scoped API key ID.</p></td>
+</tr>
+<tr class="row-odd"><td><p>firstseen</p></td>
+<td><p></p></td>
+<td><p>Timestamp when a sync job first created this node.</p></td>
+</tr>
+<tr class="row-even"><td><p>lastupdated</p></td>
+<td><p>Yes</p></td>
+<td><p>Timestamp of the last sync that observed this node.</p></td>
+</tr>
+<tr class="row-odd"><td><p>category</p></td>
+<td><p></p></td>
+<td><p>API key category that Datadog reports.</p></td>
+</tr>
+<tr class="row-even"><td><p>created_at</p></td>
+<td><p></p></td>
+<td><p>Time that the key was created.</p></td>
+</tr>
+<tr class="row-odd"><td><p>last_used_at</p></td>
+<td><p></p></td>
+<td><p>Time that Datadog last saw the key used, from <code class="docutils literal notranslate"><span class="pre">date_last_used</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p>modified_at</p></td>
+<td><p></p></td>
+<td><p>Time that the key was last modified.</p></td>
+</tr>
+<tr class="row-odd"><td><p>name</p></td>
+<td><p></p></td>
+<td><p>API key name.</p></td>
+</tr>
+<tr class="row-even"><td><p>provider_id</p></td>
+<td><p>Yes</p></td>
+<td><p>API key ID returned by Datadog. This is not the key itself.</p></td>
+</tr>
+<tr class="row-odd"><td><p>remote_config_read_enabled</p></td>
+<td><p></p></td>
+<td><p>Whether the key can read Remote Configuration for Datadog Agents.</p></td>
+</tr>
+<tr class="row-even"><td><p><em>_ont_created_at</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">created_at</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><em>_ont_last_used_at</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">last_used_at</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><em>_ont_name</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">name</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><em>_ont_source</em></p></td>
+<td><p></p></td>
+<td><p>Module that populated this node’s ontology fields.</p></td>
+</tr>
+<tr class="row-even"><td><p><em>_ont_updated_at</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">modified_at</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="id2">
+<h3>Relationships<a class="headerlink" href="#id2" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogServiceAccount)-[:CREATED]-&gt;(:DatadogAPIKey)</span></code>: The service account created the API key.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogUser)-[:CREATED]-&gt;(:DatadogAPIKey)</span></code>: The user created the API key.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:User)-[:OWNS]-&gt;(:DatadogAPIKey)</span></code>: generated by analysis job <code class="docutils literal notranslate"><span class="pre">Ontology</span> <span class="pre">-</span> <span class="pre">User</span> <span class="pre">OWNS</span> <span class="pre">APIKey</span> <span class="pre">linking</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogAPIKey)</span></code>: The organization contains the credential.</p></li>
+</ul>
+</section>
+</section>
+<section id="datadogapplicationkey">
+<h2>DatadogApplicationKey<a class="headerlink" href="#datadogapplicationkey" title="Link to this heading">#</a></h2>
+<p>A Datadog application key, read from <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/application_keys</span></code>.</p>
+<p>An application key acts with its owner’s permissions, limited by its
+scopes when it has any. Cartography keeps only metadata and links the key
+to its owner with <code class="docutils literal notranslate"><span class="pre">OWNED_BY</span></code>, never the key or its last four characters.</p>
+<blockquote>
+<div><p><strong>Ontology Mapping</strong>: This node uses the ontology label <a class="reference internal" href="../ontology/schema.html#ontology-apikey"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">APIKey</span></code></span></a>.</p>
+</div></blockquote>
+<section id="id3">
+<h3>Properties<a class="headerlink" href="#id3" title="Link to this heading">#</a></h3>
+<p>Ontology-generated fields are shown in <em>italics</em>.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Index</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>id</p></td>
+<td><p>Yes</p></td>
+<td><p>Organization-scoped application key ID.</p></td>
+</tr>
+<tr class="row-odd"><td><p>firstseen</p></td>
+<td><p></p></td>
+<td><p>Timestamp when a sync job first created this node.</p></td>
+</tr>
+<tr class="row-even"><td><p>lastupdated</p></td>
+<td><p>Yes</p></td>
+<td><p>Timestamp of the last sync that observed this node.</p></td>
+</tr>
+<tr class="row-odd"><td><p>created_at</p></td>
+<td><p></p></td>
+<td><p>Time that the key was created.</p></td>
+</tr>
+<tr class="row-even"><td><p>last_used_at</p></td>
+<td><p></p></td>
+<td><p>Time that Datadog last saw the key used.</p></td>
+</tr>
+<tr class="row-odd"><td><p>name</p></td>
+<td><p></p></td>
+<td><p>Application key name.</p></td>
+</tr>
+<tr class="row-even"><td><p>provider_id</p></td>
+<td><p>Yes</p></td>
+<td><p>Application key ID returned by Datadog. This is not the key itself.</p></td>
+</tr>
+<tr class="row-odd"><td><p>scopes</p></td>
+<td><p></p></td>
+<td><p>Sorted authorization scopes of the key. Empty when the key is unscoped.</p></td>
+</tr>
+<tr class="row-even"><td><p>unscoped</p></td>
+<td><p></p></td>
+<td><p>Whether the key has no scopes, so it carries every permission of its owner.</p></td>
+</tr>
+<tr class="row-odd"><td><p><em>_ont_created_at</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">created_at</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><em>_ont_last_used_at</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">last_used_at</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><em>_ont_name</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">name</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><em>_ont_source</em></p></td>
+<td><p></p></td>
+<td><p>Module that populated this node’s ontology fields.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="id4">
+<h3>Relationships<a class="headerlink" href="#id4" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogApplicationKey)-[:OWNED_BY]-&gt;(:DatadogServiceAccount)</span></code>: The service account owns the credential, which acts with its permissions.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogApplicationKey)-[:OWNED_BY]-&gt;(:DatadogUser)</span></code>: The user owns the credential, which acts with the user’s permissions.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:User)-[:OWNS]-&gt;(:DatadogApplicationKey)</span></code>: generated by analysis job <code class="docutils literal notranslate"><span class="pre">Ontology</span> <span class="pre">-</span> <span class="pre">User</span> <span class="pre">OWNS</span> <span class="pre">APIKey</span> <span class="pre">linking</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogApplicationKey)</span></code>: The organization contains the credential.</p></li>
+</ul>
+</section>
+</section>
+<section id="datadogauthnmapping">
+<h2>DatadogAuthNMapping<a class="headerlink" href="#datadogauthnmapping" title="Link to this heading">#</a></h2>
+<p>A SAML AuthN mapping, read from <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/authn_mappings</span></code>.</p>
+<p>A mapping assigns a role or a team to users whose identity provider
+assertion carries a matching attribute. Cartography reads both role and
+team mappings.</p>
+<section id="id5">
+<h3>Properties<a class="headerlink" href="#id5" title="Link to this heading">#</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Index</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>id</p></td>
+<td><p>Yes</p></td>
+<td><p>Organization-scoped AuthN mapping ID.</p></td>
+</tr>
+<tr class="row-odd"><td><p>firstseen</p></td>
+<td><p></p></td>
+<td><p>Timestamp when a sync job first created this node.</p></td>
+</tr>
+<tr class="row-even"><td><p>lastupdated</p></td>
+<td><p>Yes</p></td>
+<td><p>Timestamp of the last sync that observed this node.</p></td>
+</tr>
+<tr class="row-odd"><td><p>attribute_key</p></td>
+<td><p></p></td>
+<td><p>Identity provider attribute that the mapping matches, for example <code class="docutils literal notranslate"><span class="pre">member-of</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p>attribute_value</p></td>
+<td><p>Yes</p></td>
+<td><p>Attribute value that the mapping matches, for example an identity provider group name.</p></td>
+</tr>
+<tr class="row-odd"><td><p>created_at</p></td>
+<td><p></p></td>
+<td><p>Time that the mapping was created.</p></td>
+</tr>
+<tr class="row-even"><td><p>modified_at</p></td>
+<td><p></p></td>
+<td><p>Time that the mapping was last modified.</p></td>
+</tr>
+<tr class="row-odd"><td><p>provider_id</p></td>
+<td><p>Yes</p></td>
+<td><p>AuthN mapping ID returned by Datadog.</p></td>
+</tr>
+<tr class="row-even"><td><p>resource_type</p></td>
+<td><p></p></td>
+<td><p>What the mapping assigns: <code class="docutils literal notranslate"><span class="pre">role</span></code> or <code class="docutils literal notranslate"><span class="pre">team</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="id6">
+<h3>Relationships<a class="headerlink" href="#id6" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogAuthNMapping)-[:ASSIGNS]-&gt;(:DatadogRole)</span></code>: Users whose identity provider attribute matches the mapping get the role.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogAuthNMapping)-[:ASSIGNS]-&gt;(:DatadogTeam)</span></code>: Users whose identity provider attribute matches the mapping join the team.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogAuthNMapping)</span></code>: The organization contains the mapping.</p></li>
+</ul>
+</section>
+</section>
+<section id="datadogawsintegration">
+<h2>DatadogAWSIntegration<a class="headerlink" href="#datadogawsintegration" title="Link to this heading">#</a></h2>
+<p>A Datadog AWS integration, read from <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/integration/aws/accounts</span></code>.</p>
+<p>Cartography links the integration to the IAM role that Datadog assumes,
+or to the access key it uses, when the AWS module has synced them. It
+never stores the role’s external ID or any secret.</p>
+<section id="id7">
+<h3>Properties<a class="headerlink" href="#id7" title="Link to this heading">#</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Index</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>id</p></td>
+<td><p>Yes</p></td>
+<td><p>Organization-scoped AWS integration ID.</p></td>
+</tr>
+<tr class="row-odd"><td><p>firstseen</p></td>
+<td><p></p></td>
+<td><p>Timestamp when a sync job first created this node.</p></td>
+</tr>
+<tr class="row-even"><td><p>lastupdated</p></td>
+<td><p>Yes</p></td>
+<td><p>Timestamp of the last sync that observed this node.</p></td>
+</tr>
+<tr class="row-odd"><td><p>access_key_id</p></td>
+<td><p>Yes</p></td>
+<td><p>ID of the IAM access key that Datadog uses, for access key authentication.</p></td>
+</tr>
+<tr class="row-even"><td><p>auth_type</p></td>
+<td><p></p></td>
+<td><p>How Datadog authenticates: <code class="docutils literal notranslate"><span class="pre">role</span></code> for IAM role delegation or <code class="docutils literal notranslate"><span class="pre">access_key</span></code> for a long-lived IAM access key.</p></td>
+</tr>
+<tr class="row-odd"><td><p>aws_account_id</p></td>
+<td><p>Yes</p></td>
+<td><p>ID of the AWS account that Datadog reads.</p></td>
+</tr>
+<tr class="row-even"><td><p>aws_partition</p></td>
+<td><p></p></td>
+<td><p>AWS partition of the account, for example <code class="docutils literal notranslate"><span class="pre">aws</span></code> or <code class="docutils literal notranslate"><span class="pre">aws-us-gov</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p>cspm_enabled</p></td>
+<td><p></p></td>
+<td><p>Configured AWS Cloud Security Posture Management collection.</p></td>
+</tr>
+<tr class="row-even"><td><p>extended_resource_collection_enabled</p></td>
+<td><p></p></td>
+<td><p>Configured AWS extended resource collection.</p></td>
+</tr>
+<tr class="row-odd"><td><p>provider_id</p></td>
+<td><p>Yes</p></td>
+<td><p>AWS integration ID returned by Datadog.</p></td>
+</tr>
+<tr class="row-even"><td><p>regions_include_all</p></td>
+<td><p></p></td>
+<td><p>Whether the AWS integration is configured to include all regions.</p></td>
+</tr>
+<tr class="row-odd"><td><p>regions_include_only</p></td>
+<td><p></p></td>
+<td><p>Explicit allowlist of AWS regions in the integration configuration.</p></td>
+</tr>
+<tr class="row-even"><td><p>role_arn</p></td>
+<td><p>Yes</p></td>
+<td><p>ARN of the IAM role that Datadog assumes, built from the partition, account, and role name.</p></td>
+</tr>
+<tr class="row-odd"><td><p>role_name</p></td>
+<td><p></p></td>
+<td><p>Name of the IAM role that Datadog assumes, for role delegation.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="id8">
+<h3>Relationships<a class="headerlink" href="#id8" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogAWSIntegration)-[:ASSUMES_ROLE]-&gt;(:AWSPrincipal)</span></code>: Datadog assumes the IAM role to read the AWS account.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogAWSIntegration)-[:IN_ACCOUNT]-&gt;(:AWSAccount)</span></code>: The integration reads the AWS account.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogAWSIntegration)</span></code>: The organization contains the cloud integration.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogAWSIntegration)-[:USES_ACCESS_KEY]-&gt;(:AWSAccountAccessKey)</span></code>: Datadog authenticates to the AWS account with the IAM access key.</p></li>
+</ul>
+</section>
+</section>
+<section id="datadogazureintegration">
+<h2>DatadogAzureIntegration<a class="headerlink" href="#datadogazureintegration" title="Link to this heading">#</a></h2>
+<p>A Datadog Azure integration, read from <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v1/integration/azure</span></code>.</p>
+<p>Cartography links the integration to its tenant and a uniquely matching
+Entra service principal in that tenant when the Microsoft modules have
+synced them. Cartography never stores the client secret.</p>
+<section id="id9">
+<h3>Properties<a class="headerlink" href="#id9" title="Link to this heading">#</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Index</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>id</p></td>
+<td><p>Yes</p></td>
+<td><p>Organization-scoped Azure integration ID, built from the tenant and client IDs.</p></td>
+</tr>
+<tr class="row-odd"><td><p>firstseen</p></td>
+<td><p></p></td>
+<td><p>Timestamp when a sync job first created this node.</p></td>
+</tr>
+<tr class="row-even"><td><p>lastupdated</p></td>
+<td><p>Yes</p></td>
+<td><p>Timestamp of the last sync that observed this node.</p></td>
+</tr>
+<tr class="row-odd"><td><p>client_id</p></td>
+<td><p>Yes</p></td>
+<td><p>Application (client) ID of the app registration that Datadog uses.</p></td>
+</tr>
+<tr class="row-even"><td><p>cspm_enabled</p></td>
+<td><p></p></td>
+<td><p>Whether Cloud Security collection is configured for the integration.</p></td>
+</tr>
+<tr class="row-odd"><td><p>provider_id</p></td>
+<td><p>Yes</p></td>
+<td><p>Azure integration identifier of the form <code class="docutils literal notranslate"><span class="pre">&lt;tenant_id&gt;/&lt;client_id&gt;</span></code>. Datadog doesn’t assign Azure integrations an ID.</p></td>
+</tr>
+<tr class="row-even"><td><p>resource_collection_enabled</p></td>
+<td><p></p></td>
+<td><p>Configured Azure resource collection.</p></td>
+</tr>
+<tr class="row-odd"><td><p>secretless_auth_enabled</p></td>
+<td><p></p></td>
+<td><p>Whether Datadog authenticates with workload identity federation instead of a client secret.</p></td>
+</tr>
+<tr class="row-even"><td><p>tenant_id</p></td>
+<td><p>Yes</p></td>
+<td><p>Microsoft Entra tenant ID of the app registration.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="id10">
+<h3>Relationships<a class="headerlink" href="#id10" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogAzureIntegration)-[:AUTHENTICATES_AS]-&gt;(:EntraServicePrincipal)</span></code>: Datadog authenticates as the service principal in the configured tenant.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogAzureIntegration)-[:IN_TENANT]-&gt;(:AzureTenant)</span></code>: The integration reads the Azure tenant.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogAzureIntegration)</span></code>: The organization contains the cloud integration.</p></li>
+</ul>
+</section>
+</section>
+<section id="datadoggcpintegration">
+<h2>DatadogGCPIntegration<a class="headerlink" href="#datadoggcpintegration" title="Link to this heading">#</a></h2>
+<p>A Datadog Google Cloud integration, read from <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/integration/gcp/accounts</span></code>.</p>
+<p>Datadog impersonates the integration’s service account through Google
+Cloud STS. Cartography links the integration to that service account when
+the GCP module has synced it.</p>
+<section id="id11">
+<h3>Properties<a class="headerlink" href="#id11" title="Link to this heading">#</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Index</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>id</p></td>
+<td><p>Yes</p></td>
+<td><p>Organization-scoped Google Cloud integration ID.</p></td>
+</tr>
+<tr class="row-odd"><td><p>firstseen</p></td>
+<td><p></p></td>
+<td><p>Timestamp when a sync job first created this node.</p></td>
+</tr>
+<tr class="row-even"><td><p>lastupdated</p></td>
+<td><p>Yes</p></td>
+<td><p>Timestamp of the last sync that observed this node.</p></td>
+</tr>
+<tr class="row-odd"><td><p>accessible_project_ids</p></td>
+<td><p></p></td>
+<td><p>Project IDs reported as accessible to the service account; not proof of collection.</p></td>
+</tr>
+<tr class="row-even"><td><p>client_email</p></td>
+<td><p>Yes</p></td>
+<td><p>Email of the Google Cloud service account that Datadog impersonates.</p></td>
+</tr>
+<tr class="row-odd"><td><p>is_cspm_enabled</p></td>
+<td><p></p></td>
+<td><p>Whether Cloud Security collection is configured for the integration.</p></td>
+</tr>
+<tr class="row-even"><td><p>is_org_folder_resource_collection_enabled</p></td>
+<td><p></p></td>
+<td><p>Configured Google Cloud organization- and folder-level resource collection.</p></td>
+</tr>
+<tr class="row-odd"><td><p>is_security_command_center_enabled</p></td>
+<td><p></p></td>
+<td><p>Configured attempt to collect Security Command Center findings.</p></td>
+</tr>
+<tr class="row-even"><td><p>provider_id</p></td>
+<td><p>Yes</p></td>
+<td><p>Google Cloud integration ID returned by Datadog.</p></td>
+</tr>
+<tr class="row-odd"><td><p>resource_collection_enabled</p></td>
+<td><p></p></td>
+<td><p>Configured project-level Google Cloud resource collection.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="id12">
+<h3>Relationships<a class="headerlink" href="#id12" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogGCPIntegration)-[:IMPERSONATES]-&gt;(:GCPServiceAccount)</span></code>: Datadog impersonates the Google Cloud service account.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogGCPIntegration)</span></code>: The organization contains the cloud integration.</p></li>
+</ul>
+</section>
+</section>
+<section id="datadogorganization">
+<h2>DatadogOrganization<a class="headerlink" href="#datadogorganization" title="Link to this heading">#</a></h2>
+<p>A Datadog organization, read from <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/current_user</span></code>.</p>
+<p>The organization is the tenant for every other Datadog node. Cartography
+reads only access governance data: users, service accounts, roles,
+permissions, teams, SAML mappings, credential metadata, and cloud
+integrations. It never stores secret values or logs, and it never writes
+to Datadog.</p>
+<blockquote>
+<div><p><strong>Ontology Mapping</strong>: This node uses the ontology label <a class="reference internal" href="../ontology/schema.html#ontology-tenant"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">Tenant</span></code></span></a>.</p>
+</div></blockquote>
+<section id="id13">
+<h3>Properties<a class="headerlink" href="#id13" title="Link to this heading">#</a></h3>
+<p>Ontology-generated fields are shown in <em>italics</em>.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Index</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>id</p></td>
+<td><p>Yes</p></td>
+<td><p>Datadog organization ID.</p></td>
+</tr>
+<tr class="row-odd"><td><p>firstseen</p></td>
+<td><p></p></td>
+<td><p>Timestamp when a sync job first created this node.</p></td>
+</tr>
+<tr class="row-even"><td><p>lastupdated</p></td>
+<td><p>Yes</p></td>
+<td><p>Timestamp of the last sync that observed this node.</p></td>
+</tr>
+<tr class="row-odd"><td><p>api_base_url</p></td>
+<td><p></p></td>
+<td><p>Datadog API base URL that the organization was read from, which identifies its site, for example <code class="docutils literal notranslate"><span class="pre">https://api.datadoghq.eu</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p>name</p></td>
+<td><p></p></td>
+<td><p>Organization name.</p></td>
+</tr>
+<tr class="row-odd"><td><p>public_id</p></td>
+<td><p>Yes</p></td>
+<td><p>Public ID of the organization.</p></td>
+</tr>
+<tr class="row-even"><td><p><em>_ont_name</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">name</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><em>_ont_source</em></p></td>
+<td><p></p></td>
+<td><p>Module that populated this node’s ontology fields.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="id14">
+<h3>Relationships<a class="headerlink" href="#id14" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogAPIKey)</span></code>: The organization contains the credential.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogAWSIntegration)</span></code>: The organization contains the cloud integration.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogAccessToken)</span></code>: The organization contains the credential.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogApplicationKey)</span></code>: The organization contains the credential.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogAuthNMapping)</span></code>: The organization contains the mapping.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogAzureIntegration)</span></code>: The organization contains the cloud integration.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogGCPIntegration)</span></code>: The organization contains the cloud integration.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogPermission)</span></code>: The organization offers the permission to its roles.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogRole)</span></code>: The organization contains the role.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogServiceAccount)</span></code>: The organization contains the service account.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogTeam)</span></code>: The organization contains the team.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogUser)</span></code>: The organization contains the user.</p></li>
+</ul>
+</section>
+</section>
+<section id="datadogpermission">
+<h2>DatadogPermission<a class="headerlink" href="#datadogpermission" title="Link to this heading">#</a></h2>
+<p>A permission that Datadog roles can grant, read from <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/permissions</span></code>.</p>
+<p>Datadog uses the same permission catalog in every organization.
+Cartography still keys each permission by organization so that one
+organization’s cleanup never removes another’s nodes.</p>
+<section id="id15">
+<h3>Properties<a class="headerlink" href="#id15" title="Link to this heading">#</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Index</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>id</p></td>
+<td><p>Yes</p></td>
+<td><p>Organization-scoped permission ID.</p></td>
+</tr>
+<tr class="row-odd"><td><p>firstseen</p></td>
+<td><p></p></td>
+<td><p>Timestamp when a sync job first created this node.</p></td>
+</tr>
+<tr class="row-even"><td><p>lastupdated</p></td>
+<td><p>Yes</p></td>
+<td><p>Timestamp of the last sync that observed this node.</p></td>
+</tr>
+<tr class="row-odd"><td><p>created_at</p></td>
+<td><p></p></td>
+<td><p>Time that Datadog created the permission.</p></td>
+</tr>
+<tr class="row-even"><td><p>description</p></td>
+<td><p></p></td>
+<td><p>What the permission allows.</p></td>
+</tr>
+<tr class="row-odd"><td><p>display_name</p></td>
+<td><p></p></td>
+<td><p>Permission name as shown in the Datadog UI.</p></td>
+</tr>
+<tr class="row-even"><td><p>display_type</p></td>
+<td><p></p></td>
+<td><p>Kind of access as Datadog displays it, such as <code class="docutils literal notranslate"><span class="pre">read</span></code> or <code class="docutils literal notranslate"><span class="pre">write</span></code>. Datadog doesn’t document the full list of values.</p></td>
+</tr>
+<tr class="row-odd"><td><p>group_name</p></td>
+<td><p></p></td>
+<td><p>Product area of the permission, for example <code class="docutils literal notranslate"><span class="pre">Access</span> <span class="pre">Management</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p>name</p></td>
+<td><p>Yes</p></td>
+<td><p>Permission name, for example <code class="docutils literal notranslate"><span class="pre">user_access_read</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p>provider_id</p></td>
+<td><p>Yes</p></td>
+<td><p>Permission ID returned by Datadog.</p></td>
+</tr>
+<tr class="row-even"><td><p>restricted</p></td>
+<td><p></p></td>
+<td><p>Whether Datadog marks the permission as restricted.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="id16">
+<h3>Relationships<a class="headerlink" href="#id16" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogRole)-[:GRANTS]-&gt;(:DatadogPermission)</span></code>: The role grants the permission.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogPermission)</span></code>: The organization offers the permission to its roles.</p></li>
+</ul>
+</section>
+</section>
+<section id="datadogrole">
+<h2>DatadogRole<a class="headerlink" href="#datadogrole" title="Link to this heading">#</a></h2>
+<p>A role in a Datadog organization, read from <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/roles</span></code>.</p>
+<p>Permission names come from <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/permissions</span></code>, and each role links
+to the <code class="docutils literal notranslate"><span class="pre">DatadogPermission</span></code> nodes it grants. Datadog doesn’t flag managed
+roles, so Cartography doesn’t record whether a role is built in.</p>
+<blockquote>
+<div><p><strong>Ontology Mapping</strong>: This node uses the ontology label <a class="reference internal" href="../ontology/schema.html#ontology-permissionrole"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">PermissionRole</span></code></span></a>.</p>
+</div></blockquote>
+<section id="id17">
+<h3>Properties<a class="headerlink" href="#id17" title="Link to this heading">#</a></h3>
+<p>Ontology-generated fields are shown in <em>italics</em>.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Index</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>id</p></td>
+<td><p>Yes</p></td>
+<td><p>Organization-scoped role ID.</p></td>
+</tr>
+<tr class="row-odd"><td><p>firstseen</p></td>
+<td><p></p></td>
+<td><p>Timestamp when a sync job first created this node.</p></td>
+</tr>
+<tr class="row-even"><td><p>lastupdated</p></td>
+<td><p>Yes</p></td>
+<td><p>Timestamp of the last sync that observed this node.</p></td>
+</tr>
+<tr class="row-odd"><td><p>created_at</p></td>
+<td><p></p></td>
+<td><p>Time that the role was created.</p></td>
+</tr>
+<tr class="row-even"><td><p>modified_at</p></td>
+<td><p></p></td>
+<td><p>Time that the role was last modified.</p></td>
+</tr>
+<tr class="row-odd"><td><p>name</p></td>
+<td><p>Yes</p></td>
+<td><p>Role name, for example <code class="docutils literal notranslate"><span class="pre">Datadog</span> <span class="pre">Admin</span> <span class="pre">Role</span></code>. Datadog doesn’t require role names to be unique.</p></td>
+</tr>
+<tr class="row-even"><td><p>permissions</p></td>
+<td><p></p></td>
+<td><p>Sorted list of permission names that the role grants, for example <code class="docutils literal notranslate"><span class="pre">user_access_read</span></code>. A permission that <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/permissions</span></code> doesn’t list keeps its ID.</p></td>
+</tr>
+<tr class="row-odd"><td><p>provider_id</p></td>
+<td><p>Yes</p></td>
+<td><p>Opaque role ID returned by Datadog.</p></td>
+</tr>
+<tr class="row-even"><td><p>receives_permissions_from</p></td>
+<td><p></p></td>
+<td><p>Managed roles from which the role automatically inherits new permissions.</p></td>
+</tr>
+<tr class="row-odd"><td><p>user_count</p></td>
+<td><p></p></td>
+<td><p>Number of users and service accounts that hold the role.</p></td>
+</tr>
+<tr class="row-even"><td><p><em>_ont_name</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">name</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><em>_ont_scope</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Property generated by the ontology mapping.</p></td>
+</tr>
+<tr class="row-even"><td><p><em>_ont_source</em></p></td>
+<td><p></p></td>
+<td><p>Module that populated this node’s ontology fields.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="id18">
+<h3>Relationships<a class="headerlink" href="#id18" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogAuthNMapping)-[:ASSIGNS]-&gt;(:DatadogRole)</span></code>: Users whose identity provider attribute matches the mapping get the role.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogRole)-[:GRANTS]-&gt;(:DatadogPermission)</span></code>: The role grants the permission.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogServiceAccount)-[:HAS_ROLE]-&gt;(:DatadogRole)</span></code>: The service account holds the role.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogUser)-[:HAS_ROLE]-&gt;(:DatadogRole)</span></code>: The user holds the role.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogRole)</span></code>: The organization contains the role.</p></li>
+</ul>
+</section>
+</section>
+<section id="datadogserviceaccount">
+<h2>DatadogServiceAccount<a class="headerlink" href="#datadogserviceaccount" title="Link to this heading">#</a></h2>
+<p>A Datadog service account, read from <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/users</span></code>.</p>
+<p>Datadog lists service accounts with users and marks them with
+<code class="docutils literal notranslate"><span class="pre">service_account:</span> <span class="pre">true</span></code>. Service accounts can’t sign in. Cartography keeps
+identity and lifecycle metadata and role memberships. When the credential
+can read them, the service account’s application keys and access tokens
+link to it with <code class="docutils literal notranslate"><span class="pre">OWNED_BY</span></code>, as metadata only.</p>
+<blockquote>
+<div><p><strong>Ontology Mapping</strong>: This node uses the ontology label <a class="reference internal" href="../ontology/schema.html#ontology-serviceaccount"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">ServiceAccount</span></code></span></a>.</p>
+</div></blockquote>
+<section id="id19">
+<h3>Properties<a class="headerlink" href="#id19" title="Link to this heading">#</a></h3>
+<p>Ontology-generated fields are shown in <em>italics</em>.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Index</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>id</p></td>
+<td><p>Yes</p></td>
+<td><p>Organization-scoped service account ID.</p></td>
+</tr>
+<tr class="row-odd"><td><p>firstseen</p></td>
+<td><p></p></td>
+<td><p>Timestamp when a sync job first created this node.</p></td>
+</tr>
+<tr class="row-even"><td><p>lastupdated</p></td>
+<td><p>Yes</p></td>
+<td><p>Timestamp of the last sync that observed this node.</p></td>
+</tr>
+<tr class="row-odd"><td><p>created_at</p></td>
+<td><p></p></td>
+<td><p>Time that the service account was created.</p></td>
+</tr>
+<tr class="row-even"><td><p>disabled</p></td>
+<td><p></p></td>
+<td><p>Whether the service account is disabled and its credentials stop working.</p></td>
+</tr>
+<tr class="row-odd"><td><p>email</p></td>
+<td><p>Yes</p></td>
+<td><p>Notification email address of the service account.</p></td>
+</tr>
+<tr class="row-even"><td><p>modified_at</p></td>
+<td><p></p></td>
+<td><p>Time that the service account was last modified.</p></td>
+</tr>
+<tr class="row-odd"><td><p>name</p></td>
+<td><p></p></td>
+<td><p>Service account name.</p></td>
+</tr>
+<tr class="row-even"><td><p>provider_id</p></td>
+<td><p>Yes</p></td>
+<td><p>Opaque service account ID returned by Datadog.</p></td>
+</tr>
+<tr class="row-odd"><td><p>status</p></td>
+<td><p></p></td>
+<td><p>Account status: <code class="docutils literal notranslate"><span class="pre">Active</span></code> or <code class="docutils literal notranslate"><span class="pre">Disabled</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><em>_ont_active</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">disabled</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><em>_ont_email</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">email</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><em>_ont_name</em></p></td>
+<td><p>Yes</p></td>
+<td><p>Normalized field sourced from <code class="docutils literal notranslate"><span class="pre">name</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><em>_ont_source</em></p></td>
+<td><p></p></td>
+<td><p>Module that populated this node’s ontology fields.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="id20">
+<h3>Relationships<a class="headerlink" href="#id20" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogServiceAccount)-[:ADMIN_OF]-&gt;(:DatadogTeam)</span></code>: The service account has the team admin role.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogServiceAccount)-[:CREATED]-&gt;(:DatadogAPIKey)</span></code>: The service account created the API key.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogServiceAccount)-[:HAS_ROLE]-&gt;(:DatadogRole)</span></code>: The service account holds the role.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogServiceAccount)-[:MEMBER_OF]-&gt;(:DatadogTeam)</span></code>: The service account is a member of the team.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogAccessToken)-[:OWNED_BY]-&gt;(:DatadogServiceAccount)</span></code>: The service account owns the credential, which acts with its permissions.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogApplicationKey)-[:OWNED_BY]-&gt;(:DatadogServiceAccount)</span></code>: The service account owns the credential, which acts with its permissions.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogServiceAccount)</span></code>: The organization contains the service account.</p></li>
+</ul>
+</section>
+</section>
+<section id="datadogteam">
+<h2>DatadogTeam<a class="headerlink" href="#datadogteam" title="Link to this heading">#</a></h2>
+<p>A Datadog team, read from <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/team</span></code> and its memberships.</p>
+<p>Members link to the team with <code class="docutils literal notranslate"><span class="pre">MEMBER_OF</span></code>, and members with the team admin
+role also link with <code class="docutils literal notranslate"><span class="pre">ADMIN_OF</span></code>. Teams can own resources and receive
+access through restriction policies, which Cartography doesn’t read.
+<code class="docutils literal notranslate"><span class="pre">HAS_SUBTEAM</span></code> represents a direct hierarchy link, not inherited membership.</p>
+<section id="id21">
+<h3>Properties<a class="headerlink" href="#id21" title="Link to this heading">#</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Index</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>id</p></td>
+<td><p>Yes</p></td>
+<td><p>Organization-scoped team ID.</p></td>
+</tr>
+<tr class="row-odd"><td><p>firstseen</p></td>
+<td><p></p></td>
+<td><p>Timestamp when a sync job first created this node.</p></td>
+</tr>
+<tr class="row-even"><td><p>lastupdated</p></td>
+<td><p>Yes</p></td>
+<td><p>Timestamp of the last sync that observed this node.</p></td>
+</tr>
+<tr class="row-odd"><td><p>created_at</p></td>
+<td><p></p></td>
+<td><p>Time that the team was created.</p></td>
+</tr>
+<tr class="row-even"><td><p>handle</p></td>
+<td><p>Yes</p></td>
+<td><p>Team handle, for example <code class="docutils literal notranslate"><span class="pre">example-team</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p>is_managed</p></td>
+<td><p></p></td>
+<td><p>Whether the team is managed outside Datadog, for example through SAML or SCIM.</p></td>
+</tr>
+<tr class="row-even"><td><p>is_open_membership</p></td>
+<td><p></p></td>
+<td><p>Whether any user can join the team without an invitation.</p></td>
+</tr>
+<tr class="row-odd"><td><p>modified_at</p></td>
+<td><p></p></td>
+<td><p>Time that the team was last modified.</p></td>
+</tr>
+<tr class="row-even"><td><p>name</p></td>
+<td><p>Yes</p></td>
+<td><p>Team name.</p></td>
+</tr>
+<tr class="row-odd"><td><p>provider_id</p></td>
+<td><p>Yes</p></td>
+<td><p>Team ID returned by Datadog.</p></td>
+</tr>
+<tr class="row-even"><td><p>provisioned_by</p></td>
+<td><p></p></td>
+<td><p>How the team was created, for example <code class="docutils literal notranslate"><span class="pre">teams_api</span></code>, <code class="docutils literal notranslate"><span class="pre">teams_terraform</span></code>, or <code class="docutils literal notranslate"><span class="pre">teams_ui</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p>user_count</p></td>
+<td><p></p></td>
+<td><p>Number of team members that Datadog reports.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="id22">
+<h3>Relationships<a class="headerlink" href="#id22" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogServiceAccount)-[:ADMIN_OF]-&gt;(:DatadogTeam)</span></code>: The service account has the team admin role.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogUser)-[:ADMIN_OF]-&gt;(:DatadogTeam)</span></code>: The user has the team admin role, which manages the team and its members.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogAuthNMapping)-[:ASSIGNS]-&gt;(:DatadogTeam)</span></code>: Users whose identity provider attribute matches the mapping join the team.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogTeam)-[:HAS_SUBTEAM]-&gt;(:DatadogTeam)</span></code>: The parent team directly contains the subteam.</p></li>
+</ul>
+<p>Read from <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/team-hierarchy-links</span></code>. The link is a direct
+hierarchy link, not inherited membership or effective access. Both teams
+must belong to the synced organization.</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogServiceAccount)-[:MEMBER_OF]-&gt;(:DatadogTeam)</span></code>: The service account is a member of the team.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogUser)-[:MEMBER_OF]-&gt;(:DatadogTeam)</span></code>: The user is a member of the team, including as a team admin.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogTeam)</span></code>: The organization contains the team.</p></li>
+</ul>
+</section>
+</section>
+<section id="datadoguser">
+<h2>DatadogUser<a class="headerlink" href="#datadoguser" title="Link to this heading">#</a></h2>
+<p>A person’s account in a Datadog organization, read from <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/users</span></code>.</p>
+<p>Cartography includes pending and disabled users so that stale access stays
+visible. It identifies a person only by the opaque Datadog user ID and
+keeps account lifecycle fields. It doesn’t collect the email address or
+profile and sign-in details such as name, title, icon, MFA state, or last
+sign-in. Without an email address, the node doesn’t carry the <code class="docutils literal notranslate"><span class="pre">UserAccount</span></code>
+ontology label and isn’t linked to a canonical <code class="docutils literal notranslate"><span class="pre">User</span></code>. Entries that Datadog
+marks as service accounts load as <code class="docutils literal notranslate"><span class="pre">DatadogServiceAccount</span></code> instead.</p>
+<section id="id23">
+<h3>Properties<a class="headerlink" href="#id23" title="Link to this heading">#</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Index</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>id</p></td>
+<td><p>Yes</p></td>
+<td><p>Organization-scoped user ID.</p></td>
+</tr>
+<tr class="row-odd"><td><p>firstseen</p></td>
+<td><p></p></td>
+<td><p>Timestamp when a sync job first created this node.</p></td>
+</tr>
+<tr class="row-even"><td><p>lastupdated</p></td>
+<td><p>Yes</p></td>
+<td><p>Timestamp of the last sync that observed this node.</p></td>
+</tr>
+<tr class="row-odd"><td><p>created_at</p></td>
+<td><p></p></td>
+<td><p>Time that the user was created.</p></td>
+</tr>
+<tr class="row-even"><td><p>disabled</p></td>
+<td><p></p></td>
+<td><p>Whether the user is disabled and can’t sign in.</p></td>
+</tr>
+<tr class="row-odd"><td><p>modified_at</p></td>
+<td><p></p></td>
+<td><p>Time that the user was last modified.</p></td>
+</tr>
+<tr class="row-even"><td><p>provider_id</p></td>
+<td><p>Yes</p></td>
+<td><p>Opaque user ID returned by Datadog.</p></td>
+</tr>
+<tr class="row-odd"><td><p>status</p></td>
+<td><p></p></td>
+<td><p>Account status: <code class="docutils literal notranslate"><span class="pre">Active</span></code>, <code class="docutils literal notranslate"><span class="pre">Pending</span></code>, or <code class="docutils literal notranslate"><span class="pre">Disabled</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="id24">
+<h3>Relationships<a class="headerlink" href="#id24" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogUser)-[:ADMIN_OF]-&gt;(:DatadogTeam)</span></code>: The user has the team admin role, which manages the team and its members.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogUser)-[:CREATED]-&gt;(:DatadogAPIKey)</span></code>: The user created the API key.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogUser)-[:HAS_ROLE]-&gt;(:DatadogRole)</span></code>: The user holds the role.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogUser)-[:MEMBER_OF]-&gt;(:DatadogTeam)</span></code>: The user is a member of the team, including as a team admin.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogAccessToken)-[:OWNED_BY]-&gt;(:DatadogUser)</span></code>: The user owns the credential, which acts with the user’s permissions.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogApplicationKey)-[:OWNED_BY]-&gt;(:DatadogUser)</span></code>: The user owns the credential, which acts with the user’s permissions.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(:DatadogOrganization)-[:RESOURCE]-&gt;(:DatadogUser)</span></code>: The organization contains the user.</p></li>
+</ul>
+</section>
+</section>
+</section>
+
+        </article><button class="back-to-top" type="button">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+    <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+  </svg>
+  <span>Back to top</span>
+</button><div class="navigation flex print:hidden"><div class="navigation-prev">
+    <a href="coverage.html">
+      <i class="i-lucide chevron-left"></i>
+      <div class="page-info">
+        <span>Previous</span><div class="title">Datadog coverage and sync safety</div></div>
+    </a>
+  </div><div class="navigation-next">
+    <a href="../digitalocean/index.html">
+      <div class="page-info">
+        <span>Next</span>
+        <div class="title">DigitalOcean</div>
+      </div>
+      <i class="i-lucide chevron-right"></i>
+    </a>
+  </div></div></div>
+    </div>
+  </main>
+</div>
+<footer class="sy-foot">
+  <div class="sy-foot-inner sy-container mx-auto">
+    <div class="sy-foot-reserved md:flex justify-between items-center">
+      <div class="sy-foot-copyright"><p>2021-2026, The Linux Foundation</p>
+  
+  <p>
+    Made with
+    
+    <a href="https://www.sphinx-doc.org/">Sphinx</a> and
+    
+    <a href="https://shibuya.lepture.com">Shibuya theme</a>.
+  </p>
+</div>
+      <div class="sy-foot-socials">
+  <a href="https://github.com/cartography-cncf/cartography" aria-label="GitHub">
+    <iconify-icon icon="simple-icons:github"></iconify-icon>
+  </a>
+  <a href="https://slack.cncf.io/" aria-label="Slack">
+    <iconify-icon icon="simple-icons:slack"></iconify-icon>
+  </a></div>
+    </div>
+  </div>
+</footer>
+      <script src="../../_static/documentation_options.js?v=9eb32ce0"></script>
+      <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+      <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
+      <script src="../../_static/copybutton.js?v=f281be69"></script>
+      <script src="../../_static/shibuya.js?v=50760d75"></script>
+      <script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.12.1/dist/mermaid.esm.min.mjs";
+
+
+
+
+
+const initStyles = () => {
+    const defaultStyle = document.createElement('style');
+    defaultStyle.textContent = "pre.mermaid {\n    /* Same as .mermaid-container > pre */\n    display: block;\n    width: 100%;\n}\n\npre.mermaid > svg {\n    /* Same as .mermaid-container > pre > svg */\n    height: 500px;\n    width: 100%;\n    max-width: 100% !important;\n}";
+    document.head.appendChild(defaultStyle);
+
+    const fullscreenStyle = document.createElement('style');
+    fullscreenStyle.textContent = ".mermaid-container {\n    position: relative;\n    display: flex;\n    flex-direction: row;\n    width: 100%;\n}\n\n.mermaid-container > pre {\n    display: block;\n    width: 100%;\n}\n\n.mermaid-container > pre > svg {\n    height: 500px;\n    width: 100%;\n    max-width: 100% !important;\n}\n\n.mermaid-fullscreen-btn {\n    position: absolute;\n    width: 28px;\n    height: 28px;\n    background: rgba(255, 255, 255, 0.95);\n    border: 1px solid rgba(0, 0, 0, 0.3);\n    border-radius: 4px;\n    cursor: pointer;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    transition: all 0.2s;\n    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);\n    font-size: 14px;\n    line-height: 1;\n    padding: 0;\n    color: #333;\n}\n\n.mermaid-fullscreen-btn:hover {\n    opacity: 100% !important;\n    background: rgba(255, 255, 255, 1);\n    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);\n    transform: scale(1.1);\n}\n\n.mermaid-fullscreen-btn.dark-theme {\n    background: rgba(50, 50, 50, 0.95);\n    border: 1px solid rgba(255, 255, 255, 0.3);\n    color: #e0e0e0;\n}\n\n.mermaid-fullscreen-btn.dark-theme:hover {\n    background: rgba(60, 60, 60, 1);\n    box-shadow: 0 3px 10px rgba(255, 255, 255, 0.2);\n}\n\n.mermaid-fullscreen-modal {\n    display: none;\n    position: fixed !important;\n    top: 0 !important;\n    left: 0 !important;\n    width: 95vw;\n    height: 100vh;\n    background: rgba(255, 255, 255, 0.98);\n    z-index: 9999;\n    padding: 20px;\n    overflow: auto;\n}\n\n.mermaid-fullscreen-modal.dark-theme {\n    background: rgba(0, 0, 0, 0.98);\n}\n\n.mermaid-fullscreen-modal.active {\n    display: flex;\n    align-items: center;\n    justify-content: center;\n}\n\n.mermaid-container-fullscreen {\n    position: relative;\n    width: 95vw;\n    height: 90vh;\n    max-width: 95vw;\n    max-height: 90vh;\n    background: white;\n    border-radius: 8px;\n    padding: 20px;\n    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);\n    overflow: auto;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n}\n\n.mermaid-container-fullscreen.dark-theme {\n    background: #1a1a1a;\n    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);\n}\n\n.mermaid-container-fullscreen pre.mermaid {\n    width: 100%;\n    height: 100%;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n}\n\n.mermaid-container-fullscreen .mermaid svg {\n    height: 100% !important;\n    width: 100% !important;\n    cursor: grab;\n}\n\n.mermaid-fullscreen-close {\n    position: fixed !important;\n    top: 20px !important;\n    right: 20px !important;\n    width: 40px;\n    height: 40px;\n    background: rgba(255, 255, 255, 0.95);\n    border: 1px solid rgba(0, 0, 0, 0.2);\n    border-radius: 50%;\n    cursor: pointer;\n    z-index: 10000;\n    display: flex;\n    align-items: center;\n    justify-content: center;\n    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);\n    transition: all 0.2s;\n    font-size: 24px;\n    line-height: 1;\n    color: #333;\n}\n\n.mermaid-fullscreen-close:hover {\n    background: white;\n    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);\n    transform: scale(1.1);\n}\n\n.mermaid-fullscreen-close.dark-theme {\n    background: rgba(50, 50, 50, 0.95);\n    border: 1px solid rgba(255, 255, 255, 0.2);\n    color: #e0e0e0;\n}\n\n.mermaid-fullscreen-close.dark-theme:hover {\n    background: rgba(60, 60, 60, 1);\n    box-shadow: 0 6px 16px rgba(255, 255, 255, 0.2);\n}\n\n.mermaid-fullscreen-modal .mermaid-fullscreen-btn {\n    display: none !important;\n}";
+    document.head.appendChild(fullscreenStyle);
+}
+
+// Detect if page has dark background
+const isDarkTheme = () => {
+    // We use a set of heuristics:
+    // 1. Check for common dark mode classes or attributes
+    // 2. Check computed background color brightness
+    if (document.documentElement.classList.contains('dark') ||
+        document.documentElement.getAttribute('data-theme') === 'dark' ||
+        document.body.classList.contains('dark') ||
+        document.body.getAttribute('data-theme') === 'dark') {
+        // console.log("Dark theme detected via class/attribute");
+        return true;
+    }
+    if (document.documentElement.classList.contains('light') ||
+        document.documentElement.getAttribute('data-theme') === 'light' ||
+        document.body.classList.contains('light') ||
+        document.body.getAttribute('data-theme') === 'light') {
+        // console.log("Light theme detected via class/attribute");
+        return false;
+    }
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        // console.log("Dark theme detected via prefers-color-scheme");
+        return true;
+    }
+    const bgColor = window.getComputedStyle(document.body).backgroundColor;
+    const match = bgColor.match(/rgb\((\d+),\s*(\d+),\s*(\d+)/);
+    if (match) {
+        const r = parseInt(match[1]);
+        const g = parseInt(match[2]);
+        const b = parseInt(match[3]);
+        const brightness = (r * 299 + g * 587 + b * 114) / 1000;
+        // console.log("Background color brightness:", brightness);
+        return brightness < 128;
+    }
+    // console.log("No dark or light theme detected, defaulting to light theme");
+    return false;
+};
+
+let darkTheme = isDarkTheme();
+let modal = null;
+let modalContent = null;
+let previousScrollOffset = [window.scrollX, window.scrollY];
+let _lazyObserver = null;
+let _renderQueue = Promise.resolve();
+let closeModal = () => {};
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modal?.classList.contains('active')) {
+        closeModal();
+    }
+});
+
+// Apply d3 zoom to each SVG. Idempotent: an SVG already wrapped is skipped,
+// so this is safe to call both for the initial batch and for diagrams that
+// render lazily once they become visible.
+const addZoomToSvgs = (svgs) => {
+    svgs.each(function() {
+        if (this.getAttribute('data-zoom-applied') === 'true') return;
+        var svg = d3.select(this);
+        svg.html("<g class='wrapper'>" + svg.html() + "</g>");
+        var inner = svg.select("g");
+        var zoom = d3.zoom().on("zoom", function(event) {
+            inner.attr("transform", event.transform);
+        });
+        svg.call(zoom);
+        this.setAttribute('data-zoom-applied', 'true');
+    });
+};
+
+const runMermaid = async (rerun) => {
+    console.log("Running mermaid diagrams, rerun =", rerun);
+    // clear all existing mermaid charts
+    let all_mermaids = document.querySelectorAll(".mermaid");
+
+    if (rerun) {
+        // Disconnect any previous lazy rendering observer
+        if (_lazyObserver) {
+            _lazyObserver.disconnect();
+            _lazyObserver = null;
+        }
+
+        all_mermaids.forEach((el) => {
+            el.removeAttribute('data-mermaid-deferred');
+            el.removeAttribute('data-mermaid-render-failed');
+            if(!el.hasAttribute("data-original-code")) {
+                // store original code
+                // console.log(`Storing original code for first run: `, el.innerHTML);
+                el.setAttribute('data-original-code', el.innerHTML);
+            }
+            if(el.getAttribute("data-processed") === "true") {
+                // remove and restore original
+                el.removeAttribute("data-processed");
+                // console.log(`Restoring original code for re-run: `, el.getAttribute('data-original-code'));
+                el.innerHTML = el.getAttribute('data-original-code');
+            } else {
+                // store original code
+                // console.log(`Storing original code for re-run: `, el.innerHTML);
+                el.setAttribute('data-original-code', el.innerHTML);
+            }
+        });
+
+        // Separate visible and hidden elements. Mermaid's layout engine measures
+        // text dimensions via the DOM, which fails for elements hidden by a parent
+        // (e.g., Reveal.js non-active slides, sphinx-design unopened tabs),
+        // producing broken SVGs. Render visible elements now, defer hidden ones.
+        const visible = [];
+        const hidden = [];
+        all_mermaids.forEach((el) => {
+            // offsetParent is null for display:none ancestors.
+            // getClientRects().length > 0 catches position:fixed elements
+            // (which also have null offsetParent but are still visible).
+            if (el.offsetParent !== null || el.getClientRects().length > 0) {
+                visible.push(el);
+            } else {
+                hidden.push(el);
+                el.setAttribute('data-mermaid-deferred', 'true');
+            }
+        });
+
+        if (visible.length > 0) {
+            try {
+                await mermaid.run({ nodes: visible });
+            } catch (e) {
+                console.error("Mermaid rendering failed:", e);
+            }
+        }
+
+        // Lazily render hidden elements when they become visible.
+        // Uses a promise chain (_renderQueue) to serialize rendering,
+        // since IntersectionObserver may report multiple entries at once
+        // and mermaid.run() is not safe to call concurrently.
+        if (hidden.length > 0) {
+            if (typeof IntersectionObserver === 'undefined') {
+                console.warn("IntersectionObserver not available; hidden mermaid diagrams will not render.");
+            } else {
+                _renderQueue = Promise.resolve();
+                _lazyObserver = new IntersectionObserver((entries) => {
+                    for (const entry of entries) {
+                        if (entry.isIntersecting && entry.target.getAttribute("data-processed") !== "true") {
+                            _lazyObserver.unobserve(entry.target);
+                            const el = entry.target;
+                            _renderQueue = _renderQueue.then(async () => {
+                                try {
+                                    await mermaid.run({ nodes: [el] });
+                                    el.removeAttribute('data-mermaid-deferred');
+                                    // Apply zoom to the now-rendered diagram, matching
+                                    // the decoration visible diagrams receive.
+                                    if (false) {
+                                        addZoomToSvgs(d3.selectAll("").select(function() {
+                                            return this.querySelector("svg");
+                                        }));
+                                    }
+                                } catch (e) {
+                                    console.error("Mermaid deferred rendering failed:", e);
+                                    el.removeAttribute('data-mermaid-deferred');
+                                    el.setAttribute('data-mermaid-render-failed', 'true');
+                                }
+                            });
+                        }
+                    }
+                });
+                hidden.forEach((el) => _lazyObserver.observe(el));
+            }
+        }
+    }
+
+    all_mermaids = document.querySelectorAll(".mermaid");
+    // Exclude deferred (hidden) and render-failed elements from completion checks
+    const mermaids_active = document.querySelectorAll(".mermaid:not([data-mermaid-deferred]):not([data-mermaid-render-failed])");
+    const mermaids_processed = document.querySelectorAll(".mermaid:not([data-mermaid-deferred]):not([data-mermaid-render-failed])[data-processed='true']");
+
+    if (false) {
+        const mermaids_to_add_zoom = 0 === -1 ? mermaids_active.length : 0;
+        if(mermaids_to_add_zoom > 0) {
+            var svgs = d3.selectAll("").select(function() {
+                return this.querySelector("svg");
+            });
+            // Wait until every active (visible) diagram has rendered. Deferred
+            // diagrams are excluded, so a fixed d3_node_count that counts a
+            // hidden diagram no longer loops forever waiting for its SVG.
+            if(mermaids_active.length !== mermaids_processed.length) {
+                setTimeout(() => runMermaid(false), 200);
+                return;
+            }
+            addZoomToSvgs(svgs);
+        }
+    } else if(mermaids_active.length !== mermaids_processed.length) {
+        // Wait for mermaid to process all diagrams
+        setTimeout(() => runMermaid(false), 200);
+        return;
+    }
+
+    // Stop here if not adding fullscreen capability
+    if (!true) return;
+
+    if (modal !== null ) {
+        // Destroy existing modal
+        modal.remove();
+        modal = null;
+        modalContent = null;
+    }
+
+    modal = document.createElement('div');
+    modal.className = 'mermaid-fullscreen-modal' + (darkTheme ? ' dark-theme' : '');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'Fullscreen diagram viewer');
+    modal.innerHTML = `
+        <button class="mermaid-fullscreen-close${darkTheme ? ' dark-theme' : ''}" aria-label="Close fullscreen">✕</button>
+        <div class="mermaid-container-fullscreen${darkTheme ? ' dark-theme' : ''}"></div>
+    `;
+    document.body.appendChild(modal);
+
+    modalContent = modal.querySelector('.mermaid-container-fullscreen');
+    const closeBtn = modal.querySelector('.mermaid-fullscreen-close');
+
+    closeModal = () => {
+        modal.classList.remove('active');
+        modalContent.innerHTML = '';
+        document.body.style.overflow = ''
+        window.scrollTo({left: previousScrollOffset[0], top: previousScrollOffset[1], behavior: 'instant'});
+    };
+
+    closeBtn.addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeModal();
+    });
+    document.querySelectorAll('.mermaid').forEach((mermaidDiv) => {
+        if (mermaidDiv.parentNode.classList.contains('mermaid-container') ||
+            mermaidDiv.closest('.mermaid-fullscreen-modal')) {
+            // Already processed, adjust button class if needed
+            const existingBtn = mermaidDiv.parentNode.querySelector('.mermaid-fullscreen-btn');
+            if (existingBtn) {
+                existingBtn.className = 'mermaid-fullscreen-btn' + (darkTheme ? ' dark-theme' : '');
+            }
+            return;
+        }
+
+        const container = document.createElement('div');
+        container.className = 'mermaid-container';
+        mermaidDiv.parentNode.insertBefore(container, mermaidDiv);
+        container.appendChild(mermaidDiv);
+
+        const fullscreenBtn = document.createElement('button');
+        fullscreenBtn.className = 'mermaid-fullscreen-btn' + (darkTheme ? ' dark-theme' : '');
+        fullscreenBtn.setAttribute('aria-label', 'View diagram in fullscreen');
+        fullscreenBtn.textContent = "\u26f6";
+        fullscreenBtn.style.opacity = "50%";
+
+        // Calculate dynamic position based on diagram's margin and padding
+        const diagramStyle = window.getComputedStyle(mermaidDiv);
+        const marginTop = parseFloat(diagramStyle.marginTop) || 0;
+        const marginRight = parseFloat(diagramStyle.marginRight) || 0;
+        const paddingTop = parseFloat(diagramStyle.paddingTop) || 0;
+        const paddingRight = parseFloat(diagramStyle.paddingRight) || 0;
+        fullscreenBtn.style.top = `${marginTop + paddingTop + 4}px`;
+        fullscreenBtn.style.right = `${marginRight + paddingRight + 4}px`;
+
+        fullscreenBtn.addEventListener('click', () => {
+            previousScrollOffset = [window.scrollX, window.scrollY];
+            const clone = mermaidDiv.cloneNode(true);
+            modalContent.innerHTML = '';
+            modalContent.appendChild(clone);
+
+            const svg = clone.querySelector('svg');
+            if (svg) {
+                svg.removeAttribute('width');
+                svg.removeAttribute('height');
+                svg.style.width = '100%';
+                svg.style.height = 'auto';
+                svg.style.maxWidth = '100%';
+                svg.style.display = 'block';
+
+                if (false) {
+                    setTimeout(() => {
+                        const g = svg.querySelector('g');
+                        if (g) {
+                            var svgD3 = d3.select(svg);
+                            svgD3.html("<g class='wrapper'>" + svgD3.html() + "</g>");
+                            var inner = svgD3.select("g");
+                            var zoom = d3.zoom().on("zoom", function(event) {
+                                inner.attr("transform", event.transform);
+                            });
+                            svgD3.call(zoom);
+                        }
+                    }, 100);
+                }
+            }
+
+            modal.classList.add('active');
+            document.body.style.overflow = 'hidden';
+        });
+        container.appendChild(fullscreenBtn);
+    });
+};
+
+
+
+const load = async () => {
+    initStyles();
+
+
+    await runMermaid(true);
+
+    const reRunIfThemeChanges = async () => {
+        const newDarkTheme = isDarkTheme();
+        if (newDarkTheme !== darkTheme) {
+            darkTheme = newDarkTheme;
+            console.log("Theme change detected, re-running mermaid with", darkTheme ? "dark" : "default", "theme");
+            await mermaid.initialize(
+                {...{"startOnLoad": false},
+                ...{ darkMode: darkTheme, theme: darkTheme ? "dark" : "default" },
+                }
+            );
+            await runMermaid(true);
+        }
+    };
+
+    // Update theme classes when theme changes
+    const themeObserver = new MutationObserver(reRunIfThemeChanges);
+    themeObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme']
+    });
+    themeObserver.observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme']
+    });
+};
+
+
+
+
+
+console.log("Initializing mermaid with", darkTheme ? "dark" : "default", "theme");
+mermaid.initialize(
+    {...{"startOnLoad": false},
+    ...{ darkMode: darkTheme, theme: darkTheme ? "dark" : "default" },
+    }
+);
+
+window.addEventListener("load", load);
+window.runMermaid = runMermaid;</script>
+      <script src="../../_static/expand-intel-modules.js?v=8f45ed9c"></script></body>
+</html>
