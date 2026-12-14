@@ -64,6 +64,34 @@ def get_vpc_endpoints(
     return vpc_endpoints
 
 
+def _allows_wildcard_principal(document: str | dict[str, Any] | None) -> bool | None:
+    if not document:
+        return None
+    if isinstance(document, str):
+        try:
+            document = json.loads(document)
+        except ValueError:
+            return None
+    if not isinstance(document, dict):
+        return None
+    statements = document.get("Statement")
+    if isinstance(statements, dict):
+        statements = [statements]
+    if not isinstance(statements, list) or not all(
+        isinstance(s, dict) for s in statements
+    ):
+        return None
+    for statement in statements:
+        if statement.get("Effect") != "Allow":
+            continue
+        principal = statement.get("Principal")
+        if isinstance(principal, dict):
+            principal = principal.get("AWS")
+        if principal == "*" or (isinstance(principal, list) and "*" in principal):
+            return True
+    return False
+
+
 def transform_vpc_endpoint_data(
     vpc_endpoint_list: list[dict[str, Any]],
 ) -> VpcEndpointData:
@@ -99,6 +127,7 @@ def transform_vpc_endpoint_data(
             "VpcEndpointType": endpoint.get("VpcEndpointType"),
             "State": endpoint.get("State"),
             "PolicyDocument": policy_doc,
+            "AllowsWildcardPrincipal": _allows_wildcard_principal(policy_doc),
             "RouteTableIds": endpoint.get("RouteTableIds", []),
             "SubnetIds": endpoint.get("SubnetIds", []),
             "NetworkInterfaceIds": endpoint.get("NetworkInterfaceIds", []),

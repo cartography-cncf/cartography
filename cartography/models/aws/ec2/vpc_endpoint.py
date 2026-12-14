@@ -40,6 +40,10 @@ class VPCEndpointNodeProperties(CartographyNodeProperties):
     state: PropertyRef = PropertyRef(
         "State", description="Current lifecycle state of this `AWSVpcEndpoint` node."
     )
+    allows_wildcard_principal: PropertyRef = PropertyRef(
+        "AllowsWildcardPrincipal",
+        description="An Allow statement names a wildcard AWS principal. Conditions may further restrict access.",
+    )
     policy_document: PropertyRef = PropertyRef(
         "PolicyDocument",
         description="JSON access policy attached to the VPC endpoint.",
