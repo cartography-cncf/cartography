@@ -2,6 +2,7 @@ import asyncio
 import operator
 import threading
 import time
+from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
 from types import SimpleNamespace
@@ -64,10 +65,22 @@ _COMPARISONS = {
     "PREFIX": str.startswith,
 }
 _FINDING_FIELDS = {
-    "awsAccountId": "awsAccountId",
-    "findingArn": "findingArn",
-    "findingStatus": "status",
+    "awsAccountId": lambda f: f["awsAccountId"],
+    "findingArn": lambda f: f["findingArn"],
+    "findingStatus": lambda f: f["status"],
+    "resourceType": lambda f: f["resources"][0]["type"],
+    "ecrImageLastInUseAt": lambda f: f["resources"][0]["details"]
+    .get("awsEcrContainerImage", {})
+    .get("lastInUseAt"),
 }
+
+
+def _matches(finding, key, condition):
+    value = _FINDING_FIELDS[key](finding)
+    if "comparison" in condition:
+        return _COMPARISONS[condition["comparison"]](value, condition["value"])
+    # A date range, which never matches a finding without the date.
+    return value is not None and condition["startInclusive"] <= value
 
 
 class FakeInspector2Client:
@@ -140,9 +153,9 @@ class FakeInspector2Client:
             finding
             for finding in self._findings
             if all(
-                _COMPARISONS[f["comparison"]](finding[_FINDING_FIELDS[key]], f["value"])
-                for key, filters in filterCriteria.items()
-                for f in filters
+                _matches(finding, key, condition)
+                for key, conditions in filterCriteria.items()
+                for condition in conditions
             )
         ]
         index = int(nextToken)
@@ -518,6 +531,59 @@ def _sync_package_findings(
         update_tag,
         parameters,
     )
+
+
+def _ecr_finding_on_image(finding_id, digest, last_in_use_at):
+    template = LIST_FINDINGS_ECR_PACKAGE[0]
+    resource = template["resources"][0]
+    image = {**resource["details"]["awsEcrContainerImage"], "imageHash": digest}
+    if last_in_use_at:
+        image["lastInUseAt"] = last_in_use_at
+    return {
+        **template,
+        "findingArn": f"arn:aws:inspector2:us-west-2:{TEST_ACC_ID_1}:finding/{finding_id}",
+        "resources": [
+            {
+                **resource,
+                "id": f"arn:aws:ecr:us-west-2:{TEST_ACC_ID_1}:repository/web/{digest}",
+                "details": {"awsEcrContainerImage": image},
+            },
+        ],
+    }
+
+
+def test_sync_inspector_ecr_in_use_days_drops_findings_on_images_nobody_ran(
+    neo4j_session,
+):
+    # Arrange
+    now = datetime.now(timezone.utc)
+    running = _ecr_finding_on_image(
+        "1" * 32, "sha256:" + "1" * 64, now - timedelta(days=1)
+    )
+    retired = _ecr_finding_on_image(
+        "2" * 32, "sha256:" + "2" * 64, now - timedelta(days=90)
+    )
+    never_ran = _ecr_finding_on_image("3" * 32, "sha256:" + "3" * 64, None)
+    findings = [*LIST_FINDINGS_NETWORK, running, retired, never_ran]
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    neo4j_session.run("MERGE (:AWSAccount {id: $id})", id=TEST_ACC_ID_1)
+    _sync_package_findings(neo4j_session, findings)
+    assert _finding_arns(neo4j_session) == {f["findingArn"] for f in findings}
+
+    # Act
+    _sync_package_findings(
+        neo4j_session,
+        findings,
+        update_tag=TEST_UPDATE_TAG + 1,
+        parameters={"aws_inspector_ecr_in_use_days": 30},
+    )
+
+    # Assert: the network finding is on an EC2 instance, which the option leaves
+    # alone.
+    assert _finding_arns(neo4j_session) == {
+        NETWORK_FINDING_ARN,
+        running["findingArn"],
+    }
 
 
 def _instance_findings(neo4j_session):
