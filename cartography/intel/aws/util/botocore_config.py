@@ -121,13 +121,19 @@ def get_lambda_botocore_config(
     retry_mode: str | None = None,
     max_pool_connections: int | None = None,
 ) -> botocore.config.Config:
+    # Lambda lists policies per function. A long retry budget turns one throttle
+    # into a hung region sync, so the default stays at LAMBDA_MAX_ATTEMPTS.
+    # Passing that default in as an explicit argument used to hide
+    # CARTOGRAPHY_AWS_MAX_ATTEMPTS. Leave max_attempts unset unless the caller
+    # or the environment asked for a different budget, and let the shared
+    # resolver apply the environment variable.
+    if max_attempts is None and not os.getenv(MAX_ATTEMPTS_ENV_VAR):
+        max_attempts = LAMBDA_MAX_ATTEMPTS
     return get_botocore_config(
         read_timeout=(
             read_timeout if read_timeout is not None else LAMBDA_READ_TIMEOUT
         ),
-        max_attempts=(
-            max_attempts if max_attempts is not None else LAMBDA_MAX_ATTEMPTS
-        ),
+        max_attempts=max_attempts,
         retry_mode=retry_mode,
         max_pool_connections=max_pool_connections,
     )
