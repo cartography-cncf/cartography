@@ -215,3 +215,50 @@ def test_sync_loads_successful_region_and_skips_cleanup_after_mixed_region_resul
         1,
     )
     cleanup.assert_not_called()
+
+
+def test_selector_coverage_combines_directions_without_combining_unrelated_fields():
+    from cartography.intel.aws.cloudtrail import _selector_coverage
+
+    trail = {
+        "TrailARN": "arn:aws:cloudtrail:us-east-1:123:trail/test",
+        "EventSelectors": [
+            {
+                "ReadWriteType": "ReadOnly",
+                "DataResources": [
+                    {"Type": "AWS::S3::Object", "Values": ["arn:aws:s3:::one/"]}
+                ],
+            },
+            {
+                "ReadWriteType": "WriteOnly",
+                "DataResources": [
+                    {"Type": "AWS::S3::Object", "Values": ["arn:aws:s3:::"]}
+                ],
+            },
+        ],
+    }
+    assert _selector_coverage(trail) == [
+        "Management:ReadOnly",
+        "Management:WriteOnly",
+        "S3:WriteOnly",
+    ]
+    trail.pop("EventSelectors")
+    trail["AdvancedEventSelectors"] = [
+        {"FieldSelectors": [{"Field": "eventCategory", "Equals": ["Management"]}]},
+        {
+            "FieldSelectors": [
+                {"Field": "eventCategory", "Equals": ["Data"]},
+                {"Field": "resources.type", "Equals": ["AWS::S3::Object"]},
+                {"Field": "readOnly", "Equals": ["true"]},
+            ]
+        },
+    ]
+    assert _selector_coverage(trail) == [
+        "Management:ReadOnly",
+        "Management:WriteOnly",
+        "S3:ReadOnly",
+    ]
+    trail["AdvancedEventSelectors"][1]["FieldSelectors"].append(
+        {"Field": "eventName", "Equals": ["GetObject"]}
+    )
+    assert "S3:ReadOnly" not in _selector_coverage(trail)
