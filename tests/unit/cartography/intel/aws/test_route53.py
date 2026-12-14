@@ -1,8 +1,8 @@
 import pytest
 
 from cartography.intel.aws.route53 import _decode_route53_escapes
-from cartography.intel.aws.route53 import _normalize_alias_target
 from cartography.intel.aws.route53 import _normalize_dns_target
+from cartography.intel.aws.route53 import _normalize_record_target
 from cartography.intel.aws.route53 import transform_record_set
 
 LB_DNS_NAME = "myawesomeloadbalancer.us-east-1.elb.amazonaws.com"
@@ -44,6 +44,28 @@ def test_normalize_dns_target(value, expected):
         # An alias may target another record in the same hosted zone rather than an ELB. There
         # a leading `dualstack.` is part of a genuinely different hostname, so it must survive.
         ("dualstack.internal.example.com.", "dualstack.internal.example.com"),
+        # ALB/NLB put the region AFTER `elb`, unlike the classic form above. Missing these
+        # meant every ALB/NLB alias target kept its prefix and never matched its node.
+        (
+            "dualstack.my-alb-1234567890.elb.eu-west-1.amazonaws.com.",
+            "my-alb-1234567890.elb.eu-west-1.amazonaws.com",
+        ),
+        (
+            "dualstack.net-abc123.elb.eu-west-1.amazonaws.com.",
+            "net-abc123.elb.eu-west-1.amazonaws.com",
+        ),
+        (
+            "dualstack.my-nlb.elb.us-east-1.amazonaws.com.",
+            "my-nlb.elb.us-east-1.amazonaws.com",
+        ),
+        (
+            "dualstack.my-nlb.elb.cn-north-1.amazonaws.com.cn.",
+            "my-nlb.elb.cn-north-1.amazonaws.com.cn",
+        ),
+        (
+            "dualstack.my-alb-1.elb.cn-north-1.amazonaws.com.cn.",
+            "my-alb-1.elb.cn-north-1.amazonaws.com.cn",
+        ),
         # `.elb.` can appear anywhere in a customer zone, so only the AWS-owned suffix is
         # conclusive. This name is not an ELB and must be left alone.
         (
@@ -56,8 +78,8 @@ def test_normalize_dns_target(value, expected):
         (f"host.dualstack.{LB_DNS_NAME}.", f"host.dualstack.{LB_DNS_NAME}"),
     ],
 )
-def test_normalize_alias_target(value, expected):
-    assert _normalize_alias_target(value) == expected
+def test_normalize_record_target(value, expected):
+    assert _normalize_record_target(value) == expected
 
 
 def test_transform_record_set_keeps_dualstack_on_ordinary_cname():
@@ -74,6 +96,24 @@ def test_transform_record_set_keeps_dualstack_on_ordinary_cname():
 
     assert transformed is not None
     assert transformed["value"] == "dualstack.internal.example.com"
+
+
+def test_transform_record_set_strips_dualstack_from_ordinary_cname_to_elb():
+    # An operator-written CNAME to an ELB's dualstack name denotes the same load
+    # balancer the ELB API reports without the prefix, so it must match the LB node.
+    record_set = {
+        "Name": "app.example.com.",
+        "Type": "CNAME",
+        "TTL": 300,
+        "ResourceRecords": [{"Value": f"dualstack.{LB_DNS_NAME}."}],
+    }
+
+    transformed = transform_record_set(
+        record_set, "/hostedzone/ZONE", "app.example.com"
+    )
+
+    assert transformed is not None
+    assert transformed["value"] == LB_DNS_NAME
 
 
 @pytest.mark.parametrize(
