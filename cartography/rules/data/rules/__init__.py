@@ -1,6 +1,18 @@
 from cartography.rules.data.rules.aws_admin_users_with_access_keys import (
     aws_admin_users_with_access_keys,
 )
+from cartography.rules.data.rules.aws_iam_mfa_and_account_posture import (
+    aws_iam_saml_provider_exists,
+)
+from cartography.rules.data.rules.aws_iam_mfa_and_account_posture import (
+    aws_iam_securityaudit_role_exists,
+)
+from cartography.rules.data.rules.aws_iam_mfa_and_account_posture import (
+    aws_iam_support_role_exists,
+)
+from cartography.rules.data.rules.aws_iam_mfa_and_account_posture import (
+    aws_iam_user_hardware_mfa,
+)
 from cartography.rules.data.rules.cis_4_0_gcp import (
     gcp_bigquery_datasets_publicly_accessible,
 )
@@ -403,6 +415,11 @@ from cartography.rules.data.rules.zoom_security_review import zoom_security_revi
 
 # Rule registry - all available rules
 RULES = {
+    # IAM MFA device type and account posture
+    aws_iam_user_hardware_mfa.id: aws_iam_user_hardware_mfa,
+    aws_iam_securityaudit_role_exists.id: aws_iam_securityaudit_role_exists,
+    aws_iam_support_role_exists.id: aws_iam_support_role_exists,
+    aws_iam_saml_provider_exists.id: aws_iam_saml_provider_exists,
     zoom_security_review.id: zoom_security_review,
     # GitHub Rules
     github_secret_scanning_disabled.id: github_secret_scanning_disabled,
