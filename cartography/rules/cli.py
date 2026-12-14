@@ -8,17 +8,21 @@ import builtins
 import logging
 import os
 import re
+from contextvars import ContextVar
 from enum import Enum
+from pathlib import Path
 from typing import Generator
 
 import typer
 from typing_extensions import Annotated
 
 from cartography.rules.data.rules import RULES
+from cartography.rules.loader import load_rule_files
 from cartography.rules.runners import get_all_frameworks
 from cartography.rules.runners import parse_framework_filter
 from cartography.rules.runners import run_rules
 from cartography.rules.spec.model import Framework
+from cartography.rules.spec.model import Rule
 
 _NATURAL_SORT_RE = re.compile(r"(\d+)")
 _NaturalSortToken = tuple[int, int | str]
@@ -27,6 +31,54 @@ app = typer.Typer(
     help="Execute Cartography security frameworks",
     no_args_is_help=True,
 )
+
+
+_invocation_rules: ContextVar[dict[str, Rule]] = ContextVar(
+    "invocation_rules", default=RULES
+)
+
+
+@app.callback()  # type: ignore[misc]
+def configure_rules(
+    ctx: typer.Context,
+    rules_file: Annotated[
+        list[Path] | None,
+        typer.Option(
+            "--rules-file",
+            help="Load rules from a trusted local Python file. Repeatable.",
+        ),
+    ] = None,
+    rules_folder: Annotated[
+        Path | None,
+        typer.Option(
+            "--rules-folder",
+            exists=True,
+            file_okay=False,
+            readable=True,
+            help="Load all top-level .py rule files from a trusted folder.",
+        ),
+    ] = None,
+) -> None:
+    if ctx.resilient_parsing:
+        return
+    paths = list(rules_file or ())
+    if rules_folder is not None:
+        try:
+            paths.extend(
+                sorted(
+                    p
+                    for p in rules_folder.iterdir()
+                    if p.suffix == ".py" and p.is_file()
+                )
+            )
+        except OSError as exc:
+            raise typer.BadParameter(str(exc), param_hint="--rules-folder") from exc
+    try:
+        registry = load_rule_files(paths) if paths else RULES
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="rule file") from exc
+    token = _invocation_rules.set(registry)
+    ctx.call_on_close(lambda: _invocation_rules.reset(token))
 
 
 class OutputFormat(str, Enum):
@@ -187,7 +239,8 @@ def frameworks_cmd() -> None:
     Examples:
         cartography-rules frameworks
     """
-    frameworks = get_all_frameworks()
+    registry = _invocation_rules.get()
+    frameworks = get_all_frameworks(registry=registry)
 
     if not frameworks:
         typer.echo("No frameworks found in rules.")
@@ -219,7 +272,9 @@ def frameworks_cmd() -> None:
                 typer.echo(f"  Revisions: {rev_str}")
 
         # Count rules using this framework
-        rule_count = sum(1 for rule in RULES.values() if rule.has_framework(short_name))
+        rule_count = sum(
+            1 for rule in registry.values() if rule.has_framework(short_name)
+        )
         typer.echo(f"  Rules: {rule_count}")
         controls_with_titles = sorted(
             {fw for fw in fws if fw.control_title},
@@ -261,6 +316,7 @@ def list_cmd(
         cartography-rules list --framework CIS:aws
         cartography-rules list mfa-missing
     """
+    registry = _invocation_rules.get()
     # List all rules (optionally filtered by framework)
     if not rule:
         # Parse framework filter
@@ -276,7 +332,7 @@ def list_cmd(
             typer.secho("\nAvailable Rules\n", bold=True)
 
         found_rules = False
-        for rule_name, rule_obj in RULES.items():
+        for rule_name, rule_obj in registry.items():
             # Apply framework filter
             if framework and not rule_obj.has_framework(
                 fw_short_name, fw_scope, fw_revision
@@ -304,12 +360,12 @@ def list_cmd(
         return
 
     # Validate rule
-    if rule not in RULES:
+    if rule not in registry:
         typer.secho(f"Error: Unknown rule '{rule}'", fg=typer.colors.RED, err=True)
-        typer.echo(f"Available: {', '.join(RULES.keys())}", err=True)
+        typer.echo(f"Available: {', '.join(registry.keys())}", err=True)
         raise typer.Exit(1)
 
-    rule_obj = RULES[rule]
+    rule_obj = registry[rule]
 
     typer.secho(f"\n{rule_obj.name}", bold=True)
     typer.echo(f"ID:  {rule_obj.id}")
@@ -390,12 +446,13 @@ def run_cmd(
         cartography-rules run mfa-missing
         cartography-rules run mfa-missing missing-mfa-ontology
     """
+    registry = _invocation_rules.get()
     # If no rule specified but framework filter provided, run all rules
     if rule is None and framework:
         rule = "all"
 
     # Validate rule
-    valid_rules = builtins.list(RULES.keys()) + ["all"]
+    valid_rules = builtins.list(registry.keys()) + ["all"]
     if rule not in valid_rules:
         typer.secho(f"Error: Unknown rule '{rule}'", fg=typer.colors.RED, err=True)
         typer.echo(f"Available: {', '.join(valid_rules)}", err=True)
@@ -421,7 +478,7 @@ def run_cmd(
 
     # Validate fact exists
     if fact and rule != "all":
-        rule_obj = RULES[rule]
+        rule_obj = registry[rule]
         fact_obj = rule_obj.get_fact_by_id(fact)
         if not fact_obj:
             typer.secho(
@@ -453,7 +510,7 @@ def run_cmd(
 
     # Determine rules to run
     if rule == "all":
-        rules_to_run = builtins.list(RULES.keys())
+        rules_to_run = builtins.list(registry.keys())
     else:
         rules_to_run = [rule]
 
@@ -469,6 +526,7 @@ def run_cmd(
             fact_filter=fact,
             exclude_experimental=not experimental,
             framework_filter=framework,
+            registry=registry,
         )
         raise typer.Exit(exit_code)
     except KeyboardInterrupt:

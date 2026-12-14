@@ -3,6 +3,7 @@ Framework and Fact execution logic for Cartography rules.
 """
 
 import sys
+from collections.abc import Mapping
 
 from neo4j import Driver
 from neo4j import GraphDatabase
@@ -21,7 +22,10 @@ from cartography.rules.spec.result import FactResult
 from cartography.rules.spec.result import RuleResult
 
 
-def get_all_frameworks() -> dict[str, list[Framework]]:
+def get_all_frameworks(
+    *,
+    registry: Mapping[str, Rule] = RULES,
+) -> dict[str, list[Framework]]:
     """
     Get all unique frameworks from all rules, grouped by short_name.
 
@@ -29,7 +33,7 @@ def get_all_frameworks() -> dict[str, list[Framework]]:
         Dictionary mapping framework short_name to list of unique Framework objects.
     """
     frameworks_by_name: dict[str, set[Framework]] = {}
-    for rule in RULES.values():
+    for rule in registry.values():
         for fw in rule.frameworks:
             if fw.short_name not in frameworks_by_name:
                 frameworks_by_name[fw.short_name] = set()
@@ -37,7 +41,9 @@ def get_all_frameworks() -> dict[str, list[Framework]]:
 
     # Convert sets to sorted lists
     return {
-        name: sorted(fws, key=lambda f: (f.scope, f.revision, f.requirement))
+        name: sorted(
+            fws, key=lambda f: (f.scope or "", f.revision or "", f.requirement)
+        )
         for name, fws in sorted(frameworks_by_name.items())
     }
 
@@ -193,6 +199,8 @@ def _run_single_rule(
     neo4j_uri: str,
     fact_filter: str | None = None,
     exclude_experimental: bool = False,
+    *,
+    registry: Mapping[str, Rule] = RULES,
 ) -> RuleResult:
     """
     Execute a single rule and return results.
@@ -209,7 +217,7 @@ def _run_single_rule(
     Returns:
         RuleResult: The result of executing the rule, including all fact results and counters.
     """
-    rule = RULES[rule_name]
+    rule = registry[rule_name]
     counter = CounterResult()
 
     filtered_facts: list[Fact] = []
@@ -259,6 +267,8 @@ def _run_single_rule(
 def filter_rules_by_framework(
     rule_names: list[str],
     framework_filter: str,
+    *,
+    registry: Mapping[str, Rule] = RULES,
 ) -> list[str]:
     """
     Filter rules by framework specification.
@@ -279,9 +289,9 @@ def filter_rules_by_framework(
 
     filtered = []
     for rule_name in rule_names:
-        if rule_name not in RULES:
+        if rule_name not in registry:
             continue
-        rule = RULES[rule_name]
+        rule = registry[rule_name]
         if rule.has_framework(short_name, scope, revision):
             filtered.append(rule_name)
     return filtered
@@ -297,6 +307,8 @@ def run_rules(
     fact_filter: str | None = None,
     exclude_experimental: bool = False,
     framework_filter: str | None = None,
+    *,
+    registry: Mapping[str, Rule] = RULES,
 ):
     """
     Execute the specified rules and present results.
@@ -319,7 +331,9 @@ def run_rules(
     """
     # Apply framework filter if specified
     if framework_filter:
-        rule_names = filter_rules_by_framework(rule_names, framework_filter)
+        rule_names = filter_rules_by_framework(
+            rule_names, framework_filter, registry=registry
+        )
         if not rule_names:
             if output_format == "text":
                 print(f"No rules found matching framework filter: {framework_filter}")
@@ -327,10 +341,10 @@ def run_rules(
 
     # Validate all rules exist
     for rule_name in rule_names:
-        if rule_name not in RULES:
+        if rule_name not in registry:
             if output_format == "text":
                 print(f"Unknown rule: {rule_name}")
-                print(f"Available rules: {', '.join(RULES.keys())}")
+                print(f"Available rules: {', '.join(registry.keys())}")
             return 1
 
     # Connect to Neo4j
@@ -365,6 +379,7 @@ def run_rules(
                 uri,
                 fact_filter,
                 exclude_experimental,
+                registry=registry,
             )
             all_results.append(rule_result)
             total_facts += rule_result.counter.total_facts
