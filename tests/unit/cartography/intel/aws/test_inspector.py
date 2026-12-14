@@ -4,8 +4,7 @@ from typing import cast
 
 import pytest
 
-from cartography.intel.aws.inspector import transform_ec2_package_findings
-from cartography.intel.aws.inspector import transform_inspector_findings
+from cartography.intel.aws.inspector import transform_findings
 from cartography.intel.aws.inspector import transform_inspector_packages
 from cartography.intel.aws.inspector_packages import package_url
 from tests.data.aws.inspector import LIST_FINDINGS_EC2_PACKAGE
@@ -14,60 +13,84 @@ from tests.data.aws.inspector import LIST_FINDINGS_NETWORK
 TEST_UPDATE_TAG = 123456789
 
 
-def test_transform_inspector_findings_network():
-    findings, _packages, _finding_to_package_map, vulnerabilities = (
-        transform_inspector_findings(LIST_FINDINGS_NETWORK)
+def _network_finding(instance_id, interface_id, finding_id):
+    finding = LIST_FINDINGS_NETWORK[0]
+    details = finding["networkReachabilityDetails"]
+    return {
+        **finding,
+        "findingArn": f"arn:aws:inspector2:us-west-2:123456789011:finding/{finding_id}",
+        "description": f"On the instance {instance_id}, the port range 123 - 124 is "
+        f"reachable through {interface_id}.",
+        "networkReachabilityDetails": {
+            **details,
+            "networkPath": {
+                "steps": [
+                    {"componentId": "igw-1", "componentType": "IGW"},
+                    {"componentId": "sg-1", "componentType": "SECURITY_GROUP"},
+                    {"componentId": interface_id, "componentType": "ENI"},
+                    {"componentId": instance_id, "componentType": "INSTANCE"},
+                ],
+            },
+        },
+        "resources": [{**finding["resources"][0], "id": instance_id}],
+    }
+
+
+def test_transform_findings_network_content_leaves_out_the_instance():
+    # Arrange: two instances behind the same internet gateway and security group.
+    findings = [
+        _network_finding("i-a", "eni-a", "1" * 32),
+        _network_finding("i-b", "eni-b", "2" * 32),
+    ]
+
+    # Act
+    contents, packages, _links, vulnerabilities, finding_contents = transform_findings(
+        findings
     )
-    assert findings == [
+
+    # Assert: one content, without the description that names each instance.
+    assert [{k: v for k, v in c.items() if k != "id"} for c in contents] == [
         {
-            "id": "arn:aws:inspector2:us-west-2:123456789011:finding/0123456789abcdef0123456789abc123",
-            "arn": "arn:aws:inspector2:us-west-2:123456789011:finding/0123456789abcdef0123456789abc123",
-            "instanceid": "i-instanceid",
+            "title": "string",
+            "type": "NETWORK_REACHABILITY",
+            "status": "ACTIVE",
             "severity": "INFORMATIONAL",
-            "name": "string",
-            "firstobservedat": datetime(2015, 1, 1, 0, 0),
-            "updatedat": datetime(2015, 1, 1, 0, 0),
-            "awsaccount": "123456789011",
-            "description": "string",
             "cvssscore": 123.0,
             "cvssvector": "string",
             "protocol": "TCP",
-            "portrange": "123-124",
-            "portrangeend": 124,
             "portrangebegin": 123,
-            "type": "NETWORK_REACHABILITY",
-            "status": "ACTIVE",
+            "portrangeend": 124,
+            "portrange": "123-124",
+            "networkpath": ["igw-1", "sg-1"],
             "fixavailable": "YES",
             "exploitavailable": "NO",
             "lastknownexploitat": datetime(2015, 1, 1, 0, 0),
             "epss_score_inspector": 123.0,
         },
     ]
-    assert vulnerabilities == []
+    assert finding_contents[0][1] == finding_contents[1][1]
+    assert (packages, vulnerabilities) == ([], [])
 
 
-def test_transform_inspector_findings_package():
-    findings, packages, finding_to_package_map, vulnerabilities = (
-        transform_inspector_findings(LIST_FINDINGS_EC2_PACKAGE)
+def test_transform_findings_package():
+    contents, packages, content_to_package_map, vulnerabilities, finding_contents = (
+        transform_findings(LIST_FINDINGS_EC2_PACKAGE)
     )
-    assert findings == [
+    findings = [
+        next(c for c in contents if c["id"] == content_id)
+        for _finding, content_id in finding_contents
+    ]
+    assert [{k: v for k, v in f.items() if k != "id"} for f in findings] == [
         {
-            "id": "arn:aws:inspector2:us-west-2:123456789012:finding/7123456789abcdef0123456789abc456",
-            "arn": "arn:aws:inspector2:us-west-2:123456789012:finding/7123456789abcdef0123456789abc456",
-            "vulnerabilityid": "CVE-2017-9059",
-            "instanceid": "i-88503981029833100",
+            "title": "CVE-2017-9059 - kernel-tools, kernel",
+            "type": "PACKAGE_VULNERABILITY",
+            "status": "ACTIVE",
             "severity": "MEDIUM",
-            "name": "CVE-2017-9059 - kernel-tools, kernel",
-            "firstobservedat": datetime(2022, 5, 4, 16, 23, 3, 692000),
-            "updatedat": datetime(2022, 5, 4, 16, 23, 3, 692000),
-            "awsaccount": "123456789012",
             "cvssscore": 5.5,
             "cvssvector": "CVSS:3.0/AV:L/AC:L/PR:L/UI:N/S:U/C:N/I:N/A:H",
-            "type": "PACKAGE_VULNERABILITY",
             "vulnerabilityid": "CVE-2017-9059",
             "cve_id": "CVE-2017-9059",
             "vendorseverity": "Moderate",
-            "status": "ACTIVE",
             "vulnerablepackageids": [
                 "OS|amazon|kernel-tools|0:4.9.17-6.29.amzn1.X86_64",
                 "OS|amazon|kernel|0:4.9.17-6.29.amzn1.X86_64",
@@ -78,26 +101,20 @@ def test_transform_inspector_findings_package():
             "epss_score_inspector": 0.42,
         },
         {
-            "id": "arn:aws:inspector2:us-west-2:123456789011:finding/f123456789abcdef0123456789abc789",
-            "arn": "arn:aws:inspector2:us-west-2:123456789011:finding/f123456789abcdef0123456789abc789",
-            "vulnerabilityid": "CVE-2023-1234",
-            "instanceid": "i-88503981029833101",
+            "title": "CVE-2023-1234 - openssl",
+            "type": "PACKAGE_VULNERABILITY",
+            "status": "ACTIVE",
             "severity": "HIGH",
-            "name": "CVE-2023-1234 - openssl",
-            "firstobservedat": datetime(2022, 5, 4, 16, 23, 3, 692000),
-            "updatedat": datetime(2022, 5, 4, 16, 23, 3, 692000),
-            "awsaccount": "123456789011",
             "cvssscore": 7.5,
             "cvssvector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
-            "type": "PACKAGE_VULNERABILITY",
+            "vulnerabilityid": "CVE-2023-1234",
             "cve_id": "CVE-2023-1234",
             "vendorseverity": "High",
-            "status": "ACTIVE",
-            "vulnerablepackageids": [
-                "OS|amazon|openssl|0:1.0.2k-1.amzn2.X86_64",
-            ],
+            "vulnerablepackageids": ["OS|amazon|openssl|0:1.0.2k-1.amzn2.X86_64"],
             "fixavailable": None,
             "exploitavailable": None,
+            "lastknownexploitat": None,
+            "epss_score_inspector": None,
         },
     ]
     assert vulnerabilities == [
@@ -191,46 +208,44 @@ def test_transform_inspector_findings_package():
         },
     ]
     assert sorted_packages == sorted(expected_packages, key=lambda p: p["id"])
-    sorted_finding_to_package_map = sorted(
-        finding_to_package_map,
-        key=lambda i: (i["findingarn"], i["packageid"]),
+    kernel_content, openssl_content = (f["id"] for f in findings)
+    sorted_content_to_package_map = sorted(
+        content_to_package_map,
+        key=lambda i: (i["contentid"], i["packageid"]),
     )
-    expected_finding_to_package_map = [
+    expected_content_to_package_map = [
         {
             "filePath": None,
-            "findingarn": "arn:aws:inspector2:us-west-2:123456789012:finding/7123456789abcdef0123456789abc456",
+            "contentid": kernel_content,
             "packageid": "OS|amazon|kernel-tools|0:4.9.17-6.29.amzn1.X86_64",
             "remediation": "Upgrade your installed software packages to the proposed fixed in version and release.\n\nyum update kernel\n\nyum update kernel-tools",
             "fixedInVersion": "0:4.9.18-6.30.amzn1.X86_64",
             "sourceLambdaLayerArn": None,
-            "sourceLayerHash": None,
         },
         {
             "filePath": None,
-            "findingarn": "arn:aws:inspector2:us-west-2:123456789012:finding/7123456789abcdef0123456789abc456",
+            "contentid": kernel_content,
             "packageid": "OS|amazon|kernel|0:4.9.17-6.29.amzn1.X86_64",
             "remediation": "Upgrade your installed software packages to the proposed fixed in version and release.\n\nyum update kernel\n\nyum update kernel-tools",
             "fixedInVersion": "0:4.9.18-6.30.amzn1.X86_64",
             "sourceLambdaLayerArn": None,
-            "sourceLayerHash": None,
         },
         {
             "filePath": None,
-            "findingarn": "arn:aws:inspector2:us-west-2:123456789011:finding/f123456789abcdef0123456789abc789",
+            "contentid": openssl_content,
             "packageid": "OS|amazon|openssl|0:1.0.2k-1.amzn2.X86_64",
             "remediation": None,
             "fixedInVersion": None,
             "sourceLambdaLayerArn": None,
-            "sourceLayerHash": None,
         },
     ]
-    assert sorted_finding_to_package_map == sorted(
-        expected_finding_to_package_map,
-        key=lambda i: (i["findingarn"], i["packageid"]),
+    assert sorted_content_to_package_map == sorted(
+        expected_content_to_package_map,
+        key=lambda i: (i["contentid"], i["packageid"]),
     )
 
 
-def test_transform_inspector_findings_merges_reference_urls_per_vulnerability():
+def test_transform_findings_merges_reference_urls_per_vulnerability():
     # Arrange: two findings of one vulnerability on hosts running different
     # distributions, each listing its own distribution's advisory.
     amazon_linux_finding = {
@@ -257,12 +272,11 @@ def test_transform_inspector_findings_merges_reference_urls_per_vulnerability():
     }
 
     # Act
-    findings, _packages, _finding_to_package_map, vulnerabilities = (
-        transform_inspector_findings([amazon_linux_finding, ubuntu_finding])
+    _contents, _packages, _links, vulnerabilities, _finding_contents = (
+        transform_findings([amazon_linux_finding, ubuntu_finding])
     )
 
     # Assert
-    assert [f["vulnerabilityid"] for f in findings] == ["CVE-2023-1234"] * 2
     assert [(v["id"], v["referenceurls"]) for v in vulnerabilities] == [
         (
             "CVE-2023-1234",
@@ -288,23 +302,19 @@ _KERNEL_DETAILS = cast(
         ("ALAS2023-2023-001", None, "false"),
     ],
 )
-def test_transform_inspector_findings_names_only_cves_as_cves(
-    vulnerability_id, cve_id, has_cve
-):
+def test_transform_findings_names_only_cves_as_cves(vulnerability_id, cve_id, has_cve):
     finding = LIST_FINDINGS_EC2_PACKAGE[1]
     details = {
         **finding["packageVulnerabilityDetails"],
         "vulnerabilityId": vulnerability_id,
     }
 
-    findings, _packages, _finding_to_package_map, vulnerabilities = (
-        transform_inspector_findings(
-            [{**finding, "packageVulnerabilityDetails": details}]
-        )
+    contents, _packages, _links, vulnerabilities, _finding_contents = (
+        transform_findings([{**finding, "packageVulnerabilityDetails": details}])
     )
 
-    assert findings[0]["vulnerabilityid"] == vulnerability_id
-    assert findings[0]["cve_id"] == cve_id
+    assert contents[0]["vulnerabilityid"] == vulnerability_id
+    assert contents[0]["cve_id"] == cve_id
     assert (vulnerabilities[0]["cve_id"], vulnerabilities[0]["has_cve"]) == (
         cve_id,
         has_cve,
@@ -354,7 +364,7 @@ def test_transform_inspector_findings_names_only_cves_as_cves(
         ({"fixAvailable": "YES"}, False),
     ],
 )
-def test_transform_ec2_package_findings_shares_content_across_instances(
+def test_transform_findings_shares_content_across_instances(
     other_instance_changes,
     shares_content,
 ):
@@ -369,7 +379,7 @@ def test_transform_ec2_package_findings_shares_content_across_instances(
 
     # Act
     contents, _packages, _links, _vulnerabilities, finding_contents = (
-        transform_ec2_package_findings([kernel, other_instance])
+        transform_findings([kernel, other_instance])
     )
 
     # Assert
