@@ -131,8 +131,6 @@ FINDING_ID_SHARDS = "0123456789abcdef"
 # Bounds the findings held in memory when fetching outpaces loading.
 MAX_BUFFERED_PAGES = 2 * len(FINDING_ID_SHARDS)
 
-ECR_CONTAINER_IMAGE = "AWS_ECR_CONTAINER_IMAGE"
-
 # Connection-level failures that indicate a regional inspector2 endpoint could not
 # be reached (e.g. an opt-in region listed in AWS_INSPECTOR_REGIONS but not enabled
 # on the account). These are NOT botocore ClientError subclasses.
