@@ -1038,34 +1038,25 @@ def test_sync_inspector_drains_legacy_findings_within_its_time_budget(
     for finding_id in ("a1", "a2", "a3"):
         _add_legacy_finding(neo4j_session, TEST_ACC_ID_1, f"arn:{finding_id}")
     _add_legacy_finding(neo4j_session, "999999999999", "arn:other-admin")
-    unreachable = {
-        "list_members_error": botocore.exceptions.ConnectTimeoutError(
-            endpoint_url="https://inspector2.us-west-2.amazonaws.com/members/list",
-        ),
-    }
 
     # Act: a sync of both accounts whose time budget runs out on the first.
     monkeypatch.setattr(inspector, "LEGACY_FINDINGS_DRAIN_SECONDS", 0)
     one_sync = {}
-    _sync_package_findings(neo4j_session, [], parameters=one_sync, **unreachable)
+    _sync_package_findings(neo4j_session, [], parameters=one_sync)
     monkeypatch.undo()
     _sync_package_findings(
-        neo4j_session,
-        [],
-        account_id="999999999999",
-        parameters=one_sync,
-        **unreachable,
+        neo4j_session, [], account_id="999999999999", parameters=one_sync
     )
 
     # Assert: the accounts share the sync's budget, so it left every node for a
     # later sync.
     assert len(check_nodes(neo4j_session, "AWSInspectorFinding", ["id"])) == 4
 
-    # Act: a sync with time, whose region is unreachable.
-    _sync_package_findings(neo4j_session, [], **unreachable)
+    # Act: a sync with time that reads every region.
+    _sync_package_findings(neo4j_session, [])
 
-    # Assert: the nodes are stale whether or not the region was read, so the synced
-    # account's are gone, and the other account's wait for its own sync.
+    # Assert: the synced account's nodes are gone, and the other account's wait for
+    # its own sync.
     assert check_nodes(neo4j_session, "AWSInspectorFinding", ["id"]) == {
         ("arn:other-admin",),
     }
@@ -1110,8 +1101,9 @@ def test_sync_inspector_keeps_an_instance_whose_findings_were_read_partially(
 def test_sync_inspector_preserves_data_when_a_read_fails_after_some_findings(
     neo4j_session, rejection
 ):
-    # Arrange: an instance's findings from a previous run, and an account whose
-    # network findings Inspector rejects part of the way through.
+    # Arrange: an instance's findings from a previous run, a finding from before
+    # findings moved to finding sets, and an account whose network findings
+    # Inspector rejects part of the way through.
     findings = [
         {
             **LIST_FINDINGS_NETWORK[0],
@@ -1121,14 +1113,19 @@ def test_sync_inspector_preserves_data_when_a_read_fails_after_some_findings(
     ]
     neo4j_session.run("MATCH (n) DETACH DELETE n")
     _add_stale_instance_findings(neo4j_session, "i-stale")
+    _add_legacy_finding(neo4j_session, TEST_ACC_ID_1, "arn:legacy")
 
     # Act
     _sync_package_findings(neo4j_session, findings, batch_size=1, **rejection)
 
-    # Assert: the read was incomplete, so cleanup kept the previous run's finding.
+    # Assert: the read was incomplete, so cleanup kept the previous run's finding,
+    # and the legacy finding stays until a sync loads what replaces it.
     assert ("i-stale",) in check_nodes(
         neo4j_session, "AWSInspectorInstanceFindings", ["id"]
     )
+    assert check_nodes(neo4j_session, "AWSInspectorFinding", ["id"]) == {
+        ("arn:legacy",)
+    }
 
 
 @pytest.mark.parametrize("ubuntu_first", [True, False])

@@ -300,7 +300,6 @@ content_to_package_mapping = [
         "filePath": "/usr/lib64/libssl.so.1.1",
         "fixedInVersion": "0:1.1.1l-1.el8",
         "remediation": "Update OpenSSL to version 1.1.1l or later",
-        "sourceLayerHash": "sha256:abc123...",
         "sourceLambdaLayerArn": "arn:aws:lambda:us-east-1:123456789012:layer:my-layer:1",
     },
     {
@@ -309,7 +308,6 @@ content_to_package_mapping = [
         "filePath": "/usr/lib64/libssl.so.1.1",
         "fixedInVersion": "0:1.1.1l-1.el8",
         "remediation": "Update OpenSSL to version 1.1.1l or later",
-        "sourceLayerHash": "sha256:abc123...",
         "sourceLambdaLayerArn": None,
     },
     {
@@ -318,7 +316,6 @@ content_to_package_mapping = [
         "filePath": "/usr/bin/curl",
         "fixedInVersion": "7.61.1-14.el8",
         "remediation": "Update curl to version 7.61.1-14.el8 or later",
-        "sourceLayerHash": None,
         "sourceLambdaLayerArn": None,
     }
 ]
@@ -337,7 +334,6 @@ class InspectorFindingContentToPackageRelProperties(CartographyRelProperties):
     filepath: PropertyRef = PropertyRef("filePath")
     fixedinversion: PropertyRef = PropertyRef("fixedInVersion")
     remediation: PropertyRef = PropertyRef("remediation")
-    sourcelayerhash: PropertyRef = PropertyRef("sourceLayerHash")
     sourcelambdalayerarn: PropertyRef = PropertyRef("sourceLambdaLayerArn")
 ```
 
@@ -357,7 +353,7 @@ class InspectorFindingContentToPackageMatchLink(CartographyRelSchema):
         InspectorFindingContentToPackageRelProperties()
     )
     direction: LinkDirection = LinkDirection.OUTWARD
-    rel_label: str = "HAS_VULNERABLE_PACKAGE"
+    rel_label: str = "HAS"
 ```
 
 1. Load the matchlinks with properties

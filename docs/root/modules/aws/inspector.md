@@ -192,7 +192,7 @@ Queries that read `AWSInspectorFinding` nodes must change. Apply these rules in 
    | Property on `AWSInspectorFinding` | Read it from |
    |---|---|
    | `name`, `type`, `status`, `severity`, `cvssscore`, `cvssvector`, `vulnerabilityid`, `cve_id`, `vendorseverity`, `vulnerablepackageids`, `fixavailable`, `exploitavailable`, `lastknownexploitat`, `epss_score_inspector`, `protocol`, `portrange`, `portrangebegin`, `portrangeend` | `f`, the `AWSInspectorFindingContent` |
-   | `instanceid`, `ecrimageid`, `ecrrepositoryid`, `awsaccount`, `region` | `fi`: `instanceid`, `imagedigest`, `ecrrepositoryarn`, `awsaccount`, `region` |
+   | `instanceid`, `ecrimageid`, `ecrrepositoryid`, `awsaccount`, `region` | `fi`: `instanceid` on `AWSInspectorInstanceFindings`; `imagedigest` on `AWSInspectorImageFindings`, which also has the image's `repositoryarn`; `ecrrepositoryarn` on the `AWSInspectorResourceFindings` of a repository; `awsaccount` and `region` on every findings node |
    | `id`, `arn` | `o.finding_arn_prefix + o.finding_ids[k]` |
    | `firstobservedat` | `o.first_observed_at_ms[k]`, in epoch milliseconds |
    | `updatedat` | `o.updated_at_ms[k]`, in epoch milliseconds |
@@ -435,9 +435,10 @@ image's digest for every repository.
 
 ## Upgrade an existing graph
 
-The sync no longer writes `AWSInspectorFinding` nodes. The Inspector sync of each account
-deletes the ones that earlier versions left under that account, whether or not it read
-every region. A sync spends at most 30 minutes on these deletes in all, however many of
+The sync no longer writes `AWSInspectorFinding` nodes. When the Inspector sync of an
+account reads every region, it deletes the ones that earlier versions left under that
+account. A sync that skips a region keeps them, as cleanup keeps that account's other
+nodes, because they can be the only copy of that region's findings. A sync spends at most 30 minutes on these deletes in all, however many of
 its accounts hold them. When time runs out, it logs a warning, and the next sync
 continues. A graph on Neo4j Aura deletes about 180 of these nodes a second, so a sync
 deletes about 320,000. To change the time, set
