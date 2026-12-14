@@ -51,43 +51,73 @@ class GitHubWorkflowNodeProperties(CartographyNodeProperties):
     )
     permissions_actions: PropertyRef = PropertyRef(
         "permissions_actions",
-        description="Actions permission level parsed from workflow YAML.",
+        description=(
+            "Highest declared actions permission. A job permissions block replaces "
+            "the workflow default for that job; an omitted block inherits it."
+        ),
     )
     permissions_contents: PropertyRef = PropertyRef(
         "permissions_contents",
-        description="Contents permission level parsed from workflow YAML.",
+        description=(
+            "Highest declared contents permission. A job permissions block replaces "
+            "the workflow default for that job; an omitted block inherits it."
+        ),
     )
     permissions_packages: PropertyRef = PropertyRef(
         "permissions_packages",
-        description="Packages permission level parsed from workflow YAML.",
+        description=(
+            "Highest declared packages permission. A job permissions block replaces "
+            "the workflow default for that job; an omitted block inherits it."
+        ),
     )
     permissions_pull_requests: PropertyRef = PropertyRef(
         "permissions_pull_requests",
-        description="Pull requests permission level parsed from workflow YAML.",
+        description=(
+            "Highest declared pull requests permission. A job permissions block "
+            "replaces the workflow default for that job; an omitted block inherits it."
+        ),
     )
     permissions_issues: PropertyRef = PropertyRef(
         "permissions_issues",
-        description="Issues permission level parsed from workflow YAML.",
+        description=(
+            "Highest declared issues permission. A job permissions block replaces "
+            "the workflow default for that job; an omitted block inherits it."
+        ),
     )
     permissions_deployments: PropertyRef = PropertyRef(
         "permissions_deployments",
-        description="Deployments permission level parsed from workflow YAML.",
+        description=(
+            "Highest declared deployments permission. A job permissions block "
+            "replaces the workflow default for that job; an omitted block inherits it."
+        ),
     )
     permissions_statuses: PropertyRef = PropertyRef(
         "permissions_statuses",
-        description="Statuses permission level parsed from workflow YAML.",
+        description=(
+            "Highest declared statuses permission. A job permissions block replaces "
+            "the workflow default for that job; an omitted block inherits it."
+        ),
     )
     permissions_checks: PropertyRef = PropertyRef(
         "permissions_checks",
-        description="Checks permission level parsed from workflow YAML.",
+        description=(
+            "Highest declared checks permission. A job permissions block replaces "
+            "the workflow default for that job; an omitted block inherits it."
+        ),
     )
     permissions_id_token: PropertyRef = PropertyRef(
         "permissions_id_token",
-        description="ID token permission level parsed from workflow YAML.",
+        description=(
+            "Highest declared ID token permission. A job permissions block replaces "
+            "the workflow default for that job; an omitted block inherits it."
+        ),
     )
     permissions_security_events: PropertyRef = PropertyRef(
         "permissions_security_events",
-        description="Security events permission level parsed from workflow YAML.",
+        description=(
+            "Highest declared security events permission. A job permissions block "
+            "replaces the workflow default for that job; an omitted block inherits it."
+        ),
     )
     env_vars: PropertyRef = PropertyRef(
         "env_vars",
