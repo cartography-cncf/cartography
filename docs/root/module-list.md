@@ -34,6 +34,7 @@ modules/googleworkspace/index
 modules/gsuite/index
 modules/hex/index
 modules/huntress/index
+modules/insightvm/index
 modules/jamf/index
 modules/jira/index
 modules/jumpcloud/index
