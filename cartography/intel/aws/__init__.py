@@ -181,6 +181,7 @@ def _sync_one_account(
         # `elasticsearch` runs after `route53`, so that edge is never created on a first run
         # no matter what the user selects, and a warning here would not help.
         "route53": [
+            "redshift",
             "ec2:load_balancer",
             "ec2:load_balancer_v2",
             "ec2:instance",
