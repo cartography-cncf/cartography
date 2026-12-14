@@ -151,6 +151,7 @@ def _sync_one_account(
     # Dependencies: {module: [required_dependencies]}
     module_dependencies = {
         "ssm": ["ec2:instance"],
+        "apigateway": ["lambda_function"],
         "ec2:images": ["ec2:instance"],
         "ec2:autoscalinggroup": ["ec2:launch_templates", "ec2:instance"],
         "ec2:load_balancer": ["ec2:subnet", "ec2:instance"],
