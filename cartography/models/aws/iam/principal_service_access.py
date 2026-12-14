@@ -28,6 +28,15 @@ class AWSPrincipalServiceAccessNodeProperties(CartographyNodeProperties):
     # Automatic fields (set by cartography)
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
+    bedrock_usage_checked: PropertyRef = PropertyRef(
+        "bedrock_usage_checked",
+        description="A complete IAM service access report was collected for this principal.",
+    )
+    bedrock_last_authenticated: PropertyRef = PropertyRef(
+        "bedrock_last_authenticated",
+        description="Most recent recorded Bedrock authentication in the service access report.",
+    )
+
     # Service last accessed fields
     last_accessed_service_name: PropertyRef = PropertyRef(
         "last_accessed_service_name",

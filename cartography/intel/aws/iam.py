@@ -2300,19 +2300,30 @@ def _get_service_last_accessed_job_result(client: Any, arn: str, job_id: str) ->
 
             if job_response["JobStatus"] == "COMPLETED":
                 # Handle pagination - collect all services
-                all_services = job_response.get("ServicesLastAccessed", [])
+                if "ServicesLastAccessed" not in job_response:
+                    return {}
+                all_services = list(job_response["ServicesLastAccessed"])
 
                 while job_response.get("IsTruncated", False):
                     marker = job_response.get("Marker")
                     if not marker:
-                        break
+                        logger.warning(
+                            "Incomplete service access report for %s: missing pagination marker",
+                            arn,
+                        )
+                        return {}
                     job_response = _call_iam_with_throttle_retry(
                         client.get_service_last_accessed_details,
                         JobId=job_id,
                         MaxItems=1000,
                         Marker=marker,
                     )
-                    all_services.extend(job_response.get("ServicesLastAccessed", []))
+                    if (
+                        job_response.get("JobStatus") != "COMPLETED"
+                        or "ServicesLastAccessed" not in job_response
+                    ):
+                        return {}
+                    all_services.extend(job_response["ServicesLastAccessed"])
 
                 # Return complete response with all services
                 job_response["ServicesLastAccessed"] = all_services
@@ -2381,36 +2392,37 @@ def transform_service_last_accessed_details(
     service_details_by_principal: List[Tuple[str, Dict]],
 ) -> List[Dict]:
     """
-    Keep only the most recently accessed service for each principal.
+    Keep the most recent overall service and the last observed Bedrock use.
     """
     principal_data = []
     for principal_arn, service_details in service_details_by_principal:
-        services = service_details.get("ServicesLastAccessed", [])
-        accessed_services = [s for s in services if s.get("LastAuthenticated")]
-
-        if not accessed_services:
+        if "ServicesLastAccessed" not in service_details:
             continue
-
-        most_recent_service = max(
-            accessed_services, key=lambda s: s.get("LastAuthenticated")
+        services = service_details["ServicesLastAccessed"]
+        accessed = [service for service in services if service.get("LastAuthenticated")]
+        latest: dict[str, Any] = max(
+            accessed, key=lambda service: service["LastAuthenticated"], default={}
         )
-
+        bedrock = max(
+            (
+                service["LastAuthenticated"]
+                for service in accessed
+                if service.get("ServiceNamespace") == "bedrock"
+            ),
+            default=None,
+        )
         principal_data.append(
             {
                 "arn": principal_arn,
-                "last_accessed_service_name": most_recent_service.get("ServiceName"),
-                "last_accessed_service_namespace": most_recent_service.get(
-                    "ServiceNamespace"
+                "bedrock_usage_checked": True,
+                "bedrock_last_authenticated": bedrock,
+                "last_accessed_service_name": latest.get("ServiceName"),
+                "last_accessed_service_namespace": latest.get("ServiceNamespace"),
+                "last_authenticated": (
+                    str(latest["LastAuthenticated"]) if latest else None
                 ),
-                "last_authenticated": str(
-                    most_recent_service.get("LastAuthenticated", "")
-                ),
-                "last_authenticated_entity": most_recent_service.get(
-                    "LastAuthenticatedEntity", ""
-                ),
-                "last_authenticated_region": most_recent_service.get(
-                    "LastAuthenticatedRegion", ""
-                ),
+                "last_authenticated_entity": latest.get("LastAuthenticatedEntity", ""),
+                "last_authenticated_region": latest.get("LastAuthenticatedRegion", ""),
             }
         )
     return principal_data
@@ -2478,7 +2490,8 @@ def sync_service_last_accessed_details(
     principals_query = """
     MATCH (account:AWSAccount{id: $AWS_ACCOUNT_ID})-[:RESOURCE]->(principal)
     WHERE principal:AWSUser OR principal:AWSRole OR principal:AWSGroup
-    RETURN principal.arn AS arn, principal.last_authenticated AS last_authenticated
+    RETURN principal.arn AS arn, principal.last_authenticated AS last_authenticated,
+           principal.bedrock_usage_checked AS bedrock_usage_checked
     ORDER BY arn
     """
 
@@ -2487,7 +2500,8 @@ def sync_service_last_accessed_details(
     principal_arns = [
         record["arn"]
         for record in records
-        if not _role_unused_since_last_report(
+        if not record["bedrock_usage_checked"]
+        or not _role_unused_since_last_report(
             role_last_used, record["arn"], record["last_authenticated"]
         )
     ]

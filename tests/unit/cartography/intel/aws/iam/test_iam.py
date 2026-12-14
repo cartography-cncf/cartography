@@ -602,3 +602,28 @@ def test_get_account_authorization_details_resumes_page_after_throttle(mocker):
         c.kwargs.get("Marker")
         for c in client.get_account_authorization_details.call_args_list
     ] == [None, "page-2", "page-2"]
+
+
+def test_bedrock_history_is_independent_of_latest_service_and_missing_reports():
+    old = datetime.datetime(2025, 1, 1, tzinfo=datetime.timezone.utc)
+    recent = datetime.datetime(2026, 10, 1, tzinfo=datetime.timezone.utc)
+    records = iam.transform_service_last_accessed_details(
+        [
+            (
+                "role",
+                {
+                    "ServicesLastAccessed": [
+                        {"ServiceNamespace": "bedrock", "LastAuthenticated": old},
+                        {"ServiceNamespace": "s3", "LastAuthenticated": recent},
+                    ]
+                },
+            ),
+            ("empty", {"ServicesLastAccessed": []}),
+            ("failed", {}),
+        ]
+    )
+    assert [
+        (r["arn"], r["bedrock_usage_checked"], r["bedrock_last_authenticated"])
+        for r in records
+    ] == [("role", True, old), ("empty", True, None)]
+    assert records[0]["last_accessed_service_namespace"] == "s3"

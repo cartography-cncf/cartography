@@ -428,6 +428,9 @@ def test_sync_service_last_accessed_details_skips_roles_unused_since_stored_acce
 ):
     _create_principals(neo4j_session, [ROLE_ARN], label="AWSRole")
     _set_access_synced_this_run(neo4j_session, [ROLE_ARN], stored_access)
+    neo4j_session.run(
+        "MATCH (p:AWSRole {arn: $arn}) SET p.bedrock_usage_checked = true", arn=ROLE_ARN
+    ).consume()
     iam_client = FakeIAMClient({ROLE_ARN: [COMPLETED_JOB]})
 
     _sync_service_last_accessed_details(neo4j_session, iam_client, role_last_used)
