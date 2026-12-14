@@ -386,10 +386,23 @@ def paginate_vertex_api(
         if page_token:
             params["pageToken"] = page_token
 
+        # Bound every page. Without a timeout a stalled Vertex endpoint hangs
+        # the whole GCP sync; the same limit is used for the Notebooks location
+        # discovery call above.
         if session is not None:
-            response = session.get(url, headers=request_headers, params=params)
+            response = session.get(
+                url,
+                headers=request_headers,
+                params=params,
+                timeout=VERTEX_AI_LIST_TIMEOUT,
+            )
         else:
-            response = requests.get(url, headers=request_headers, params=params)
+            response = requests.get(
+                url,
+                headers=request_headers,
+                params=params,
+                timeout=VERTEX_AI_LIST_TIMEOUT,
+            )
 
         # Handle response with common error patterns
         data, should_continue = handle_vertex_api_response(
