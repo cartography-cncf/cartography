@@ -174,6 +174,10 @@ class Config:
     :type experimental_aws_inspector_batch: int
     :param experimental_aws_inspector_batch: EXPERIMENTAL: Batch size for AWS Inspector findings sync. Controls how
         many findings are fetched, processed and cleaned up at a time. Default is 1000. Optional.
+    :type aws_inspector_ecr_in_use_days: int
+    :param aws_inspector_ecr_in_use_days: Sync AWS Inspector findings on an ECR image only when an Amazon ECS
+        task or Amazon EKS pod used the image within this many days, at least 2. Findings on other resources are unaffected.
+        Default is None, which syncs findings on every image that Inspector reports. Optional.
     :type aws_tagging_api_cleanup_batch: int
     :param aws_tagging_api_cleanup_batch: Batch size for Resource Groups Tagging API cleanup. Controls how many
         AWSTag nodes and TAGGED relationships are deleted per batch. Default is 1000. Optional.
@@ -1024,6 +1028,7 @@ class Config:
         oci_registry_username: str | None = None,
         oci_registry_password: str | None = None,
         oci_registry_repositories: list[str] | None = None,
+        aws_inspector_ecr_in_use_days: int | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1046,6 +1051,7 @@ class Config:
             aws_cloudtrail_management_events_lookback_hours
         )
         self.experimental_aws_inspector_batch = experimental_aws_inspector_batch
+        self.aws_inspector_ecr_in_use_days = aws_inspector_ecr_in_use_days
         self.aws_tagging_api_cleanup_batch = aws_tagging_api_cleanup_batch
         self.aws_ssm_public_parameter_prefix_allowlist = (
             aws_ssm_public_parameter_prefix_allowlist
