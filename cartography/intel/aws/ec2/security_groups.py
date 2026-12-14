@@ -87,8 +87,13 @@ def transform_ec2_security_group_data(
                         "ToPort": to_port,
                     },
                 )
+                # AWS exposes v4 and v6 ranges as two separate lists. Only reading
+                # IpRanges left every IPv6 rule without an AWSIpRange node, so a
+                # `::/0` check could never match - the branch existed but was dead.
                 for ip_range in rule.get("IpRanges", []):
                     ranges.append({"RangeId": ip_range["CidrIp"], "RuleId": rule_id})
+                for ip_range in rule.get("Ipv6Ranges", []):
+                    ranges.append({"RangeId": ip_range["CidrIpv6"], "RuleId": rule_id})
                 for pair in rule.get("UserIdGroupPairs", []):
                     sg_id = pair.get("GroupId")
                     if sg_id:
