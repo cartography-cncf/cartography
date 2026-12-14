@@ -185,6 +185,7 @@ def _sync_one_account(
             "ec2:load_balancer_v2",
             "ec2:instance",
             "elastic_ip_addresses",
+            "cloudfront",
         ],
         # `wafv2` creates PROTECTS edges by matching already-loaded load balancers,
         # API Gateway stages, and CloudFront distributions.

@@ -225,7 +225,7 @@ GET_ZONES_WITH_SUBZONE = [
         {
             "Id": "/hostedzone/PARENT_ZONE",
             "Name": "example.com.",
-            "ResourceRecordSetCount": 2,
+            "ResourceRecordSetCount": 4,
             "Config": {"PrivateZone": False},
         },
         [
@@ -246,7 +246,7 @@ GET_ZONES_WITH_SUBZONE = [
         {
             "Id": "/hostedzone/SUB_ZONE",
             "Name": "sub.example.com.",
-            "ResourceRecordSetCount": 2,
+            "ResourceRecordSetCount": 4,
             "Config": {"PrivateZone": False},
         },
         [
@@ -341,6 +341,63 @@ GET_ZONES_MIXED_CASE_ALIAS_RESPONSE = [
                 },
                 "TTL": 60,
                 "Type": "A",
+            },
+        ],
+    ),
+]
+
+# ALIAS and CNAME records targeting the CloudFront distribution in
+# tests.data.aws.cloudfront.CLOUDFRONT_DISTRIBUTIONS_CUSTOM_ORIGIN
+# (domain d5555555555555.cloudfront.net). Z2FDTNDATAQYW2 is the hosted zone ID
+# that Route53 reports for CloudFront alias targets.
+GET_ZONES_CLOUDFRONT_RELATIONSHIP_TEST_RECORDS = [
+    (
+        {
+            "CallerReference": "cloudfront-test-ref-123",
+            "Config": {
+                "PrivateZone": False,
+            },
+            "Id": "/hostedzone/CLOUDFRONT_TEST_ZONE",
+            "Name": "example.com.",
+            "ResourceRecordSetCount": 4,
+        },
+        [
+            {
+                "Name": "cdn.example.com.",
+                "AliasTarget": {
+                    "HostedZoneId": "Z2FDTNDATAQYW2",
+                    "DNSName": "d5555555555555.cloudfront.net.",
+                    "EvaluateTargetHealth": False,
+                },
+                "TTL": 60,
+                "Type": "A",
+            },
+            {
+                "Name": "cdn2.example.com.",
+                "ResourceRecords": [
+                    {"Value": "d5555555555555.cloudfront.net"},
+                ],
+                "TTL": 300,
+                "Type": "CNAME",
+            },
+            # Non-matching targets. Without these the exact-set assertion cannot tell a
+            # correct matcher from one that links every record it sees: the first is a
+            # different distribution, the second an ordinary host with no node at all.
+            {
+                "Name": "other-cdn.example.com.",
+                "ResourceRecords": [
+                    {"Value": "d9999999999999.cloudfront.net"},
+                ],
+                "TTL": 300,
+                "Type": "CNAME",
+            },
+            {
+                "Name": "www.example.com.",
+                "ResourceRecords": [
+                    {"Value": "unrelated.example.net"},
+                ],
+                "TTL": 300,
+                "Type": "CNAME",
             },
         ],
     ),

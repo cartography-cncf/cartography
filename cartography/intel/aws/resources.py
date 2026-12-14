@@ -121,6 +121,16 @@ RESOURCE_FUNCTIONS: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "lambda_function": lambda_function.sync,
         "rds": rds.sync,
         "redshift": redshift.sync,
+        # `acm:certificate` links certificates to AWSELBV2Listener nodes, so it must follow
+        # ec2:load_balancer_v2. It must precede `cloudfront`, which matches
+        # AWSACMCertificate nodes for its viewer-certificate edge.
+        "acm:certificate": acm.sync,
+        # `cloudfront` must precede `route53`: route53 matches AWSCloudFrontDistribution
+        # nodes on domain_name to create DNS_POINTS_TO edges, so running it first leaves a
+        # first scan with no CloudFront edges. It stays after the modules that supply the
+        # nodes its own edges target: s3 (AWSS3Bucket), lambda_function (AWSLambda) and
+        # acm:certificate (AWSACMCertificate); the AWSAccount edge needs no producer.
+        "cloudfront": cloudfront.sync,
         # `route53` matches already-existing nodes to create DNS_POINTS_TO edges, so it must
         # run after `ec2:load_balancer`, `ec2:load_balancer_v2`, `ec2:instance` and
         # `elastic_ip_addresses`. It runs before `elasticsearch` on purpose: `elasticsearch`
@@ -137,7 +147,6 @@ RESOURCE_FUNCTIONS: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "apigateway": apigateway.sync,
         "apigatewayv2": apigatewayv2.sync,
         "bedrock": bedrock.sync,
-        "cloudfront": cloudfront.sync,
         "secretsmanager": secretsmanager.sync,
         "ecr:pull_through_cache_rules": ecr_pull_through_cache_rules.sync,
         "securityhub": securityhub.sync,
@@ -147,7 +156,6 @@ RESOURCE_FUNCTIONS: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "sns": sns.sync,
         "sqs": sqs.sync,
         "ssm": ssm.sync,
-        "acm:certificate": acm.sync,
         "inspector": inspector.sync,
         "config": config.sync,
         "identitycenter": identitycenter.sync_identity_center_instances,
