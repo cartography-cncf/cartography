@@ -43,6 +43,13 @@ def test_sync_users(mock_get, neo4j_session):
     assert check_nodes(neo4j_session, "BitbucketUser", ["id"]) == {
         (TEST_USER_ACCOUNT_ID,),
     }
+    assert check_nodes(
+        neo4j_session,
+        "BitbucketUser",
+        ["id", "_ont_username", "_ont_fullname", "_ont_source"],
+    ) == {
+        (TEST_USER_ACCOUNT_ID, "alice", "Alice Smith", "bitbucket"),
+    }
 
     user_account_labels = neo4j_session.run(
         "MATCH (u:BitbucketUser:UserAccount) RETURN count(u) AS c",
