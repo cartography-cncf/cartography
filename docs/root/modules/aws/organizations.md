@@ -55,7 +55,7 @@ MATCH (account:AWSAccount)
 WHERE account.org_id IS NOT NULL
   AND NOT (account)-[:PARENT]->(:AWSOrganizationRoot)
   AND NOT (account)-[:PARENT]->(:AWSOrganizationalUnit)
-RETURN account.org_id, account.id, account.name, account.state, account.status
+RETURN account.org_id, account.id, account.name, account.state
 ORDER BY account.org_id, account.name
 ```
 
