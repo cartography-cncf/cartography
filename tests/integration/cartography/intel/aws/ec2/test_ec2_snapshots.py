@@ -1,6 +1,8 @@
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+from botocore.exceptions import ClientError
+
 import cartography.intel.aws.ec2.snapshots
 import cartography.intel.aws.ec2.volumes
 import tests.data.aws.ec2.snapshots
@@ -56,32 +58,30 @@ def test_get_snapshots_in_use(neo4j_session):
     assert expected_snapshots == set(actual_snapshots)
 
 
+OWNED_SNAPSHOTS_PAGES = [
+    {
+        "Snapshots": [
+            {"SnapshotId": "sn-public", "OwnerId": TEST_ACCOUNT_ID},
+            {"SnapshotId": "sn-private", "OwnerId": TEST_ACCOUNT_ID},
+            {"SnapshotId": "sn-external", "OwnerId": "111111111111"},
+        ],
+    },
+]
+
+
 @patch.object(cartography.intel.aws.ec2.snapshots, "create_boto3_client")
-def test_get_snapshots_only_checks_owned_snapshot_visibility(mock_create_client):
+def test_get_snapshots_marks_public_from_one_filtered_listing(mock_create_client):
+    # Arrange
     client = MagicMock()
     paginator = MagicMock()
     paginator.paginate.side_effect = [
-        [
-            {
-                "Snapshots": [
-                    {
-                        "SnapshotId": "sn-owned",
-                        "OwnerId": TEST_ACCOUNT_ID,
-                    },
-                    {
-                        "SnapshotId": "sn-external",
-                        "OwnerId": "111111111111",
-                    },
-                ],
-            },
-        ],
+        OWNED_SNAPSHOTS_PAGES,
+        [{"Snapshots": [{"SnapshotId": "sn-public", "OwnerId": TEST_ACCOUNT_ID}]}],
     ]
     client.get_paginator.return_value = paginator
-    client.describe_snapshot_attribute.return_value = {
-        "CreateVolumePermissions": [{"Group": "all"}],
-    }
     mock_create_client.return_value = client
 
+    # Act
     snapshots = cartography.intel.aws.ec2.snapshots.get_snapshots(
         MagicMock(),
         TEST_REGION,
@@ -89,12 +89,46 @@ def test_get_snapshots_only_checks_owned_snapshot_visibility(mock_create_client)
         TEST_ACCOUNT_ID,
     )
 
-    assert snapshots[0]["Public"] is True
-    assert snapshots[1]["Public"] is None
-    client.describe_snapshot_attribute.assert_called_once_with(
-        SnapshotId="sn-owned",
-        Attribute="createVolumePermission",
+    # Assert
+    assert {s["SnapshotId"]: s["Public"] for s in snapshots} == {
+        "sn-public": True,
+        "sn-private": False,
+        "sn-external": None,
+    }
+    assert paginator.paginate.call_args_list[1].kwargs == {
+        "OwnerIds": ["self"],
+        "RestorableByUserIds": ["all"],
+    }
+    client.describe_snapshot_attribute.assert_not_called()
+
+
+@patch.object(cartography.intel.aws.ec2.snapshots, "create_boto3_client")
+def test_get_snapshots_leaves_public_unset_when_public_listing_fails(
+    mock_create_client,
+):
+    # Arrange
+    client = MagicMock()
+    paginator = MagicMock()
+    paginator.paginate.side_effect = [
+        OWNED_SNAPSHOTS_PAGES,
+        ClientError(
+            {"Error": {"Code": "UnauthorizedOperation", "Message": "denied"}},
+            "DescribeSnapshots",
+        ),
+    ]
+    client.get_paginator.return_value = paginator
+    mock_create_client.return_value = client
+
+    # Act
+    snapshots = cartography.intel.aws.ec2.snapshots.get_snapshots(
+        MagicMock(),
+        TEST_REGION,
+        [],
+        TEST_ACCOUNT_ID,
     )
+
+    # Assert
+    assert [s["Public"] for s in snapshots] == [None, None, None]
 
 
 def test_load_snapshots(neo4j_session):
