@@ -4,6 +4,7 @@ from typing import cast
 
 import pytest
 
+from cartography.intel.aws.inspector import sync
 from cartography.intel.aws.inspector import transform_findings
 from cartography.intel.aws.inspector import transform_inspector_packages
 from cartography.intel.aws.inspector_packages import package_url
@@ -528,3 +529,16 @@ def test_transform_inspector_packages_keys_os_packages_by_distribution(
     packages = transform_inspector_packages({"vulnerablePackages": [package]}, platform)
 
     assert list(packages) == [package_id]
+
+
+def test_sync_rejects_an_ecr_in_use_window_shorter_than_inspector_records_use():
+    # Act and assert: Inspector records an image's first use up to 36 hours late.
+    with pytest.raises(ValueError, match="must be at least 2, got 1"):
+        sync(
+            None,
+            None,
+            ["us-west-2"],
+            "123456789011",
+            TEST_UPDATE_TAG,
+            {"UPDATE_TAG": TEST_UPDATE_TAG, "aws_inspector_ecr_in_use_days": 1},
+        )

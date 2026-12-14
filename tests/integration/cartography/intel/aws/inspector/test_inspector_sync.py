@@ -567,8 +567,17 @@ def test_sync_inspector_ecr_in_use_days_drops_findings_on_images_nobody_ran(
     findings = [*LIST_FINDINGS_NETWORK, running, retired, never_ran]
     neo4j_session.run("MATCH (n) DETACH DELETE n")
     neo4j_session.run("MERGE (:AWSAccount {id: $id})", id=TEST_ACC_ID_1)
+
+    # Act
     _sync_package_findings(neo4j_session, findings)
-    assert _finding_arns(neo4j_session) == {f["findingArn"] for f in findings}
+
+    # Assert: without the option, every image's findings sync.
+    assert _finding_arns(neo4j_session) == {
+        NETWORK_FINDING_ARN,
+        running["findingArn"],
+        retired["findingArn"],
+        never_ran["findingArn"],
+    }
 
     # Act
     _sync_package_findings(
@@ -579,10 +588,13 @@ def test_sync_inspector_ecr_in_use_days_drops_findings_on_images_nobody_ran(
     )
 
     # Assert: the network finding is on an EC2 instance, which the option leaves
-    # alone.
+    # alone, and cleanup removes the images that no workload used in 30 days.
     assert _finding_arns(neo4j_session) == {
         NETWORK_FINDING_ARN,
         running["findingArn"],
+    }
+    assert check_nodes(neo4j_session, "AWSInspectorImageFindings", ["imagedigest"]) == {
+        ("sha256:" + "1" * 64,),
     }
 
 
