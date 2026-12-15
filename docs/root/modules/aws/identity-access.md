@@ -59,6 +59,14 @@ WHERE idp.arn ENDS WITH ':oidc-provider/token.actions.githubusercontent.com'
 RETURN role.arn, trust.has_condition, trust.conditions
 ```
 
+`STS_ASSUMEROLE_ALLOW` connects a principal to a role it can assume: the role
+trusts the principal, and the principal's own policies allow `sts:AssumeRole`
+on the role. A trust in an account's root principal,
+`arn:aws:iam::<account>:root`, gives the relationship to every user and role in
+that account whose policies allow the call. A role does not get it to itself,
+because AWS only lets a role assume itself when its trust policy names the
+role's own ARN.
+
 ### CloudFormation execution permissions
 
 `CAN_EXEC` indicates that a principal is permitted to call

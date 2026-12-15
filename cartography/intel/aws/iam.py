@@ -1223,11 +1223,20 @@ def sync_assumerole_relationships(
         "Syncing assume role mappings for account '%s'.",
         current_aws_account_id,
     )
+    # A trust in an account's root principal delegates to that account's IAM policies,
+    # so every user and role in it is a candidate. A role is left out of its own
+    # candidates because assuming itself needs a trust that names its own ARN.
     query_potential_matches = """
     MATCH (:AWSAccount{id:$AccountId})-[:RESOURCE]->(target:AWSRole)-[:TRUSTS_AWS_PRINCIPAL]->(source:AWSPrincipal)
     WHERE NOT source:AWSRootPrincipal
     AND NOT source:AWSServicePrincipal
     AND NOT source:AWSFederatedPrincipal
+    RETURN target.arn AS target_arn, source.arn AS source_arn
+    UNION
+    MATCH (:AWSAccount{id:$AccountId})-[:RESOURCE]->(target:AWSRole)-[:TRUSTS_AWS_PRINCIPAL]->(:AWSRootPrincipal)
+        <-[:RESOURCE]-(:AWSAccount)-[:RESOURCE]->(source:AWSPrincipal)
+    WHERE (source:AWSUser OR source:AWSRole)
+    AND source <> target
     RETURN target.arn AS target_arn, source.arn AS source_arn
     """
     results = neo4j_session.execute_read(
@@ -1238,10 +1247,15 @@ def sync_assumerole_relationships(
 
     # Filter potential matches to only those where the source principal has sts:AssumeRole permission
     valid_matches = []
+    policies_by_principal: Dict[str, Dict] = {}
     for result in results:
         source_arn = result["source_arn"]
         target_arn = result["target_arn"]
-        policies = get_policies_for_principal(neo4j_session, source_arn)
+        if source_arn not in policies_by_principal:
+            policies_by_principal[source_arn] = get_policies_for_principal(
+                neo4j_session, source_arn
+            )
+        policies = policies_by_principal[source_arn]
         if principal_allowed_on_resource(policies, target_arn, ["sts:AssumeRole"]):
             valid_matches.append(
                 {
