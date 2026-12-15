@@ -86,3 +86,35 @@ def test_load_workos_organizations(mock_api, neo4j_session):
         )
         == expected_rels
     )
+
+
+@patch.object(
+    cartography.intel.workos.organizations,
+    "get",
+    return_value=tests.data.workos.organizations.WORKOS_ORGANIZATIONS_WITH_OVERSIZED_NAMES,
+)
+def test_load_workos_organizations_with_oversized_names(mock_api, neo4j_session):
+    """
+    An organization name over Neo4j's ~8 KB index value limit must not fail the
+    sync: the name is truncated before it reaches the indexed Tenant._ont_name.
+    """
+    _ensure_local_neo4j_has_test_environment(neo4j_session)
+    common_job_parameters = {
+        "UPDATE_TAG": TEST_UPDATE_TAG,
+        "WORKOS_CLIENT_ID": TEST_CLIENT_ID,
+    }
+
+    cartography.intel.workos.organizations.sync(
+        neo4j_session,
+        MagicMock(),
+        common_job_parameters,
+    )
+
+    max_length = cartography.intel.workos.organizations.MAX_ORGANIZATION_NAME_LENGTH
+    expected = {
+        (org_id, name[:max_length], name[:max_length])
+        for org_id, name in tests.data.workos.organizations.OVERSIZED_ORGANIZATION_NAMES.items()
+    }
+    assert expected <= check_nodes(
+        neo4j_session, "WorkOSOrganization", ["id", "name", "_ont_name"]
+    )
