@@ -142,6 +142,7 @@ password options in [the rules docs](https://docs.cartography.dev/usage/rules.ht
 - [Sweet Security](https://docs.cartography.dev/modules/sweet/index.html) - AWS account and organization connections, runtime vulnerabilities with whether the vulnerable package is loaded or executed, attack chains
 - [Tailscale](https://docs.cartography.dev/modules/tailscale/index.html) - Tailnet, Users, Devices, Groups, Tags, PostureIntegrations, DevicePostures, DevicePostureConditions, device posture compliance relationships
 - [Trivy Scanner](https://docs.cartography.dev/modules/trivy/index.html) - AWS ECR Images
+- [Vultr](https://docs.cartography.dev/modules/vultr/index.html) - Account, Users, Instances, VPCs, Firewall Groups and Rules, Reserved IPs, Block Storage, SSH Keys
 - [ZITADEL](https://docs.cartography.dev/modules/zitadel/index.html) - Instance, Organizations, Users, Service Users, Projects, Project Roles, Applications, Project Grants, Authorizations, Administrators, Personal Access Tokens, Machine Keys
 - [Zoom](https://docs.cartography.dev/modules/zoom/index.html) - Accounts, users, plan types, groups, roles, security settings, Marketplace apps, meetings, recordings, and client versions
 

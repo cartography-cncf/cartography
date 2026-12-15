@@ -1026,7 +1026,26 @@ zitadel_useraccounts_mapping = OntologyMapping(
 )
 
 
+# Vultr
+vultr_mapping = OntologyMapping(
+    module_name="vultr",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="VultrUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="email", node_field="email", required=True
+                ),
+                OntologyFieldMapping(ontology_field="fullname", node_field="name"),
+                # active, has_mfa, lastactivity: Not available in GET /users
+            ],
+        ),
+    ],
+)
+
+
 USERACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
+    "vultr": vultr_mapping,
     "fivetran": fivetran_mapping,
     "baseten": baseten_mapping,
     "hex": OntologyMapping(

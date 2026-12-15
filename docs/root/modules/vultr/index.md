@@ -1,0 +1,6 @@
+# Vultr
+
+```{toctree}
+config
+schema
+```

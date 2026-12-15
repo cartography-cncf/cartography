@@ -1,0 +1,90 @@
+import logging
+from collections.abc import Iterator
+from typing import Any
+
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+logger = logging.getLogger(__name__)
+
+VULTR_API_BASE_URL = "https://api.vultr.com/v2"
+_TIMEOUT = (60, 60)
+# The Vultr API caps `per_page` at 500.
+_PER_PAGE = 500
+
+
+def build_session(api_key: str) -> requests.Session:
+    """
+    Return a requests session that authenticates to the Vultr API.
+
+    Vultr rate-limits API keys and answers 429 when a key exceeds the limit, so
+    idempotent GETs are retried with backoff.
+    """
+    session = requests.Session()
+    retry_policy = Retry(
+        total=5,
+        backoff_factor=1,
+        status_forcelist=[429, 500, 502, 503, 504],
+        allowed_methods=["GET"],
+    )
+    session.mount("https://", HTTPAdapter(max_retries=retry_policy))
+    session.headers.update({"Authorization": f"Bearer {api_key}"})
+    return session
+
+
+def get_object(
+    session: requests.Session,
+    path: str,
+    result_key: str,
+    base_url: str = VULTR_API_BASE_URL,
+) -> dict[str, Any]:
+    """Fetch a single, unpaginated object such as `GET /account`."""
+    response = session.get(f"{base_url}{path}", timeout=_TIMEOUT)
+    response.raise_for_status()
+    return response.json()[result_key]
+
+
+def get_paginated(
+    session: requests.Session,
+    path: str,
+    result_key: str,
+    base_url: str = VULTR_API_BASE_URL,
+) -> Iterator[list[dict[str, Any]]]:
+    """
+    Yield each page of a cursor-paginated Vultr list endpoint.
+
+    Every Vultr list response carries `meta.links.next`, an opaque cursor that is
+    empty on the last page. See https://www.vultr.com/api/#section/Introduction/Meta-and-Pagination.
+    """
+    params: dict[str, Any] = {"per_page": _PER_PAGE}
+    while True:
+        response = session.get(
+            f"{base_url}{path}",
+            params=params,
+            timeout=_TIMEOUT,
+        )
+        response.raise_for_status()
+        body = response.json()
+        yield body[result_key]
+        next_cursor = (body.get("meta") or {}).get("links", {}).get("next")
+        if not next_cursor:
+            return
+        params["cursor"] = next_cursor
+
+
+def is_permission_error(error: requests.HTTPError) -> bool:
+    """
+    Return True when Vultr refused the request for lack of permission.
+
+    A Vultr sub-user's API key carries only the ACLs granted to that user, so a
+    read-only key can be refused one resource type and allowed the others.
+    """
+    return error.response is not None and error.response.status_code in (401, 403)
+
+
+def empty_to_none(value: Any) -> Any:
+    """Vultr returns empty strings for unset string fields; store those as null."""
+    if value == "":
+        return None
+    return value

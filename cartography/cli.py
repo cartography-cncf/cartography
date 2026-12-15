@@ -56,6 +56,7 @@ PANEL_BITBUCKET = "Bitbucket Cloud Options"
 PANEL_GSUITE = "GSuite Options"
 PANEL_GOOGLE_WORKSPACE = "Google Workspace Options"
 PANEL_DIGITALOCEAN = "DigitalOcean Options"
+PANEL_VULTR = "Vultr Options"
 PANEL_CROWDSTRIKE = "CrowdStrike Options"
 PANEL_HUNTRESS = "Huntress Options"
 PANEL_JAMF = "Jamf Options"
@@ -143,6 +144,7 @@ MODULE_PANELS = {
     "gsuite": PANEL_GSUITE,
     "googleworkspace": PANEL_GOOGLE_WORKSPACE,
     "digitalocean": PANEL_DIGITALOCEAN,
+    "vultr": PANEL_VULTR,
     "crowdstrike": PANEL_CROWDSTRIKE,
     "huntress": PANEL_HUNTRESS,
     "jamf": PANEL_JAMF,
@@ -1287,6 +1289,18 @@ class CLI:
                     help="Environment variable name containing DigitalOcean access token.",
                     rich_help_panel=PANEL_DIGITALOCEAN,
                     hidden=PANEL_DIGITALOCEAN not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
+            # Vultr Options
+            # =================================================================
+            vultr_api_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--vultr-api-key-env-var",
+                    help="Environment variable name containing a Vultr API key.",
+                    rich_help_panel=PANEL_VULTR,
+                    hidden=PANEL_VULTR not in visible_panels,
                 ),
             ] = None,
             # =================================================================
@@ -3909,6 +3923,15 @@ class CLI:
                 )
                 digitalocean_token = os.environ.get(digitalocean_token_env_var)
 
+            # Read Vultr API key
+            vultr_api_key = None
+            if vultr_api_key_env_var:
+                logger.debug(
+                    "Reading API key for Vultr from environment variable %s",
+                    vultr_api_key_env_var,
+                )
+                vultr_api_key = os.environ.get(vultr_api_key_env_var)
+
             # Read Jamf password
             jamf_password = None
             if jamf_base_uri:
@@ -4828,6 +4851,7 @@ class CLI:
                 github_enterprise_server_token_source=github_enterprise_server_token_source,
                 notion_config=notion_config,
                 digitalocean_token=digitalocean_token,
+                vultr_api_key=vultr_api_key,
                 permission_relationships_file=permission_relationships_file,
                 azure_permission_relationships_file=azure_permission_relationships_file,
                 gcp_requested_syncs=gcp_requested_syncs,

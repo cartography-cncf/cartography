@@ -226,6 +226,8 @@ class Config:
     :param github_enterprise_server_token_source: Report source locator for GitHub Enterprise Server collector token snapshots. Optional.
     :type digitalocean_token: str
     :param digitalocean_token: DigitalOcean access token. Optional.
+    :type vultr_api_key: str
+    :param vultr_api_key: Vultr API key. Optional.
     :type permission_relationships_file: str
     :param permission_relationships_file: File path for the resource permission relationships file. Optional.
     :type azure_requested_syncs: str
@@ -1045,6 +1047,7 @@ class Config:
         github_enterprise_server_token_source: str | None = None,
         zitadel_url: str | None = None,
         zitadel_token: str | None = None,
+        vultr_api_key: str | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1139,6 +1142,7 @@ class Config:
         )
         self.notion_config = notion_config
         self.digitalocean_token = digitalocean_token
+        self.vultr_api_key = vultr_api_key
         self.permission_relationships_file = permission_relationships_file
         self.azure_permission_relationships_file = azure_permission_relationships_file
         self.gcp_requested_syncs = gcp_requested_syncs
