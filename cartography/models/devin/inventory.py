@@ -23,7 +23,7 @@ class DevinRelProperties(CartographyRelProperties):
 
 
 @dataclass(frozen=True)
-class DevinEnterpriseResource(CartographyRelSchema):
+class DevinEnterpriseResourceRel(CartographyRelSchema):
     """The enterprise owns this inventory record and scopes its cleanup."""
 
     target_node_label: str = "DevinEnterprise"
@@ -36,7 +36,7 @@ class DevinEnterpriseResource(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
-class DevinOrganizationContains(CartographyRelSchema):
+class DevinOrganizationContainsRel(CartographyRelSchema):
     """The organization is the scope of this membership or grant."""
 
     target_node_label: str = "DevinOrganization"
@@ -49,7 +49,7 @@ class DevinOrganizationContains(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
-class DevinAssignedRole(CartographyRelSchema):
+class DevinAssignedRoleRel(CartographyRelSchema):
     """A role reported for this membership or IdP group in its scope."""
 
     target_node_label: str = "DevinRole"
@@ -62,7 +62,7 @@ class DevinAssignedRole(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
-class DevinViaIdpGroup(CartographyRelSchema):
+class DevinViaIdpGroupRel(CartographyRelSchema):
     """The IdP group that supplied this inherited membership."""
 
     target_node_label: str = "DevinIdpGroup"
@@ -75,7 +75,7 @@ class DevinViaIdpGroup(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
-class DevinUsesConnection(CartographyRelSchema):
+class DevinUsesConnectionRel(CartographyRelSchema):
     """The repository or grant belongs to this Git connection."""
 
     target_node_label: str = "DevinGitConnection"
@@ -88,7 +88,7 @@ class DevinUsesConnection(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
-class DevinGrantsRepository(CartographyRelSchema):
+class DevinGrantsRepositoryRel(CartographyRelSchema):
     """An exact repository grant, matched by connection and repository path."""
 
     target_node_label: str = "DevinRepository"
@@ -125,7 +125,7 @@ class DevinOrganizationSchema(CartographyNodeSchema):
 
     label: str = "DevinOrganization"
     properties: DevinOrganizationProperties = DevinOrganizationProperties()
-    sub_resource_relationship: DevinEnterpriseResource = DevinEnterpriseResource()
+    sub_resource_relationship: DevinEnterpriseResourceRel = DevinEnterpriseResourceRel()
 
 
 @dataclass(frozen=True)
@@ -148,7 +148,7 @@ class DevinRoleSchema(CartographyNodeSchema):
 
     label: str = "DevinRole"
     properties: DevinRoleProperties = DevinRoleProperties()
-    sub_resource_relationship: DevinEnterpriseResource = DevinEnterpriseResource()
+    sub_resource_relationship: DevinEnterpriseResourceRel = DevinEnterpriseResourceRel()
 
 
 @dataclass(frozen=True)
@@ -177,9 +177,9 @@ class DevinMembershipSchema(CartographyNodeSchema):
 
     label: str = "DevinMembership"
     properties: DevinMembershipProperties = DevinMembershipProperties()
-    sub_resource_relationship: DevinEnterpriseResource = DevinEnterpriseResource()
+    sub_resource_relationship: DevinEnterpriseResourceRel = DevinEnterpriseResourceRel()
     other_relationships: OtherRelationships = OtherRelationships(
-        [DevinOrganizationContains(), DevinAssignedRole(), DevinViaIdpGroup()],
+        [DevinOrganizationContainsRel(), DevinAssignedRoleRel(), DevinViaIdpGroupRel()],
     )
 
 
@@ -199,9 +199,9 @@ class DevinIdpGroupSchema(CartographyNodeSchema):
 
     label: str = "DevinIdpGroup"
     properties: DevinIdpGroupProperties = DevinIdpGroupProperties()
-    sub_resource_relationship: DevinEnterpriseResource = DevinEnterpriseResource()
+    sub_resource_relationship: DevinEnterpriseResourceRel = DevinEnterpriseResourceRel()
     other_relationships: OtherRelationships = OtherRelationships(
-        [DevinOrganizationContains(), DevinAssignedRole()],
+        [DevinOrganizationContainsRel(), DevinAssignedRoleRel()],
     )
 
 
@@ -223,7 +223,7 @@ class DevinGitConnectionSchema(CartographyNodeSchema):
 
     label: str = "DevinGitConnection"
     properties: DevinGitConnectionProperties = DevinGitConnectionProperties()
-    sub_resource_relationship: DevinEnterpriseResource = DevinEnterpriseResource()
+    sub_resource_relationship: DevinEnterpriseResourceRel = DevinEnterpriseResourceRel()
 
 
 @dataclass(frozen=True)
@@ -250,9 +250,9 @@ class DevinRepositorySchema(CartographyNodeSchema):
 
     label: str = "DevinRepository"
     properties: DevinRepositoryProperties = DevinRepositoryProperties()
-    sub_resource_relationship: DevinEnterpriseResource = DevinEnterpriseResource()
+    sub_resource_relationship: DevinEnterpriseResourceRel = DevinEnterpriseResourceRel()
     other_relationships: OtherRelationships = OtherRelationships(
-        [DevinUsesConnection()]
+        [DevinUsesConnectionRel()]
     )
 
 
@@ -291,7 +291,11 @@ class DevinRepositoryGrantSchema(CartographyNodeSchema):
 
     label: str = "DevinRepositoryGrant"
     properties: DevinRepositoryGrantProperties = DevinRepositoryGrantProperties()
-    sub_resource_relationship: DevinEnterpriseResource = DevinEnterpriseResource()
+    sub_resource_relationship: DevinEnterpriseResourceRel = DevinEnterpriseResourceRel()
     other_relationships: OtherRelationships = OtherRelationships(
-        [DevinOrganizationContains(), DevinUsesConnection(), DevinGrantsRepository()],
+        [
+            DevinOrganizationContainsRel(),
+            DevinUsesConnectionRel(),
+            DevinGrantsRepositoryRel(),
+        ],
     )
