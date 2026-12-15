@@ -463,6 +463,7 @@ def sync(
     workflows: list[dict[str, Any]] | None = None,
     image_limit: int | None = _DEFAULT_IMAGE_LIMIT,
     min_match_confidence: float = _DEFAULT_MIN_MATCH_CONFIDENCE,
+    org_url: str | None = None,
 ) -> None:
     """
     Sync supply chain relationships for a GitHub organization.
@@ -495,7 +496,7 @@ def sync(
     base_url = rest_api_base_url(api_url)
     # The links are scoped by the organization's URL, since github.com and a GitHub
     # Enterprise server can each have an organization with the same login.
-    org_url = github_org_url(api_url, organization)
+    org_url = org_url or github_org_url(api_url, organization)
     migrate_login_scoped_links(neo4j_session, organization, org_url)
 
     # 1. PACKAGED_BY matchlinks (workflow provenance — no pre-query needed)

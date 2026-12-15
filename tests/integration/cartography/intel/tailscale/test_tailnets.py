@@ -129,3 +129,37 @@ def test_credentials_configured_with_the_shorthand_keep_their_own_tailnets(
             ["TSPRINGFIELD", ["mbsimpson@simpson.corp"]],
         ]
     )
+
+
+def test_shorthand_credential_absorbs_the_old_node_when_its_tailnet_already_exists(
+    neo4j_session,
+):
+    # Arrange: a credential that named its tailnet by ID already synced it, and an
+    # earlier version also left a '-' node holding a user.
+    marge, _ = tests.data.tailscale.users.TAILSCALE_USERS
+    neo4j_session.run(
+        """
+        CREATE (:TailscaleTailnet {id: 'TCAPITALCITY'})
+        CREATE (:TailscaleTailnet {id: '-'})
+            -[:RESOURCE]->(:TailscaleUser {id: 'capital-legacy-user', lastupdated: 0})
+        """
+    )
+
+    # Act
+    _sync_shorthand_credential(neo4j_session, "TCAPITALCITY", marge, 3)
+
+    # Assert: the '-' node is gone, and the tailnet's cleanup deleted the user it held.
+    assert (
+        neo4j_session.run(
+            """
+        MATCH (t:TailscaleTailnet)
+        WHERE t.id IN ['-', 'TCAPITALCITY']
+        OPTIONAL MATCH (t)-[:RESOURCE]->(u:TailscaleUser)
+        RETURN t.id, collect(u.login_name) ORDER BY t.id
+        """
+        ).values()
+        == [["TCAPITALCITY", ["mbsimpson@simpson.corp"]]]
+    )
+    assert not neo4j_session.run(
+        "MATCH (u:TailscaleUser {id: 'capital-legacy-user'}) RETURN u"
+    ).data()

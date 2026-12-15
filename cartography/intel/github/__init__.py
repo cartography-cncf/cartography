@@ -94,6 +94,7 @@ def sync_ghcr(
     organization: str,
     update_tag: int,
     common_job_parameters: dict[str, Any],
+    org_url: str | None = None,
 ) -> bool:
     """
     Sync one organization's GitHub Container Registry: container packages,
@@ -105,6 +106,9 @@ def sync_ghcr(
         ghcr.io refuse GitHub App installation tokens and fine-grained PATs,
         so an orchestrator that authenticates the organization with either
         runs this with a separate token, or skips it with ``skip_ghcr``.
+    :param org_url: The organization's URL as GitHub reports it, which keys the
+        organization node. Defaults to one derived from ``api_url``, which names
+        a proxy instead of the server when GitHub is reached through one.
 
     Everything after the package list is gated on ``cleanup_safe``, not on the
     list being non-empty, so an organization that legitimately has zero
@@ -112,6 +116,7 @@ def sync_ghcr(
     an endpoint outage or a refused token disables both the fetches and the
     downstream cleanups and leaves previously synced nodes alone.
     """
+    org_url = org_url or github_org_url(api_url, organization)
     ghcr_result = cartography.intel.github.packages.sync_packages(
         neo4j_session,
         token,
@@ -119,6 +124,7 @@ def sync_ghcr(
         organization,
         update_tag,
         common_job_parameters,
+        org_url=org_url,
     )
     if not ghcr_result.cleanup_safe:
         return False
@@ -135,10 +141,11 @@ def sync_ghcr(
         ghcr_result.packages,
         update_tag,
         common_job_parameters,
+        org_url=org_url,
     )
     cartography.intel.github.container_image_tags.sync_container_image_tags(
         neo4j_session,
-        github_org_url(api_url, organization),
+        org_url,
         ghcr_tag_rows,
         update_tag,
         common_job_parameters,
@@ -152,6 +159,7 @@ def sync_ghcr(
         update_tag,
         common_job_parameters,
         additional_observed_digests=ghcr_observed_and_skipped,
+        org_url=org_url,
     )
     return True
 
@@ -334,6 +342,7 @@ def start_github_ingestion(
                 org_name,
                 common_job_parameters["UPDATE_TAG"],
                 common_job_parameters,
+                org_url=org_url,
             )
 
         if valid_repos:
@@ -346,6 +355,7 @@ def start_github_ingestion(
                 common_job_parameters,
                 valid_repos,
                 workflows=all_workflows,
+                org_url=org_url,
             )
 
         processed_any_org = True

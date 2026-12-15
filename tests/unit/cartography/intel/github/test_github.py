@@ -1306,12 +1306,24 @@ def test_sync_ghcr_gates_images_tags_and_attestations_on_the_package_list(
 
     neo4j_session = Mock()
     listed = sync_ghcr(
-        neo4j_session, "token-1", "https://api.github.com/graphql", "org-1", 123, {}
+        neo4j_session,
+        "token-1",
+        "https://api.github.com/graphql",
+        "org-1",
+        123,
+        {},
+        org_url="https://github.com/org-1",
     )
 
     assert listed is cleanup_safe
     mock_packages_sync.assert_called_once_with(
-        neo4j_session, "token-1", "https://api.github.com/graphql", "org-1", 123, {}
+        neo4j_session,
+        "token-1",
+        "https://api.github.com/graphql",
+        "org-1",
+        123,
+        {},
+        org_url="https://github.com/org-1",
     )
     if not cleanup_safe:
         mock_container_images_sync.assert_not_called()

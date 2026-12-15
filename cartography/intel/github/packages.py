@@ -208,6 +208,7 @@ def sync_packages(
     organization: str,
     update_tag: int,
     common_job_parameters: dict[str, Any],
+    org_url: str | None = None,
 ) -> ContainerPackagesFetchResult:
     """
     Sync container packages for ``organization``. Returns the fetch result
@@ -215,7 +216,7 @@ def sync_packages(
     reuse the data and so the orchestrator can propagate the cleanup_safe
     signal.
     """
-    org_url = github_org_url(api_url, organization)
+    org_url = org_url or github_org_url(api_url, organization)
     fetch_result = get_container_packages(token, api_url, organization)
     packages = transform_packages(fetch_result.packages, organization)
     if packages:

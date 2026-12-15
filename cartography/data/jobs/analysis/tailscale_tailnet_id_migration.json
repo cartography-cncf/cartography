@@ -5,6 +5,16 @@
       "__comment__": "DEPRECATED: earlier versions keyed TailscaleTailnet on --tailscale-org as given, so the '-' shorthand became the literal ID '-', which every credential configured with it shares. Give that node the tailnet's resolved ID before the load, so the node keeps its RESOURCE edges and this sync's cleanups delete what it still holds under old IDs. The NOT EXISTS check skips the rename once a node with the new ID exists. Remove in v1.0.0.",
       "query": "MATCH (tailnet:TailscaleTailnet {id: '-'}) WHERE NOT EXISTS { MATCH (:TailscaleTailnet {id: $TAILNET_ID}) } SET tailnet.id = $TAILNET_ID",
       "iterative": false
+    },
+    {
+      "__comment__": "DEPRECATED: when a node with the resolved ID already exists, the rename above is skipped. Move the '-' node's RESOURCE edges, properties included, onto the resolved node, so this sync's loads refresh what it still holds and its cleanups delete the rest. Remove in v1.0.0.",
+      "query": "MATCH (legacy:TailscaleTailnet {id: '-'}), (tailnet:TailscaleTailnet {id: $TAILNET_ID}) MATCH (legacy)-[old:RESOURCE]->(node) MERGE (tailnet)-[moved:RESOURCE]->(node) ON CREATE SET moved = properties(old) DELETE old",
+      "iterative": false
+    },
+    {
+      "__comment__": "DEPRECATED: then delete the emptied '-' node. Remove in v1.0.0.",
+      "query": "MATCH (legacy:TailscaleTailnet {id: '-'}) WHERE EXISTS { MATCH (:TailscaleTailnet {id: $TAILNET_ID}) } DETACH DELETE legacy",
+      "iterative": false
     }
   ]
 }

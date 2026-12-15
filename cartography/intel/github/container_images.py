@@ -498,6 +498,7 @@ def sync_container_images(
     packages: list[dict[str, Any]],
     update_tag: int,
     common_job_parameters: dict[str, Any],
+    org_url: str | None = None,
 ) -> tuple[
     list[dict[str, Any]],
     list[dict[str, Any]],
@@ -505,7 +506,7 @@ def sync_container_images(
     set[str],
 ]:
     """Returns ``(raw_manifests, manifest_lists, tag_rows, observed_and_skipped)``."""
-    org_url = github_org_url(api_url, organization)
+    org_url = org_url or github_org_url(api_url, organization)
     skip_digests = get_complete_layer_digests(
         neo4j_session,
         GHCR_LAYER_GRAPH,
