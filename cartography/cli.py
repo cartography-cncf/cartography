@@ -1155,6 +1155,15 @@ class CLI:
                     hidden=PANEL_GITHUB not in visible_panels,
                 ),
             ] = 30,
+            github_enterprise_server_token_source: Annotated[
+                str | None,
+                typer.Option(
+                    "--github-enterprise-server-token-source",
+                    help="GitHub Enterprise Server collector token snapshot source. Accepts a local file or directory, s3://bucket/prefix, gs://bucket/prefix, or azblob://account/container/prefix.",
+                    rich_help_panel=PANEL_GITHUB,
+                    hidden=PANEL_GITHUB not in visible_panels,
+                ),
+            ] = None,
             # =================================================================
             # Notion Options
             # =================================================================
@@ -4785,6 +4794,7 @@ class CLI:
                 okta_saml_role_regex=okta_saml_role_regex,
                 github_config=github_config,
                 github_commit_lookback_days=github_commit_lookback_days,
+                github_enterprise_server_token_source=github_enterprise_server_token_source,
                 notion_config=notion_config,
                 digitalocean_token=digitalocean_token,
                 permission_relationships_file=permission_relationships_file,

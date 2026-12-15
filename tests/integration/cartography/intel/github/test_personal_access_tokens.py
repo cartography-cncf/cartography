@@ -3,9 +3,12 @@ from unittest.mock import patch
 
 import requests
 
+import cartography.intel.github.personal_access_token_snapshots
 import cartography.intel.github.personal_access_tokens
 from tests.data.github.personal_access_tokens import FINE_GRAINED_PAT_REPOSITORIES
 from tests.data.github.personal_access_tokens import FINE_GRAINED_PERSONAL_ACCESS_TOKENS
+from tests.data.github.personal_access_tokens import GHES_SERVER_URL
+from tests.data.github.personal_access_tokens import GHES_TOKEN_SNAPSHOT
 from tests.data.github.personal_access_tokens import SAML_CREDENTIAL_AUTHORIZATIONS
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
@@ -371,3 +374,69 @@ def test_classic_pat_shared_by_two_orgs_survives_until_the_last_authorization_go
     assert check_nodes(neo4j_session, "GitHubClassicPersonalAccessToken", ["id"]) == {
         ("loaded-this-run",),
     }
+
+
+def test_ghes_token_snapshot_links_tokens_to_their_owners_organizations(
+    neo4j_session,
+):
+    # Arrange
+    neo4j_session.run("MATCH (n:GitHubPersonalAccessToken) DETACH DELETE n")
+    org_url = f"{GHES_SERVER_URL}/springfield"
+    owner_url = f"{GHES_SERVER_URL}/hjsimpson"
+    neo4j_session.run(
+        "MERGE (:GitHubOrganization {id: $org_url}) MERGE (:GitHubUser {id: $owner_url})",
+        org_url=org_url,
+        owner_url=owner_url,
+    )
+    org_members = {org_url: {owner_url}}
+    token_url = f"{GHES_SERVER_URL}/classic-personal-access-tokens"
+
+    # Act
+    cartography.intel.github.personal_access_token_snapshots.sync(
+        neo4j_session,
+        {GHES_SERVER_URL: GHES_TOKEN_SNAPSHOT},
+        org_members,
+        {"UPDATE_TAG": 1},
+    )
+
+    # Assert: only the member's token loads, linked to the organization where
+    # the classic PAT rule can see it. No synced organization accepts the
+    # outsider's token.
+    assert check_nodes(
+        neo4j_session,
+        "GitHubClassicPersonalAccessToken",
+        ["id", "token_id", "token_name", "owner_login"],
+    ) == {(f"{token_url}/501", 501, "release automation", "hjsimpson")}
+    assert check_rels(
+        neo4j_session,
+        "GitHubOrganization",
+        "id",
+        "GitHubPersonalAccessToken",
+        "id",
+        "AUTHORIZED_CREDENTIAL",
+    ) == {(org_url, f"{token_url}/501")}
+    assert check_rels(
+        neo4j_session,
+        "GitHubUser",
+        "id",
+        "GitHubPersonalAccessToken",
+        "id",
+        "OWNS",
+    ) == {(owner_url, f"{token_url}/501")}
+
+    # Act: the token is revoked, so the next snapshot omits it.
+    revoked = {**GHES_TOKEN_SNAPSHOT, "personal_access_tokens": []}
+    cartography.intel.github.personal_access_token_snapshots.sync(
+        neo4j_session,
+        {GHES_SERVER_URL: revoked},
+        org_members,
+        {"UPDATE_TAG": 2},
+    )
+    cartography.intel.github.personal_access_tokens.cleanup_orphaned_classic_personal_access_tokens(
+        neo4j_session, {"UPDATE_TAG": 2}
+    )
+
+    # Assert
+    assert (
+        check_nodes(neo4j_session, "GitHubClassicPersonalAccessToken", ["id"]) == set()
+    )

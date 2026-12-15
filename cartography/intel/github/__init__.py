@@ -17,6 +17,7 @@ import cartography.intel.github.dependabot_alerts
 import cartography.intel.github.external_identities
 import cartography.intel.github.organizations
 import cartography.intel.github.packages
+import cartography.intel.github.personal_access_token_snapshots
 import cartography.intel.github.personal_access_tokens
 import cartography.intel.github.repos
 import cartography.intel.github.supply_chain
@@ -187,6 +188,17 @@ def start_github_ingestion(
     common_job_parameters = {
         "UPDATE_TAG": config.update_tag,
     }
+    # Read the token snapshots before any organization syncs, so a missing or
+    # malformed snapshot fails the run before the graph changes.
+    token_source = config.github_enterprise_server_token_source
+    token_snapshots = (
+        cartography.intel.github.personal_access_token_snapshots.read(
+            token_source, config
+        )
+        if token_source
+        else {}
+    )
+    org_members: dict[str, set[str]] = {}
     processed_any_org = False
     cartography.intel.supply_chain.migrate_source_folder_urls(
         neo4j_session,
@@ -205,6 +217,10 @@ def start_github_ingestion(
         user_data, owners_data, org_data = (
             cartography.intel.github.users.get_organization(token, api_url, org_name)
         )
+        if token_source:
+            cartography.intel.github.personal_access_token_snapshots.require_snapshot(
+                token_snapshots, org_data["url"]
+            )
         # Writes the GitHubOrganization node; every later sync attaches to it.
         cartography.intel.github.organizations.sync(
             neo4j_session,
@@ -222,6 +238,9 @@ def start_github_ingestion(
             owners_data,
             org_data,
         )
+        org_members[org_url] = {
+            user["url"] for user in github_users if user.get("MEMBER_OF") == org_url
+        }
         cartography.intel.github.external_identities.sync(
             neo4j_session,
             common_job_parameters,
@@ -348,6 +367,14 @@ def start_github_ingestion(
             )
 
         processed_any_org = True
+
+    if token_snapshots:
+        cartography.intel.github.personal_access_token_snapshots.sync(
+            neo4j_session,
+            token_snapshots,
+            org_members,
+            common_job_parameters,
+        )
 
     if processed_any_org and not skip_unscoped_cleanup:
         cleanup_unscoped_github_resources(
