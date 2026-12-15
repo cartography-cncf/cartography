@@ -188,6 +188,7 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
             "cartography.intel.spacelift", "start_spacelift_ingestion"
         ),
         "workos": _LazyStage("cartography.intel.workos", "start_workos_ingestion"),
+        "zitadel": _LazyStage("cartography.intel.zitadel", "start_zitadel_ingestion"),
         "subimage": _LazyStage(
             "cartography.intel.subimage", "start_subimage_ingestion"
         ),

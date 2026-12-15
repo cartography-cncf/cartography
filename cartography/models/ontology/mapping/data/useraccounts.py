@@ -995,6 +995,37 @@ fivetran_mapping = OntologyMapping(
 )
 
 
+# ZITADEL
+zitadel_useraccounts_mapping = OntologyMapping(
+    module_name="zitadel",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="ZitadelUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="email", node_field="email", required=True
+                ),
+                OntologyFieldMapping(ontology_field="username", node_field="username"),
+                OntologyFieldMapping(
+                    ontology_field="fullname", node_field="display_name"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="firstname", node_field="first_name"
+                ),
+                OntologyFieldMapping(ontology_field="lastname", node_field="last_name"),
+                OntologyFieldMapping(
+                    ontology_field="active",
+                    node_field="state",
+                    extra={"values": ["USER_STATE_ACTIVE"]},
+                    special_handling="equal_boolean",
+                ),
+                # has_mfa, lastactivity: Not available in the user list
+            ],
+        ),
+    ],
+)
+
+
 USERACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "fivetran": fivetran_mapping,
     "baseten": baseten_mapping,
@@ -1174,4 +1205,5 @@ USERACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
         ],
     ),
     "langsmith": langsmith_mapping,
+    "zitadel": zitadel_useraccounts_mapping,
 }

@@ -112,6 +112,7 @@ PANEL_SENTRY = "Sentry Options"
 PANEL_SUBIMAGE = "SubImage Options"
 PANEL_SPACELIFT = "Spacelift Options"
 PANEL_WORKOS = "WorkOS Options"
+PANEL_ZITADEL = "ZITADEL Options"
 PANEL_ZOOM = "Zoom Options"
 PANEL_JUMPCLOUD = "JumpCloud Options"
 PANEL_SOCKETDEV = "Socket.dev Options"
@@ -201,6 +202,7 @@ MODULE_PANELS = {
     "subimage": PANEL_SUBIMAGE,
     "spacelift": PANEL_SPACELIFT,
     "workos": PANEL_WORKOS,
+    "zitadel": PANEL_ZITADEL,
     "vercel": PANEL_VERCEL,
     "supabase": PANEL_SUPABASE,
     "neon": PANEL_NEON,
@@ -3401,6 +3403,27 @@ class CLI:
                 ),
             ] = None,
             # =================================================================
+            # ZITADEL Options
+            # =================================================================
+            zitadel_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--zitadel-url",
+                    help="ZITADEL instance base URL, e.g. https://auth.example.com.",
+                    rich_help_panel=PANEL_ZITADEL,
+                    hidden=PANEL_ZITADEL not in visible_panels,
+                ),
+            ] = None,
+            zitadel_token_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--zitadel-token-env-var",
+                    help="Environment variable name containing a ZITADEL service user personal access token.",
+                    rich_help_panel=PANEL_ZITADEL,
+                    hidden=PANEL_ZITADEL not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
             # Vercel Options
             # =================================================================
             vercel_token_env_var: Annotated[
@@ -4732,6 +4755,14 @@ class CLI:
                 )
                 workos_api_key = os.environ.get(workos_apikey_env_var)
 
+            zitadel_token = None
+            if zitadel_token_env_var:
+                logger.debug(
+                    "Reading ZITADEL token from environment variable %s",
+                    zitadel_token_env_var,
+                )
+                zitadel_token = os.environ.get(zitadel_token_env_var)
+
             if gke_endpoint not in ("dns", "private", "public"):
                 raise typer.BadParameter(
                     "--gke-endpoint must be one of: dns, private, public."
@@ -5058,6 +5089,8 @@ class CLI:
                 slack_channels_memberships=slack_channels_memberships,
                 workos_api_key=workos_api_key,
                 workos_client_id=workos_client_id,
+                zitadel_url=zitadel_url,
+                zitadel_token=zitadel_token,
                 ubuntu_security_enabled=ubuntu_security_enabled,
                 ubuntu_security_api_url=ubuntu_security_api_url,
                 _warn_on_legacy_report_source=False,

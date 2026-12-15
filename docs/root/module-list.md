@@ -84,6 +84,7 @@ modules/wiz/index
 modules/workday/index
 modules/workos/index
 modules/zendesk/index
+modules/zitadel/index
 modules/zizmor/index
 modules/zoom/index
 ```
