@@ -217,6 +217,8 @@ class Config:
     :param notion_config: Base64 encoded config object for Notion ingestion. Optional.
     :type github_commit_lookback_days: int
     :param github_commit_lookback_days: Number of days to look back for GitHub commit tracking. Optional.
+    :type github_enterprise_server_token_source: str
+    :param github_enterprise_server_token_source: Report source locator for GitHub Enterprise Server collector token snapshots. Optional.
     :type digitalocean_token: str
     :param digitalocean_token: DigitalOcean access token. Optional.
     :type permission_relationships_file: str
@@ -1033,6 +1035,7 @@ class Config:
         oci_registry_password: str | None = None,
         oci_registry_repositories: list[str] | None = None,
         aws_inspector_ecr_in_use_days: int | None = None,
+        github_enterprise_server_token_source: str | None = None,
         zitadel_url: str | None = None,
         zitadel_token: str | None = None,
     ):
@@ -1124,6 +1127,9 @@ class Config:
         self.okta_saml_role_regex = okta_saml_role_regex
         self.github_config = github_config
         self.github_commit_lookback_days = github_commit_lookback_days
+        self.github_enterprise_server_token_source = (
+            github_enterprise_server_token_source
+        )
         self.notion_config = notion_config
         self.digitalocean_token = digitalocean_token
         self.permission_relationships_file = permission_relationships_file
