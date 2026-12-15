@@ -55,7 +55,6 @@ def _sync(neo4j_session, api: dict[str, Any], update_tag: int) -> None:
             (zitadel.instance, api["instance"]),
             (zitadel.organizations, [api["organizations"]]),
             (zitadel.projects, [api["projects"]]),
-            (zitadel.applications, [api["applications"]]),
             (zitadel.project_grants, [api["project_grants"]]),
             (zitadel.authorizations, [api["authorizations"]]),
             (zitadel.administrators, [api["administrators"]]),
@@ -80,6 +79,15 @@ def _sync(neo4j_session, api: dict[str, Any], update_tag: int) -> None:
                 "get_roles",
                 side_effect=lambda _s, _u, project_id: [
                     [r for r in api["roles"] if r["projectId"] == project_id]
+                ],
+            )
+        )
+        stack.enter_context(
+            patch.object(
+                zitadel.applications,
+                "get",
+                side_effect=lambda _s, _u, project_id: [
+                    api["applications"] if project_id == data.PROJECT_ID else []
                 ],
             )
         )

@@ -25,7 +25,7 @@ def sync(
     api_session: requests.Session,
     base_url: str,
     common_job_parameters: dict[str, Any],
-) -> None:
+) -> list[str]:
     instance_id = common_job_parameters["INSTANCE_ID"]
     update_tag = common_job_parameters["UPDATE_TAG"]
     projects = [
@@ -46,6 +46,7 @@ def sync(
         update_tag,
     )
     cleanup(neo4j_session, common_job_parameters)
+    return [project["project_id"] for project in projects]
 
 
 def get(api_session: requests.Session, base_url: str) -> Iterator[list[dict[str, Any]]]:

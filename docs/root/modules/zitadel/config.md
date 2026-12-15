@@ -6,7 +6,8 @@ works with ZITADEL Cloud and with self-hosted ZITADEL.
 
 ## Prerequisites
 
-- ZITADEL v4 or later. The module reads the ZITADEL v2 APIs.
+- ZITADEL v4.6.0 or later. The module reads the v2 APIs, which earlier releases
+  offer only as `v2beta`.
 - A network path from Cartography to the instance. For a self-hosted instance
   with a certificate from a private certificate authority, set
   `REQUESTS_CA_BUNDLE` to a bundle that contains that certificate authority.
@@ -26,6 +27,11 @@ To create the credential, follow these steps:
 | Role | Scope | Why |
 | --- | --- | --- |
 | `IAM_OWNER_VIEWER` | Instance | Reads the instance and every organization, user, project, application, project grant, authorization, administrator, personal access token, and machine key in it. |
+
+If the token has no role on the instance, for example only `ORG_OWNER_VIEWER`,
+the sync stops at its first call with `404 Not Found` for
+`/zitadel.instance.v2.InstanceService/GetInstance`. Give the service user
+`IAM_OWNER_VIEWER` on the instance.
 
 ## Configure Cartography
 

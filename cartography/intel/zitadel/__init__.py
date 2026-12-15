@@ -48,8 +48,15 @@ def start_zitadel_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
         for module in (
             cartography.intel.zitadel.organizations,
             cartography.intel.zitadel.users,
-            cartography.intel.zitadel.projects,
-            cartography.intel.zitadel.applications,
+        ):
+            module.sync(neo4j_session, api_session, base_url, common_job_parameters)
+        project_ids = cartography.intel.zitadel.projects.sync(
+            neo4j_session, api_session, base_url, common_job_parameters
+        )
+        cartography.intel.zitadel.applications.sync(
+            neo4j_session, api_session, base_url, common_job_parameters, project_ids
+        )
+        for module in (
             cartography.intel.zitadel.project_grants,
             cartography.intel.zitadel.authorizations,
             cartography.intel.zitadel.administrators,

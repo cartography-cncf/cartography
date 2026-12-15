@@ -22,14 +22,16 @@ def sync(
     api_session: requests.Session,
     base_url: str,
     common_job_parameters: dict[str, Any],
+    project_ids: Iterable[str],
 ) -> None:
     instance_id = common_job_parameters["INSTANCE_ID"]
     load_applications(
         neo4j_session,
         (
             app
-            for page in get(api_session, base_url)
-            for app in transform(page, instance_id)
+            for project_id in project_ids
+            for page in get(api_session, base_url, project_id)
+            for app in transform(page, instance_id, project_id)
         ),
         instance_id,
         common_job_parameters["UPDATE_TAG"],
@@ -37,12 +39,17 @@ def sync(
     cleanup(neo4j_session, common_job_parameters)
 
 
-def get(api_session: requests.Session, base_url: str) -> Iterator[list[dict[str, Any]]]:
+def get(
+    api_session: requests.Session, base_url: str, project_id: str
+) -> Iterator[list[dict[str, Any]]]:
+    # Applications carry their projectId only from ZITADEL v4.10, so list them
+    # one project at a time.
     return search(
         api_session,
         base_url,
         "/zitadel.application.v2.ApplicationService/ListApplications",
         "applications",
+        body={"filters": [{"projectIdFilter": {"projectId": project_id}}]},
     )
 
 
@@ -57,7 +64,9 @@ _OIDC_DEFAULTS = {
 _API_DEFAULT_AUTH_METHOD = "API_AUTH_METHOD_TYPE_BASIC"
 
 
-def transform(page: list[dict[str, Any]], instance_id: str) -> list[dict[str, Any]]:
+def transform(
+    page: list[dict[str, Any]], instance_id: str, project_id: str
+) -> list[dict[str, Any]]:
     result = []
     for app in page:
         row: dict[str, Any] = {
@@ -66,8 +75,8 @@ def transform(page: list[dict[str, Any]], instance_id: str) -> list[dict[str, An
             "name": app.get("name"),
             "state": app.get("state"),
             "enabled": app.get("state") == "APPLICATION_STATE_ACTIVE",
-            "project_id": app["projectId"],
-            "project_node_id": scoped_id(instance_id, app["projectId"]),
+            "project_id": project_id,
+            "project_node_id": scoped_id(instance_id, project_id),
             "creation_date": app.get("creationDate"),
             "change_date": app.get("changeDate"),
             "client_id": None,

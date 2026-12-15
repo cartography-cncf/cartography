@@ -154,6 +154,7 @@ LIST_PROJECT_ROLES_RESPONSE = [
     },
 ]
 
+# The applications of PROJECT_ID. ZITADEL before v4.10 leaves out projectId.
 LIST_APPLICATIONS_RESPONSE = [
     {
         "applicationId": API_APP_ID,
@@ -163,7 +164,6 @@ LIST_APPLICATIONS_RESPONSE = [
             "clientId": "300000000000005001",
             "authMethodType": "API_AUTH_METHOD_TYPE_PRIVATE_KEY_JWT",
         },
-        "projectId": PROJECT_ID,
     },
     {
         "applicationId": WEB_APP_ID,
@@ -177,7 +177,6 @@ LIST_APPLICATIONS_RESPONSE = [
             "grantTypes": ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE"],
             "clientId": "300000000000004001",
         },
-        "projectId": PROJECT_ID,
     },
     {
         "applicationId": SPA_APP_ID,
@@ -194,14 +193,12 @@ LIST_APPLICATIONS_RESPONSE = [
             "developmentMode": True,
             "accessTokenType": "OIDC_TOKEN_TYPE_JWT",
         },
-        "projectId": PROJECT_ID,
     },
     {
         "applicationId": SAML_APP_ID,
         "state": "APPLICATION_STATE_INACTIVE",
         "name": "wiki",
         "samlConfiguration": {"metadataUrl": "https://wiki.example.com/saml/metadata"},
-        "projectId": PROJECT_ID,
     },
 ]
 
