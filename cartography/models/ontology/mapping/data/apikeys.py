@@ -200,7 +200,7 @@ github_mapping = OntologyMapping(
                     ontology_field="created_at",
                     node_field="access_granted_at",
                     special_handling="coalesce",
-                    extra={"fields": ["credential_authorized_at"]},
+                    extra={"fields": ["credential_authorized_at", "created_at"]},
                 ),
                 OntologyFieldMapping(
                     ontology_field="expires_at", node_field="expires_at"

@@ -1,0 +1,235 @@
+"""
+Classic personal access tokens on GitHub Enterprise Server, from collector snapshots.
+
+GitHub Enterprise Server lists classic tokens only through the site administrator
+endpoint ``GET /admin/tokens``, which GitHub Apps can't call. The customer runs the
+GitHub Enterprise Server collector from https://github.com/subimagesec/collectors
+with a site administrator token, and Cartography reads the snapshots it publishes.
+"""
+
+import logging
+from datetime import datetime
+from typing import Any
+
+import neo4j
+
+from cartography.client.core.tx import load
+from cartography.client.core.tx import load_matchlinks
+from cartography.config import Config
+from cartography.graph.job import GraphJob
+from cartography.intel.common.object_store import filter_report_refs
+from cartography.intel.common.object_store import read_json_report
+from cartography.intel.common.object_store import ReportReader
+from cartography.intel.common.report_reader_builder import (
+    build_report_reader_for_source,
+)
+from cartography.intel.common.report_source import parse_report_source
+from cartography.intel.github.util import parse_github_timestamp
+from cartography.models.github.personal_access_tokens import (
+    GitHubClassicPersonalAccessTokenSchema,
+)
+from cartography.models.github.personal_access_tokens import (
+    GitHubOrganizationAuthorizedCredentialMatchLink,
+)
+from cartography.util import timeit
+
+logger = logging.getLogger(__name__)
+
+PROVIDER = "github_enterprise_server"
+SUPPORTED_SCHEMA_MAJOR_VERSION = "1"
+
+
+class SnapshotError(ValueError):
+    """A token snapshot source that Cartography refuses to ingest."""
+
+
+def _server_url(org_url: str) -> str:
+    return org_url.rsplit("/", 1)[0]
+
+
+def _collected_at(snapshot: dict[str, Any]) -> datetime:
+    return datetime.fromisoformat(snapshot["collected_at"])
+
+
+def _malformed_token(token: Any) -> bool:
+    if not isinstance(token, dict):
+        return True
+    owner = token.get("owner")
+    return (
+        not isinstance(token.get("id"), int)
+        or not isinstance(token.get("scopes"), list)
+        or not all(isinstance(scope, str) for scope in token["scopes"])
+        or not (
+            owner is None
+            or isinstance(owner, dict)
+            and isinstance(owner.get("login"), str)
+            and isinstance(owner.get("html_url"), str)
+        )
+    )
+
+
+def validate_snapshot(snapshot: Any, source_uri: str) -> dict[str, Any]:
+    # A snapshot lists every classic token on its instance, so a partial or
+    # unknown document must never reach the graph: its absences would be
+    # cleaned up as revoked tokens.
+    if not isinstance(snapshot, dict) or snapshot.get("provider") != PROVIDER:
+        raise SnapshotError(
+            f"{source_uri} is not a GitHub Enterprise Server collector snapshot."
+        )
+    schema_version = str(snapshot.get("schema_version", ""))
+    if schema_version.split(".")[0] != SUPPORTED_SCHEMA_MAJOR_VERSION:
+        raise SnapshotError(
+            f"{source_uri} uses unsupported snapshot schema version {schema_version}."
+        )
+    if snapshot.get("status") != "complete":
+        raise SnapshotError(f"{source_uri} is not a complete snapshot.")
+    tokens = snapshot.get("personal_access_tokens")
+    if (
+        not isinstance(snapshot.get("server_url"), str)
+        or not isinstance(snapshot.get("snapshot_id"), str)
+        or not isinstance(tokens, list)
+        or any(_malformed_token(token) for token in tokens)
+    ):
+        raise SnapshotError(f"{source_uri} has missing or malformed fields.")
+    try:
+        _collected_at(snapshot)
+        for token in tokens:
+            parse_github_timestamp(token.get("created_at"))
+            parse_github_timestamp(token.get("expires_at"))
+    except (TypeError, ValueError):
+        raise SnapshotError(f"{source_uri} has a malformed timestamp.") from None
+    return snapshot
+
+
+def get(reader: ReportReader) -> dict[str, dict[str, Any]]:
+    """
+    Return the newest complete snapshot for each GitHub Enterprise Server instance
+    in the source, keyed by the instance URL.
+
+    Every JSON object under the source must be a valid snapshot. One unreadable
+    object stops the sync, because it could be the newest snapshot of an instance
+    and ingesting an older one would restore revoked tokens.
+    """
+    refs = filter_report_refs(reader.list_reports(), suffix=".json")
+    if not refs:
+        raise SnapshotError(
+            f"No GitHub Enterprise Server token snapshots found in {reader.source_uri}."
+        )
+    newest: dict[str, dict[str, Any]] = {}
+    for ref in refs:
+        snapshot = validate_snapshot(read_json_report(reader, ref), ref.uri)
+        server_url = snapshot["server_url"].rstrip("/")
+        current = newest.get(server_url)
+        if current is None or (_collected_at(snapshot), snapshot["snapshot_id"]) > (
+            _collected_at(current),
+            current["snapshot_id"],
+        ):
+            newest[server_url] = snapshot
+    return newest
+
+
+def read(source: str, config: Config) -> dict[str, dict[str, Any]]:
+    with build_report_reader_for_source(
+        parse_report_source(source), config=config
+    ) as reader:
+        return get(reader)
+
+
+def transform(
+    snapshot: dict[str, Any],
+    org_members: dict[str, set[str]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """
+    Return the snapshot's token nodes and their organization links.
+
+    GitHub Enterprise Server has no SAML credential authorizations: an
+    organization accepts the classic token of every member. So a token links to
+    each synced organization that its owner belongs to.
+    """
+    server_url = snapshot["server_url"].rstrip("/")
+    tokens: list[dict[str, Any]] = []
+    links: list[dict[str, Any]] = []
+    for raw in snapshot["personal_access_tokens"]:
+        owner = raw["owner"] or {}
+        owner_login = owner.get("login")
+        owner_url = owner.get("html_url")
+        token_id = f"{server_url}/classic-personal-access-tokens/{raw['id']}"
+        tokens.append(
+            {
+                "id": token_id,
+                "token_kind": "classic",
+                "token_id": raw["id"],
+                "token_name": raw.get("note")
+                or (f"{owner_login} (classic PAT)" if owner_login else None),
+                "owner_login": owner_login,
+                "owner_user_id": owner_url,
+                "scopes": raw["scopes"],
+                "created_at": parse_github_timestamp(raw.get("created_at")),
+                "expires_at": parse_github_timestamp(raw.get("expires_at")),
+            }
+        )
+        links.extend(
+            {"id": token_id, "org_url": org_url}
+            for org_url, members in org_members.items()
+            if owner_url in members
+        )
+    return tokens, links
+
+
+@timeit
+def sync(
+    neo4j_session: neo4j.Session,
+    snapshots: dict[str, dict[str, Any]],
+    org_members: dict[str, set[str]],
+    common_job_parameters: dict[str, Any],
+) -> None:
+    """
+    Load each snapshot's classic tokens and link them to the organizations of
+    its instance that this run synced.
+
+    ``org_members`` maps each synced organization's URL to the profile URLs of
+    its members. Tokens that left the snapshot lose their links here, and
+    ``cleanup_orphaned_classic_personal_access_tokens`` deletes them.
+    """
+    update_tag = common_job_parameters["UPDATE_TAG"]
+    for server_url, snapshot in snapshots.items():
+        orgs = {
+            org_url: members
+            for org_url, members in org_members.items()
+            if _server_url(org_url) == server_url
+        }
+        if not orgs:
+            logger.warning(
+                "Skipping the token snapshot of %s: this run synced none of its "
+                "organizations.",
+                server_url,
+            )
+            continue
+        tokens, links = transform(snapshot, orgs)
+        logger.info(
+            "Loading %d classic personal access tokens from the %s snapshot collected at %s.",
+            len(tokens),
+            server_url,
+            snapshot["collected_at"],
+        )
+        load(
+            neo4j_session,
+            GitHubClassicPersonalAccessTokenSchema(),
+            tokens,
+            lastupdated=update_tag,
+        )
+        for org_url in orgs:
+            load_matchlinks(
+                neo4j_session,
+                GitHubOrganizationAuthorizedCredentialMatchLink(),
+                [link for link in links if link["org_url"] == org_url],
+                lastupdated=update_tag,
+                _sub_resource_label="GitHubOrganization",
+                _sub_resource_id=org_url,
+            )
+            GraphJob.from_matchlink(
+                GitHubOrganizationAuthorizedCredentialMatchLink(),
+                "GitHubOrganization",
+                org_url,
+                update_tag,
+            ).run(neo4j_session)

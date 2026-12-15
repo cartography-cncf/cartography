@@ -129,6 +129,7 @@ def test_start_github_ingestion_defers_global_cleanup_until_after_all_orgs(
     }
     config = Mock(
         github_config=b64encode(json.dumps(github_config).encode()).decode(),
+        github_enterprise_server_token_source=None,
         update_tag=123,
         github_commit_lookback_days=7,
     )
@@ -281,6 +282,7 @@ def test_start_github_ingestion_can_skip_unscoped_cleanup(
     }
     config = Mock(
         github_config=b64encode(json.dumps(github_config).encode()).decode(),
+        github_enterprise_server_token_source=None,
         update_tag=123,
         github_commit_lookback_days=7,
     )
@@ -348,9 +350,13 @@ def test_start_github_ingestion_keys_org_resources_by_the_servers_org_url(
     github_config = {"organization": [{"name": "acme", "url": proxy_url}]}
     config = Mock(
         github_config=b64encode(json.dumps(github_config).encode()).decode(),
+        github_enterprise_server_token_source="gs://example-bucket/ghes/",
         update_tag=123,
         github_commit_lookback_days=7,
     )
+    token_snapshots: dict[str, dict[str, list]] = {
+        "https://ghe.example.com": {"personal_access_tokens": []}
+    }
     with ExitStack() as stack:
         org_scoped_syncs = {
             name: stack.enter_context(patch(f"cartography.intel.github.{name}"))
@@ -363,6 +369,15 @@ def test_start_github_ingestion_keys_org_resources_by_the_servers_org_url(
             )
         }
         org_scoped_syncs["actions.sync"].return_value = []
+        stack.enter_context(
+            patch(
+                "cartography.intel.github.personal_access_token_snapshots.read",
+                return_value=token_snapshots,
+            )
+        )
+        token_snapshot_sync = stack.enter_context(
+            patch("cartography.intel.github.personal_access_token_snapshots.sync")
+        )
         get_repos_from_graph = stack.enter_context(
             patch("cartography.intel.github._get_repos_from_graph", return_value=[])
         )
@@ -372,7 +387,21 @@ def test_start_github_ingestion_keys_org_resources_by_the_servers_org_url(
                 "users.get_organization",
                 {"return_value": ([], [], {"url": server_org_url, "login": "acme"})},
             ),
-            ("users.sync", {}),
+            (
+                "users.sync",
+                {
+                    "return_value": [
+                        {
+                            "url": "https://ghe.example.com/member",
+                            "MEMBER_OF": server_org_url,
+                        },
+                        {
+                            "url": "https://ghe.example.com/enterprise-owner",
+                            "UNAFFILIATED": server_org_url,
+                        },
+                    ]
+                },
+            ),
             ("external_identities.sync", {}),
             (
                 "repos.sync",
@@ -396,6 +425,12 @@ def test_start_github_ingestion_keys_org_resources_by_the_servers_org_url(
         )
 
     get_repos_from_graph.assert_called_once_with(ANY, server_org_url)
+    token_snapshot_sync.assert_called_once_with(
+        ANY,
+        token_snapshots,
+        {server_org_url: {"https://ghe.example.com/member"}},
+        {"UPDATE_TAG": 123},
+    )
     org_scoped_syncs["app_installations.sync"] = posture_syncs["app_installations"]
     org_scoped_syncs["webhooks.sync"] = posture_syncs["webhooks"]
     for name, sync in org_scoped_syncs.items():
@@ -419,6 +454,7 @@ def test_start_github_ingestion_skips_global_cleanup_when_no_orgs_configured(
     github_config: dict[str, list[dict[str, str]]] = {"organization": []}
     config = Mock(
         github_config=b64encode(json.dumps(github_config).encode()).decode(),
+        github_enterprise_server_token_source=None,
         update_tag=123,
         github_commit_lookback_days=7,
     )
@@ -1172,6 +1208,7 @@ def test_identity_failure_does_not_stop_later_resources_or_organizations() -> No
                 }
             ).encode()
         ).decode(),
+        github_enterprise_server_token_source=None,
         update_tag=123,
         github_commit_lookback_days=7,
     )
