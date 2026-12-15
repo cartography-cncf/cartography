@@ -594,4 +594,55 @@ RESOURCE_CREATION_CLOUDTRAIL_EVENTS = {
             },
         ),
     ],
+    "RunInstances": [
+        _creation_event(
+            "RunInstances",
+            datetime(2024, 1, 14, 9, 0, 0),
+            _JOHN,
+            responseElements={
+                "instancesSet": {
+                    "items": [{"instanceId": "i-01"}, {"instanceId": "i-02"}]
+                }
+            },
+        ),
+    ],
+    "CreateFunction20150331": [
+        _creation_event(
+            "CreateFunction20150331",
+            datetime(2024, 1, 14, 9, 0, 0),
+            _JOHN,
+            responseElements={
+                "functionArn": "arn:aws:lambda:us-east-1:123456789012:function:resize"
+            },
+        ),
+    ],
+    "CreateDBInstance": [
+        _creation_event(
+            "CreateDBInstance",
+            datetime(2024, 1, 14, 9, 0, 0),
+            _JOHN,
+            responseElements={
+                "dBInstanceArn": "arn:aws:rds:us-east-1:123456789012:db:orders"
+            },
+        ),
+    ],
+    "CreateSecret": [
+        # The same secret name was created twice. The later creator wins.
+        _creation_event(
+            "CreateSecret",
+            datetime(2024, 1, 16, 9, 0, 0),
+            _DEPLOY_SESSION,
+            responseElements={
+                "arn": "arn:aws:secretsmanager:us-east-1:123456789012:secret:api-key"
+            },
+        ),
+        _creation_event(
+            "CreateSecret",
+            datetime(2024, 1, 14, 9, 0, 0),
+            _JOHN,
+            responseElements={
+                "arn": "arn:aws:secretsmanager:us-east-1:123456789012:secret:api-key"
+            },
+        ),
+    ],
 }

@@ -600,9 +600,9 @@ def transform_resource_creation_events(
     events: List[Dict[str, Any]],
     creation_event: ResourceCreationEvent,
 ) -> List[Dict[str, Any]]:
-    # LookupEvents returns newest first. Walking oldest first leaves the latest
-    # creation for an id that was deleted and created again, such as a bucket name.
-    created: Dict[tuple[str, str], Dict[str, Any]] = {}
+    # An id can be deleted and created again, such as a bucket name. LookupEvents
+    # returns newest first, so walking oldest first leaves the latest creator.
+    created: Dict[str, Dict[str, Any]] = {}
     for event in sorted(events, key=lambda e: e["EventTime"]):
         cloudtrail_event = json.loads(event["CloudTrailEvent"])
         if cloudtrail_event.get("errorCode"):
@@ -614,7 +614,7 @@ def transform_resource_creation_events(
         for resource_id in creation_event.resource_ids(cloudtrail_event):
             if not resource_id:
                 continue
-            created[(principal_arn, resource_id)] = {
+            created[resource_id] = {
                 "principal_arn": principal_arn,
                 "resource_id": resource_id,
                 "created_at": event["EventTime"],

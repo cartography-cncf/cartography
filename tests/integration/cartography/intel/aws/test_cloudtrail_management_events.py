@@ -62,6 +62,9 @@ from tests.integration.util import check_rels
 
 TEST_REGION = "us-east-1"
 TEST_UPDATE_TAG = 123456789
+_LAMBDA_ARN = "arn:aws:lambda:us-east-1:123456789012:function:resize"
+_DB_ARN = "arn:aws:rds:us-east-1:123456789012:db:orders"
+_SECRET_ARN = "arn:aws:secretsmanager:us-east-1:123456789012:secret:api-key"
 
 
 def _cleanup_cloudtrail_test_data(neo4j_session):
@@ -764,7 +767,15 @@ def test_cloudtrail_management_events_link_a_principal_to_the_resources_it_creat
         neo4j_session, INTEGRATION_TEST_BASIC_ACCOUNT_ID, TEST_UPDATE_TAG
     )
     _ensure_local_neo4j_has_basic_test_data(neo4j_session)
-    neo4j_session.run("MERGE (:S3Bucket {id: 'example-artifacts'})")
+    for label, resource_id in (
+        ("AWSS3Bucket", "example-artifacts"),
+        ("AWSEC2Instance", "i-01"),
+        ("AWSEC2Instance", "i-02"),
+        ("AWSLambda", _LAMBDA_ARN),
+        ("AWSRDSInstance", _DB_ARN),
+        ("AWSSecretsManagerSecret", _SECRET_ARN),
+    ):
+        neo4j_session.run(f"MERGE (:{label} {{id: $id}})", id=resource_id)
 
     # Act
     sync(
@@ -789,19 +800,20 @@ def test_cloudtrail_management_events_link_a_principal_to_the_resources_it_creat
                toString(r.created_at) AS created_at
         """,
     )
+    john = "arn:aws:iam::123456789012:user/john.doe"
+    role = "arn:aws:iam::123456789012:role/ApplicationRole"
     assert {tuple(row.values()) for row in created} == {
         (
-            "arn:aws:iam::123456789012:role/ApplicationRole",
+            role,
             "example-artifacts",
             "CreateBucket",
             "alice@example.com",
             "2024-01-15T10:30:15",
         ),
-        (
-            "arn:aws:iam::123456789012:user/john.doe",
-            "arn:aws:iam::123456789012:role/ApplicationRole",
-            "CreateRole",
-            None,
-            "2024-01-14T09:00:00",
-        ),
+        (role, _SECRET_ARN, "CreateSecret", "alice@example.com", "2024-01-16T09:00:00"),
+        (john, role, "CreateRole", None, "2024-01-14T09:00:00"),
+        (john, "i-01", "RunInstances", None, "2024-01-14T09:00:00"),
+        (john, "i-02", "RunInstances", None, "2024-01-14T09:00:00"),
+        (john, _LAMBDA_ARN, "CreateFunction20150331", None, "2024-01-14T09:00:00"),
+        (john, _DB_ARN, "CreateDBInstance", None, "2024-01-14T09:00:00"),
     }

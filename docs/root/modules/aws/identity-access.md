@@ -122,32 +122,36 @@ during the lookback window:
   event_name,
   session_name,
   lastupdated
-}]->(:EC2Instance|S3Bucket|AWSLambda|RDSInstance|SecretsManagerSecret|AWSRole)
+}]->(:AWSEC2Instance|AWSS3Bucket|AWSLambda|AWSRDSInstance|AWSSecretsManagerSecret|AWSRole)
 ```
 
 | Event | Resource |
 |---|---|
-| `RunInstances` | `EC2Instance` |
-| `CreateBucket` | `S3Bucket` |
+| `RunInstances` | `AWSEC2Instance` |
+| `CreateBucket` | `AWSS3Bucket` |
 | `CreateFunction20150331` | `AWSLambda` |
-| `CreateDBInstance` | `RDSInstance` |
-| `CreateSecret` | `SecretsManagerSecret` |
+| `CreateDBInstance` | `AWSRDSInstance` |
+| `CreateSecret` | `AWSSecretsManagerSecret` |
 | `CreateRole` | `AWSRole` |
 
 When the caller is an assumed role, the relationship starts at the role and
 `session_name` holds the role session name. For an IAM Identity Center
-permission set role, the session name is the user name, so this query names the
-person who created each bucket:
+permission set role, the session name is the user name. A user name is unique
+only within one identity store, so match the user through the role's
+`ALLOWED_BY` relationship. This query names the person who created each bucket:
 
 ```cypher
-MATCH (role:AWSRole)-[created:CREATED]->(bucket:S3Bucket)
-MATCH (user:AWSSSOUser {user_name: created.session_name})
+MATCH (role:AWSRole)-[created:CREATED]->(bucket:AWSS3Bucket)
+MATCH (role)-[:ALLOWED_BY]->(user:AWSSSOUser {user_name: created.session_name})
 RETURN bucket.name, user.user_name, created.created_at
 ```
 
 Calls that failed and calls made by an AWS service create no relationship.
 A `CREATED` relationship stays after its event leaves the lookback window,
 because the fact stays true. It is removed with the resource node.
+An id that is deleted and created again by another principal, such as a bucket
+name, can carry more than one `CREATED` relationship. The one with the latest
+`created_at` names the current creator.
 Take care with the property names: the standard, SAML, and web-identity
 relationships do not use one common timestamp vocabulary.
 

@@ -206,11 +206,12 @@ class CreatedResourceRelProperties(CartographyRelProperties):
 
 
 @dataclass(frozen=True)
-class _PrincipalCreatedResourceMatchLink(CartographyRelSchema):
+class PrincipalCreatedEC2InstanceMatchLink(CartographyRelSchema):
     source_node_label: str = "AWSPrincipal"
     source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
         {"arn": PropertyRef("principal_arn")},
     )
+    target_node_label: str = "AWSEC2Instance"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {"id": PropertyRef("resource_id")},
     )
@@ -220,30 +221,75 @@ class _PrincipalCreatedResourceMatchLink(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
-class PrincipalCreatedEC2InstanceMatchLink(_PrincipalCreatedResourceMatchLink):
-    target_node_label: str = "EC2Instance"
+class PrincipalCreatedS3BucketMatchLink(CartographyRelSchema):
+    source_node_label: str = "AWSPrincipal"
+    source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
+        {"arn": PropertyRef("principal_arn")},
+    )
+    target_node_label: str = "AWSS3Bucket"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("resource_id")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "CREATED"
+    properties: CreatedResourceRelProperties = CreatedResourceRelProperties()
 
 
 @dataclass(frozen=True)
-class PrincipalCreatedS3BucketMatchLink(_PrincipalCreatedResourceMatchLink):
-    target_node_label: str = "S3Bucket"
-
-
-@dataclass(frozen=True)
-class PrincipalCreatedLambdaMatchLink(_PrincipalCreatedResourceMatchLink):
+class PrincipalCreatedLambdaMatchLink(CartographyRelSchema):
+    source_node_label: str = "AWSPrincipal"
+    source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
+        {"arn": PropertyRef("principal_arn")},
+    )
     target_node_label: str = "AWSLambda"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("resource_id")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "CREATED"
+    properties: CreatedResourceRelProperties = CreatedResourceRelProperties()
 
 
 @dataclass(frozen=True)
-class PrincipalCreatedRDSInstanceMatchLink(_PrincipalCreatedResourceMatchLink):
-    target_node_label: str = "RDSInstance"
+class PrincipalCreatedRDSInstanceMatchLink(CartographyRelSchema):
+    source_node_label: str = "AWSPrincipal"
+    source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
+        {"arn": PropertyRef("principal_arn")},
+    )
+    target_node_label: str = "AWSRDSInstance"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("resource_id")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "CREATED"
+    properties: CreatedResourceRelProperties = CreatedResourceRelProperties()
 
 
 @dataclass(frozen=True)
-class PrincipalCreatedSecretMatchLink(_PrincipalCreatedResourceMatchLink):
-    target_node_label: str = "SecretsManagerSecret"
+class PrincipalCreatedSecretMatchLink(CartographyRelSchema):
+    source_node_label: str = "AWSPrincipal"
+    source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
+        {"arn": PropertyRef("principal_arn")},
+    )
+    target_node_label: str = "AWSSecretsManagerSecret"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("resource_id")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "CREATED"
+    properties: CreatedResourceRelProperties = CreatedResourceRelProperties()
 
 
 @dataclass(frozen=True)
-class PrincipalCreatedRoleMatchLink(_PrincipalCreatedResourceMatchLink):
+class PrincipalCreatedRoleMatchLink(CartographyRelSchema):
+    source_node_label: str = "AWSPrincipal"
+    source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
+        {"arn": PropertyRef("principal_arn")},
+    )
     target_node_label: str = "AWSRole"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("resource_id")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "CREATED"
+    properties: CreatedResourceRelProperties = CreatedResourceRelProperties()
