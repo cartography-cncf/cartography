@@ -49,39 +49,80 @@ def _server_url(org_url: str) -> str:
 
 
 def _collected_at(snapshot: dict[str, Any]) -> datetime:
-    collected_at = datetime.fromisoformat(snapshot["collected_at"])
+    value = snapshot.get("collected_at")
+    if not isinstance(value, str):
+        raise ValueError("collected_at is missing")
+    collected_at = datetime.fromisoformat(value)
     if collected_at.tzinfo is None:
         raise ValueError("collected_at has no UTC offset")
     return collected_at
 
 
-def _is_origin(url: Any) -> bool:
+def _is_github_cloud(server_url: str) -> bool:
+    # GitHub.com and GHE.com organizations get classic tokens from SAML credential
+    # authorizations, under the same node IDs, so a snapshot must never touch them.
+    host = (urlsplit(server_url).hostname or "").lower()
+    return host == "github.com" or host.endswith(".ghe.com")
+
+
+def _is_server_origin(url: Any) -> bool:
     if not isinstance(url, str):
         return False
     parts = urlsplit(url)
     return (
         parts.scheme in ("http", "https")
-        and bool(parts.netloc)
+        and bool(parts.hostname)
+        and "@" not in parts.netloc
         and parts.path in ("", "/")
+        and not parts.query
+        and not parts.fragment
+        and not _is_github_cloud(url)
+    )
+
+
+def _is_profile_url(url: Any, server_url: str) -> bool:
+    if not isinstance(url, str):
+        return False
+    parts = urlsplit(url)
+    login = parts.path.strip("/")
+    return (
+        f"{parts.scheme}://{parts.netloc}" == server_url
+        and bool(login)
+        and "/" not in login
         and not parts.query
         and not parts.fragment
     )
 
 
-def _malformed_token(token: Any) -> bool:
-    if not isinstance(token, dict):
+def _malformed_token(token: Any, server_url: str) -> bool:
+    if (
+        not isinstance(token, dict)
+        or not {
+            "id",
+            "note",
+            "scopes",
+            "created_at",
+            "expires_at",
+            "owner",
+        }
+        <= token.keys()
+    ):
         return True
-    owner = token.get("owner")
+    token_id = token["id"]
+    owner = token["owner"]
     return (
-        "owner" not in token
-        or not isinstance(token.get("id"), int)
-        or not isinstance(token.get("scopes"), list)
+        not isinstance(token_id, int)
+        or isinstance(token_id, bool)
+        or token_id < 1
+        or not (token["note"] is None or isinstance(token["note"], str))
+        or not isinstance(token["scopes"], list)
         or not all(isinstance(scope, str) for scope in token["scopes"])
         or not (
             owner is None
             or isinstance(owner, dict)
             and isinstance(owner.get("login"), str)
-            and isinstance(owner.get("html_url"), str)
+            and bool(owner["login"])
+            and _is_profile_url(owner.get("html_url"), server_url)
         )
     )
 
@@ -102,13 +143,17 @@ def validate_snapshot(snapshot: Any, source_uri: str) -> dict[str, Any]:
     if snapshot.get("status") != "complete":
         raise SnapshotError(f"{source_uri} is not a complete snapshot.")
     tokens = snapshot.get("personal_access_tokens")
+    server_url = snapshot.get("server_url")
+    server = server_url.rstrip("/") if isinstance(server_url, str) else ""
     if (
-        not _is_origin(snapshot.get("server_url"))
+        not _is_server_origin(server_url)
         or not isinstance(snapshot.get("snapshot_id"), str)
         or not isinstance(tokens, list)
-        or any(_malformed_token(token) for token in tokens)
+        or any(_malformed_token(token, server) for token in tokens)
     ):
         raise SnapshotError(f"{source_uri} has missing or malformed fields.")
+    if len({token["id"] for token in tokens}) != len(tokens):
+        raise SnapshotError(f"{source_uri} lists a token more than once.")
     try:
         _collected_at(snapshot)
         for token in tokens:
@@ -215,6 +260,18 @@ def sync(
     ``cleanup_orphaned_classic_personal_access_tokens`` deletes them.
     """
     update_tag = common_job_parameters["UPDATE_TAG"]
+    # A synced instance without a snapshot would keep its old token links
+    # forever, so a source that misses one is a configuration error.
+    missing = sorted(
+        {_server_url(org_url) for org_url in org_members}
+        - snapshots.keys()
+        - {url for url in map(_server_url, org_members) if _is_github_cloud(url)}
+    )
+    if missing:
+        raise SnapshotError(
+            "The GitHub Enterprise Server token source has no snapshot for "
+            f"{', '.join(missing)}."
+        )
     for server_url, snapshot in snapshots.items():
         orgs = {
             org_url: members

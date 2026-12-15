@@ -31,7 +31,7 @@ def _with_token(**changes):
 def test_get_keeps_the_newest_snapshot_of_each_instance(tmp_path):
     # Arrange
     newer = _with(collected_at="2026-12-02T02:00:00Z", personal_access_tokens=[])
-    other = _with(server_url="https://ghes2.example.com")
+    other = _with(server_url="https://ghes2.example.com", personal_access_tokens=[])
 
     # Act
     result = _get(
@@ -54,12 +54,29 @@ def test_get_keeps_the_newest_snapshot_of_each_instance(tmp_path):
         _with(collected_at="2026-12-02T02:00:00"),
         _with(server_url=""),
         _with(server_url="ghes.example.com"),
+        _with(server_url="https://github.com"),
+        _with(server_url="https://user:secret@ghes.example.com"),
+        {k: v for k, v in GHES_TOKEN_SNAPSHOT.items() if k != "collected_at"},
         _with_token(id="501"),
         _with_token(scopes="repo"),
         _with_token(owner={"login": "hjsimpson"}),
+        _with_token(owner={"login": "hjsimpson", "html_url": ""}),
+        _with_token(
+            owner={"login": "hjsimpson", "html_url": "https://other.example/hjsimpson"}
+        ),
+        _with_token(id=0),
+        _with_token(id=502),
         {
             **GHES_TOKEN_SNAPSHOT,
-            "personal_access_tokens": [{"id": 503, "scopes": [], "created_at": None}],
+            "personal_access_tokens": [
+                {
+                    "id": 503,
+                    "note": None,
+                    "scopes": [],
+                    "created_at": None,
+                    "owner": None,
+                }
+            ],
         },
         _with_token(expires_at="2027-02-03T04:05:06"),
     ],
@@ -68,6 +85,21 @@ def test_get_rejects_snapshots_that_cannot_be_trusted(tmp_path, document):
     # Act and assert
     with pytest.raises(snapshots.SnapshotError, match="bad.json"):
         _get(tmp_path, {"good.json": GHES_TOKEN_SNAPSHOT, "bad.json": document})
+
+
+def test_sync_requires_a_snapshot_for_every_synced_instance():
+    # Act and assert
+    with pytest.raises(snapshots.SnapshotError, match="https://ghes2.example.com"):
+        snapshots.sync(
+            None,
+            {GHES_SERVER_URL: GHES_TOKEN_SNAPSHOT},
+            {
+                f"{GHES_SERVER_URL}/springfield": set(),
+                "https://ghes2.example.com/shelbyville": set(),
+                "https://github.com/octo-org": set(),
+            },
+            {"UPDATE_TAG": 1},
+        )
 
 
 def test_get_requires_a_snapshot(tmp_path):

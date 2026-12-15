@@ -305,8 +305,10 @@ To ingest the snapshots, follow these steps:
    ```
 
 Cartography reads every `.json` object under the location and keeps the newest
-snapshot for each instance. A missing, partial, or malformed snapshot stops the
-GitHub sync before it changes the graph. GitHub Enterprise Server organizations
+snapshot for each instance. A location without snapshots, or a partial or
+malformed snapshot, stops the GitHub sync before it changes the graph. If the run
+syncs organizations of an instance that has no snapshot in the location, the sync
+fails before it changes any token. GitHub Enterprise Server organizations
 accept the classic PAT of every member, so each token whose owner is a member of
 a synced organization becomes a `GitHubPersonalAccessToken` node with
 `token_kind` `classic`, and gets an `AUTHORIZED_CREDENTIAL` edge from each of
@@ -344,7 +346,7 @@ optional permissions above for full coverage. See
 | `FORBIDDEN` warnings for collaborators or branch protection rules | Ensure a fine-grained PAT includes repository **Administration: Read** and the token owner has organization owner or repository administrator rights. |
 | `403 Forbidden` or `400 Bad Request` for `/orgs/{org}/packages` and no `GitHubPackage` nodes | GHCR ingestion requires a classic PAT with `read:packages`. Fine-grained PATs (403) and GitHub App installation tokens (400) cannot access GitHub Packages. Use a classic PAT for that organization, or run `cartography.intel.github.sync_ghcr()` with one. |
 | No `GitHubPersonalAccessToken` nodes | Fine-grained PAT inventory requires GitHub App authentication with **Personal access tokens: Read**. Classic PAT metadata is limited to SAML SSO credential authorizations on SAML-enabled organizations, and needs organization **Administration: Read** for a GitHub App or organization owner access with `read:org` for a classic PAT. On GitHub Enterprise Server, ingest a collector snapshot with `--github-enterprise-server-token-source`. |
-| No `AUTHORIZED_CREDENTIAL` edges for GitHub Enterprise Server tokens | The token's owner isn't a member of an organization that the same run synced, or the snapshot's `server_url` doesn't match the organizations' host. Cartography logs a warning when a snapshot matches no synced organization. |
+| No `AUTHORIZED_CREDENTIAL` edges for GitHub Enterprise Server tokens | The token's owner isn't a member of an organization that the same run synced. Cartography logs a warning when a snapshot matches no synced organization, and fails the sync when a synced instance has no snapshot, for example because the snapshot's `server_url` doesn't match the organizations' host. |
 | No `GitHubWorkflow`, `GitHubActionsSecret`, or other Actions nodes on GitHub Enterprise Server, and a warning that GitHub Actions is not available | The appliance does not have GitHub Actions enabled, so `/orgs/{org}/actions/permissions` returns 404. Cartography skips the Actions sync for that organization and removes Actions nodes from earlier syncs. Enable GitHub Actions on the appliance to sync them. |
 | Empty dependency data | Ensure the [dependency graph](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/about-the-dependency-graph) is enabled. |
 | Missing two-factor authentication status | This status is visible only to organization owners. |
