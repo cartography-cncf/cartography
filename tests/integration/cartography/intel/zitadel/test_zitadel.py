@@ -3,6 +3,8 @@ from contextlib import ExitStack
 from typing import Any
 from unittest.mock import patch
 
+import pytest
+
 import cartography.intel.zitadel
 import cartography.intel.zitadel.administrators
 import cartography.intel.zitadel.applications
@@ -113,6 +115,11 @@ def _instance(instance_id: str) -> dict[str, Any]:
     instance = copy.deepcopy(data.GET_INSTANCE_RESPONSE)
     instance["id"] = instance_id
     return instance
+
+
+@pytest.fixture(autouse=True)
+def _empty_graph(neo4j_session):
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
 
 
 def test_sync_zitadel(neo4j_session):
@@ -230,6 +237,7 @@ def test_sync_zitadel(neo4j_session):
         ("alice", "ZitadelInstance", ("IAM_OWNER",)),
         ("bob", "ZitadelOrganization", ("ORG_OWNER",)),
         ("billing-svc", "ZitadelProject", ("PROJECT_OWNER",)),
+        ("bob", "ZitadelProjectGrant", ("PROJECT_GRANT_OWNER",)),
     }
 
     for label in ("ZitadelPersonalAccessToken", "ZitadelMachineKey"):

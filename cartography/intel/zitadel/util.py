@@ -2,9 +2,11 @@ from collections.abc import Iterator
 from typing import Any
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3 import Retry
 
-# Connect and read timeouts of 60 seconds each; see https://requests.readthedocs.io/en/master/user/advanced/#timeouts
-_TIMEOUT = (60, 60)
+from cartography.util import DEFAULT_HTTP_TIMEOUT
+
 _PAGE_SIZE = 100
 
 
@@ -18,6 +20,18 @@ def build_session(token: str) -> requests.Session:
             "Connect-Protocol-Version": "1",
         }
     )
+    retry_policy = Retry(
+        total=5,
+        backoff_factor=1,
+        status_forcelist=[429, 500, 502, 503, 504],
+        # Every call is a read-only list or get sent as POST, so a retry is safe.
+        allowed_methods=["POST"],
+        # Let raise_for_status() report the last response.
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(max_retries=retry_policy)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
     return session
 
 
@@ -27,7 +41,9 @@ def post(
     path: str,
     body: dict[str, Any],
 ) -> dict[str, Any]:
-    response = api_session.post(f"{base_url}{path}", json=body, timeout=_TIMEOUT)
+    response = api_session.post(
+        f"{base_url}{path}", json=body, timeout=DEFAULT_HTTP_TIMEOUT
+    )
     response.raise_for_status()
     return response.json()
 

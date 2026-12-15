@@ -257,6 +257,17 @@ LIST_ADMINISTRATORS_RESPONSE = [
         "project": {"id": PROJECT_ID, "name": "Ledger"},
         "roles": ["PROJECT_OWNER"],
     },
+    {
+        "user": {"id": BOB_ID},
+        "projectGrant": {
+            "id": "300000000000000300",
+            "projectId": PROJECT_ID,
+            "projectName": "Ledger",
+            "organizationId": DEFAULT_ORG_ID,
+            "grantedOrganizationId": PARTNER_ORG_ID,
+        },
+        "roles": ["PROJECT_GRANT_OWNER"],
+    },
 ]
 
 LIST_PERSONAL_ACCESS_TOKENS_RESPONSE = [

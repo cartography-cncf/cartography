@@ -22,10 +22,11 @@ class ZitadelAdministratorNodeProperties(CartographyNodeProperties):
     )
     scope: PropertyRef = PropertyRef(
         "scope",
-        description="Resource type the roles apply to: instance, organization, or project.",
+        description="Resource type the roles apply to: instance, organization, project, or project_grant.",
     )
     resource_id: PropertyRef = PropertyRef(
-        "resource_id", description="ID of the instance, organization, or project."
+        "resource_id",
+        description="ID of the instance, organization, project, or project grant.",
     )
     roles: PropertyRef = PropertyRef(
         "roles",
@@ -125,6 +126,20 @@ class ZitadelAdministratorAdministersProjectRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+# (:ZitadelAdministrator)-[:ADMINISTERS]->(:ZitadelProjectGrant)
+class ZitadelAdministratorAdministersProjectGrantRel(CartographyRelSchema):
+    """The administrator roles apply to this project grant."""
+
+    target_node_label: str = "ZitadelProjectGrant"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("administered_project_grant_node_id")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "ADMINISTERS"
+    properties: ZitadelAdministratorRelProperties = ZitadelAdministratorRelProperties()
+
+
+@dataclass(frozen=True)
 class ZitadelAdministratorSchema(CartographyNodeSchema):
     """The ZITADEL administrator roles that one user holds on one resource.
 
@@ -148,5 +163,6 @@ class ZitadelAdministratorSchema(CartographyNodeSchema):
             ZitadelAdministratorAdministersInstanceRel(),
             ZitadelAdministratorAdministersOrganizationRel(),
             ZitadelAdministratorAdministersProjectRel(),
+            ZitadelAdministratorAdministersProjectGrantRel(),
         ],
     )

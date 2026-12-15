@@ -39,6 +39,7 @@ def sync(
     cleanup(neo4j_session, common_job_parameters)
 
 
+@timeit
 def get(api_session: requests.Session, base_url: str) -> Iterator[list[dict[str, Any]]]:
     # Inactive authorizations give no role, so they define no HAS_ROLE edge.
     return search(

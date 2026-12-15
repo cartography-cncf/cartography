@@ -39,6 +39,7 @@ def sync(
     cleanup(neo4j_session, common_job_parameters)
 
 
+@timeit
 def get(
     api_session: requests.Session, base_url: str, project_id: str
 ) -> Iterator[list[dict[str, Any]]]:

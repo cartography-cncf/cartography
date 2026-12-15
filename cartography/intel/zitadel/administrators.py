@@ -37,6 +37,7 @@ def sync(
     cleanup(neo4j_session, common_job_parameters)
 
 
+@timeit
 def get(api_session: requests.Session, base_url: str) -> Iterator[list[dict[str, Any]]]:
     return search(
         api_session,
@@ -59,6 +60,7 @@ def transform(page: list[dict[str, Any]], instance_id: str) -> list[dict[str, An
             "administered_instance_id": None,
             "administered_organization_node_id": None,
             "administered_project_node_id": None,
+            "administered_project_grant_node_id": None,
         }
         if admin.get("instance"):
             row["scope"] = "instance"
@@ -77,8 +79,12 @@ def transform(page: list[dict[str, Any]], instance_id: str) -> list[dict[str, An
                 instance_id, row["resource_id"]
             )
         elif "projectGrant" in admin:
+            grant = admin["projectGrant"]
             row["scope"] = "project_grant"
-            row["resource_id"] = admin["projectGrant"]["id"]
+            row["resource_id"] = grant["id"]
+            row["administered_project_grant_node_id"] = scoped_id(
+                instance_id, grant["projectId"], grant["grantedOrganizationId"]
+            )
         else:
             logger.warning(
                 "Skipping ZITADEL administrator assignment of user %s on an unknown resource type.",

@@ -49,10 +49,12 @@ def sync(
     return [project["project_id"] for project in projects]
 
 
+@timeit
 def get(api_session: requests.Session, base_url: str) -> Iterator[list[dict[str, Any]]]:
     return search(api_session, base_url, f"{_PROJECT_SERVICE}/ListProjects", "projects")
 
 
+@timeit
 def get_roles(
     api_session: requests.Session, base_url: str, project_id: str
 ) -> Iterator[list[dict[str, Any]]]:
