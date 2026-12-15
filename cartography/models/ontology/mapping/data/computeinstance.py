@@ -341,7 +341,53 @@ netlify_mapping = OntologyMapping(
     ],
 )
 
+# Vultr instance power_status. `status` (active, pending, suspended,
+# resizing) describes the subscription, not whether the machine runs.
+_VULTR_INSTANCE_STATE = {
+    "running": "running",
+    "stopped": "stopped",
+}
+
+vultr_mapping = OntologyMapping(
+    module_name="vultr",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="VultrInstance",
+            fields=[
+                # Vultr shows the label as the instance name; it is optional,
+                # so fall back to the hostname.
+                OntologyFieldMapping(
+                    ontology_field="name",
+                    node_field="label",
+                    required=True,
+                    special_handling="coalesce",
+                    extra={"fields": ["hostname"]},
+                ),
+                OntologyFieldMapping(ontology_field="region", node_field="region"),
+                OntologyFieldMapping(
+                    ontology_field="public_ip_address", node_field="main_ip"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="private_ip_address", node_field="internal_ip"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="state",
+                    node_field="power_status",
+                    special_handling="mapping",
+                    extra={"map": _VULTR_INSTANCE_STATE},
+                ),
+                OntologyFieldMapping(ontology_field="type", node_field="plan"),
+                OntologyFieldMapping(
+                    ontology_field="created_at", node_field="date_created"
+                ),
+            ],
+        ),
+    ],
+)
+
+
 COMPUTE_INSTANCE_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
+    "vultr": vultr_mapping,
     "aws": aws_mapping,
     "scaleway": scaleway_mapping,
     "digitalocean": digitalocean_mapping,

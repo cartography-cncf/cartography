@@ -166,7 +166,33 @@ railway_mapping = OntologyMapping(
     ],
 )
 
+# Vultr
+vultr_mapping = OntologyMapping(
+    module_name="vultr",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="VultrBlockStorage",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name",
+                    node_field="label",
+                    required=True,
+                    special_handling="coalesce",
+                    extra={"fields": ["id"]},
+                ),
+                OntologyFieldMapping(ontology_field="size_gb", node_field="size_gb"),
+                OntologyFieldMapping(ontology_field="region", node_field="region"),
+                # _ont_encrypted: The Vultr API does not report encryption at rest.
+                # _ont_state: Vultr reports `active` for attached and detached
+                #   volumes alike, so it cannot be split into in_use/available.
+            ],
+        ),
+    ],
+)
+
+
 BLOCK_STORAGE_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
+    "vultr": vultr_mapping,
     "aws": aws_mapping,
     "azure": azure_mapping,
     "scaleway": scaleway_mapping,

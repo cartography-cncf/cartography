@@ -168,7 +168,32 @@ digitalocean_mapping = OntologyMapping(
     ],
 )
 
+# Vultr
+vultr_mapping = OntologyMapping(
+    module_name="vultr",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="VultrFirewallGroup",
+            fields=[
+                # The description is Vultr's display name and is optional.
+                OntologyFieldMapping(
+                    ontology_field="name",
+                    node_field="description",
+                    required=True,
+                    special_handling="coalesce",
+                    extra={"fields": ["id"]},
+                ),
+                # direction: Vultr firewall groups hold inbound rules only,
+                # but direction is projected on the rule nodes, as for
+                # DigitalOcean.
+            ],
+        ),
+    ],
+)
+
+
 FIREWALLS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
+    "vultr": vultr_mapping,
     "aws": aws_mapping,
     "gcp": gcp_mapping,
     "azure": azure_mapping,

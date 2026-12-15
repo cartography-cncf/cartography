@@ -1068,7 +1068,32 @@ zitadel_mapping = OntologyMapping(
 )
 
 
+# Vultr
+vultr_mapping = OntologyMapping(
+    module_name="vultr",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="VultrAccount",
+            fields=[
+                # The account holder name can be empty, and a read-only key
+                # cannot read it at all; fall back to the email, then the ID.
+                OntologyFieldMapping(
+                    ontology_field="name",
+                    node_field="name",
+                    required=True,
+                    special_handling="coalesce",
+                    extra={"fields": ["email", "id"]},
+                ),
+                # status: Not available
+                # domain: Not available
+            ],
+        ),
+    ],
+)
+
+
 TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
+    "vultr": vultr_mapping,
     "datadog": datadog_mapping,
     "fivetran": fivetran_mapping,
     "baseten": baseten_mapping,
