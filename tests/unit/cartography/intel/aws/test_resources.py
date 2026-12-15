@@ -23,6 +23,12 @@ def test_ip_targets_resolve_after_ecs_and_network_interfaces():
     assert resource_order.index("ec2:load_balancer_v2") < resource_order.index("ecs")
 
 
+def test_rds_syncs_after_the_secrets_it_links_to():
+    resource_order = list(RESOURCE_FUNCTIONS)
+
+    assert resource_order.index("secretsmanager") < resource_order.index("rds")
+
+
 def test_analysis_producers_sync_close_to_their_analysis_jobs():
     # Arrange
     resource_order = list(RESOURCE_FUNCTIONS)
