@@ -51,9 +51,16 @@ def test_get_keeps_the_newest_snapshot_of_each_instance(tmp_path):
         ["not", "a", "snapshot"],
         _with(personal_access_tokens=None),
         _with(collected_at="not-a-timestamp"),
+        _with(collected_at="2026-12-02T02:00:00"),
+        _with(server_url=""),
+        _with(server_url="ghes.example.com"),
         _with_token(id="501"),
         _with_token(scopes="repo"),
         _with_token(owner={"login": "hjsimpson"}),
+        {
+            **GHES_TOKEN_SNAPSHOT,
+            "personal_access_tokens": [{"id": 503, "scopes": [], "created_at": None}],
+        },
         _with_token(expires_at="2027-02-03T04:05:06"),
     ],
 )

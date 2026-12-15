@@ -26,11 +26,12 @@ class GitHubPersonalAccessTokenNodeProperties(CartographyNodeProperties):
         description=(
             "Stable identifier. Fine-grained PATs are keyed by the organization's "
             "access grant, since a fine-grained PAT has a single resource owner. "
-            "Classic PATs are keyed by GitHub's `authorized_credential_id`, the "
-            "token's own ID, so one token authorized for several organizations is one "
-            "node. When GitHub omits it, the ID falls back to the organization's "
-            "`credential-authorizations/{credential_id}`. GitHub Enterprise Server "
-            "snapshots key classic PATs by the same token ID."
+            "Classic PATs are keyed `{server_url}/classic-personal-access-tokens/{token_id}`, "
+            "so one token accepted by several organizations is one node. The token ID "
+            "is GitHub's `authorized_credential_id` on GitHub Enterprise Cloud and the "
+            "`GET /admin/tokens` ID on GitHub Enterprise Server. When GitHub omits "
+            "`authorized_credential_id`, the ID falls back to the organization's "
+            "`credential-authorizations/{credential_id}`."
         ),
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)

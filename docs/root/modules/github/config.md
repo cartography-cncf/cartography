@@ -306,13 +306,14 @@ To ingest the snapshots, follow these steps:
 
 Cartography reads every `.json` object under the location and keeps the newest
 snapshot for each instance. A missing, partial, or malformed snapshot stops the
-GitHub sync before it changes the graph. Each token becomes a
-`GitHubPersonalAccessToken` node with `token_kind` `classic` and an `OWNS` edge
-from its owner. GitHub Enterprise Server organizations accept the classic PAT of
-every member, so the token gets an `AUTHORIZED_CREDENTIAL` edge from each synced
-organization that its owner is a member of. The
-`github_personal_access_token_hygiene` rule reads those edges. A token that
-leaves the snapshot loses its edges and is deleted. GitHub Enterprise Server
+GitHub sync before it changes the graph. GitHub Enterprise Server organizations
+accept the classic PAT of every member, so each token whose owner is a member of
+a synced organization becomes a `GitHubPersonalAccessToken` node with
+`token_kind` `classic`, and gets an `AUTHORIZED_CREDENTIAL` edge from each of
+those organizations. The `github_personal_access_token_hygiene` rule reads those
+edges. The token also gets an `OWNED_BY` edge to its owner, and the deprecated
+`OWNS` edge from its owner. A token that leaves the snapshot, or whose owner
+leaves every synced organization, loses its edges and is deleted. GitHub Enterprise Server
 doesn't report when a classic PAT was last used, so `last_used_at` is unset.
 
 ## Security rules

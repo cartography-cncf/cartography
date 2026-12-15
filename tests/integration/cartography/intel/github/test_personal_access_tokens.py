@@ -399,16 +399,14 @@ def test_ghes_token_snapshot_links_tokens_to_their_owners_organizations(
         {"UPDATE_TAG": 1},
     )
 
-    # Assert: both tokens load, and only the member's token reaches the
-    # organization, where the classic PAT rule can see it.
+    # Assert: only the member's token loads, linked to the organization where
+    # the classic PAT rule can see it. No synced organization accepts the
+    # outsider's token.
     assert check_nodes(
         neo4j_session,
         "GitHubClassicPersonalAccessToken",
         ["id", "token_id", "token_name", "owner_login"],
-    ) == {
-        (f"{token_url}/501", 501, "release automation", "hjsimpson"),
-        (f"{token_url}/502", 502, "outsider (classic PAT)", "outsider"),
-    }
+    ) == {(f"{token_url}/501", 501, "release automation", "hjsimpson")}
     assert check_rels(
         neo4j_session,
         "GitHubOrganization",

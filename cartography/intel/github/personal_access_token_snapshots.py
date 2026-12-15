@@ -10,6 +10,7 @@ with a site administrator token, and Cartography reads the snapshots it publishe
 import logging
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 import neo4j
 
@@ -48,7 +49,23 @@ def _server_url(org_url: str) -> str:
 
 
 def _collected_at(snapshot: dict[str, Any]) -> datetime:
-    return datetime.fromisoformat(snapshot["collected_at"])
+    collected_at = datetime.fromisoformat(snapshot["collected_at"])
+    if collected_at.tzinfo is None:
+        raise ValueError("collected_at has no UTC offset")
+    return collected_at
+
+
+def _is_origin(url: Any) -> bool:
+    if not isinstance(url, str):
+        return False
+    parts = urlsplit(url)
+    return (
+        parts.scheme in ("http", "https")
+        and bool(parts.netloc)
+        and parts.path in ("", "/")
+        and not parts.query
+        and not parts.fragment
+    )
 
 
 def _malformed_token(token: Any) -> bool:
@@ -56,7 +73,8 @@ def _malformed_token(token: Any) -> bool:
         return True
     owner = token.get("owner")
     return (
-        not isinstance(token.get("id"), int)
+        "owner" not in token
+        or not isinstance(token.get("id"), int)
         or not isinstance(token.get("scopes"), list)
         or not all(isinstance(scope, str) for scope in token["scopes"])
         or not (
@@ -85,7 +103,7 @@ def validate_snapshot(snapshot: Any, source_uri: str) -> dict[str, Any]:
         raise SnapshotError(f"{source_uri} is not a complete snapshot.")
     tokens = snapshot.get("personal_access_tokens")
     if (
-        not isinstance(snapshot.get("server_url"), str)
+        not _is_origin(snapshot.get("server_url"))
         or not isinstance(snapshot.get("snapshot_id"), str)
         or not isinstance(tokens, list)
         or any(_malformed_token(token) for token in tokens)
@@ -101,6 +119,7 @@ def validate_snapshot(snapshot: Any, source_uri: str) -> dict[str, Any]:
     return snapshot
 
 
+@timeit
 def get(reader: ReportReader) -> dict[str, dict[str, Any]]:
     """
     Return the newest complete snapshot for each GitHub Enterprise Server instance
@@ -144,7 +163,8 @@ def transform(
 
     GitHub Enterprise Server has no SAML credential authorizations: an
     organization accepts the classic token of every member. So a token links to
-    each synced organization that its owner belongs to.
+    each synced organization that its owner belongs to. A token that no synced
+    organization accepts is left out, as the SAML path never sees one.
     """
     server_url = snapshot["server_url"].rstrip("/")
     tokens: list[dict[str, Any]] = []
@@ -154,6 +174,14 @@ def transform(
         owner_login = owner.get("login")
         owner_url = owner.get("html_url")
         token_id = f"{server_url}/classic-personal-access-tokens/{raw['id']}"
+        token_links = [
+            {"id": token_id, "org_url": org_url}
+            for org_url, members in org_members.items()
+            if owner_url in members
+        ]
+        if not token_links:
+            continue
+        links.extend(token_links)
         tokens.append(
             {
                 "id": token_id,
@@ -167,11 +195,6 @@ def transform(
                 "created_at": parse_github_timestamp(raw.get("created_at")),
                 "expires_at": parse_github_timestamp(raw.get("expires_at")),
             }
-        )
-        links.extend(
-            {"id": token_id, "org_url": org_url}
-            for org_url, members in org_members.items()
-            if owner_url in members
         )
     return tokens, links
 
