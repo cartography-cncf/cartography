@@ -657,6 +657,10 @@ class Config:
     :param workos_api_key: WorkOS API key. Optional.
     :type workos_client_id: str
     :param workos_client_id: WorkOS client ID. Optional.
+    :type zitadel_url: str
+    :param zitadel_url: ZITADEL instance base URL, e.g. https://auth.example.com. Optional.
+    :type zitadel_token: str
+    :param zitadel_token: ZITADEL personal access token of a service user. Optional.
     :type sentry_token: str
     :param sentry_token: Sentry internal integration auth token. Optional.
     :type sentry_org: str
@@ -1039,6 +1043,8 @@ class Config:
         oci_sdk_config: dict[str, Any] | None = None,
         aws_inspector_ecr_in_use_days: int | None = None,
         github_enterprise_server_token_source: str | None = None,
+        zitadel_url: str | None = None,
+        zitadel_token: str | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1377,6 +1383,8 @@ class Config:
         self.syft_s3_prefix = syft_s3_prefix
         self.workos_api_key = workos_api_key
         self.workos_client_id = workos_client_id
+        self.zitadel_url = zitadel_url
+        self.zitadel_token = zitadel_token
         self.sentry_token = sentry_token
         self.sentry_org = sentry_org
         self.sentry_host = sentry_host

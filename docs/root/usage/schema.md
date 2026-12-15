@@ -106,5 +106,6 @@ Cartography metadata schema, which is attached here to keep it out of the orphan
 - [Workday](../modules/workday/schema.md)
 - [Workos](../modules/workos/schema.md)
 - [Zendesk](../modules/zendesk/schema.md)
+- [ZITADEL](../modules/zitadel/schema.md)
 - [Zizmor](../modules/zizmor/schema.md)
 - [Zoom](../modules/zoom/schema.md)

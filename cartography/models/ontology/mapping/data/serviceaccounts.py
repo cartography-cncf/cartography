@@ -236,6 +236,29 @@ datadog_mapping = OntologyMapping(
 )
 
 
+# ZITADEL
+zitadel_mapping = OntologyMapping(
+    module_name="zitadel",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="ZitadelServiceUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # email: Not available
+                OntologyFieldMapping(
+                    ontology_field="active",
+                    node_field="state",
+                    extra={"values": ["USER_STATE_ACTIVE"]},
+                    special_handling="equal_boolean",
+                ),
+            ],
+        ),
+    ],
+)
+
+
 SERVICEACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "datadog": datadog_mapping,
     "fireworks": fireworks_mapping,
@@ -297,4 +320,5 @@ SERVICEACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
         ],
     ),
     "langsmith": langsmith_mapping,
+    "zitadel": zitadel_mapping,
 }
