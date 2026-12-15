@@ -1303,6 +1303,19 @@ class CLI:
                     hidden=PANEL_VULTR not in visible_panels,
                 ),
             ] = None,
+            vultr_account_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--vultr-account-id",
+                    help=(
+                        "Stable ID for the Vultr account, such as its email. Required when "
+                        "the API key may not read GET /account, for example a read-only "
+                        "key with only the subscriptions_view permission."
+                    ),
+                    rich_help_panel=PANEL_VULTR,
+                    hidden=PANEL_VULTR not in visible_panels,
+                ),
+            ] = None,
             # =================================================================
             # CrowdStrike Options
             # =================================================================
@@ -4852,6 +4865,7 @@ class CLI:
                 notion_config=notion_config,
                 digitalocean_token=digitalocean_token,
                 vultr_api_key=vultr_api_key,
+                vultr_account_id=vultr_account_id,
                 permission_relationships_file=permission_relationships_file,
                 azure_permission_relationships_file=azure_permission_relationships_file,
                 gcp_requested_syncs=gcp_requested_syncs,

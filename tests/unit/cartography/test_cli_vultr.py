@@ -19,6 +19,8 @@ def test_vultr_cli_config(monkeypatch):
                 "vultr",
                 "--vultr-api-key-env-var",
                 "TEST_VULTR_API_KEY",
+                "--vultr-account-id",
+                "example-account",
             ]
         )
 
@@ -26,3 +28,4 @@ def test_vultr_cli_config(monkeypatch):
     assert exit_code == 0
     config = run.call_args.args[1]
     assert config.vultr_api_key == "vultr_test_key"
+    assert config.vultr_account_id == "example-account"

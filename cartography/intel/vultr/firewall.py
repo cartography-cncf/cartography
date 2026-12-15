@@ -1,3 +1,4 @@
+import ipaddress
 import logging
 from collections.abc import Iterable
 from collections.abc import Iterator
@@ -98,9 +99,18 @@ def transform_firewall_rules(
         subnet = empty_to_none(rule.get("subnet"))
         subnet_size = rule.get("subnet_size")
 
-        ip_range_id = None
-        if source is None and subnet is not None and subnet_size is not None:
+        # The API echoes a subnet rule's CIDR in `source` (for example
+        # `0.0.0.0/0`); only a non-CIDR `source` names a set such as
+        # `cloudflare` or a load balancer.
+        cidr = None
+        if source is not None and _is_cidr(source):
+            cidr = source
+            source = None
+        elif source is None and subnet is not None and subnet_size is not None:
             cidr = f"{subnet}/{subnet_size}"
+
+        ip_range_id = None
+        if cidr is not None:
             ip_range_id = f"{account_id}/{cidr}"
             ip_ranges[ip_range_id] = {"id": ip_range_id, "range": cidr}
 
@@ -124,6 +134,14 @@ def transform_firewall_rules(
             },
         )
     return rule_rows, list(ip_ranges.values())
+
+
+def _is_cidr(value: str) -> bool:
+    try:
+        ipaddress.ip_network(value, strict=False)
+    except ValueError:
+        return False
+    return "/" in value
 
 
 def _parse_port_range(

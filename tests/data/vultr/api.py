@@ -58,7 +58,8 @@ FIREWALL_RULES_RESPONSE = {
             "port": "22",
             "subnet": "0.0.0.0",
             "subnet_size": 0,
-            "source": "",
+            # The live API echoes a subnet rule's CIDR here.
+            "source": "0.0.0.0/0",
             "notes": "ssh from anywhere",
         },
         {
@@ -69,7 +70,7 @@ FIREWALL_RULES_RESPONSE = {
             "port": "2222",
             "subnet": "198.51.100.7",
             "subnet_size": 32,
-            "source": "",
+            "source": "198.51.100.7/32",
             "notes": "",
         },
         {

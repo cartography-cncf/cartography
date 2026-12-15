@@ -102,3 +102,15 @@ def test_get_paginated_raises_http_errors():
 def test_is_permission_error_ignores_server_errors():
     error = requests.HTTPError(response=_response(500, {}))
     assert not is_permission_error(error)
+
+
+def test_http_errors_carry_vultr_error_text():
+    session = MagicMock()
+    session.get.return_value = _response(
+        401,
+        {"error": "Unauthorized IP address: 203.0.113.7", "status": 401},
+    )
+    with pytest.raises(requests.HTTPError) as excinfo:
+        list(get_paginated(session, "/instances", "instances"))
+    assert "Unauthorized IP address: 203.0.113.7" in str(excinfo.value)
+    assert is_permission_error(excinfo.value)

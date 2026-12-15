@@ -12,8 +12,8 @@ class VultrAccountNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
         description=(
-            "Email address of the Vultr account. The Vultr API exposes no other "
-            "stable account identifier, and the email is unique per account."
+            "The configured `--vultr-account-id`, or else the email address of "
+            "the Vultr account. The Vultr API exposes no account ID of its own."
         ),
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
@@ -21,7 +21,10 @@ class VultrAccountNodeProperties(CartographyNodeProperties):
     email: PropertyRef = PropertyRef(
         "email",
         extra_index=True,
-        description="Email address of the Vultr account.",
+        description=(
+            "Email address of the Vultr account. Null when the API key may not "
+            "read the account details."
+        ),
     )
     acls: PropertyRef = PropertyRef(
         "acls",

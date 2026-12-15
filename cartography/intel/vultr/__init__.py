@@ -54,6 +54,7 @@ def start_vultr_ingestion(neo4j_session: neo4j.Session, config: Config) -> None:
         neo4j_session,
         session,
         config.update_tag,
+        config.vultr_account_id,
     )
     common_job_parameters: dict[str, Any] = {
         "UPDATE_TAG": config.update_tag,

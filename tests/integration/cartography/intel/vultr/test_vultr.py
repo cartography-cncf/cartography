@@ -1,6 +1,8 @@
 import copy
 from unittest.mock import patch
 
+import pytest
+
 import cartography.intel.vultr
 import tests.data.vultr.api as api
 from cartography.config import Config
@@ -12,11 +14,12 @@ TEST_UPDATE_TAG = 123456789
 ACCOUNT_ID = api.ACCOUNT_EMAIL
 
 
-def _run_sync(neo4j_session, session, update_tag=TEST_UPDATE_TAG):
+def _run_sync(neo4j_session, session, update_tag=TEST_UPDATE_TAG, account_id=None):
     config = Config(
         neo4j_uri="bolt://localhost:7687",
         update_tag=update_tag,
         vultr_api_key="fake-api-key",
+        vultr_account_id=account_id,
     )
     with patch.object(
         cartography.intel.vultr,
@@ -285,3 +288,42 @@ def test_each_account_holds_its_own_ip_range_node(neo4j_session):
         "range",
         "RESOURCE",
     )
+
+
+def test_sync_vultr_with_read_only_key_uses_configured_account_id(neo4j_session):
+    # A key with only `subscriptions_view` may not read the account, firewall
+    # groups or users.
+    read_only = FakeVultrSession(
+        api.API_RESPONSES,
+        denied=frozenset({"/account", "/firewalls", "/users"}),
+    )
+    _run_sync(neo4j_session, read_only, update_tag=7, account_id="gallis")
+
+    assert check_nodes(
+        neo4j_session,
+        "VultrAccount",
+        ["id", "email", "lastupdated"],
+    ) >= {("gallis", None, 7)}
+    assert (api.INSTANCE_ID,) in {
+        (row[1],)
+        for row in check_rels(
+            neo4j_session,
+            "VultrAccount",
+            "id",
+            "VultrInstance",
+            "id",
+            "RESOURCE",
+        )
+        if row[0] == "gallis"
+    }
+    assert ("gallis", "gallis") in check_nodes(
+        neo4j_session,
+        "Tenant",
+        ["id", "_ont_name"],
+    )
+
+
+def test_sync_vultr_without_account_access_or_id_fails_clearly(neo4j_session):
+    read_only = FakeVultrSession(api.API_RESPONSES, denied=frozenset({"/account"}))
+    with pytest.raises(ValueError, match="--vultr-account-id"):
+        _run_sync(neo4j_session, read_only)

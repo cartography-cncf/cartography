@@ -1075,14 +1075,14 @@ vultr_mapping = OntologyMapping(
         OntologyNodeMapping(
             node_label="VultrAccount",
             fields=[
-                # The account holder name can be empty; fall back to the
-                # account email, which is also the node ID.
+                # The account holder name can be empty, and a read-only key
+                # cannot read it at all; fall back to the email, then the ID.
                 OntologyFieldMapping(
                     ontology_field="name",
                     node_field="name",
                     required=True,
                     special_handling="coalesce",
-                    extra={"fields": ["email"]},
+                    extra={"fields": ["email", "id"]},
                 ),
                 # status: Not available
                 # domain: Not available

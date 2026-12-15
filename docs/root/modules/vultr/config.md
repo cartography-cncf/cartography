@@ -20,30 +20,31 @@ also limit the key to the IP addresses Cartography connects from.
 
 | Permission | Resources it reads |
 | --- | --- |
-| `subscriptions_view` | Instances, block storage, VPCs, reserved IPs |
+| `subscriptions_view` | Instances, VPCs, reserved IPs, block storage, SSH keys |
 
-`GET /account`, which identifies the account, must succeed for the module to
-run.
+`subscriptions_view` is the only read-only permission Vultr offers. It does not
+cover `GET /account`, so a key with only this permission needs
+`--vultr-account-id` (see [Configure Cartography](#configure-cartography)).
 
 ## Optional permissions
 
-Vultr doesn't document which permission each read endpoint checks, and most
-permissions other than `subscriptions_view` also allow changes. When the key
-can't read a resource type, the API answers `401` or `403`. Cartography then
-logs a warning, skips that resource type, and keeps the nodes from earlier
-syncs instead of deleting them. Grant a permission only if you need the data it
-returns:
+The permissions below also allow changes, so grant one only if you need the
+data it returns. When the key can't read a resource type, the API answers `403`.
+Cartography then logs a warning, skips that resource type, and keeps the nodes
+from earlier syncs instead of deleting them.
 
 | Permission | Resources it reads |
 | --- | --- |
 | `firewall` | Firewall groups and rules |
 | `manage_users` | Users |
+| `billing` | Account name and email (`GET /account`) |
 
 ## Configure Cartography
 
 | CLI option | Description |
 | --- | --- |
 | `--vultr-api-key-env-var` | Name of the environment variable that holds the Vultr API key. |
+| `--vultr-account-id` | Stable ID for the account's `VultrAccount` node, such as the account email. Required when the key may not read `GET /account`. Without it, Cartography uses the email that `GET /account` returns. Keep the value the same across syncs: changing it creates a new account node. |
 
 ## Run Cartography
 
@@ -52,7 +53,8 @@ export VULTR_API_KEY="<your-api-key>"
 cartography \
   --neo4j-uri bolt://localhost:7687 \
   --selected-modules vultr \
-  --vultr-api-key-env-var VULTR_API_KEY
+  --vultr-api-key-env-var VULTR_API_KEY \
+  --vultr-account-id owner@example.com
 ```
 
 ## Advanced configuration
@@ -60,6 +62,14 @@ cartography \
 To sync several Vultr accounts into one graph, run Cartography once per account
 with that account's key. Each account becomes its own `VultrAccount` node, and
 each sync cleans up only that account's resources.
+
+## Troubleshooting
+
+- `401 Client Error: Unauthorized ... (Unauthorized IP address: <ip>)`: the
+  key's API access control in the Vultr console does not list the address
+  Cartography connects from. Each user has its own list.
+- `ValueError: The Vultr API key may not read GET /account`: pass
+  `--vultr-account-id`.
 
 ## References
 

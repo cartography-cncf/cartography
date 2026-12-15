@@ -33,6 +33,26 @@ def build_session(api_key: str) -> requests.Session:
     return session
 
 
+def raise_for_status(response: requests.Response) -> None:
+    """
+    Raise for an error status, keeping Vultr's error text in the message.
+
+    Vultr explains refusals in the body, for example `Unauthorized IP address:
+    203.0.113.7` when the key's API access control does not list the caller.
+    `raise_for_status()` alone reports only `401 Client Error: Unauthorized`.
+    """
+    try:
+        response.raise_for_status()
+    except requests.HTTPError as error:
+        try:
+            detail = response.json().get("error")
+        except ValueError:
+            detail = None
+        if not detail:
+            raise
+        raise requests.HTTPError(f"{error} ({detail})", response=response) from error
+
+
 def get_object(
     session: requests.Session,
     path: str,
@@ -41,7 +61,7 @@ def get_object(
 ) -> dict[str, Any]:
     """Fetch a single, unpaginated object such as `GET /account`."""
     response = session.get(f"{base_url}{path}", timeout=_TIMEOUT)
-    response.raise_for_status()
+    raise_for_status(response)
     return response.json()[result_key]
 
 
@@ -64,7 +84,7 @@ def get_paginated(
             params=params,
             timeout=_TIMEOUT,
         )
-        response.raise_for_status()
+        raise_for_status(response)
         body = response.json()
         yield body[result_key]
         next_cursor = (body.get("meta") or {}).get("links", {}).get("next")
