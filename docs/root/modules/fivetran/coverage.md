@@ -86,9 +86,9 @@ account log forwarding. The corresponding `*_collected` properties on
 `FivetranAccount` report whether each inventory was collected in the latest sync.
 Only a complete inventory can remove stale records in its scope. A denied,
 unavailable, malformed, or incomplete response preserves prior records at
-their old update tags. If cleaning up a base node would remove a retained edge,
-Cartography keeps only that node and its account link. It removes other stale
-nodes of the same type in the account.
+their old update tags. For each retained optional relationship, Cartography
+keeps the relationship, its endpoints, and their links to the account.
+It removes other stale users, groups, and connections in the same account.
 
 Cartography treats an empty list as authoritative only when it can verify
 visibility. An account-level logging `404` does not confirm that forwarding
