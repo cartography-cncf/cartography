@@ -82,6 +82,22 @@ in the mapping file are still cleaned up normally.
 A report that is corrupt past its opening element is rejected outright rather
 than partially ingested, for the same reason.
 
+## Rules
+
+Three rules turn the audits an attacker can use into findings. Each one keeps
+findings at the severities zizmor reserves for attacker-controlled input, and
+skips suppressed findings, findings from the `pedantic` and `auditor`
+personas, and archived repositories:
+
+| Rule | zizmor audits |
+| --- | --- |
+| `github_actions_code_injection` | `template-injection`, `github-env`, and `insecure-commands` at `high` or `medium` severity |
+| `github_actions_privileged_untrusted_triggers` | `dangerous-triggers` and `bot-conditions` at `high` or `medium` severity |
+| `github_actions_compromised_actions` | `known-vulnerable-actions` and `impostor-commit` at any severity |
+
+The other audits stay in the graph for queries. `unpinned-uses` is covered by
+the `unpinned-github-actions` rule, which reads the GitHub module's data.
+
 See [configuration](config.md) for setup and input requirements, and the
 generated [schema](schema.md) for graph fields and relationships.
 

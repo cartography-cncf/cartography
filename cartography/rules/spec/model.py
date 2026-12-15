@@ -841,6 +841,9 @@ class Module(str, Enum):
     SUBIMAGE = "SubImage"
     """SubImage platform"""
 
+    ZIZMOR = "Zizmor"
+    """zizmor GitHub Actions static analysis"""
+
     ZOOM = "Zoom"
     """Zoom collaboration platform"""
 
@@ -896,6 +899,7 @@ MODULE_TO_CARTOGRAPHY_INTEL = {
     Module.SPACELIFT: "spacelift",
     Module.TAILSCALE: "tailscale",
     Module.TRIVY: "trivy",
+    Module.ZIZMOR: "zizmor",
     Module.ZOOM: "zoom",
     Module.SUBIMAGE: "subimage",
 }
