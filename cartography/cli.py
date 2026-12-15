@@ -717,6 +717,20 @@ class CLI:
                     hidden=PANEL_AWS not in visible_panels,
                 ),
             ] = 1000,
+            aws_inspector_ecr_in_use_days: Annotated[
+                int | None,
+                typer.Option(
+                    "--aws-inspector-ecr-in-use-days",
+                    help=(
+                        "Sync AWS Inspector findings on an ECR image only when an ECS task or EKS pod "
+                        "used the image within this many days. Findings on other resources are unaffected. "
+                        "Default: findings on every image."
+                    ),
+                    min=2,
+                    rich_help_panel=PANEL_AWS,
+                    hidden=PANEL_AWS not in visible_panels,
+                ),
+            ] = None,
             aws_tagging_api_cleanup_batch: Annotated[
                 int,
                 typer.Option(
@@ -1141,6 +1155,15 @@ class CLI:
                     hidden=PANEL_GITHUB not in visible_panels,
                 ),
             ] = 30,
+            github_enterprise_server_token_source: Annotated[
+                str | None,
+                typer.Option(
+                    "--github-enterprise-server-token-source",
+                    help="GitHub Enterprise Server collector token snapshot source. Accepts a local file or directory, s3://bucket/prefix, gs://bucket/prefix, or azblob://account/container/prefix.",
+                    rich_help_panel=PANEL_GITHUB,
+                    hidden=PANEL_GITHUB not in visible_panels,
+                ),
+            ] = None,
             # =================================================================
             # Notion Options
             # =================================================================
@@ -4739,6 +4762,7 @@ class CLI:
                 aws_best_effort_mode=aws_best_effort_mode,
                 aws_cloudtrail_management_events_lookback_hours=aws_cloudtrail_management_events_lookback_hours,
                 experimental_aws_inspector_batch=experimental_aws_inspector_batch,
+                aws_inspector_ecr_in_use_days=aws_inspector_ecr_in_use_days,
                 aws_tagging_api_cleanup_batch=aws_tagging_api_cleanup_batch,
                 aws_ssm_public_parameter_prefix_allowlist=aws_ssm_public_parameter_prefix_allowlist,
                 azure_sync_all_subscriptions=azure_sync_all_subscriptions,
@@ -4770,6 +4794,7 @@ class CLI:
                 okta_saml_role_regex=okta_saml_role_regex,
                 github_config=github_config,
                 github_commit_lookback_days=github_commit_lookback_days,
+                github_enterprise_server_token_source=github_enterprise_server_token_source,
                 notion_config=notion_config,
                 digitalocean_token=digitalocean_token,
                 permission_relationships_file=permission_relationships_file,

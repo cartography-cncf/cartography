@@ -86,3 +86,28 @@ def test_statement_keeps_its_batch_size_when_another_statement_shared_its_parame
     # Assert
     assert statement.parameters["LIMIT_SIZE"] == 10000
     assert statement.parameters["SCAN_LIMIT_SIZE"] == 10000 * SCAN_BATCHES_PER_RUN
+
+
+@patch("cartography.graph.statement.time.monotonic")
+@patch("cartography.graph.statement.run_autocommit_query_with_retry")
+def test_batched_statement_stops_at_its_deadline_between_batches(
+    mock_run_autocommit_query_with_retry,
+    mock_monotonic,
+):
+    # Arrange: every batch updates rows, and the deadline passes after the second.
+    statement = GraphStatement(
+        "Query goes here",
+        iterationsize=100,
+        batched_transactions=True,
+    )
+    mock_run_autocommit_query_with_retry.return_value = MagicMock(
+        counters=MagicMock(contains_updates=True),
+    )
+    mock_monotonic.side_effect = [0.0, 5.0, 10.0]
+
+    # Act
+    finished = statement.run(MagicMock(), deadline=10.0)
+
+    # Assert
+    assert finished is False
+    assert mock_run_autocommit_query_with_retry.call_count == 2

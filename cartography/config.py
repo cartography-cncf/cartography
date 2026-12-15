@@ -175,6 +175,10 @@ class Config:
     :type experimental_aws_inspector_batch: int
     :param experimental_aws_inspector_batch: EXPERIMENTAL: Batch size for AWS Inspector findings sync. Controls how
         many findings are fetched, processed and cleaned up at a time. Default is 1000. Optional.
+    :type aws_inspector_ecr_in_use_days: int
+    :param aws_inspector_ecr_in_use_days: Sync AWS Inspector findings on an ECR image only when an Amazon ECS
+        task or Amazon EKS pod used the image within this many days, at least 2. Findings on other resources are unaffected.
+        Default is None, which syncs findings on every image that Inspector reports. Optional.
     :type aws_tagging_api_cleanup_batch: int
     :param aws_tagging_api_cleanup_batch: Batch size for Resource Groups Tagging API cleanup. Controls how many
         AWSTag nodes and TAGGED relationships are deleted per batch. Default is 1000. Optional.
@@ -218,6 +222,8 @@ class Config:
     :param notion_config: Base64 encoded config object for Notion ingestion. Optional.
     :type github_commit_lookback_days: int
     :param github_commit_lookback_days: Number of days to look back for GitHub commit tracking. Optional.
+    :type github_enterprise_server_token_source: str
+    :param github_enterprise_server_token_source: Report source locator for GitHub Enterprise Server collector token snapshots. Optional.
     :type digitalocean_token: str
     :param digitalocean_token: DigitalOcean access token. Optional.
     :type permission_relationships_file: str
@@ -1031,6 +1037,8 @@ class Config:
         oci_registry_password: str | None = None,
         oci_registry_repositories: list[str] | None = None,
         oci_sdk_config: dict[str, Any] | None = None,
+        aws_inspector_ecr_in_use_days: int | None = None,
+        github_enterprise_server_token_source: str | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1053,6 +1061,7 @@ class Config:
             aws_cloudtrail_management_events_lookback_hours
         )
         self.experimental_aws_inspector_batch = experimental_aws_inspector_batch
+        self.aws_inspector_ecr_in_use_days = aws_inspector_ecr_in_use_days
         self.aws_tagging_api_cleanup_batch = aws_tagging_api_cleanup_batch
         self.aws_ssm_public_parameter_prefix_allowlist = (
             aws_ssm_public_parameter_prefix_allowlist
@@ -1119,6 +1128,9 @@ class Config:
         self.okta_saml_role_regex = okta_saml_role_regex
         self.github_config = github_config
         self.github_commit_lookback_days = github_commit_lookback_days
+        self.github_enterprise_server_token_source = (
+            github_enterprise_server_token_source
+        )
         self.notion_config = notion_config
         self.digitalocean_token = digitalocean_token
         self.permission_relationships_file = permission_relationships_file
