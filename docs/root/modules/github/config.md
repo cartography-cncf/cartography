@@ -308,7 +308,7 @@ Cartography reads every `.json` object under the location and keeps the newest
 snapshot for each instance. A location without snapshots, or a partial or
 malformed snapshot, stops the GitHub sync before it changes the graph. If the run
 syncs organizations of an instance that has no snapshot in the location, the sync
-fails before it changes any token. GitHub Enterprise Server organizations
+fails before it writes any of that instance's organizations or any classic token. GitHub Enterprise Server organizations
 accept the classic PAT of every member, so each token whose owner is a member of
 a synced organization becomes a `GitHubPersonalAccessToken` node with
 `token_kind` `classic`, and gets an `AUTHORIZED_CREDENTIAL` edge from each of

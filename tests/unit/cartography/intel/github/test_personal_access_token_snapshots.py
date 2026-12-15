@@ -56,6 +56,12 @@ def test_get_keeps_the_newest_snapshot_of_each_instance(tmp_path):
         _with(server_url="ghes.example.com"),
         _with(server_url="https://github.com"),
         _with(server_url="https://user:secret@ghes.example.com"),
+        _with(server_url="https://ghes.example.com:99999", personal_access_tokens=[]),
+        _with(server_url="https://[::1", personal_access_tokens=[]),
+        _with(schema_version="1.invalid"),
+        _with(schema_version=1),
+        _with(collector=None),
+        _with(snapshot_id=""),
         {k: v for k, v in GHES_TOKEN_SNAPSHOT.items() if k != "collected_at"},
         _with_token(id="501"),
         _with_token(scopes="repo"),
@@ -64,6 +70,13 @@ def test_get_keeps_the_newest_snapshot_of_each_instance(tmp_path):
         _with_token(
             owner={"login": "hjsimpson", "html_url": "https://other.example/hjsimpson"}
         ),
+        _with_token(
+            owner={"login": "hjsimpson", "html_url": f"{GHES_SERVER_URL}/hjsimpson/"}
+        ),
+        _with_token(
+            owner={"login": "hjsimpson", "html_url": f"{GHES_SERVER_URL}/mburns"}
+        ),
+        _with_token(expires_at=""),
         _with_token(id=0),
         _with_token(id=502),
         {

@@ -217,6 +217,10 @@ def start_github_ingestion(
         user_data, owners_data, org_data = (
             cartography.intel.github.users.get_organization(token, api_url, org_name)
         )
+        if token_source:
+            cartography.intel.github.personal_access_token_snapshots.require_snapshot(
+                token_snapshots, org_data["url"]
+            )
         # Writes the GitHubOrganization node; every later sync attaches to it.
         cartography.intel.github.organizations.sync(
             neo4j_session,

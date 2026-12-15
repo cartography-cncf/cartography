@@ -63,6 +63,58 @@ def posture_syncs():
         }
 
 
+def test_start_github_ingestion_stops_before_writing_an_instance_without_a_snapshot() -> (
+    None
+):
+    from cartography.intel.github import start_github_ingestion
+    from cartography.intel.github.personal_access_token_snapshots import SnapshotError
+
+    github_config = {
+        "organization": [{"name": "acme", "url": "https://ghe.example.com/api/graphql"}]
+    }
+    config = Mock(
+        github_config=b64encode(json.dumps(github_config).encode()).decode(),
+        github_enterprise_server_token_source="gs://example-bucket/ghes/",
+        update_tag=123,
+    )
+    with ExitStack() as stack:
+        stack.enter_context(
+            patch(
+                "cartography.intel.github.personal_access_token_snapshots.read",
+                return_value={"https://other.example.com": {}},
+            )
+        )
+        stack.enter_context(
+            patch("cartography.intel.github.make_credential", return_value="token")
+        )
+        stack.enter_context(
+            patch(
+                "cartography.intel.github.users.get_organization",
+                return_value=(
+                    [],
+                    [],
+                    {"url": "https://ghe.example.com/acme", "login": "acme"},
+                ),
+            )
+        )
+        stack.enter_context(
+            patch("cartography.intel.supply_chain.migrate_source_folder_urls")
+        )
+        organizations_sync = stack.enter_context(
+            patch(
+                "cartography.intel.github.organizations.sync",
+                side_effect=AssertionError("wrote the organization"),
+            )
+        )
+
+        with pytest.raises(SnapshotError, match="https://ghe.example.com"):
+            start_github_ingestion(
+                Mock(), config, skip_unscoped_cleanup=True, skip_ghcr=True
+            )
+
+    organizations_sync.assert_not_called()
+
+
 @patch("cartography.intel.github.repos.cleanup_orphaned_github_branches")
 @patch("cartography.intel.github.repos.cleanup_global_resources")
 @patch(

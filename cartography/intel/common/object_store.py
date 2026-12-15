@@ -219,7 +219,9 @@ class GCSBucketReader(_BaseReader):
         import cartography.intel.gcp.clients as gcp_clients
 
         credentials = gcp_clients.get_gcp_credentials()
-        self._client = storage.Client(credentials=credentials)
+        # Reading a bucket needs no project, and federated credentials, such as
+        # ones exchanged from AWS, carry none for the client to infer.
+        self._client = storage.Client(credentials=credentials, project=None)
 
     def close(self) -> None:
         self._client.close()

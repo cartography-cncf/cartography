@@ -8,8 +8,10 @@ with a site administrator token, and Cartography reads the snapshots it publishe
 """
 
 import logging
+import re
 from datetime import datetime
 from typing import Any
+from urllib.parse import SplitResult
 from urllib.parse import urlsplit
 
 import neo4j
@@ -38,6 +40,7 @@ logger = logging.getLogger(__name__)
 
 PROVIDER = "github_enterprise_server"
 SUPPORTED_SCHEMA_MAJOR_VERSION = "1"
+_SCHEMA_VERSION = re.compile(r"(\d+)\.\d+")
 
 
 class SnapshotError(ValueError):
@@ -65,10 +68,21 @@ def _is_github_cloud(server_url: str) -> bool:
     return host == "github.com" or host.endswith(".ghe.com")
 
 
-def _is_server_origin(url: Any) -> bool:
+def _url_parts(url: Any) -> SplitResult | None:
     if not isinstance(url, str):
+        return None
+    try:
+        parts = urlsplit(url)
+        _ = parts.port
+    except ValueError:
+        return None
+    return parts
+
+
+def _is_server_origin(url: Any) -> bool:
+    parts = _url_parts(url)
+    if parts is None:
         return False
-    parts = urlsplit(url)
     return (
         parts.scheme in ("http", "https")
         and bool(parts.hostname)
@@ -80,18 +94,23 @@ def _is_server_origin(url: Any) -> bool:
     )
 
 
-def _is_profile_url(url: Any, server_url: str) -> bool:
-    if not isinstance(url, str):
+def _is_profile_url(url: Any, server_url: str, login: str) -> bool:
+    # Members are matched by exact profile URL, so it must be the owner's own
+    # profile, /LOGIN on the snapshot's instance.
+    parts = _url_parts(url)
+    if parts is None:
         return False
-    parts = urlsplit(url)
-    login = parts.path.strip("/")
     return (
         f"{parts.scheme}://{parts.netloc}" == server_url
-        and bool(login)
         and "/" not in login
+        and parts.path.lower() == f"/{login}".lower()
         and not parts.query
         and not parts.fragment
     )
+
+
+def _is_timestamp_or_null(value: Any) -> bool:
+    return value is None or isinstance(value, str) and bool(value)
 
 
 def _malformed_token(token: Any, server_url: str) -> bool:
@@ -115,6 +134,8 @@ def _malformed_token(token: Any, server_url: str) -> bool:
         or isinstance(token_id, bool)
         or token_id < 1
         or not (token["note"] is None or isinstance(token["note"], str))
+        or not _is_timestamp_or_null(token["created_at"])
+        or not _is_timestamp_or_null(token["expires_at"])
         or not isinstance(token["scopes"], list)
         or not all(isinstance(scope, str) for scope in token["scopes"])
         or not (
@@ -122,7 +143,7 @@ def _malformed_token(token: Any, server_url: str) -> bool:
             or isinstance(owner, dict)
             and isinstance(owner.get("login"), str)
             and bool(owner["login"])
-            and _is_profile_url(owner.get("html_url"), server_url)
+            and _is_profile_url(owner.get("html_url"), server_url, owner["login"])
         )
     )
 
@@ -135,8 +156,15 @@ def validate_snapshot(snapshot: Any, source_uri: str) -> dict[str, Any]:
         raise SnapshotError(
             f"{source_uri} is not a GitHub Enterprise Server collector snapshot."
         )
-    schema_version = str(snapshot.get("schema_version", ""))
-    if schema_version.split(".")[0] != SUPPORTED_SCHEMA_MAJOR_VERSION:
+    schema_version = snapshot.get("schema_version")
+    version = (
+        _SCHEMA_VERSION.fullmatch(schema_version)
+        if isinstance(schema_version, str)
+        else None
+    )
+    if version is None:
+        raise SnapshotError(f"{source_uri} has a malformed schema version.")
+    if version.group(1) != SUPPORTED_SCHEMA_MAJOR_VERSION:
         raise SnapshotError(
             f"{source_uri} uses unsupported snapshot schema version {schema_version}."
         )
@@ -145,9 +173,16 @@ def validate_snapshot(snapshot: Any, source_uri: str) -> dict[str, Any]:
     tokens = snapshot.get("personal_access_tokens")
     server_url = snapshot.get("server_url")
     server = server_url.rstrip("/") if isinstance(server_url, str) else ""
+    collector = snapshot.get("collector")
     if (
         not _is_server_origin(server_url)
+        or not isinstance(collector, dict)
+        or not all(
+            isinstance(collector.get(key), str) and collector[key]
+            for key in ("name", "version")
+        )
         or not isinstance(snapshot.get("snapshot_id"), str)
+        or not snapshot["snapshot_id"]
         or not isinstance(tokens, list)
         or any(_malformed_token(token, server) for token in tokens)
     ):
@@ -244,6 +279,23 @@ def transform(
     return tokens, links
 
 
+def require_snapshot(snapshots: dict[str, dict[str, Any]], org_url: str) -> None:
+    """
+    Raise ``SnapshotError`` when ``org_url`` is on a GitHub Enterprise Server
+    instance that has no snapshot.
+
+    A synced instance without a snapshot would keep its old token links forever,
+    so a source that misses one is a configuration error. Call it before the
+    organization's writes, so the run stops before the graph changes.
+    """
+    server_url = _server_url(org_url)
+    if server_url not in snapshots and not _is_github_cloud(server_url):
+        raise SnapshotError(
+            "The GitHub Enterprise Server token source has no snapshot for "
+            f"{server_url}."
+        )
+
+
 @timeit
 def sync(
     neo4j_session: neo4j.Session,
@@ -260,18 +312,8 @@ def sync(
     ``cleanup_orphaned_classic_personal_access_tokens`` deletes them.
     """
     update_tag = common_job_parameters["UPDATE_TAG"]
-    # A synced instance without a snapshot would keep its old token links
-    # forever, so a source that misses one is a configuration error.
-    missing = sorted(
-        {_server_url(org_url) for org_url in org_members}
-        - snapshots.keys()
-        - {url for url in map(_server_url, org_members) if _is_github_cloud(url)}
-    )
-    if missing:
-        raise SnapshotError(
-            "The GitHub Enterprise Server token source has no snapshot for "
-            f"{', '.join(missing)}."
-        )
+    for org_url in org_members:
+        require_snapshot(snapshots, org_url)
     for server_url, snapshot in snapshots.items():
         orgs = {
             org_url: members
