@@ -230,7 +230,9 @@ def test_sync_zitadel(neo4j_session):
         """
         MATCH (a:ZitadelAdministrator)-[:ASSIGNED_TO]->(u)
         MATCH (a)-[:ADMINISTERS]->(r)
-        RETURN u.username AS user, labels(r)[0] AS resource, a.roles AS roles
+        RETURN u.username AS user,
+            [l IN labels(r) WHERE l STARTS WITH 'Zitadel'][0] AS resource,
+            a.roles AS roles
         """
     )
     assert {(r["user"], r["resource"], tuple(r["roles"])) for r in administered} == {
