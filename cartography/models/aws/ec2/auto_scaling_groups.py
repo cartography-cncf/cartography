@@ -1,8 +1,6 @@
 from dataclasses import dataclass
 
 from cartography.models.aws.extra_labels import LEGACY_AUTO_SCALING_GROUP
-from cartography.models.aws.extra_labels import LEGACY_EC2_INSTANCE
-from cartography.models.aws.extra_labels import LEGACY_EC2_SUBNET
 from cartography.models.core.common import PropertyRef
 from cartography.models.core.nodes import CartographyNodeProperties
 from cartography.models.core.nodes import CartographyNodeSchema
@@ -13,7 +11,6 @@ from cartography.models.core.relationships import LinkDirection
 from cartography.models.core.relationships import make_target_node_matcher
 from cartography.models.core.relationships import OtherRelationships
 from cartography.models.core.relationships import TargetNodeMatcher
-from cartography.models.ontology.labels import SUBNET
 
 
 @dataclass(frozen=True)
@@ -101,143 +98,6 @@ class AutoScalingGroupNodeProperties(CartographyNodeProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
 
-# EC2 to AWSAutoScalingGroup
-@dataclass(frozen=True)
-class EC2InstanceToAWSAccountRelRelProperties(CartographyRelProperties):
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
-class EC2InstanceToAWSAccountRel(CartographyRelSchema):
-    target_node_label: str = "AWSAccount"
-    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("AWS_ID", set_in_kwargs=True)},
-    )
-    direction: LinkDirection = LinkDirection.INWARD
-    rel_label: str = "RESOURCE"
-    properties: EC2InstanceToAWSAccountRelRelProperties = (
-        EC2InstanceToAWSAccountRelRelProperties()
-    )
-
-
-@dataclass(frozen=True)
-class EC2InstanceToAutoScalingGroupRelRelProperties(CartographyRelProperties):
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
-class EC2InstanceToAutoScalingGroupRel(CartographyRelSchema):
-    target_node_label: str = "AWSAutoScalingGroup"
-    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("AutoScalingGroupARN")},
-    )
-    direction: LinkDirection = LinkDirection.OUTWARD
-    rel_label: str = "MEMBER_AUTO_SCALE_GROUP"
-    properties: EC2InstanceToAutoScalingGroupRelRelProperties = (
-        EC2InstanceToAutoScalingGroupRelRelProperties()
-    )
-
-
-@dataclass(frozen=True)
-class EC2InstanceAutoScalingGroupProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef(
-        "InstanceId", description="Same as `instanceid` below."
-    )
-    instanceid: PropertyRef = PropertyRef(
-        "InstanceId",
-        extra_index=True,
-        description="The instance id provided by AWS.  This is [globally unique](https://forums.aws.amazon.com/thread.jspa?threadID=137203)",
-    )
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-    region: PropertyRef = PropertyRef(
-        "Region",
-        set_in_kwargs=True,
-        description="The AWS region this Instance is running in",
-    )
-
-
-@dataclass(frozen=True)
-class EC2InstanceAutoScalingGroupSchema(CartographyNodeSchema):
-    """Our representation of an AWS [EC2 Instance](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_Instance.html)."""
-
-    label: str = "AWSEC2Instance"
-    # DEPRECATED: legacy EC2Instance node label will be removed in v1.0.0.
-    extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([LEGACY_EC2_INSTANCE])
-    properties: EC2InstanceAutoScalingGroupProperties = (
-        EC2InstanceAutoScalingGroupProperties()
-    )
-    sub_resource_relationship: EC2InstanceToAWSAccountRel = EC2InstanceToAWSAccountRel()
-    other_relationships: OtherRelationships = OtherRelationships(
-        [
-            EC2InstanceToAutoScalingGroupRel(),
-        ],
-    )
-
-
-# AWSEC2Subnet to AWSAutoScalingGroup
-@dataclass(frozen=True)
-class EC2SubnetToAWSAccountRelRelProperties(CartographyRelProperties):
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
-class EC2SubnetToAWSAccountRel(CartographyRelSchema):
-    target_node_label: str = "AWSAccount"
-    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("AWS_ID", set_in_kwargs=True)},
-    )
-    direction: LinkDirection = LinkDirection.INWARD
-    rel_label: str = "RESOURCE"
-    properties: EC2SubnetToAWSAccountRelRelProperties = (
-        EC2SubnetToAWSAccountRelRelProperties()
-    )
-
-
-@dataclass(frozen=True)
-class EC2SubnetToAutoScalingGroupRelRelProperties(CartographyRelProperties):
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
-class EC2SubnetToAutoScalingGroupRel(CartographyRelSchema):
-    target_node_label: str = "AWSAutoScalingGroup"
-    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("AutoScalingGroupARN")},
-    )
-    direction: LinkDirection = LinkDirection.INWARD
-    rel_label: str = "VPC_IDENTIFIER"
-    properties: EC2SubnetToAutoScalingGroupRelRelProperties = (
-        EC2SubnetToAutoScalingGroupRelRelProperties()
-    )
-
-
-@dataclass(frozen=True)
-class EC2SubnetAutoScalingGroupNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("VPCZoneIdentifier", description="same as subnetid")
-    subnetid: PropertyRef = PropertyRef(
-        "VPCZoneIdentifier", extra_index=True, description="The ID of the subnet"
-    )
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
-class EC2SubnetAutoScalingGroupSchema(CartographyNodeSchema):
-    """Representation of an AWS EC2 [Subnet](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_Subnet.html)."""
-
-    label: str = "AWSEC2Subnet"
-    properties: EC2SubnetAutoScalingGroupNodeProperties = (
-        EC2SubnetAutoScalingGroupNodeProperties()
-    )
-    # DEPRECATED: legacy EC2Subnet node label will be removed in v1.0.0.
-    extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([LEGACY_EC2_SUBNET, SUBNET])
-    sub_resource_relationship: EC2SubnetToAWSAccountRel = EC2SubnetToAWSAccountRel()
-    other_relationships: OtherRelationships = OtherRelationships(
-        [
-            EC2SubnetToAutoScalingGroupRel(),
-        ],
-    )
-
-
 # AWSAutoScalingGroup
 @dataclass(frozen=True)
 class AutoScalingGroupToAWSAccountRelRelProperties(CartographyRelProperties):
@@ -294,6 +154,42 @@ class AutoScalingGroupToLaunchConfigurationRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class AutoScalingGroupToEC2InstanceRelRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class AutoScalingGroupToEC2InstanceRel(CartographyRelSchema):
+    target_node_label: str = "AWSEC2Instance"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("InstanceIds", one_to_many=True)},
+    )
+    direction: LinkDirection = LinkDirection.INWARD
+    rel_label: str = "MEMBER_AUTO_SCALE_GROUP"
+    properties: AutoScalingGroupToEC2InstanceRelRelProperties = (
+        AutoScalingGroupToEC2InstanceRelRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class AutoScalingGroupToEC2SubnetRelRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class AutoScalingGroupToEC2SubnetRel(CartographyRelSchema):
+    target_node_label: str = "AWSEC2Subnet"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("SubnetIds", one_to_many=True)},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "VPC_IDENTIFIER"
+    properties: AutoScalingGroupToEC2SubnetRelRelProperties = (
+        AutoScalingGroupToEC2SubnetRelRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class AutoScalingGroupSchema(CartographyNodeSchema):
     """Representation of an AWS [Auto Scaling Group Resource](https://docs.aws.amazon.com/autoscaling/ec2/userguide/AWSAutoScalingGroup.html)."""
 
@@ -308,5 +204,7 @@ class AutoScalingGroupSchema(CartographyNodeSchema):
         [
             AutoScalingGroupToLaunchTemplateRel(),
             AutoScalingGroupToLaunchConfigurationRel(),
+            AutoScalingGroupToEC2InstanceRel(),
+            AutoScalingGroupToEC2SubnetRel(),
         ],
     )
