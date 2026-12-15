@@ -863,7 +863,8 @@ def test_sync_ghcr_through_a_proxy_attaches_to_the_reported_org_url(
     owned = neo4j_session.run(
         """
         MATCH (:GitHubOrganization {id: $org_url})-[:RESOURCE]->(n)
-        RETURN DISTINCT labels(n)[0] AS label ORDER BY label
+        UNWIND labels(n) AS label
+        RETURN DISTINCT label
         """,
         org_url=ghes_org_url,
     ).value()
