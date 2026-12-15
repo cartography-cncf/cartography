@@ -1,4 +1,5 @@
 import json
+import threading
 import typing
 from base64 import b64encode
 from contextlib import ExitStack
@@ -27,6 +28,7 @@ from cartography.intel.github.util import github_org_url
 from cartography.intel.github.util import handle_rate_limit_sleep
 from cartography.intel.github.util import handle_rest_rate_limit_sleep
 from cartography.intel.github.util import is_github_dotcom_api_url
+from cartography.intel.github.util import map_per_repo
 from cartography.intel.github.util import parse_github_timestamp
 from cartography.intel.github.util import sleep_with_jitter
 from tests.data.github.rate_limit import RATE_LIMIT_RESPONSE_JSON
@@ -1213,6 +1215,45 @@ def test_rate_limit_404_means_rate_limiting_is_off_only_on_ghes(
     else:
         with pytest.raises(HTTPError):
             check_rate_limit("my-token", url)
+
+
+def test_per_repo_fetches_stay_serial_on_a_rate_limited_server():
+    """
+    GitHub asks clients not to send concurrent requests, and overlapping them only
+    reaches the secondary rate limit sooner.
+    """
+    fetch_threads = map_per_repo(
+        lambda _repo: threading.current_thread(),
+        ["repo-a", "repo-b", "repo-c"],
+        "https://api.github.com/graphql",
+    )
+
+    assert set(fetch_threads) == {threading.current_thread()}
+
+
+@patch(
+    "cartography.intel.github.util._RATE_LIMITING_OFF",
+    new={"https://ghe.example.com/api/v3"},
+)
+def test_a_failed_per_repo_fetch_drops_the_fetches_not_yet_started():
+    # Arrange
+    repos = list(range(50))
+    started = []
+    hold = threading.Event()
+
+    def fetch(repo: int) -> int:
+        started.append(repo)
+        if repo == 0:
+            raise ValueError("refused")
+        hold.wait(timeout=0.2)
+        return repo
+
+    # Act
+    with pytest.raises(ValueError, match="refused"):
+        map_per_repo(fetch, repos, "https://ghe.example.com/api/graphql")
+
+    # Assert
+    assert len(started) < len(repos)
 
 
 @pytest.mark.parametrize("status", [401, 403, 404])

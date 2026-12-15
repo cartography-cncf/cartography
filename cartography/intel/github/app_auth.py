@@ -8,6 +8,7 @@ GitHub App authentication flow:
 """
 
 import logging
+import threading
 import time
 from typing import Any
 
@@ -63,12 +64,15 @@ class AppCredential(GitHubCredential):
         self._api_base_url = api_base_url
         self._token: str | None = None
         self._token_expires_at: float = 0
+        # Per-repository fetches share one credential across threads.
+        self._refresh_lock = threading.Lock()
 
     def get_token(self) -> str:
-        if self._token is None or self._is_near_expiry():
-            self._refresh_token()
-        assert self._token is not None
-        return self._token
+        with self._refresh_lock:
+            if self._token is None or self._is_near_expiry():
+                self._refresh_token()
+            assert self._token is not None
+            return self._token
 
     def _is_near_expiry(self) -> bool:
         return time.time() >= (self._token_expires_at - _TOKEN_REFRESH_BUFFER_SECONDS)

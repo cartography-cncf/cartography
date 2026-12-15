@@ -2,6 +2,7 @@ import configparser
 import hashlib
 import json
 import logging
+import threading
 from collections import defaultdict
 from collections import namedtuple
 from collections.abc import Callable
@@ -36,6 +37,7 @@ from cartography.intel.github.util import fetch_page
 from cartography.intel.github.util import get_file_content
 from cartography.intel.github.util import github_org_url
 from cartography.intel.github.util import handle_rate_limit_sleep
+from cartography.intel.github.util import map_per_repo
 from cartography.intel.github.util import PaginatedGraphqlData
 from cartography.intel.github.util import rest_api_base_url
 from cartography.intel.github.util import sleep_with_jitter
@@ -578,6 +580,15 @@ def _get_repo_dep_manifests(
     return manifests, cleanup_safe
 
 
+@dataclass(frozen=True)
+class _RepoManifestFetch:
+    attempted: bool = True
+    manifests: list[dict[str, Any]] | None = None
+    cleanup_safe: bool = True
+    forbidden_message: str | None = None
+    failed: bool = False
+
+
 def _get_dep_manifests_for_repos(
     repo_raw_data: list[dict[str, Any] | None],
     org: str,
@@ -600,22 +611,19 @@ def _get_dep_manifests_for_repos(
         len(repo_raw_data),
         org,
     )
-    result: dict[str, dict[str, Any]] = {}
-    failed_count = 0
-    forbidden_count = 0
-    forbidden_message: str | None = None
-    org_wide_forbidden = False
-    not_attempted_count = 0
-    cleanup_safe = True
+    repos = [
+        repo
+        for repo in repo_raw_data
+        if repo is not None and repo.get("name") and repo.get("url")
+    ]
+    # Every remaining repo would spend a GraphQL request only to be refused too,
+    # so an org-wide refusal stops the fetches that have not started.
+    org_wide_forbidden = threading.Event()
 
-    for index, repo in enumerate(repo_raw_data):
-        if repo is None:
-            continue
-        repo_name = repo.get("name")
-        repo_url = repo.get("url")
-        if not repo_name or not repo_url:
-            continue
-
+    def fetch(repo: dict[str, Any]) -> _RepoManifestFetch:
+        if org_wide_forbidden.is_set():
+            return _RepoManifestFetch(attempted=False)
+        repo_name = repo["name"]
         try:
             manifests, repo_cleanup_safe = _get_repo_dep_manifests(
                 token,
@@ -623,34 +631,45 @@ def _get_dep_manifests_for_repos(
                 org,
                 repo_name,
             )
-            cleanup_safe = cleanup_safe and repo_cleanup_safe
-            if manifests:
-                result[repo_url] = {"nodes": manifests}
-                logger.debug(
-                    "Fetched %d dependency manifests for repo %s.",
-                    len(manifests),
-                    repo_name,
-                )
         except DependencyGraphForbiddenError as err:
-            forbidden_count += 1
-            forbidden_message = str(err)
-            cleanup_safe = False
-            if _is_org_wide_forbidden(forbidden_message):
-                # Every remaining repo would spend a GraphQL request only to be
-                # refused too, so stop and report what we did not attempt.
-                org_wide_forbidden = True
-                not_attempted_count = len(repo_raw_data) - index - 1
-                break
+            if _is_org_wide_forbidden(str(err)):
+                org_wide_forbidden.set()
+            return _RepoManifestFetch(cleanup_safe=False, forbidden_message=str(err))
         except requests.exceptions.RequestException:
-            failed_count += 1
-            cleanup_safe = False
             logger.warning(
                 "Failed to fetch dependency manifests for repo %s; skipping.",
                 repo_name,
                 exc_info=True,
             )
+            return _RepoManifestFetch(cleanup_safe=False, failed=True)
+        logger.debug(
+            "Fetched %d dependency manifests for repo %s.",
+            len(manifests),
+            repo_name,
+        )
+        return _RepoManifestFetch(manifests=manifests, cleanup_safe=repo_cleanup_safe)
 
-    if org_wide_forbidden:
+    result: dict[str, dict[str, Any]] = {}
+    failed_count = 0
+    forbidden_count = 0
+    forbidden_message: str | None = None
+    not_attempted_count = 0
+    cleanup_safe = True
+
+    for repo, fetched in zip(repos, map_per_repo(fetch, repos, api_url)):
+        if not fetched.attempted:
+            not_attempted_count += 1
+            continue
+        cleanup_safe = cleanup_safe and fetched.cleanup_safe
+        if fetched.forbidden_message is not None:
+            forbidden_count += 1
+            forbidden_message = fetched.forbidden_message
+        elif fetched.failed:
+            failed_count += 1
+        elif fetched.manifests:
+            result[repo["url"]] = {"nodes": fetched.manifests}
+
+    if org_wide_forbidden.is_set():
         logger.warning(
             "GitHub refused the dependency graph for org %s with an org-wide IP allow "
             "list error: %s. No retry can succeed, so the remaining %d of %d repos in "
@@ -689,6 +708,7 @@ def _get_repo_collaborators_inner_func(
     affiliation: str,
 ) -> dict[str, list[UserAffiliationAndRepoPermission]]:
     result: dict[str, list[UserAffiliationAndRepoPermission]] = {}
+    repos_with_collaborators: list[dict[str, Any]] = []
 
     for repo in repo_raw_data:
         # GitHub can return null repo entries. See issues #1334 and #1404.
@@ -698,26 +718,22 @@ def _get_repo_collaborators_inner_func(
                 affiliation,
             )
             continue
-        repo_name = repo["name"]
-        repo_url = repo["url"]
 
         # Guard against None when collaborator fields are not accessible due to permissions.
-        direct_info = repo.get("directCollaborators")
-        outside_info = repo.get("outsideCollaborators")
+        count_field = (
+            "outsideCollaborators"
+            if affiliation == "OUTSIDE"
+            else "directCollaborators"
+        )
+        count_info = repo.get(count_field)
+        if not count_info or count_info.get("totalCount", 0) == 0:
+            # No collaborators of this affiliation or not permitted to view; skip API calls for this repo.
+            result[repo["url"]] = []
+            continue
+        repos_with_collaborators.append(repo)
 
-        if affiliation == "OUTSIDE":
-            total_outside = 0 if not outside_info else outside_info.get("totalCount", 0)
-            if total_outside == 0:
-                # No outside collaborators or not permitted to view; skip API calls for this repo.
-                result[repo_url] = []
-                continue
-        else:  # DIRECT
-            total_direct = 0 if not direct_info else direct_info.get("totalCount", 0)
-            if total_direct == 0:
-                # No direct collaborators or not permitted to view; skip API calls for this repo.
-                result[repo_url] = []
-                continue
-
+    def fetch(repo: dict[str, Any]) -> list[UserAffiliationAndRepoPermission]:
+        repo_name = repo["name"]
         logger.info(f"Loading {affiliation} collaborators for repo {repo_name}.")
         collaborators = _get_repo_collaborators(
             token,
@@ -726,23 +742,18 @@ def _get_repo_collaborators_inner_func(
             repo_name,
             affiliation,
         )
-
-        collab_users: List[dict[str, Any]] = []
-        collab_permission: List[str] = []
-
         # nodes and edges are expected to always be present given that we only call for them if totalCount is > 0
         # however sometimes GitHub returns None, as in issue 1334 and 1404.
-        for collab in collaborators.nodes or []:
-            collab_users.append(collab)
-
-        # The `or []` is because `.edges` can be None.
-        for perm in collaborators.edges or []:
-            collab_permission.append(perm["permission"])
-
-        result[repo_url] = [
+        collab_users = collaborators.nodes or []
+        collab_permissions = [perm["permission"] for perm in collaborators.edges or []]
+        return [
             UserAffiliationAndRepoPermission(user, permission, affiliation)
-            for user, permission in zip(collab_users, collab_permission)
+            for user, permission in zip(collab_users, collab_permissions)
         ]
+
+    fetched = map_per_repo(fetch, repos_with_collaborators, api_url)
+    for repo, collaborators in zip(repos_with_collaborators, fetched):
+        result[repo["url"]] = collaborators
     return result
 
 

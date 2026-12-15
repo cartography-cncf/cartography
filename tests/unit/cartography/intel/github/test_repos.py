@@ -1,4 +1,5 @@
 import logging
+import threading
 from copy import deepcopy
 from unittest.mock import Mock
 from unittest.mock import patch
@@ -24,6 +25,8 @@ from cartography.intel.github.repos import DependencyGraphForbiddenError
 from cartography.intel.github.repos import enrich_dependencies_with_lockfile_versions
 from cartography.intel.github.repos import reconcile_dependency_version_conflicts
 from cartography.intel.github.repos import transform
+from cartography.intel.github.repos import UserAffiliationAndRepoPermission
+from cartography.intel.github.util import PaginatedGraphqlData
 from tests.data.github.repos import DEP_MANIFESTS_BY_URL
 from tests.data.github.repos import DEPENDENCY_GRAPH_WITH_MULTIPLE_ECOSYSTEMS
 from tests.data.github.repos import GET_REPOS
@@ -849,6 +852,121 @@ def test_get_dep_manifests_for_repos_stops_the_org_on_ip_allow_list_forbidden(ca
     assert cleanup_safe is False
     assert "the remaining 1 of 3 repos in this batch were not attempted" in caplog.text
     assert "Skipped dependency manifests" not in caplog.text
+
+
+_RATE_LIMITING_OFF_GRAPHQL_URL = "https://ghe.example.com/api/graphql"
+_RATE_LIMITING_OFF_SERVERS = {"https://ghe.example.com/api/v3"}
+
+
+@patch.object(
+    cartography.intel.github.util,
+    "_RATE_LIMITING_OFF",
+    new=_RATE_LIMITING_OFF_SERVERS,
+)
+def test_dep_manifest_fetches_overlap_on_a_server_with_rate_limiting_off():
+    """
+    With no rate limit to pace against, latency is the only bound on a sync, so one
+    repo's fetch must not wait for another's. A serial fetch never fills the barrier.
+    """
+    # Arrange
+    both_in_flight = threading.Barrier(2, timeout=5)
+    repos = [
+        {"name": "repo-a", "url": "https://ghe.example.com/test-org/repo-a"},
+        {"name": "repo-b", "url": "https://ghe.example.com/test-org/repo-b"},
+    ]
+
+    def get_repo_dep_manifests(_token, _api_url, _org, repo_name):
+        both_in_flight.wait()
+        return [{"blobPath": f"/{repo_name}/package.json"}], True
+
+    # Act
+    with patch.object(
+        cartography.intel.github.repos,
+        "_get_repo_dep_manifests",
+        side_effect=get_repo_dep_manifests,
+    ):
+        result, cleanup_safe = (
+            cartography.intel.github.repos._get_dep_manifests_for_repos(
+                repos,
+                "test-org",
+                _RATE_LIMITING_OFF_GRAPHQL_URL,
+                "token",
+            )
+        )
+
+    # Assert
+    assert result == {
+        "https://ghe.example.com/test-org/repo-a": {
+            "nodes": [{"blobPath": "/repo-a/package.json"}],
+        },
+        "https://ghe.example.com/test-org/repo-b": {
+            "nodes": [{"blobPath": "/repo-b/package.json"}],
+        },
+    }
+    assert cleanup_safe is True
+
+
+@patch.object(
+    cartography.intel.github.util,
+    "_RATE_LIMITING_OFF",
+    new=_RATE_LIMITING_OFF_SERVERS,
+)
+def test_collaborator_fetches_overlap_on_a_server_with_rate_limiting_off():
+    # Arrange
+    both_in_flight = threading.Barrier(2, timeout=5)
+    repos = [
+        {
+            "name": "repo-a",
+            "url": "https://ghe.example.com/test-org/repo-a",
+            "directCollaborators": {"totalCount": 1},
+        },
+        {
+            "name": "repo-b",
+            "url": "https://ghe.example.com/test-org/repo-b",
+            "directCollaborators": {"totalCount": 1},
+        },
+        {
+            "name": "repo-c",
+            "url": "https://ghe.example.com/test-org/repo-c",
+            "directCollaborators": {"totalCount": 0},
+        },
+    ]
+
+    def get_repo_collaborators(_token, _api_url, _org, repo_name, _affiliation):
+        both_in_flight.wait()
+        return PaginatedGraphqlData(
+            nodes=[{"login": f"{repo_name}-admin"}],
+            edges=[{"permission": "ADMIN"}],
+        )
+
+    # Act
+    with patch.object(
+        cartography.intel.github.repos,
+        "_get_repo_collaborators",
+        side_effect=get_repo_collaborators,
+    ):
+        result = cartography.intel.github.repos._get_repo_collaborators_inner_func(
+            "test-org",
+            _RATE_LIMITING_OFF_GRAPHQL_URL,
+            "token",
+            repos,
+            "DIRECT",
+        )
+
+    # Assert
+    assert result == {
+        "https://ghe.example.com/test-org/repo-a": [
+            UserAffiliationAndRepoPermission(
+                {"login": "repo-a-admin"}, "ADMIN", "DIRECT"
+            ),
+        ],
+        "https://ghe.example.com/test-org/repo-b": [
+            UserAffiliationAndRepoPermission(
+                {"login": "repo-b-admin"}, "ADMIN", "DIRECT"
+            ),
+        ],
+        "https://ghe.example.com/test-org/repo-c": [],
+    }
 
 
 def test_enrich_dependencies_with_lockfile_versions():

@@ -353,7 +353,7 @@ optional permissions above for full coverage. See
 | Null organization settings, such as `default_repository_permission` or `actions_allowed_actions` | These settings are visible only to organization owners. Classic PATs also need `admin:org`. |
 | Null `secret_scanning_enabled` on repositories | GitHub only reports security settings to repository administrators, organization owners, and security managers. |
 | No `GitHubAppInstallation` or `GitHubWebhook` nodes | These require organization owner access and the permissions listed under Optional Permissions. Repository webhooks also require administrator access on each repository. |
-| Rate limiting | Cartography sleeps until the quota resets. |
+| Rate limiting | Cartography sleeps until the quota resets. A GitHub Enterprise Server with API rate limiting turned off has no quota, so Cartography fetches collaborators and dependency manifests for up to four repositories at a time there. Every other server gets one request at a time. |
 
 ## References
 

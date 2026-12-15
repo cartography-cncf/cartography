@@ -3,11 +3,15 @@ import json
 import logging
 import random
 import time
+from collections.abc import Callable
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone as tz
 from typing import Any
 from typing import NamedTuple
+from typing import TypeVar
 from urllib.parse import quote
 from urllib.parse import urlsplit
 from urllib.parse import urlunsplit
@@ -16,6 +20,8 @@ import requests
 from dateutil.parser import isoparse
 
 logger = logging.getLogger(__name__)
+T = TypeVar("T")
+R = TypeVar("R")
 # Connect and read timeouts of 60 seconds each; see https://requests.readthedocs.io/en/master/user/advanced/#timeouts
 _TIMEOUT = (60, 60)
 
@@ -198,6 +204,34 @@ def handle_rate_limit_sleep(token: Any, api_url: str) -> None:
         f" sleeping until reset at {reset_at} for {sleep_duration}",
     )
     time.sleep(max(0, sleep_duration.total_seconds()))
+
+
+# A server with rate limiting off has no budget to pace against, so only latency
+# bounds a sync and per-repository fetches can overlap. Every other server stays
+# serial: GitHub asks clients not to send concurrent requests, and overlapping
+# them only reaches the secondary rate limit sooner.
+_RATE_LIMITING_OFF_FETCH_WORKERS = 4
+
+
+def per_repo_fetch_workers(api_url: str) -> int:
+    """Return how many per-repository fetches may run at once against this server."""
+    if rest_api_base_url(api_url) in _RATE_LIMITING_OFF:
+        return _RATE_LIMITING_OFF_FETCH_WORKERS
+    return 1
+
+
+def map_per_repo(fetch: Callable[[T], R], repos: Sequence[T], api_url: str) -> list[R]:
+    """
+    Return fetch(repo) for each repo, in the order given.
+
+    Fetches overlap on a server with rate limiting off. The first exception a fetch
+    raises is re-raised, and the fetches that have not started are dropped.
+    """
+    workers = per_repo_fetch_workers(api_url)
+    if workers == 1:
+        return [fetch(repo) for repo in repos]
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        return list(executor.map(fetch, repos))
 
 
 def call_github_api(query: str, variables: str, token: str, api_url: str) -> dict:
