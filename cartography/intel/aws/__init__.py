@@ -173,7 +173,8 @@ def _sync_one_account(
         # s3/rds/efs create canonical (:...)-[:ENCRYPTED_BY]->(:AWSKMSKey) edges by
         # matching existing AWSKMSKey nodes on their ARN, so kms must sync first.
         "s3": ["kms"],
-        "rds": ["kms"],
+        # rds also links to existing AWSSecretsManagerSecret nodes by ARN.
+        "rds": ["kms", "secretsmanager"],
         "efs": ["kms"],
         # `route53` creates DNS_POINTS_TO edges by matching already-existing target nodes,
         # so selecting it without these produces zero such edges, and cleanup_route53 then
