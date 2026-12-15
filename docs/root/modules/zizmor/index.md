@@ -84,10 +84,9 @@ than partially ingested, for the same reason.
 
 ## Rules
 
-Three rules turn the audits an attacker can use into findings. Each one keeps
-findings at the severities zizmor reserves for attacker-controlled input, and
-skips suppressed findings, findings from the `pedantic` and `auditor`
-personas, and archived repositories:
+Three rules turn the audits an attacker can use into findings, at the
+severities the table lists. Each one skips suppressed findings, findings from
+the `pedantic` and `auditor` personas, and archived repositories:
 
 | Rule | zizmor audits |
 | --- | --- |
