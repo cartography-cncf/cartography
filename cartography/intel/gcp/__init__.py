@@ -361,7 +361,7 @@ def _sync_project_resources(
             except HttpError as e:
                 category = classify_gcp_http_error(e)
                 status = getattr(e.resp, "status", None)
-                if category in ("forbidden", "api_disabled") or (
+                if category in ("forbidden", "api_disabled", "billing_disabled") or (
                     category == "transient" and status == 403
                 ):
                     logger.warning(
