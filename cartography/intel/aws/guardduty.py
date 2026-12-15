@@ -255,7 +255,13 @@ def _attack_sequence_fields(sequence: dict[str, Any]) -> dict[str, Any]:
         if resource_type == "EC2_INSTANCE" and uid:
             fields["_instance_ids"].append(uid)
         elif resource_type == "S3_BUCKET":
-            name = uid.removeprefix("arn:aws:s3:::") if uid else resource.get("Name")
+            # Uid is the bucket ARN in any partition (arn:aws:, arn:aws-cn:,
+            # arn:aws-us-gov:); AWSS3Bucket.id is the bucket name.
+            name = (
+                uid.split(":::", 1)[1]
+                if uid and ":::" in uid
+                else resource.get("Name") or uid
+            )
             if name:
                 fields["_s3_bucket_names"].append(name)
         elif resource_type == "EKS_CLUSTER":
