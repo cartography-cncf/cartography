@@ -314,7 +314,7 @@ a synced organization becomes a `GitHubPersonalAccessToken` node with
 `token_kind` `classic`, and gets an `AUTHORIZED_CREDENTIAL` edge from each of
 those organizations. The `github_personal_access_token_hygiene` rule reads those
 edges. The token also gets an `OWNED_BY` edge to its owner, and the deprecated
-`OWNS` edge from its owner. A token that leaves the snapshot, or whose owner
+`OWNS` edge from its owner, which is removed in 1.0.0. A token that leaves the snapshot, or whose owner
 leaves every synced organization, loses its edges and is deleted. GitHub Enterprise Server
 doesn't report when a classic PAT was last used, so `last_used_at` is unset.
 
