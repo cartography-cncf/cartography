@@ -332,7 +332,9 @@ def is_billing_disabled_error(e: HttpError) -> bool:
     reason = get_error_reason(e)
     if reason == "BILLING_DISABLED":
         return True
-    if reason:
+    # Compute and Cloud DNS report billing as the generic legacy reason
+    # "forbidden", so only the message tells it apart from a missing permission.
+    if reason and reason != "forbidden":
         return False
 
     try:
