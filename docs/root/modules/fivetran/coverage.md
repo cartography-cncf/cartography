@@ -87,9 +87,12 @@ account log forwarding. The corresponding `*_collected` properties on
 Only a complete inventory can remove stale records in its scope. A denied,
 unavailable, malformed, or incomplete response preserves prior records at
 their old update tags. If cleaning up a base node would remove a retained edge,
-Cartography defers cleanup of that node type for this account. A successful
-empty list is meaningful only when visibility is verified. An account-level
-logging `404` is not proof that forwarding is disabled or absent.
+Cartography keeps only that node and its account link. It removes other stale
+nodes of the same type in the account.
+
+Cartography treats an empty list as authoritative only when it can verify
+visibility. An account-level logging `404` does not confirm that forwarding
+is disabled or absent.
 
 Team and direct-grant collection are each limited to 1,000 principals to bound
 API fan-out. The shared snapshot record and pagination limits also apply to

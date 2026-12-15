@@ -12,6 +12,7 @@ import neo4j
 from cartography.client.core.tx import load
 from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
+from cartography.graph.statement import GraphStatement
 from cartography.intel.fivetran.client import FivetranClient
 from cartography.intel.fivetran.client import FivetranError
 from cartography.models.core.nodes import CartographyNodeSchema
@@ -452,33 +453,44 @@ def read_snapshot(client: FivetranClient, account_id: str) -> Snapshot:
     return snapshot
 
 
-def _base_labels_to_preserve(
-    session: neo4j.Session, account_id: str, update_tag: int, snapshot: Snapshot
-) -> set[str]:
-    """Defer cleanup when deleting a base node would detach unrefreshed optional edges."""
-    if all(snapshot.account[key] for key in (_TEAM_ACCESS, _DIRECT_ROLES, _GROUP_LOGS)):
-        return set()
-    return set(
-        session.run(
-            """
-        MATCH (:FivetranAccount {id: $account_id})-[:RESOURCE]->(n)
-        WHERE n.lastupdated <> $update_tag AND (
-            (NOT $teams AND (
-                EXISTS { MATCH (n:FivetranUser)-[:MEMBER_OF]->(:FivetranTeam) }
-                OR EXISTS { MATCH (:FivetranTeam)-[:HAS_TEAM_GROUP_ROLE|HAS_TEAM_CONNECTION_ROLE]->(n) }
-            )) OR (NOT $direct AND EXISTS { MATCH (n)-[:HAS_DIRECT_CONNECTION_ROLE]-() })
-               OR (NOT $logs AND EXISTS { MATCH (n:FivetranGroup)-[:FORWARDS_LOGS_TO]->(:FivetranGroupLogService) })
+def _cleanup_access_endpoints(
+    session: neo4j.Session, account_id: str, update_tag: int
+) -> None:
+    """Keep stale endpoints only while an optional relationship still needs them."""
+    parameters = {"account_id": account_id, "update_tag": update_tag}
+    # Base inventory is complete even when an optional read failed.
+    GraphStatement(
+        """
+        MATCH (:FivetranAccount {id: $account_id})-[:RESOURCE]->(n)-[r:HAS_ROLE|CONNECTED_BY|RESOURCE]->(m)
+        WHERE r.lastupdated <> $update_tag AND (
+            (n:FivetranUser AND r:HAS_ROLE AND m:FivetranRole)
+            OR (n:FivetranConnection AND r:CONNECTED_BY AND m:FivetranUser)
+            OR (n:FivetranGroup AND r:RESOURCE AND m:FivetranConnection)
         )
-        UNWIND labels(n) AS label
-        RETURN DISTINCT label
+        WITH r LIMIT $LIMIT_SIZE
+        DELETE r
         """,
-            account_id=account_id,
-            update_tag=update_tag,
-            teams=snapshot.account[_TEAM_ACCESS],
-            direct=snapshot.account[_DIRECT_ROLES],
-            logs=snapshot.account[_GROUP_LOGS],
-        ).value("label")
-    )
+        parameters,
+        iterative=True,
+        iterationsize=1000,
+    ).run(session)
+    # Completed inventories have already removed revoked grants and log services.
+    # Keep the account RESOURCE edge and original tags on each retained endpoint.
+    GraphStatement(
+        """
+        MATCH (:FivetranAccount {id: $account_id})-[:RESOURCE]->(n:FivetranUser|FivetranGroup|FivetranConnection)
+        WHERE n.lastupdated <> $update_tag
+          AND NOT (n)-[:MEMBER_OF]->(:FivetranTeam)
+          AND NOT (:FivetranTeam)-[:HAS_TEAM_GROUP_ROLE|HAS_TEAM_CONNECTION_ROLE]->(n)
+          AND NOT (n)-[:HAS_DIRECT_CONNECTION_ROLE]-()
+          AND NOT (n)-[:FORWARDS_LOGS_TO]->(:FivetranGroupLogService)
+        WITH n LIMIT $LIMIT_SIZE
+        DETACH DELETE n
+        """,
+        parameters,
+        iterative=True,
+        iterationsize=1000,
+    ).run(session)
 
 
 @timeit
@@ -541,9 +553,16 @@ def sync(
         GraphJob.from_matchlink(rel, account.label, account_id, update_tag).run(
             neo4j_session
         )
-    preserve = _base_labels_to_preserve(neo4j_session, account_id, update_tag, snapshot)
+    incomplete = not all(
+        snapshot.account[key] for key in (_TEAM_ACCESS, _DIRECT_ROLES, _GROUP_LOGS)
+    )
     for schema in reversed(schemas):
-        if schema.label not in preserve:
-            GraphJob.from_node_schema(
-                schema, {"UPDATE_TAG": update_tag, "ACCOUNT_ID": account_id}
-            ).run(neo4j_session)
+        if incomplete and isinstance(
+            schema, (FivetranUserSchema, FivetranGroupSchema, FivetranConnectionSchema)
+        ):
+            continue
+        GraphJob.from_node_schema(
+            schema, {"UPDATE_TAG": update_tag, "ACCOUNT_ID": account_id}
+        ).run(neo4j_session)
+    if incomplete:
+        _cleanup_access_endpoints(neo4j_session, account_id, update_tag)

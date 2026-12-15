@@ -8,6 +8,7 @@ from tests.data.fivetran.governance import account_payloads
 from tests.data.fivetran.governance import mock_api
 from tests.data.fivetran.governance import optional_payloads
 from tests.data.fivetran.governance import SECRET_FIELDS
+from tests.integration.util import check_nodes
 
 
 def _nodes(session, account):
@@ -216,6 +217,9 @@ def test_optional_inventory_updates_and_preserves_incomplete_account(
     # Arrange
     neo4j_session.run("MATCH (n) DETACH DELETE n").consume()
     payloads = optional_payloads("one")
+    payloads["/v1/groups/group/connections"]["items"].append(
+        {"id": "unassigned", "group_id": "group", "status": {}}
+    )
     mock_api(mocker, payloads)
     # Act
     sync(neo4j_session, "one", "key", "secret", 10)
@@ -266,6 +270,7 @@ def test_optional_inventory_updates_and_preserves_incomplete_account(
 
     # Assert
     assert optional_edges() == expected("one", 10) | expected("two", 10)
+    assert ("FivetranConnection", "one/unassigned", 10) in _nodes(neo4j_session, "one")
     assert set(
         map(
             tuple,
@@ -300,6 +305,14 @@ def test_optional_inventory_updates_and_preserves_incomplete_account(
     # Assert
     assert optional_edges() == expected("one", 10) | expected("two", 10)
     assert neo4j_session.run(
+        "MATCH (c:FivetranConnection) OPTIONAL MATCH (a:FivetranAccount)-[r:RESOURCE]->(c) "
+        "RETURN c.id, c.lastupdated, a.id, r.lastupdated ORDER BY c.id"
+    ).values() == [["one/connection", 10, "one", 10], ["two/connection", 10, "two", 10]]
+    assert not any(
+        start == "one/connection" and kind == "CONNECTED_BY"
+        for start, kind, *_ in _edges(neo4j_session)
+    )
+    assert neo4j_session.run(
         "MATCH (a:FivetranAccount {id: 'one'}) "
         "RETURN a.lastupdated, a.team_access_collected, a.direct_connection_roles_collected, "
         "a.group_log_forwarding_collected, a.account_log_forwarding_collected"
@@ -307,7 +320,12 @@ def test_optional_inventory_updates_and_preserves_incomplete_account(
 
     # Arrange
     payloads.update(optional_payloads("one"))
-    for path in ("/v1/teams", "/v1/users/user/connections", "/v1/external-logging"):
+    for path in (
+        "/v1/teams",
+        "/v1/users/user/connections",
+        "/v1/groups/group/connections",
+        "/v1/external-logging",
+    ):
         payloads[path] = {"items": []}
     payloads["/v1/external-logging/account"]["id"] = "replacement"
     payloads["/v1/external-logging/account"]["enabled"] = False
@@ -315,6 +333,9 @@ def test_optional_inventory_updates_and_preserves_incomplete_account(
     sync(neo4j_session, "one", "key", "secret", 30)
 
     # Assert
+    assert check_nodes(neo4j_session, "FivetranConnection", ["id"]) == {
+        ("two/connection",)
+    }
     assert optional_edges() == expected("two", 10) | {
         ("one", "RESOURCE", "one/replacement", None, 30)
     }
