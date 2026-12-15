@@ -39,6 +39,19 @@ def test_get_pages_passes_opaque_cursor_without_redirects():
     assert all(not call.kwargs["allow_redirects"] for call in api.get.call_args_list)
 
 
+@pytest.mark.parametrize("status", [206, 302])
+def test_get_pages_rejects_partial_content_and_redirects(status):
+    # Arrange
+    api = Mock(spec=requests.Session)
+    api.get.return_value = response(
+        {"items": [], "has_next_page": False}, status=status
+    )
+
+    # Act and assert
+    with pytest.raises(ValueError, match=f"Unexpected Devin response status {status}"):
+        list(get_pages(api, "https://api.example.invalid"))
+
+
 @pytest.mark.parametrize(
     "payload",
     [
