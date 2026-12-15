@@ -76,6 +76,7 @@ PANEL_SEMGREP = "Semgrep Options"
 PANEL_SNIPEIT = "SnipeIT Options"
 PANEL_CLOUDFLARE = "Cloudflare Options"
 PANEL_TAILSCALE = "Tailscale Options"
+PANEL_DEVIN = "Devin Enterprise Options"
 PANEL_OPENAI = "OpenAI Options"
 PANEL_ANTHROPIC = "Anthropic Options"
 PANEL_FIREWORKS = "Fireworks AI Options"
@@ -166,6 +167,7 @@ MODULE_PANELS = {
     "snipeit": PANEL_SNIPEIT,
     "cloudflare": PANEL_CLOUDFLARE,
     "tailscale": PANEL_TAILSCALE,
+    "devin": PANEL_DEVIN,
     "openai": PANEL_OPENAI,
     "anthropic": PANEL_ANTHROPIC,
     "fireworks": PANEL_FIREWORKS,
@@ -2050,6 +2052,33 @@ class CLI:
                     ),
                     rich_help_panel=PANEL_TAILSCALE,
                     hidden=PANEL_TAILSCALE not in visible_panels,
+                ),
+            ] = None,
+            devin_api_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--devin-api-key-env-var",
+                    help="Environment variable name containing the Devin Enterprise API key.",
+                    rich_help_panel=PANEL_DEVIN,
+                    hidden=PANEL_DEVIN not in visible_panels,
+                ),
+            ] = None,
+            devin_enterprise_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--devin-enterprise-id",
+                    help="Stable graph identifier for this Devin enterprise.",
+                    rich_help_panel=PANEL_DEVIN,
+                    hidden=PANEL_DEVIN not in visible_panels,
+                ),
+            ] = None,
+            devin_api_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--devin-api-url",
+                    help="HTTPS Devin API origin. Defaults to https://api.devin.ai.",
+                    rich_help_panel=PANEL_DEVIN,
+                    hidden=PANEL_DEVIN not in visible_panels,
                 ),
             ] = None,
             # =================================================================
@@ -4964,6 +4993,13 @@ class CLI:
                 modal_token_secret=modal_token_secret,
                 modal_environments=modal_environment_list,
                 cloudflare_token=cloudflare_token,
+                devin_api_key=(
+                    os.environ.get(devin_api_key_env_var)
+                    if devin_api_key_env_var
+                    else None
+                ),
+                devin_enterprise_id=devin_enterprise_id,
+                devin_api_url=devin_api_url,
                 openai_apikey=openai_apikey,
                 openai_org_id=openai_org_id,
                 anthropic_apikey=anthropic_apikey,

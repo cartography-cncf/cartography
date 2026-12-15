@@ -100,6 +100,7 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "oci": _LazyStage("cartography.intel.oci", "start_oci_ingestion"),
         "okta": _LazyStage("cartography.intel.okta", "start_okta_ingestion"),
         "notion": _LazyStage("cartography.intel.notion", "start_notion_ingestion"),
+        "devin": _LazyStage("cartography.intel.devin", "start_devin_ingestion"),
         "openai": _LazyStage("cartography.intel.openai", "start_openai_ingestion"),
         "fireworks": _LazyStage(
             "cartography.intel.fireworks", "start_fireworks_ingestion"
@@ -608,7 +609,7 @@ def build_default_sync() -> Sync:
         >>> print(f"Default sync includes {len(stage_names)} stages")
 
     Note:
-        The default sync includes all modules defined in TOP_LEVEL_MODULES,
+        The default sync includes all non-opt-in modules defined in TOP_LEVEL_MODULES,
         which encompasses cloud providers (AWS, GCP, Azure), security tools
         (CrowdStrike, Okta), development platforms (GitHub), and analysis
         capabilities. This provides comprehensive infrastructure mapping
@@ -622,6 +623,7 @@ def build_default_sync() -> Sync:
         [
             (stage_name, stage_func)
             for stage_name, stage_func in TOP_LEVEL_MODULES.items()
+            if stage_name != "devin"
         ],
     )
     return sync
