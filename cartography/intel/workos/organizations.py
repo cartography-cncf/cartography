@@ -12,6 +12,12 @@ from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
 
+# Organization names are free text from self-serve signups and WorkOS does not
+# bound them. The name lands in the RANGE-indexed Tenant._ont_name, and Neo4j
+# rejects any index entry over ~8 KB, failing the whole sync. 1000 characters
+# stays under that limit even at 4 bytes per character.
+MAX_ORGANIZATION_NAME_LENGTH = 1000
+
 
 @timeit
 def sync(
@@ -62,7 +68,11 @@ def transform(organizations: list[Any]) -> list[dict[str, Any]]:
     for org in organizations:
         org_dict = {
             "id": org.id,
-            "name": org.name,
+            "name": (
+                org.name[:MAX_ORGANIZATION_NAME_LENGTH]
+                if org.name is not None
+                else None
+            ),
             "created_at": org.created_at,
             "updated_at": org.updated_at,
             "allow_profiles_outside_organization": org.allow_profiles_outside_organization,
