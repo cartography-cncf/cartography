@@ -29,6 +29,10 @@ An OAuth client needs these read-only scopes:
 - `policy_file:read`: `/tailnet/:org/acl`
 - `feature_settings:read`: `/tailnet/:org/settings` and
   `/tailnet/:org/posture/integrations`
+- `auth_keys:read`, `oauth_keys:read`, and `federated_keys:read`:
+  `/tailnet/:org/keys`, for auth keys, OAuth clients, and federated
+  identities. If Tailscale refuses the request, Cartography logs a warning and
+  keeps the keys it already synced.
 
 See [trust credentials](https://tailscale.com/docs/reference/trust-credentials)
 for the canonical scope list.
