@@ -2,6 +2,7 @@ from unittest.mock import MagicMock
 from unittest.mock import patch
 
 import cartography.intel.workos.organizations
+import cartography.intel.workos.util
 import tests.data.workos.organizations
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
@@ -110,7 +111,7 @@ def test_load_workos_organizations_with_oversized_names(mock_api, neo4j_session)
         common_job_parameters,
     )
 
-    max_length = cartography.intel.workos.organizations.MAX_ORGANIZATION_NAME_LENGTH
+    max_length = cartography.intel.workos.util.MAX_INDEXED_NAME_LENGTH
     expected = {
         (org_id, name[:max_length], name[:max_length])
         for org_id, name in tests.data.workos.organizations.OVERSIZED_ORGANIZATION_NAMES.items()
