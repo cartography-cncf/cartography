@@ -214,6 +214,99 @@ def _extract_sample(service: dict[str, Any]) -> bool | None:
     return parsed.get("sample")
 
 
+def _principal_ids(
+    user_type: str | None, principal_id: str | None
+) -> tuple[str | None, str | None]:
+    """Return (IAM user id, IAM role id) for a GuardDuty principal."""
+    if not principal_id:
+        return None, None
+    if user_type == "IAMUser":
+        return principal_id, None
+    if user_type == "AssumedRole":
+        # AssumedRole PrincipalId format: "AROAEXAMPLE:session-name".
+        # Take the unique-id prefix to match AWSRole.roleid.
+        return None, principal_id.split(":", 1)[0]
+    return None, None
+
+
+def _as_list(value: str | None) -> list[str]:
+    return [value] if value else []
+
+
+def _attack_sequence_fields(sequence: dict[str, Any]) -> dict[str, Any]:
+    """
+    Extract the affected resources and MITRE ATT&CK indicators of an Extended
+    Threat Detection attack sequence (`Service.Detection.Sequence`).
+    """
+    fields: dict[str, Any] = {
+        "_instance_ids": [],
+        "_s3_bucket_names": [],
+        "_eks_cluster_arns": [],
+        "_access_key_ids": [],
+        "_principal_user_ids": [],
+        "_principal_role_ids": [],
+        "sequence_tactics": None,
+        "sequence_techniques": None,
+    }
+    for resource in sequence.get("Resources") or []:
+        uid = resource.get("Uid")
+        data = resource.get("Data") or {}
+        resource_type = resource.get("ResourceType")
+        if resource_type == "EC2_INSTANCE" and uid:
+            fields["_instance_ids"].append(uid)
+        elif resource_type == "S3_BUCKET":
+            # Uid is the bucket ARN in any partition (arn:aws:, arn:aws-cn:,
+            # arn:aws-us-gov:); AWSS3Bucket.id is the bucket name.
+            name = (
+                uid.split(":::", 1)[1]
+                if uid and ":::" in uid
+                else resource.get("Name") or uid
+            )
+            if name:
+                fields["_s3_bucket_names"].append(name)
+        elif resource_type == "EKS_CLUSTER":
+            arn = (data.get("EksCluster") or {}).get("Arn")
+            if arn:
+                fields["_eks_cluster_arns"].append(arn)
+        elif resource_type == "ACCESS_KEY":
+            # The resource Uid is the key owner's principal id, not the key id.
+            access_key = data.get("AccessKey") or {}
+            user_id, role_id = _principal_ids(
+                access_key.get("UserType"), access_key.get("PrincipalId")
+            )
+            if user_id:
+                fields["_principal_user_ids"].append(user_id)
+            if role_id:
+                fields["_principal_role_ids"].append(role_id)
+
+    for actor in sequence.get("Actors") or []:
+        user = actor.get("User") or {}
+        if user.get("CredentialUid"):
+            fields["_access_key_ids"].append(user["CredentialUid"])
+        user_id, role_id = _principal_ids(user.get("Type"), user.get("Uid"))
+        if user_id:
+            fields["_principal_user_ids"].append(user_id)
+        if role_id:
+            fields["_principal_role_ids"].append(role_id)
+
+    for indicator in sequence.get("SequenceIndicators") or []:
+        if indicator.get("Key") == "ATTACK_TACTIC":
+            fields["sequence_tactics"] = indicator.get("Values")
+        elif indicator.get("Key") == "ATTACK_TECHNIQUE":
+            fields["sequence_techniques"] = indicator.get("Values")
+
+    for key in (
+        "_instance_ids",
+        "_s3_bucket_names",
+        "_eks_cluster_arns",
+        "_access_key_ids",
+        "_principal_user_ids",
+        "_principal_role_ids",
+    ):
+        fields[key] = sorted(set(fields[key]))
+    return fields
+
+
 def transform_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Transform GuardDuty findings from API response to schema format."""
     transformed: list[dict[str, Any]] = []
@@ -255,7 +348,14 @@ def transform_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
             ),
             "accountid": f.get("AccountId"),
             "region": f.get("Region"),
-            "detectorid": f.get("DetectorId"),
+            # GetFindings returns the detector id under `Service`.
+            "detectorid": service.get("DetectorId", f.get("DetectorId")),
+            # GuardDuty also sets this on the attack sequence itself, to its own ARN.
+            "associated_attack_sequence_arn": (
+                f.get("AssociatedAttackSequenceArn")
+                if f.get("AssociatedAttackSequenceArn") != f.get("Arn")
+                else None
+            ),
             # `Archived` lives under the `Service` object per the AWS Finding
             # schema; fall back to a top-level `Archived` for safety.
             "archived": service.get("Archived", f.get("Archived")),
@@ -318,15 +418,30 @@ def transform_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
         elif item["resource_type"] == "AccessKey":
             details = resource.get("AccessKeyDetails", {})
             item["access_key_id"] = details.get("AccessKeyId")
-            user_type = details.get("UserType")
-            principal_id = details.get("PrincipalId")
-            if principal_id:
-                if user_type == "IAMUser":
-                    item["principal_user_id"] = principal_id
-                elif user_type == "AssumedRole":
-                    # AssumedRole PrincipalId format: "AROAEXAMPLE:session-name".
-                    # Take the unique-id prefix to match AWSRole.roleid.
-                    item["principal_role_id"] = principal_id.split(":", 1)[0]
+            item["principal_user_id"], item["principal_role_id"] = _principal_ids(
+                details.get("UserType"), details.get("PrincipalId")
+            )
+
+        sequence = (service.get("Detection") or {}).get("Sequence")
+        if sequence:
+            item.update(_attack_sequence_fields(sequence))
+        else:
+            item["sequence_tactics"] = None
+            item["sequence_techniques"] = None
+            item["_instance_ids"] = (
+                [item["resource_id"]]
+                if item["resource_type"] == "Instance" and item["resource_id"]
+                else []
+            )
+            item["_s3_bucket_names"] = (
+                [item["resource_id"]]
+                if item["resource_type"] == "S3Bucket" and item["resource_id"]
+                else []
+            )
+            item["_eks_cluster_arns"] = _as_list(item["eks_cluster_arn"])
+            item["_access_key_ids"] = _as_list(item["access_key_id"])
+            item["_principal_user_ids"] = _as_list(item["principal_user_id"])
+            item["_principal_role_ids"] = _as_list(item["principal_role_id"])
 
         transformed.append(item)
 
