@@ -24,7 +24,7 @@ class AzureVirtualMachineProperties(CartographyNodeProperties):
         "exposed_internet",
         set_by_analysis=True,
         extra_index=True,
-        description="`True` when a network interface carries a public IP, or when an exposed load balancer routes to one, and the network security groups on that path let the internet reach a TCP or UDP port. `False` otherwise.",
+        description="`True` when a network interface carries a public IP, or when an exposed load balancer routes to one, and the network security groups on that path let the internet reach a TCP or UDP port. A path with no network security group, or with one whose rules weren't synced, counts as open. `False` when there is no such path, or when the security groups block the internet on every path.",
     )  # Populated by the AZURE_COMPUTE_ASSET_EXPOSURE_VM analysis job.
     exposed_internet_type: PropertyRef = PropertyRef(
         "exposed_internet_type",

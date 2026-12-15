@@ -153,7 +153,8 @@ stays exposed:
 - A security group whose rules weren't synced is ignored.
 
 An allow rule counts only if its source is `*`, `Internet`, `0.0.0.0/0`, or
-`::/0`. The analysis doesn't evaluate Azure Firewall rules or route tables.
+`::/0`. Cartography evaluates IPv4 and IPv6 traffic separately. The analysis
+doesn't evaluate Azure Firewall rules or route tables.
 
 ## Load Balancer Exposure
 

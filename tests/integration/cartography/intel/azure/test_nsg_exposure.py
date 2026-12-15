@@ -298,6 +298,49 @@ def _vm_exposure(neo4j_session):
         ),
         pytest.param(
             [
+                _rule("Deny", 90, source="::/0"),
+                _rule("Allow", 100, "22", source="::/0"),
+            ],
+            None,
+            False,
+            id="ipv6-deny-blocks-ipv6-allow",
+        ),
+        pytest.param(
+            [_rule("Deny", 90, source="::/0"), ALLOW_HTTPS],
+            None,
+            True,
+            id="ipv6-deny-leaves-ipv4-open",
+        ),
+        pytest.param(
+            [_rule("Deny", 90, source="0.0.0.0/0"), ALLOW_HTTPS],
+            None,
+            True,
+            id="ipv4-deny-leaves-ipv6-open",
+        ),
+        pytest.param(
+            [
+                _rule("Deny", 80, source="0.0.0.0/0"),
+                _rule("Deny", 90, source="::/0"),
+                ALLOW_HTTPS,
+            ],
+            None,
+            False,
+            id="ipv4-and-ipv6-denies-together",
+        ),
+        pytest.param(
+            [_rule("Deny", 90, destination_address_prefix="::/0"), ALLOW_HTTPS],
+            None,
+            True,
+            id="deny-for-ipv6-destinations",
+        ),
+        pytest.param(
+            [_rule("Allow", 100, "443", source="0.0.0.0/0")],
+            [_rule("Allow", 100, "443", source="::/0")],
+            False,
+            id="levels-allow-different-address-families",
+        ),
+        pytest.param(
+            [
                 _rule(
                     "Allow",
                     100,

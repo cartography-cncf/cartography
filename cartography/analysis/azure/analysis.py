@@ -39,6 +39,10 @@ def _where_nsgs_admit_internet(*carried: str) -> str:
     - A security group without inbound rules is ignored. Azure always returns the
       default rules, so their absence means that the rules weren't synced.
     - A deny rule counts only if it covers every source and destination.
+
+    IPv4 and IPv6 are evaluated separately, because a rule for `0.0.0.0/0` doesn't
+    apply to IPv6 traffic, nor a rule for `::/0` to IPv4 traffic. Each rule's
+    `internet` lists the address families for which it covers the whole internet.
     """
     variables = ", ".join(carried)
     return f"""
@@ -48,28 +52,30 @@ def _where_nsgs_admit_internet(*carried: str) -> str:
         ] AS nsg_rules
         WITH {variables}, forwarded, [rules IN nsg_rules WHERE size(rules) > 0 |
             [rule IN rules
-                WHERE any(
-                    source IN coalesce(rule.source_address_prefixes, [])
-                        + coalesce(rule.source_address_prefix, [])
-                    WHERE toLower(source) IN ['*', 'internet', '0.0.0.0/0']
-                        OR (source = '::/0' AND toLower(rule.access) = 'allow')
-                )
-                AND (
-                    toLower(rule.access) = 'allow'
-                    OR (
-                        any(
-                            destination IN coalesce(rule.destination_address_prefixes, [])
-                                + coalesce(rule.destination_address_prefix, [])
-                            WHERE destination IN ['*', '0.0.0.0/0']
-                        )
-                        AND any(
-                            ports IN coalesce(rule.source_port_ranges, [])
-                                + coalesce(rule.source_port_range, [])
-                            WHERE ports IN ['*', '0-65535']
-                        )
-                    )
-                )
                 | {{
+                    internet: [
+                        family IN ['0.0.0.0/0', '::/0']
+                        WHERE any(
+                            source IN coalesce(rule.source_address_prefixes, [])
+                                + coalesce(rule.source_address_prefix, [])
+                            WHERE toLower(source) IN ['*', 'internet', family]
+                        )
+                        AND (
+                            toLower(rule.access) = 'allow'
+                            OR (
+                                any(
+                                    destination IN coalesce(rule.destination_address_prefixes, [])
+                                        + coalesce(rule.destination_address_prefix, [])
+                                    WHERE destination IN ['*', family]
+                                )
+                                AND any(
+                                    ports IN coalesce(rule.source_port_ranges, [])
+                                        + coalesce(rule.source_port_range, [])
+                                    WHERE ports IN ['*', '0-65535']
+                                )
+                            )
+                        )
+                    ],
                     allow: toLower(rule.access) = 'allow',
                     priority: rule.priority,
                     protocol: toLower(rule.protocol),
@@ -92,6 +98,7 @@ def _where_nsgs_admit_internet(*carried: str) -> str:
             reduce(starts = [], rule IN reduce(all_rules = [], rules IN nsg_rules | all_rules + rules) |
                 starts + [
                     range IN rule.ranges
+                    WHERE size(rule.internet) > 0
                     | CASE WHEN rule.allow THEN range[0] ELSE range[1] + 1 END
                 ]
             ) AS range_starts
@@ -103,18 +110,23 @@ def _where_nsgs_admit_internet(*carried: str) -> str:
                 protocol IN CASE target.protocol WHEN 'all' THEN ['tcp', 'udp'] ELSE [target.protocol] END
                 WHERE any(
                     port IN CASE target.port WHEN 0 THEN range_starts ELSE [target.port] END
-                    WHERE all(
-                        rules IN nsg_rules WHERE any(
-                            allowed IN rules
-                            WHERE allowed.allow
-                            AND allowed.protocol IN ['*', protocol]
-                            AND any(range IN allowed.ranges WHERE range[0] <= port <= range[1])
-                            AND none(
-                                denied IN rules
-                                WHERE NOT denied.allow
-                                AND denied.priority < allowed.priority
-                                AND denied.protocol IN ['*', protocol]
-                                AND any(range IN denied.ranges WHERE range[0] <= port <= range[1])
+                    WHERE any(
+                        family IN ['0.0.0.0/0', '::/0']
+                        WHERE all(
+                            rules IN nsg_rules WHERE any(
+                                allowed IN rules
+                                WHERE allowed.allow
+                                AND family IN allowed.internet
+                                AND allowed.protocol IN ['*', protocol]
+                                AND any(range IN allowed.ranges WHERE range[0] <= port <= range[1])
+                                AND none(
+                                    denied IN rules
+                                    WHERE NOT denied.allow
+                                    AND family IN denied.internet
+                                    AND denied.priority < allowed.priority
+                                    AND denied.protocol IN ['*', protocol]
+                                    AND any(range IN denied.ranges WHERE range[0] <= port <= range[1])
+                                )
                             )
                         )
                     )
