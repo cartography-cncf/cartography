@@ -22,8 +22,8 @@ also limit the key to the IP addresses Cartography connects from.
 | --- | --- |
 | `subscriptions_view` | Instances, VPCs, reserved IPs, block storage, SSH keys |
 
-`subscriptions_view` is the only read-only permission Vultr offers. It does not
-cover `GET /account`, so a key with only this permission needs
+`subscriptions_view` is the read-only access Cartography needs for the resources
+above. It does not cover `GET /account`, so a key with only this permission needs
 `--vultr-account-id` (see [Configure Cartography](#configure-cartography)).
 
 ## Optional permissions

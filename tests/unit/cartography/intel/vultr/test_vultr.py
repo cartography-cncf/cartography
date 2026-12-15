@@ -113,4 +113,16 @@ def test_http_errors_carry_vultr_error_text():
     with pytest.raises(requests.HTTPError) as excinfo:
         list(get_paginated(session, "/instances", "instances"))
     assert "Unauthorized IP address: 203.0.113.7" in str(excinfo.value)
-    assert is_permission_error(excinfo.value)
+    # A 401 fails every request, so it is not a per-resource permission error.
+    assert not is_permission_error(excinfo.value)
+
+
+def test_get_paginated_stops_on_repeated_cursor():
+    session = MagicMock()
+    session.get.return_value = _response(
+        200,
+        {"instances": [], "meta": {"links": {"next": "same-cursor"}}},
+    )
+    with pytest.raises(RuntimeError, match="cursor"):
+        list(get_paginated(session, "/instances", "instances"))
+    assert session.get.call_count == 2

@@ -2,7 +2,9 @@ import copy
 from unittest.mock import patch
 
 import pytest
+import requests
 
+import cartography.intel.ontology.publicips
 import cartography.intel.vultr
 import tests.data.vultr.api as api
 from cartography.config import Config
@@ -327,3 +329,55 @@ def test_sync_vultr_without_account_access_or_id_fails_clearly(neo4j_session):
     read_only = FakeVultrSession(api.API_RESPONSES, denied=frozenset({"/account"}))
     with pytest.raises(ValueError, match="--vultr-account-id"):
         _run_sync(neo4j_session, read_only)
+
+
+def test_reserved_ip_backs_canonical_public_ip(neo4j_session):
+    _run_sync(neo4j_session, FakeVultrSession(api.API_RESPONSES))
+    cartography.intel.ontology.publicips.sync(
+        neo4j_session,
+        TEST_UPDATE_TAG,
+        {"UPDATE_TAG": TEST_UPDATE_TAG},
+    )
+
+    assert ("203.0.113.25", api.RESERVED_IP_ID) in check_rels(
+        neo4j_session,
+        "PublicIP",
+        "id",
+        "VultrReservedIP",
+        "id",
+        "RESERVED_BY",
+    )
+
+
+def test_sync_vultr_fails_on_unauthorized_key(neo4j_session):
+    # A 401 (invalid key, or caller IP outside the key's API access control)
+    # fails every request: the sync must fail instead of keeping stale data.
+    unauthorized = FakeVultrSession(
+        api.API_RESPONSES,
+        denied=frozenset({"/vpcs"}),
+        denied_status=401,
+    )
+    with pytest.raises(requests.HTTPError, match="401"):
+        _run_sync(neo4j_session, unauthorized)
+
+
+def test_denied_account_read_keeps_earlier_account_details(neo4j_session):
+    neo4j_session.run("MATCH (a:VultrAccount) DETACH DELETE a")
+    _run_sync(
+        neo4j_session,
+        FakeVultrSession(api.API_RESPONSES),
+        update_tag=1,
+        account_id="acct",
+    )
+    _run_sync(
+        neo4j_session,
+        FakeVultrSession(api.API_RESPONSES, denied=frozenset({"/account"})),
+        update_tag=2,
+        account_id="acct",
+    )
+
+    assert ("acct", api.ACCOUNT_EMAIL, "Example Owner", 2) in check_nodes(
+        neo4j_session,
+        "VultrAccount",
+        ["id", "email", "name", "lastupdated"],
+    )

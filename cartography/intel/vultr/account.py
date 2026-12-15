@@ -5,6 +5,7 @@ import neo4j
 import requests
 
 from cartography.client.core.tx import load
+from cartography.client.core.tx import read_single_dict_tx
 from cartography.intel.vultr.util import empty_to_none
 from cartography.intel.vultr.util import get_object
 from cartography.intel.vultr.util import is_permission_error
@@ -47,8 +48,28 @@ def sync(
         )
         account = None
     row = transform_account(account, account_id)
+    if account is None:
+        # Keep what an earlier sync with a broader key stored, rather than
+        # overwriting it with nulls.
+        row.update(get_known_account_details(neo4j_session, row["id"]))
     load_account(neo4j_session, row, update_tag)
     return row["id"]
+
+
+def get_known_account_details(
+    neo4j_session: neo4j.Session,
+    account_id: str,
+) -> dict[str, Any]:
+    """Return the account details already in the graph, if any."""
+    known = neo4j_session.execute_read(
+        read_single_dict_tx,
+        "MATCH (a:VultrAccount {id: $account_id}) "
+        "RETURN a.email AS email, a.name AS name, a.acls AS acls",
+        account_id=account_id,
+    )
+    if not known:
+        return {}
+    return {key: value for key, value in known.items() if value is not None}
 
 
 @timeit

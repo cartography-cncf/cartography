@@ -78,6 +78,7 @@ def get_paginated(
     empty on the last page. See https://www.vultr.com/api/#section/Introduction/Meta-and-Pagination.
     """
     params: dict[str, Any] = {"per_page": _PER_PAGE}
+    seen_cursors: set[str] = set()
     while True:
         response = session.get(
             f"{base_url}{path}",
@@ -90,17 +91,26 @@ def get_paginated(
         next_cursor = (body.get("meta") or {}).get("links", {}).get("next")
         if not next_cursor:
             return
+        if next_cursor in seen_cursors:
+            raise RuntimeError(
+                f"Vultr returned the cursor of an earlier page again for {path}; "
+                "stopping instead of looping.",
+            )
+        seen_cursors.add(next_cursor)
         params["cursor"] = next_cursor
 
 
 def is_permission_error(error: requests.HTTPError) -> bool:
     """
-    Return True when Vultr refused the request for lack of permission.
+    Return True when Vultr refused one resource type for lack of permission.
 
-    A Vultr sub-user's API key carries only the ACLs granted to that user, so a
-    read-only key can be refused one resource type and allowed the others.
+    A Vultr sub-user's API key carries only the permissions granted to that
+    user, so a read-only key can get `403` for one resource type and `200` for
+    the others. A `401` is not a permission error: it means the key is invalid
+    or the caller's IP is not in the key's API access control, which fails
+    every request, so the sync must fail rather than keep stale data.
     """
-    return error.response is not None and error.response.status_code in (401, 403)
+    return error.response is not None and error.response.status_code == 403
 
 
 def empty_to_none(value: Any) -> Any:

@@ -36,6 +36,7 @@ def sync(
     cleanup(neo4j_session, common_job_parameters)
 
 
+@timeit
 def get_ssh_keys(session: requests.Session) -> Iterator[list[dict[str, Any]]]:
     return get_paginated(session, "/ssh-keys", "ssh_keys")
 

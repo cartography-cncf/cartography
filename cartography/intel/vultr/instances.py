@@ -43,6 +43,7 @@ def sync(
     cleanup(neo4j_session, common_job_parameters)
 
 
+@timeit
 def get_instances(session: requests.Session) -> Iterator[list[dict[str, Any]]]:
     return get_paginated(session, "/instances", "instances")
 
