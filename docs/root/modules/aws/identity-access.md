@@ -110,6 +110,44 @@ names:
 ```
 
 Generic web-identity providers are not currently modeled by that relationship.
+
+### CloudTrail resource creation evidence
+
+CloudTrail management events also record which principal created a resource
+during the lookback window:
+
+```cypher
+(:AWSPrincipal)-[:CREATED {
+  created_at,
+  event_name,
+  session_name,
+  lastupdated
+}]->(:EC2Instance|S3Bucket|AWSLambda|RDSInstance|SecretsManagerSecret|AWSRole)
+```
+
+| Event | Resource |
+|---|---|
+| `RunInstances` | `EC2Instance` |
+| `CreateBucket` | `S3Bucket` |
+| `CreateFunction20150331` | `AWSLambda` |
+| `CreateDBInstance` | `RDSInstance` |
+| `CreateSecret` | `SecretsManagerSecret` |
+| `CreateRole` | `AWSRole` |
+
+When the caller is an assumed role, the relationship starts at the role and
+`session_name` holds the role session name. For an IAM Identity Center
+permission set role, the session name is the user name, so this query names the
+person who created each bucket:
+
+```cypher
+MATCH (role:AWSRole)-[created:CREATED]->(bucket:S3Bucket)
+MATCH (user:AWSSSOUser {user_name: created.session_name})
+RETURN bucket.name, user.user_name, created.created_at
+```
+
+Calls that failed and calls made by an AWS service create no relationship.
+A `CREATED` relationship stays after its event leaves the lookback window,
+because the fact stays true. It is removed with the resource node.
 Take care with the property names: the standard, SAML, and web-identity
 relationships do not use one common timestamp vocabulary.
 

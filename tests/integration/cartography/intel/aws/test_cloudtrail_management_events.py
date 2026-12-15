@@ -50,6 +50,9 @@ from tests.data.aws.cloudtrail_management_events import (
     INTEGRATION_TEST_CROSS_ACCOUNT_ID,
 )
 from tests.data.aws.cloudtrail_management_events import (
+    RESOURCE_CREATION_CLOUDTRAIL_EVENTS,
+)
+from tests.data.aws.cloudtrail_management_events import (
     SAML_ASSUME_ROLE_CLOUDTRAIL_EVENTS,
 )
 from tests.data.aws.cloudtrail_management_events import TEST_SSO_USERS
@@ -722,5 +725,83 @@ def test_cloudtrail_management_events_govcloud_role_chaining(
         (
             "arn:aws-us-gov:iam::123456789012:role/ApplicationRole",
             "arn:aws-us-gov:iam::123456789012:role/SAMLRole",
+        ),
+    }
+
+
+@patch.object(
+    cartography.intel.aws.cloudtrail_management_events,
+    "get_resource_creation_events",
+    side_effect=lambda boto3_session, region, lookback_hours, event_name: (
+        RESOURCE_CREATION_CLOUDTRAIL_EVENTS.get(event_name, [])
+    ),
+)
+@patch.object(
+    cartography.intel.aws.cloudtrail_management_events,
+    "get_web_identity_role_events",
+    return_value=[],
+)
+@patch.object(
+    cartography.intel.aws.cloudtrail_management_events,
+    "get_saml_role_events",
+    return_value=[],
+)
+@patch.object(
+    cartography.intel.aws.cloudtrail_management_events,
+    "get_assume_role_events",
+    return_value=[],
+)
+def test_cloudtrail_management_events_link_a_principal_to_the_resources_it_created(
+    mock_get_assume_role_events,
+    mock_get_saml_events,
+    mock_get_web_identity_events,
+    mock_get_resource_creation_events,
+    neo4j_session,
+):
+    # Arrange
+    _cleanup_cloudtrail_test_data(neo4j_session)
+    create_test_account(
+        neo4j_session, INTEGRATION_TEST_BASIC_ACCOUNT_ID, TEST_UPDATE_TAG
+    )
+    _ensure_local_neo4j_has_basic_test_data(neo4j_session)
+    neo4j_session.run("MERGE (:S3Bucket {id: 'example-artifacts'})")
+
+    # Act
+    sync(
+        neo4j_session,
+        MagicMock(),
+        [TEST_REGION],
+        INTEGRATION_TEST_BASIC_ACCOUNT_ID,
+        TEST_UPDATE_TAG,
+        {
+            "UPDATE_TAG": TEST_UPDATE_TAG,
+            "AWS_ID": INTEGRATION_TEST_BASIC_ACCOUNT_ID,
+            "aws_cloudtrail_management_events_lookback_hours": 24,
+        },
+    )
+
+    # Assert
+    created = neo4j_session.run(
+        """
+        MATCH (p:AWSPrincipal)-[r:CREATED]->(resource)
+        RETURN p.arn AS principal, resource.id AS resource,
+               r.event_name AS event_name, r.session_name AS session_name,
+               toString(r.created_at) AS created_at
+        """,
+    )
+    assert {tuple(row.values()) for row in created} == {
+        (
+            "arn:aws:iam::123456789012:role/ApplicationRole",
+            "example-artifacts",
+            "CreateBucket",
+            "alice@example.com",
+            "2024-01-15T10:30:15",
+        ),
+        (
+            "arn:aws:iam::123456789012:user/john.doe",
+            "arn:aws:iam::123456789012:role/ApplicationRole",
+            "CreateRole",
+            None,
+            "2024-01-14T09:00:00",
         ),
     }

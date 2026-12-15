@@ -178,3 +178,72 @@ class GitHubRepoAssumeRoleWithWebIdentityMatchLink(CartographyRelSchema):
     properties: AssumeRoleWithWebIdentityRelProperties = (
         AssumeRoleWithWebIdentityRelProperties()
     )
+
+
+@dataclass(frozen=True)
+class CreatedResourceRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    _sub_resource_label: PropertyRef = PropertyRef(
+        "_sub_resource_label", set_in_kwargs=True
+    )
+    _sub_resource_id: PropertyRef = PropertyRef("_sub_resource_id", set_in_kwargs=True)
+
+    created_at: PropertyRef = PropertyRef(
+        "created_at",
+        description="Time of the CloudTrail event that created the resource.",
+    )
+    event_name: PropertyRef = PropertyRef(
+        "event_name",
+        description="Name of the CloudTrail event, for example `RunInstances`.",
+    )
+    session_name: PropertyRef = PropertyRef(
+        "session_name",
+        description=(
+            "Role session name of the caller when the principal is a role. "
+            "For an IAM Identity Center permission set role this is the user name."
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class _PrincipalCreatedResourceMatchLink(CartographyRelSchema):
+    source_node_label: str = "AWSPrincipal"
+    source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
+        {"arn": PropertyRef("principal_arn")},
+    )
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("resource_id")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "CREATED"
+    properties: CreatedResourceRelProperties = CreatedResourceRelProperties()
+
+
+@dataclass(frozen=True)
+class PrincipalCreatedEC2InstanceMatchLink(_PrincipalCreatedResourceMatchLink):
+    target_node_label: str = "EC2Instance"
+
+
+@dataclass(frozen=True)
+class PrincipalCreatedS3BucketMatchLink(_PrincipalCreatedResourceMatchLink):
+    target_node_label: str = "S3Bucket"
+
+
+@dataclass(frozen=True)
+class PrincipalCreatedLambdaMatchLink(_PrincipalCreatedResourceMatchLink):
+    target_node_label: str = "AWSLambda"
+
+
+@dataclass(frozen=True)
+class PrincipalCreatedRDSInstanceMatchLink(_PrincipalCreatedResourceMatchLink):
+    target_node_label: str = "RDSInstance"
+
+
+@dataclass(frozen=True)
+class PrincipalCreatedSecretMatchLink(_PrincipalCreatedResourceMatchLink):
+    target_node_label: str = "SecretsManagerSecret"
+
+
+@dataclass(frozen=True)
+class PrincipalCreatedRoleMatchLink(_PrincipalCreatedResourceMatchLink):
+    target_node_label: str = "AWSRole"

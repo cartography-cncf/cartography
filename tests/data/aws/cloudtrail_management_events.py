@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 
 # =============================================================================
@@ -536,3 +537,61 @@ ACCESS_DENIED_WEB_IDENTITY_ASSUME_ROLE_CLOUDTRAIL_EVENTS = [
         "CloudTrailEvent": '{"eventVersion": "1.08", "userIdentity": {"type": "WebIdentityUser", "principalId": "repo:unauthorizedorg/forbidden-repo:ref:refs/heads/main", "identityProvider": "token.actions.githubusercontent.com", "userName": "repo:unauthorizedorg/forbidden-repo:ref:refs/heads/main"}, "eventTime": "2024-01-15T18:45:22Z", "eventSource": "sts.amazonaws.com", "eventName": "AssumeRoleWithWebIdentity", "awsRegion": "us-west-2", "sourceIPAddress": "140.82.112.3", "userAgent": "GitHub-Actions", "errorCode": "AccessDenied", "errorMessage": "Not authorized to perform sts:AssumeRoleWithWebIdentity", "requestParameters": null, "responseElements": {"assumedRoleUser": {"arn": "arn:aws:sts::123456789012:assumed-role/GitHubActionsRole/forbidden-repo"}}, "requestID": "github12-3456-789a-bcde-f0123456789a", "eventID": "github98-7654-321a-bcde-f0987654321a", "readOnly": false, "eventType": "AwsApiCall", "apiVersion": "2011-06-15", "managementEvent": true, "recipientAccountId": "123456789012", "eventCategory": "Management"}',
     },
 ]
+
+
+def _creation_event(event_name, time, user_identity, **cloudtrail_fields):
+    return {
+        "EventName": event_name,
+        "EventTime": time,
+        "CloudTrailEvent": json.dumps(
+            {"userIdentity": user_identity, **cloudtrail_fields}
+        ),
+    }
+
+
+_DEPLOY_SESSION = {
+    "type": "AssumedRole",
+    "arn": "arn:aws:sts::123456789012:assumed-role/ApplicationRole/alice@example.com",
+    "sessionContext": {
+        "sessionIssuer": {
+            "type": "Role",
+            "arn": "arn:aws:iam::123456789012:role/ApplicationRole",
+        }
+    },
+}
+_JOHN = {"type": "IAMUser", "arn": "arn:aws:iam::123456789012:user/john.doe"}
+
+RESOURCE_CREATION_CLOUDTRAIL_EVENTS = {
+    "CreateBucket": [
+        _creation_event(
+            "CreateBucket",
+            datetime(2024, 1, 15, 10, 30, 15),
+            _DEPLOY_SESSION,
+            requestParameters={"bucketName": "example-artifacts"},
+        ),
+        # A denied call and a call by an AWS service create no relationship.
+        _creation_event(
+            "CreateBucket",
+            datetime(2024, 1, 16, 10, 30, 15),
+            _JOHN,
+            errorCode="AccessDenied",
+            requestParameters={"bucketName": "example-artifacts"},
+        ),
+        _creation_event(
+            "CreateBucket",
+            datetime(2024, 1, 17, 10, 30, 15),
+            {"type": "AWSService", "invokedBy": "cloudtrail.amazonaws.com"},
+            requestParameters={"bucketName": "example-artifacts"},
+        ),
+    ],
+    "CreateRole": [
+        _creation_event(
+            "CreateRole",
+            datetime(2024, 1, 14, 9, 0, 0),
+            _JOHN,
+            responseElements={
+                "role": {"arn": "arn:aws:iam::123456789012:role/ApplicationRole"}
+            },
+        ),
+    ],
+}
