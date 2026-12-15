@@ -801,7 +801,7 @@ def test_root_trust_grants_assume_role_to_permitted_principals(neo4j_session):
         trusted,
         [{"Effect": "Allow", "Action": "s3:GetObject", "Resource": "*"}],
     )
-    # own-account may call sts:AssumeRole on any role, itself included.
+    # own-account may call sts:AssumeRole on any role.
     _load_inline_policy(
         neo4j_session,
         data.ROOT_TRUST_SELF_ROLE_ARN,
@@ -816,20 +816,19 @@ def test_root_trust_grants_assume_role_to_permitted_principals(neo4j_session):
         {"UPDATE_TAG": TEST_UPDATE_TAG, "AWS_ID": trusting},
     )
 
-    # own-account trusts only its own account's root, and AWS needs a trust naming
-    # the role's own ARN before a role can assume itself, so it gets no edge.
-    assert {
-        (source, target)
-        for source, target in check_rels(
-            neo4j_session,
-            "AWSPrincipal",
-            "arn",
-            "AWSRole",
-            "arn",
-            "STS_ASSUMEROLE_ALLOW",
-        )
-        if target.startswith(f"arn:aws:iam::{trusting}:")
-    } == {(can_assume, data.ROOT_TRUST_TARGET_ROLE_ARN)}
+    # own-account trusts its own account's root and may call sts:AssumeRole on
+    # itself, so it can assume itself.
+    assert check_rels(
+        neo4j_session,
+        "AWSPrincipal",
+        "arn",
+        "AWSRole",
+        "arn",
+        "STS_ASSUMEROLE_ALLOW",
+    ) == {
+        (can_assume, data.ROOT_TRUST_TARGET_ROLE_ARN),
+        (data.ROOT_TRUST_SELF_ROLE_ARN, data.ROOT_TRUST_SELF_ROLE_ARN),
+    }
 
 
 def test_sync_saml_providers(neo4j_session):

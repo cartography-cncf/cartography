@@ -63,9 +63,12 @@ RETURN role.arn, trust.has_condition, trust.conditions
 trusts the principal, and the principal's own policies allow `sts:AssumeRole`
 on the role. A trust in an account's root principal,
 `arn:aws:iam::<account>:root`, gives the relationship to every user and role in
-that account whose policies allow the call. A role does not get it to itself,
-because AWS only lets a role assume itself when its trust policy names the
-role's own ARN.
+that account whose policies allow the call, the trusting role included.
+
+Cartography only checks policies attached directly to the principal, so a user
+who gets `sts:AssumeRole` from a group does not get the relationship. Trust
+`Condition` blocks and external IDs are not evaluated. A principal in another
+account only gets the relationship once that account has been synced.
 
 ### CloudFormation execution permissions
 

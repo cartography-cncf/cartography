@@ -1224,8 +1224,8 @@ def sync_assumerole_relationships(
         current_aws_account_id,
     )
     # A trust in an account's root principal delegates to that account's IAM policies,
-    # so every user and role in it is a candidate. A role is left out of its own
-    # candidates because assuming itself needs a trust that names its own ARN.
+    # so every user and role in it is a candidate, the trusting role included. The
+    # second MATCH lets a role pair with itself, which one pattern would not.
     query_potential_matches = """
     MATCH (:AWSAccount{id:$AccountId})-[:RESOURCE]->(target:AWSRole)-[:TRUSTS_AWS_PRINCIPAL]->(source:AWSPrincipal)
     WHERE NOT source:AWSRootPrincipal
@@ -1234,9 +1234,9 @@ def sync_assumerole_relationships(
     RETURN target.arn AS target_arn, source.arn AS source_arn
     UNION
     MATCH (:AWSAccount{id:$AccountId})-[:RESOURCE]->(target:AWSRole)-[:TRUSTS_AWS_PRINCIPAL]->(:AWSRootPrincipal)
-        <-[:RESOURCE]-(:AWSAccount)-[:RESOURCE]->(source:AWSPrincipal)
-    WHERE (source:AWSUser OR source:AWSRole)
-    AND source <> target
+        <-[:RESOURCE]-(trusted:AWSAccount)
+    MATCH (trusted)-[:RESOURCE]->(source:AWSPrincipal)
+    WHERE source:AWSUser OR source:AWSRole
     RETURN target.arn AS target_arn, source.arn AS source_arn
     """
     results = neo4j_session.execute_read(
