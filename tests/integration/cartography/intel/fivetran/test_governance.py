@@ -217,6 +217,9 @@ def test_optional_inventory_updates_and_preserves_incomplete_account(
     # Arrange
     neo4j_session.run("MATCH (n) DETACH DELETE n").consume()
     payloads = optional_payloads("one")
+    payloads["/v1/groups/group/connections"]["items"].append(
+        {"id": "unassigned", "group_id": "group", "status": {}}
+    )
     mock_api(mocker, payloads)
     # Act
     sync(neo4j_session, "one", "key", "secret", 10)
@@ -267,6 +270,7 @@ def test_optional_inventory_updates_and_preserves_incomplete_account(
 
     # Assert
     assert optional_edges() == expected("one", 10) | expected("two", 10)
+    assert ("FivetranConnection", "one/unassigned", 10) in _nodes(neo4j_session, "one")
     assert set(
         map(
             tuple,
@@ -313,11 +317,10 @@ def test_optional_inventory_updates_and_preserves_incomplete_account(
         "a.group_log_forwarding_collected, a.account_log_forwarding_collected"
     ).values() == [[20, False, False, False, False]]
 
-    # Arrange
+    # Arrange: the direct grant still names the deleted connection.
     payloads.update(optional_payloads("one"))
     for path in (
         "/v1/teams",
-        "/v1/users/user/connections",
         "/v1/groups/group/connections",
         "/v1/external-logging",
     ):
@@ -338,3 +341,6 @@ def test_optional_inventory_updates_and_preserves_incomplete_account(
         "MATCH (:FivetranAccount {id: 'one'})-[:RESOURCE]->(n:FivetranAccountLogService) "
         "RETURN n.enabled"
     ).values() == [[False]]
+    assert neo4j_session.run(
+        "MATCH (a:FivetranAccount {id: 'one'}) RETURN a.direct_connection_roles_collected"
+    ).values() == [[True]]
