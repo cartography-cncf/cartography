@@ -8,6 +8,7 @@ from workos.authorization.models.role import Role
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.workos.util import paginated_list
+from cartography.intel.workos.util import truncate_indexed_name
 from cartography.models.workos.role import WorkOSRoleSchema
 from cartography.util import timeit
 
@@ -78,7 +79,7 @@ def transform(roles_by_org: dict[str, list[Role]]) -> list[dict[str, Any]]:
             role_dict = {
                 "id": role.id,
                 "slug": role.slug,
-                "name": role.name,
+                "name": truncate_indexed_name(role.name),
                 "description": role.description,
                 "type": role.type,
                 "organization_id": org_id if role.type == "OrganizationRole" else None,
