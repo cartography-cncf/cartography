@@ -71,7 +71,8 @@ graph.
 
 Collaborator relationships encode both affiliation and effective permission:
 `DIRECT_COLLAB_*` and `OUTSIDE_COLLAB_*`, where the suffix is `ADMIN`,
-`MAINTAIN`, `READ`, `TRIAGE`, or `WRITE`. Enterprise owners can control an
+`MAINTAIN`, `MODERATE`, `READ`, `TRIAGE`, or `WRITE`. GitHub's deprecated
+`TRIAGE_PLUS` permission is stored as `MODERATE`. Enterprise owners can control an
 enterprise without appearing in an organization's member list. Such users use
 the `UNAFFILIATED` relationship when Cartography can retrieve them.
 

@@ -372,7 +372,14 @@ class _GitHubCollaboratorSchema(CartographyNodeSchema):
 # This catalog is the single source for the combinations, used by the sync and by
 # the introspected documentation alike.
 GITHUB_COLLABORATOR_AFFILIATIONS = ("DIRECT", "OUTSIDE")
-GITHUB_COLLABORATOR_PERMISSIONS = ("ADMIN", "MAINTAIN", "READ", "TRIAGE", "WRITE")
+GITHUB_COLLABORATOR_PERMISSIONS = (
+    "ADMIN",
+    "MAINTAIN",
+    "MODERATE",
+    "READ",
+    "TRIAGE",
+    "WRITE",
+)
 GITHUB_COLLABORATOR_REL_LABELS = tuple(
     (affiliation, permission, f"{affiliation}_COLLAB_{permission}")
     for affiliation in GITHUB_COLLABORATOR_AFFILIATIONS

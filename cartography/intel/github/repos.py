@@ -47,6 +47,7 @@ from cartography.models.github.branch_protection_rules import (
 )
 from cartography.models.github.dependencies import GitHubDependencySchema
 from cartography.models.github.manifests import DependencyGraphManifestSchema
+from cartography.models.github.repos import GITHUB_COLLABORATOR_PERMISSIONS
 from cartography.models.github.repos import GITHUB_COLLABORATOR_REL_LABELS
 from cartography.models.github.repos import GitHubBranchSchema
 from cartography.models.github.repos import GitHubOwnerOrganizationSchema
@@ -1262,18 +1263,10 @@ def transform(
     transformed_repo_owners: List[Dict] = []
     # See https://docs.github.com/en/graphql/reference/enums#repositorypermission
     transformed_outside_collaborators: Dict[str, List[Any]] = {
-        "ADMIN": [],
-        "MAINTAIN": [],
-        "READ": [],
-        "TRIAGE": [],
-        "WRITE": [],
+        permission: [] for permission in GITHUB_COLLABORATOR_PERMISSIONS
     }
     transformed_direct_collaborators: Dict[str, List[Any]] = {
-        "ADMIN": [],
-        "MAINTAIN": [],
-        "READ": [],
-        "TRIAGE": [],
-        "WRITE": [],
+        permission: [] for permission in GITHUB_COLLABORATOR_PERMISSIONS
     }
     transformed_requirements_files: List[Dict] = []
     transformed_dependencies: List[Dict] = []
@@ -1526,6 +1519,10 @@ def _transform_repo_languages(
             )
 
 
+# GitHub returns the deprecated name until it removes it on 2027-04-01.
+_RENAMED_REPOSITORY_PERMISSIONS = {"TRIAGE_PLUS": "MODERATE"}
+
+
 def _transform_collaborators(
     repo_url: str,
     collaborators: List[UserAffiliationAndRepoPermission],
@@ -1539,7 +1536,7 @@ def _transform_collaborators(
         cartography.tests.data.github.repos.OUTSIDE_COLLABORATORS
     :param repo_url: The URL of the GitHub repo.
     :param transformed_collaborators: Output dict. Data shape =
-    {'ADMIN': [{ user }, ...], 'MAINTAIN': [{ user }, ...], 'READ': [ ... ], 'TRIAGE': [ ... ], 'WRITE': [ ... ]}
+    {'ADMIN': [{ user }, ...], 'MAINTAIN': [{ user }, ...], 'MODERATE': [ ... ], 'READ': [ ... ], 'TRIAGE': [ ... ], 'WRITE': [ ... ]}
     :return: Nothing.
     """
     # `collaborators` is sometimes None
@@ -1548,7 +1545,20 @@ def _transform_collaborators(
             user = collaborator.user
             user["repo_url"] = repo_url
             user["affiliation"] = collaborator.affiliation
-            transformed_collaborators[collaborator.permission].append(user)
+            permission = _RENAMED_REPOSITORY_PERMISSIONS.get(
+                collaborator.permission, collaborator.permission
+            )
+            if permission not in transformed_collaborators:
+                # GitHub adds values to RepositoryPermission over time. One
+                # unmodeled value must not fail the whole organization.
+                logger.warning(
+                    "Skipping collaborator %s on %s: unknown repository permission %s",
+                    user.get("login"),
+                    repo_url,
+                    collaborator.permission,
+                )
+                continue
+            transformed_collaborators[permission].append(user)
 
 
 def _transform_requirements_txt(
