@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -174,6 +175,10 @@ class Config:
     :type experimental_aws_inspector_batch: int
     :param experimental_aws_inspector_batch: EXPERIMENTAL: Batch size for AWS Inspector findings sync. Controls how
         many findings are fetched, processed and cleaned up at a time. Default is 1000. Optional.
+    :type aws_inspector_ecr_in_use_days: int
+    :param aws_inspector_ecr_in_use_days: Sync AWS Inspector findings on an ECR image only when an Amazon ECS
+        task or Amazon EKS pod used the image within this many days, at least 2. Findings on other resources are unaffected.
+        Default is None, which syncs findings on every image that Inspector reports. Optional.
     :type aws_tagging_api_cleanup_batch: int
     :param aws_tagging_api_cleanup_batch: Batch size for Resource Groups Tagging API cleanup. Controls how many
         AWSTag nodes and TAGGED relationships are deleted per batch. Default is 1000. Optional.
@@ -185,6 +190,10 @@ class Config:
     :param analysis_job_directory: Path to a directory tree containing analysis jobs to run. Optional.
     :type oci_sync_all_profiles: bool
     :param oci_sync_all_profiles: whether OCI will sync non-default profiles in OCI_CONFIG_FILE. Optional.
+    :type oci_sdk_config: dict[str, Any] | None
+    :param oci_sdk_config: An OCI SDK config dict (``tenancy``, ``user``, ``fingerprint``, ``region``,
+        ``key_content``, and an optional ``pass_phrase``) to sync instead of reading ``~/.oci/config``.
+        Cannot be combined with ``oci_sync_all_profiles``. Optional.
     :type okta_org_id: str
     :param okta_org_id: Okta organization id. Optional.
     :type okta_api_key: str
@@ -213,6 +222,8 @@ class Config:
     :param notion_config: Base64 encoded config object for Notion ingestion. Optional.
     :type github_commit_lookback_days: int
     :param github_commit_lookback_days: Number of days to look back for GitHub commit tracking. Optional.
+    :type github_enterprise_server_token_source: str
+    :param github_enterprise_server_token_source: Report source locator for GitHub Enterprise Server collector token snapshots. Optional.
     :type digitalocean_token: str
     :param digitalocean_token: DigitalOcean access token. Optional.
     :type permission_relationships_file: str
@@ -237,6 +248,14 @@ class Config:
     :param jamf_user: User name used to authenticate to the Jamf data provider. Optional.
     :type jamf_password: string
     :param jamf_password: Password used to authenticate to the Jamf data provider. Optional.
+    :type oci_registry_url: string
+    :param oci_registry_url: Base URL of an OCI Distribution registry, e.g. https://registry.example.com. Optional.
+    :type oci_registry_username: string
+    :param oci_registry_username: Username used to authenticate to the OCI registry. Optional.
+    :type oci_registry_password: string
+    :param oci_registry_password: Password or access token used to authenticate to the OCI registry. Optional.
+    :type oci_registry_repositories: list[str]
+    :param oci_registry_repositories: Repository names to sync instead of listing the registry catalog. Optional.
     :type kandji_base_uri: string
     :param kandji_base_uri: Kandji data provider base URI, e.g. https://company.api.kandji.io. Optional.
     :type kandji_tenant_id: string
@@ -415,6 +434,12 @@ class Config:
         Defaults to every environment in the workspace. Optional.
     :type cloudflare_token: string
     :param cloudflare_token: Cloudflare API key. Optional.
+    :type devin_api_key: string
+    :param devin_api_key: Devin Enterprise v3 bearer credential. Optional.
+    :type devin_enterprise_id: string
+    :param devin_enterprise_id: Stable graph identifier for the Devin enterprise. Optional.
+    :type devin_api_url: string
+    :param devin_api_url: HTTPS Devin API origin. Optional.
     :type openai_apikey: string
     :param openai_apikey: OpenAI API key. Optional.
     :type openai_org_id: string
@@ -431,10 +456,24 @@ class Config:
     :param anthropic_service_account_id: Anthropic service account ID (svac_...). Optional.
     :type anthropic_workspace_id: string
     :param anthropic_workspace_id: Anthropic workspace ID, needed when the federation rule covers several workspaces. Optional.
+    :type anthropic_compliance_apikey: string
+    :param anthropic_compliance_apikey: Anthropic Compliance Access Key used to read organization settings. Optional.
     :type fireworks_apikey: string
     :param fireworks_apikey: Fireworks AI API key. Optional.
     :type fireworks_account_id: string
     :param fireworks_account_id: Fireworks AI account ID to sync. Optional.
+    :type hex_api_token: str
+    :param hex_api_token: Read-only Hex workspace token. Optional.
+    :type hex_workspace_id: str
+    :param hex_workspace_id: Expected Hex workspace ID. Optional.
+    :type hex_api_url: str
+    :param hex_api_url: Hex HTTPS origin. Optional.
+    :type fivetran_account_id: str
+    :param fivetran_account_id: Stable Fivetran account ID used to scope the sync. Optional.
+    :type fivetran_api_key: str
+    :param fivetran_api_key: Fivetran API key for HTTP Basic authentication. Optional.
+    :type fivetran_api_secret: str
+    :param fivetran_api_secret: Fivetran API secret for HTTP Basic authentication. Optional.
     :type pylon_api_token: string
     :param pylon_api_token: Pylon API token. Optional.
     :type pylon_base_url: string
@@ -468,6 +507,12 @@ class Config:
         key's user belongs to is synced. Optional.
     :type neon_base_url: str
     :param neon_base_url: Neon API base URL. Optional.
+    :type datadog_api_key: str
+    :param datadog_api_key: Datadog API key. Required with an application key; optional with a service access token.
+    :type datadog_app_key: str
+    :param datadog_app_key: Datadog application key or service access token. Optional.
+    :type datadog_site: str
+    :param datadog_site: Datadog site, for example datadoghq.com or datadoghq.eu. Optional.
     :type databricks_workspace_url: str
     :param databricks_workspace_url: Databricks workspace URL, e.g. https://dbc-xxxx.cloud.databricks.com. Optional.
     :type databricks_token: str
@@ -618,6 +663,10 @@ class Config:
     :param workos_api_key: WorkOS API key. Optional.
     :type workos_client_id: str
     :param workos_client_id: WorkOS client ID. Optional.
+    :type zitadel_url: str
+    :param zitadel_url: ZITADEL instance base URL, e.g. https://auth.example.com. Optional.
+    :type zitadel_token: str
+    :param zitadel_token: ZITADEL personal access token of a service user. Optional.
     :type sentry_token: str
     :param sentry_token: Sentry internal integration auth token. Optional.
     :type sentry_org: str
@@ -676,7 +725,8 @@ class Config:
     :type jumpcloud_api_key: str
     :param jumpcloud_api_key: JumpCloud API key for authentication. Optional.
     :type jumpcloud_org_id: str
-    :param jumpcloud_org_id: JumpCloud organization ID used as the tenant identifier. Optional.
+    :param jumpcloud_org_id: JumpCloud organization ID to sync, sent as ``x-org-id``. Optional: when unset,
+        Cartography syncs the one organization the API key reaches.
     :type orca_api_endpoint: str
     :param orca_api_endpoint: Region-specific Orca Security API origin. Optional.
     :type orca_api_token: str
@@ -982,6 +1032,28 @@ class Config:
         trufflehog_source: str | None = None,
         baseten_api_key: str | None = None,
         baseten_skip_cleanup: bool = False,
+        datadog_api_key: str | None = None,
+        datadog_app_key: str | None = None,
+        datadog_site: str | None = None,
+        hex_api_token: str | None = None,
+        hex_workspace_id: str | None = None,
+        hex_api_url: str | None = None,
+        fivetran_account_id: str | None = None,
+        fivetran_api_key: str | None = None,
+        fivetran_api_secret: str | None = None,
+        anthropic_compliance_apikey: str | None = None,
+        oci_registry_url: str | None = None,
+        oci_registry_username: str | None = None,
+        oci_registry_password: str | None = None,
+        oci_registry_repositories: list[str] | None = None,
+        oci_sdk_config: dict[str, Any] | None = None,
+        aws_inspector_ecr_in_use_days: int | None = None,
+        github_enterprise_server_token_source: str | None = None,
+        zitadel_url: str | None = None,
+        zitadel_token: str | None = None,
+        devin_api_key: str | None = None,
+        devin_enterprise_id: str | None = None,
+        devin_api_url: str | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1004,6 +1076,7 @@ class Config:
             aws_cloudtrail_management_events_lookback_hours
         )
         self.experimental_aws_inspector_batch = experimental_aws_inspector_batch
+        self.aws_inspector_ecr_in_use_days = aws_inspector_ecr_in_use_days
         self.aws_tagging_api_cleanup_batch = aws_tagging_api_cleanup_batch
         self.aws_ssm_public_parameter_prefix_allowlist = (
             aws_ssm_public_parameter_prefix_allowlist
@@ -1070,6 +1143,9 @@ class Config:
         self.okta_saml_role_regex = okta_saml_role_regex
         self.github_config = github_config
         self.github_commit_lookback_days = github_commit_lookback_days
+        self.github_enterprise_server_token_source = (
+            github_enterprise_server_token_source
+        )
         self.notion_config = notion_config
         self.digitalocean_token = digitalocean_token
         self.permission_relationships_file = permission_relationships_file
@@ -1086,6 +1162,11 @@ class Config:
         self.jamf_base_uri = jamf_base_uri
         self.jamf_user = jamf_user
         self.jamf_password = jamf_password
+        self.oci_registry_url = oci_registry_url
+        self.oci_registry_username = oci_registry_username
+        self.oci_registry_password = oci_registry_password
+        self.oci_registry_repositories = oci_registry_repositories
+        self.oci_sdk_config = oci_sdk_config
         self.kandji_base_uri = kandji_base_uri
         self.kandji_tenant_id = kandji_tenant_id
         self.kandji_token = kandji_token
@@ -1175,6 +1256,9 @@ class Config:
         self.modal_token_secret = modal_token_secret
         self.modal_environments = modal_environments
         self.cloudflare_token = cloudflare_token
+        self.devin_api_key = devin_api_key
+        self.devin_enterprise_id = devin_enterprise_id
+        self.devin_api_url = devin_api_url
         self.openai_apikey = openai_apikey
         self.openai_org_id = openai_org_id
         self.anthropic_apikey = anthropic_apikey
@@ -1183,8 +1267,15 @@ class Config:
         self.anthropic_organization_id = anthropic_organization_id
         self.anthropic_service_account_id = anthropic_service_account_id
         self.anthropic_workspace_id = anthropic_workspace_id
+        self.anthropic_compliance_apikey = anthropic_compliance_apikey
         self.fireworks_apikey = fireworks_apikey
         self.fireworks_account_id = fireworks_account_id
+        self.hex_api_token = hex_api_token
+        self.hex_workspace_id = hex_workspace_id
+        self.hex_api_url = hex_api_url
+        self.fivetran_account_id = fivetran_account_id
+        self.fivetran_api_key = fivetran_api_key
+        self.fivetran_api_secret = fivetran_api_secret
         self.pylon_api_token = pylon_api_token
         self.pylon_base_url = pylon_base_url
         self.baseten_api_key = baseten_api_key
@@ -1203,6 +1294,9 @@ class Config:
         self.neon_api_key = neon_api_key
         self.neon_org_ids = neon_org_ids
         self.neon_base_url = neon_base_url
+        self.datadog_api_key = datadog_api_key
+        self.datadog_app_key = datadog_app_key
+        self.datadog_site = datadog_site
         self.databricks_workspace_url = databricks_workspace_url
         self.databricks_token = databricks_token
         self.databricks_client_id = databricks_client_id
@@ -1301,6 +1395,8 @@ class Config:
         self.syft_s3_prefix = syft_s3_prefix
         self.workos_api_key = workos_api_key
         self.workos_client_id = workos_client_id
+        self.zitadel_url = zitadel_url
+        self.zitadel_token = zitadel_token
         self.sentry_token = sentry_token
         self.sentry_org = sentry_org
         self.sentry_host = sentry_host

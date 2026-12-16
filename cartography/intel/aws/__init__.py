@@ -54,6 +54,12 @@ from .resources import RESOURCE_FUNCTIONS
 stat_handler = get_stats_client(__name__)
 logger = logging.getLogger(__name__)
 
+# AWS can't restore the Middle East (Bahrain) region, and its endpoints refuse
+# connections. Accounts that opted in still list it, so every sync of those
+# accounts fails there, and the syncs that keep data through a regional failure
+# would never run cleanup for them again.
+UNAVAILABLE_AWS_REGIONS = frozenset({"me-south-1"})
+
 
 @dataclass(frozen=True)
 class AWSOrganizationDiscoveryCandidate:
@@ -146,7 +152,7 @@ def _sync_one_account(
     module_dependencies = {
         "ssm": ["ec2:instance"],
         "ec2:images": ["ec2:instance"],
-        "ec2:autoscalinggroup": ["ec2:launch_templates", "ec2:instance"],
+        "ec2:autoscalinggroup": ["ec2:launch_templates", "ec2:instance", "ec2:subnet"],
         "ec2:load_balancer": ["ec2:subnet", "ec2:instance"],
         "ec2:load_balancer_v2": ["ec2:subnet", "ec2:instance"],
         "ec2:load_balancer_v2:expose": [
@@ -167,7 +173,8 @@ def _sync_one_account(
         # s3/rds/efs create canonical (:...)-[:ENCRYPTED_BY]->(:AWSKMSKey) edges by
         # matching existing AWSKMSKey nodes on their ARN, so kms must sync first.
         "s3": ["kms"],
-        "rds": ["kms"],
+        # rds also links to existing AWSSecretsManagerSecret nodes by ARN.
+        "rds": ["kms", "secretsmanager"],
         "efs": ["kms"],
         # `route53` creates DNS_POINTS_TO edges by matching already-existing target nodes,
         # so selecting it without these produces zero such edges, and cleanup_route53 then
@@ -306,7 +313,16 @@ def _autodiscover_account_regions(
             account_id,
         )
         raise
-    return regions
+    unavailable_regions = sorted(UNAVAILABLE_AWS_REGIONS.intersection(regions))
+    if unavailable_regions:
+        logger.warning(
+            "Skipping unavailable AWS regions %s for account %s. Cleanup removes the "
+            "data that earlier syncs loaded from them. To sync them anyway, pass every "
+            "region to sync, including them, in --aws-regions.",
+            ", ".join(unavailable_regions),
+            account_id,
+        )
+    return [region for region in regions if region not in UNAVAILABLE_AWS_REGIONS]
 
 
 def _resolve_aws_ssm_public_parameter_prefix_allowlist(
@@ -894,6 +910,17 @@ def _perform_aws_analysis(
         neo4j_session,
     )
 
+    # DEPRECATED: compatibility migration for the AWSNameServer.zoneid property. It
+    # runs once per sync rather than once per account because it reads every name
+    # server. Remove in v1.0.0.
+    run_analysis_and_ensure_deps(
+        "aws_route53_nameserver_zoneid_migration.json",
+        {"route53"},
+        requested_syncs_as_set,
+        common_job_parameters,
+        neo4j_session,
+    )
+
     # DEPRECATED: cleanup for pre-data-model AWS nodes with no sub-resource edge,
     # which no module's cleanup reaches; remove in v1.0.0 with AWS_LABEL_MIGRATIONS.
     run_analysis_and_ensure_deps(
@@ -989,6 +1016,7 @@ def start_aws_ingestion(neo4j_session: neo4j.Session, config: Config) -> None:
         "aws_guardduty_severity_threshold": config.aws_guardduty_severity_threshold,
         "aws_cloudtrail_management_events_lookback_hours": config.aws_cloudtrail_management_events_lookback_hours,
         "experimental_aws_inspector_batch": config.experimental_aws_inspector_batch,
+        "aws_inspector_ecr_in_use_days": config.aws_inspector_ecr_in_use_days,
         "aws_tagging_api_cleanup_batch": config.aws_tagging_api_cleanup_batch,
         "aws_ssm_public_parameter_prefix_allowlist": aws_ssm_public_parameter_prefix_allowlist,
     }

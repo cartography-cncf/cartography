@@ -102,6 +102,7 @@ password options in [the rules docs](https://docs.cartography.dev/usage/rules.ht
 - [BigFix](https://docs.cartography.dev/modules/bigfix/index.html) - Computers
 - [Cloudflare](https://docs.cartography.dev/modules/cloudflare/index.html) - Account, Role, Member, Zone, DNSRecord
 - [Crowdstrike Falcon](https://docs.cartography.dev/modules/crowdstrike/index.html) - Hosts, Spotlight vulnerabilities, CVEs
+- [Datadog](https://docs.cartography.dev/modules/datadog/index.html) - Organization, users, service accounts, roles, permissions, teams, AuthN mappings, API and application keys, access tokens, AWS, Google Cloud, and Azure integrations
 - [DigitalOcean](https://docs.cartography.dev/modules/digitalocean/index.html)
 - [Duo](https://docs.cartography.dev/modules/duo/index.html) - Users, Groups, Endpoints
 - [Fireworks AI](https://docs.cartography.dev/modules/fireworks/index.html) - Account (policy settings, Zero Data Retention, data residency), User, ServiceAccount, ApiKey, Model, Deployment, Dataset
@@ -121,6 +122,7 @@ password options in [the rules docs](https://docs.cartography.dev/usage/rules.ht
 - [NIST CVE](https://docs.cartography.dev/modules/cve/index.html) - Common Vulnerabilities and Exposures (CVE) data from NIST database (deprecated - use CVE Metadata instead)
 - [Netlify](https://docs.cartography.dev/modules/netlify/index.html) - Accounts, Users, Invites, Sites, Deploys, Functions, Dev Servers, Agent Runners, Database Branches, Database Snapshots, Environment Variables, Build Hooks, Notification Hooks, Deploy Keys, Snippets, Service Instances, DNS Zones, DNS Records, Certificates, Forms
 - [1Password](https://docs.cartography.dev/modules/onepassword/index.html) - Accounts, Users, Service Accounts, Groups, Vaults, Vault Grants, Item metadata (from collector snapshots)
+- [OCI Registry](https://docs.cartography.dev/modules/oci_registry/index.html) - Repositories, tags, images, manifest lists, and layers in any registry that implements the OCI Distribution Specification, such as CNCF Distribution, Harbor, Zot, or Nexus
 - [Okta](https://docs.cartography.dev/modules/okta/index.html) - users, groups, organizations, roles, applications, factors, trusted origins, reply URIs, federation to AWS roles, federation to AWS Identity Center
 - [OpenAI](https://docs.cartography.dev/modules/openai/index.html) - Organization, AdminApiKey, User, Project, ServiceAccount, ApiKey
 - [Oracle Cloud Infrastructure](https://docs.cartography.dev/modules/oci/index.html) - IAM
@@ -140,6 +142,7 @@ password options in [the rules docs](https://docs.cartography.dev/usage/rules.ht
 - [Sweet Security](https://docs.cartography.dev/modules/sweet/index.html) - AWS account and organization connections, runtime vulnerabilities with whether the vulnerable package is loaded or executed, attack chains
 - [Tailscale](https://docs.cartography.dev/modules/tailscale/index.html) - Tailnet, Users, Devices, Groups, Tags, PostureIntegrations, DevicePostures, DevicePostureConditions, device posture compliance relationships
 - [Trivy Scanner](https://docs.cartography.dev/modules/trivy/index.html) - AWS ECR Images
+- [ZITADEL](https://docs.cartography.dev/modules/zitadel/index.html) - Instance, Organizations, Users, Service Users, Projects, Project Roles, Applications, Project Grants, Authorizations, Administrators, Personal Access Tokens, Machine Keys
 - [Zoom](https://docs.cartography.dev/modules/zoom/index.html) - Accounts, users, plan types, groups, roles, security settings, Marketplace apps, meetings, recordings, and client versions
 
 </details>

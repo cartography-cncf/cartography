@@ -6,6 +6,8 @@ import neo4j
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3 import Retry
+from urllib3.exceptions import MaxRetryError
+from urllib3.exceptions import ResponseError
 
 from cartography.graph.job import GraphJob
 from cartography.models.core.nodes import CartographyNodeSchema
@@ -348,12 +350,11 @@ def _request_failure_reason(err: requests.RequestException) -> str:
     alone would lump a connect timeout together with repeated 503s.
     """
     cause = err.args[0] if err.args else None
-    reason = getattr(cause, "reason", None)
-    if isinstance(reason, Exception):
-        # urllib3's ResponseError means retryable statuses (429/5xx) never cleared.
-        if type(reason).__name__ == "ResponseError":
+    if isinstance(cause, MaxRetryError) and cause.reason is not None:
+        # ResponseError means the retryable statuses (429/5xx) never cleared.
+        if isinstance(cause.reason, ResponseError):
             return "repeated 429/5xx"
-        return type(reason).__name__
+        return type(cause.reason).__name__
     return type(err).__name__
 
 

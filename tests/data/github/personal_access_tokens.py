@@ -136,3 +136,41 @@ SAML_CREDENTIAL_AUTHORIZATIONS = [
         "scopes": [],
     },
 ]
+
+GHES_SERVER_URL = "https://ghes.example.com"
+
+# A GitHub Enterprise Server collector snapshot: the metadata of every classic
+# token from GET /admin/tokens, never the token value or its hash.
+GHES_TOKEN_SNAPSHOT = {
+    "schema_version": "1.0",
+    "collector": {
+        "name": "subimage-collector-github-enterprise-server",
+        "version": "0.1.0",
+    },
+    "provider": "github_enterprise_server",
+    "server_url": GHES_SERVER_URL,
+    "collected_at": "2026-12-01T02:00:00Z",
+    "snapshot_id": "4f6b1c3e-0d7a-4a52-9d55-3b2b7f0a9c11",
+    "status": "complete",
+    "personal_access_tokens": [
+        {
+            "id": 501,
+            "note": "release automation",
+            "scopes": ["admin:org", "repo"],
+            "created_at": "2026-01-02T03:04:05Z",
+            "expires_at": None,
+            "owner": {"login": "hjsimpson", "html_url": f"{GHES_SERVER_URL}/hjsimpson"},
+        },
+        {
+            "id": 502,
+            "note": None,
+            "scopes": [],
+            "created_at": "2026-02-03T04:05:06Z",
+            "expires_at": "2027-02-03T04:05:06Z",
+            "owner": {
+                "login": "outsider",
+                "html_url": f"{GHES_SERVER_URL}/outsider",
+            },
+        },
+    ],
+}

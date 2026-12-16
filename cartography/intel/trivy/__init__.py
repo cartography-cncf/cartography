@@ -11,6 +11,8 @@ from cartography.client.aws.ecr import get_ecr_images
 from cartography.client.gcp.artifact_registry import get_gcp_container_images
 from cartography.client.gitlab.container_images import get_gitlab_container_images
 from cartography.client.gitlab.container_images import get_gitlab_container_tags
+from cartography.client.oci_registry.container_images import get_oci_registry_images
+from cartography.client.oci_registry.container_images import get_oci_registry_tags
 from cartography.config import Config
 from cartography.intel.common.object_store import filter_report_refs
 from cartography.intel.common.object_store import LocalReportReader
@@ -135,12 +137,31 @@ def _get_gitlab_scan_targets_and_aliases(
     return image_uris, digest_aliases
 
 
+def _get_oci_registry_scan_targets_and_aliases(
+    neo4j_session: Session,
+) -> tuple[set[str], dict[str, str]]:
+    """
+    Return OCI registry repository and tag URIs, and a mapping of digest-qualified
+    URIs to them, so a report for `repo@digest` or `repo:tag` finds its image.
+    """
+    image_uris: set[str] = set()
+    digest_aliases: dict[str, str] = {}
+    for uri, digest in get_oci_registry_images(neo4j_session):
+        image_uris.add(uri)
+        digest_aliases[f"{uri}@{digest}"] = uri
+    for tag_uri, repository_uri, digest in get_oci_registry_tags(neo4j_session):
+        image_uris.add(tag_uri)
+        digest_aliases.setdefault(f"{repository_uri}@{digest}", tag_uri)
+    return image_uris, digest_aliases
+
+
 def _get_scan_targets_and_aliases(
     neo4j_session: Session,
     account_ids: list[str] | None = None,
 ) -> tuple[set[str], dict[str, str]]:
     """
-    Return image URIs and digest aliases for ECR, GCP, and GitLab container images.
+    Return image URIs and digest aliases for ECR, GCP, GitLab, and OCI registry
+    container images.
     """
     # Get ECR targets
     ecr_uris, ecr_aliases = _get_ecr_scan_targets_and_aliases(
@@ -153,9 +174,11 @@ def _get_scan_targets_and_aliases(
     # Get GitLab targets
     gitlab_uris, gitlab_aliases = _get_gitlab_scan_targets_and_aliases(neo4j_session)
 
+    oci_uris, oci_aliases = _get_oci_registry_scan_targets_and_aliases(neo4j_session)
+
     # Merge results
-    image_uris = ecr_uris | gcp_uris | gitlab_uris
-    digest_aliases = {**ecr_aliases, **gcp_aliases, **gitlab_aliases}
+    image_uris = ecr_uris | gcp_uris | gitlab_uris | oci_uris
+    digest_aliases = {**ecr_aliases, **gcp_aliases, **gitlab_aliases, **oci_aliases}
 
     return image_uris, digest_aliases
 

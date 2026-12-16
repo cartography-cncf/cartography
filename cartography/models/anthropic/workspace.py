@@ -12,7 +12,7 @@ from cartography.models.core.relationships import TargetNodeMatcher
 
 
 @dataclass(frozen=True)
-class AnthropicWorkspaceNodeProperties(CartographyNodeProperties):
+class AnthropicWorkspaceBaseProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef("id", description="Anthropic workspace ID.")
     name: PropertyRef = PropertyRef(
         "name",
@@ -30,7 +30,69 @@ class AnthropicWorkspaceNodeProperties(CartographyNodeProperties):
         "display_color",
         description="Hex color representing the workspace in the Anthropic Console.",
     )
+    workspace_geo: PropertyRef = PropertyRef(
+        "workspace_geo",
+        description="Geographic region where the workspace stores data, such as `us`.",
+    )
+    default_inference_geo: PropertyRef = PropertyRef(
+        "default_inference_geo",
+        description="Inference geo used when a request names none: `global` or `us`.",
+    )
+    allowed_inference_geos: PropertyRef = PropertyRef(
+        "allowed_inference_geos",
+        description=(
+            'Inference geos requests may use, such as `["us"]`. '
+            '`["unrestricted"]` allows every geo.'
+        ),
+    )
+    external_key_id: PropertyRef = PropertyRef(
+        "external_key_id",
+        description=(
+            "ID of the customer-managed encryption key (CMEK) that encrypts the "
+            "workspace's stored data. Null when the workspace has no CMEK."
+        ),
+    )
+    user_profile_id: PropertyRef = PropertyRef(
+        "user_profile_id",
+        description=(
+            "ID of the user profile every inference request through the workspace "
+            "must name. Null when the workspace has none."
+        ),
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class AnthropicWorkspaceNodeProperties(AnthropicWorkspaceBaseProperties):
+    human_review: PropertyRef = PropertyRef(
+        "human_review",
+        description=(
+            "Enterprise Frontier Safeguards (EFS) human review setting: `enabled` "
+            "or `disabled`."
+        ),
+    )
+    safeguards_storage: PropertyRef = PropertyRef(
+        "safeguards_storage",
+        description=(
+            "Where the data Anthropic's safeguards retain for the workspace goes: "
+            "`external` (customer-owned External Storage) or `internal`."
+        ),
+    )
+    safeguards_external_storage_id: PropertyRef = PropertyRef(
+        "safeguards_external_storage_id",
+        description="External Storage ID that receives the workspace's safeguards data.",
+    )
+    transcripts_storage: PropertyRef = PropertyRef(
+        "transcripts_storage",
+        description=(
+            "Where copies of the workspace's transcripts and safety cases go: "
+            "`external` (customer-owned External Storage) or `internal` (no copies)."
+        ),
+    )
+    transcripts_external_storage_id: PropertyRef = PropertyRef(
+        "transcripts_external_storage_id",
+        description="External Storage ID that receives the workspace's transcript copies.",
+    )
 
 
 @dataclass(frozen=True)
@@ -98,10 +160,17 @@ class AnthropicWorkspaceToUserAdminRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class AnthropicWorkspaceSchema(CartographyNodeSchema):
-    """A workspace in an Anthropic organization."""
+    """A workspace in an Anthropic organization.
+
+    Cartography syncs the workspaces that the Admin API lists. That list leaves
+    out the organization's default workspace and archived workspaces.
+
+    Human review and storage properties reflect the last successful EFS beta
+    listing. A sync that falls back to the standard API preserves those values.
+    """
 
     label: str = "AnthropicWorkspace"
-    properties: AnthropicWorkspaceNodeProperties = AnthropicWorkspaceNodeProperties()
+    properties: AnthropicWorkspaceBaseProperties = AnthropicWorkspaceNodeProperties()
     sub_resource_relationship: AnthropicWorkspaceToOrganizationRel = (
         AnthropicWorkspaceToOrganizationRel()
     )

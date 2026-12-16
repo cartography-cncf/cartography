@@ -151,6 +151,24 @@ class CloudRunServiceContainerToGitLabContainerImageRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class CloudRunServiceContainerToOCIRegistryImageRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class CloudRunServiceContainerToOCIRegistryImageRel(CartographyRelSchema):
+    target_node_label: str = "OCIRegistryImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"digest": PropertyRef("image_digest")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "HAS_IMAGE"
+    properties: CloudRunServiceContainerToOCIRegistryImageRelProperties = (
+        CloudRunServiceContainerToOCIRegistryImageRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class CloudRunServiceContainerToArtifactRegistryImageRelProperties(
     CartographyRelProperties
 ):
@@ -208,6 +226,7 @@ class GCPCloudRunServiceContainerSchema(CartographyNodeSchema):
             CloudRunServiceContainerToServiceWorkloadParentRel(),
             CloudRunServiceContainerToECRImageRel(),
             CloudRunServiceContainerToGitLabContainerImageRel(),
+            CloudRunServiceContainerToOCIRegistryImageRel(),
             CloudRunServiceContainerToArtifactRegistryImageRel(),
             CloudRunServiceContainerToGitHubContainerImageRel(),
         ],

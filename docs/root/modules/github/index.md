@@ -33,6 +33,14 @@ When GitHub returns authorization or availability errors for either inventory
 endpoint, Cartography skips cleanup so previously synced token metadata is
 preserved.
 
+GitHub Enterprise Server has no SAML SSO credential authorizations. It lists
+classic PATs only through the site administrator endpoint `GET /admin/tokens`,
+which GitHub Apps can't call. To inventory them, run the
+[GitHub Enterprise Server collector](https://github.com/subimagesec/collectors/tree/main/github-enterprise-server)
+with a site administrator token in your own environment, and pass its snapshots to
+`--github-enterprise-server-token-source`. See
+[Classic PATs on GitHub Enterprise Server](config.md#classic-pats-on-github-enterprise-server).
+
 Repository ruleset bypass actors are intentionally unavailable. GitHub returns
 them only to callers with write access to the ruleset, while Cartography is
 designed to use read-only credentials.
@@ -63,7 +71,8 @@ graph.
 
 Collaborator relationships encode both affiliation and effective permission:
 `DIRECT_COLLAB_*` and `OUTSIDE_COLLAB_*`, where the suffix is `ADMIN`,
-`MAINTAIN`, `READ`, `TRIAGE`, or `WRITE`. Enterprise owners can control an
+`MAINTAIN`, `MODERATE`, `READ`, `TRIAGE`, or `WRITE`. GitHub's deprecated
+`TRIAGE_PLUS` permission is stored as `MODERATE`. Enterprise owners can control an
 enterprise without appearing in an organization's member list. Such users use
 the `UNAFFILIATED` relationship when Cartography can retrieve them.
 

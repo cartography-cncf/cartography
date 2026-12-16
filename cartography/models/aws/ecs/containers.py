@@ -191,6 +191,29 @@ class ECSContainerToGitLabContainerImageRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class ECSContainerToOCIRegistryImageRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class ECSContainerToOCIRegistryImageRel(CartographyRelSchema):
+    """
+    Relationship from AWSECSContainer to OCIRegistryImage.
+    Matches containers to OCI Distribution registry images by runtime digest (imageDigest).
+    """
+
+    target_node_label: str = "OCIRegistryImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"digest": PropertyRef("imageDigest")}
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "HAS_IMAGE"
+    properties: ECSContainerToOCIRegistryImageRelProperties = (
+        ECSContainerToOCIRegistryImageRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class ECSContainerToGCPArtifactRegistryImageRelProperties(CartographyRelProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
@@ -253,6 +276,7 @@ class ECSContainerSchema(CartographyNodeSchema):
             ECSContainerToECSTaskWorkloadParentRel(),
             ECSContainerToECRImageRel(),
             ECSContainerToGitLabContainerImageRel(),
+            ECSContainerToOCIRegistryImageRel(),
             ECSContainerToGCPArtifactRegistryImageRel(),
             ECSContainerToGitHubContainerImageRel(),
         ]

@@ -38,3 +38,25 @@ WORKOS_ROLES = [
         }
     ),
 ]
+
+
+# 4-byte UTF-8 characters are the worst case for the index's byte limit.
+OVERSIZED_ROLE_NAMES = {
+    "role_03HXYZOVERSIZEDASCII00000": "A" * 20_000,
+    "role_04HXYZOVERSIZEDEMOJI00000": "\U0001f600" * 20_000,
+}
+
+WORKOS_ROLES_WITH_OVERSIZED_NAMES = [
+    MockRole(
+        {
+            "id": role_id,
+            "slug": role_id,
+            "name": name,
+            "type": "OrganizationRole",
+            "organization_id": "org_01HXYZ1234567890ABCDEFGHIJ",
+            "created_at": "2024-11-03T10:00:00.000000Z",
+            "updated_at": "2024-11-03T10:00:00.000000Z",
+        }
+    )
+    for role_id, name in OVERSIZED_ROLE_NAMES.items()
+]

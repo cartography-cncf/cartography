@@ -295,9 +295,11 @@ _classic_personal_access_token = _personal_access_token_fact(
     description=(
         "Unexpired classic personal access tokens authorized for an organization. Classic "
         "tokens carry every repository and organization the owner can reach, at the "
-        "breadth of their OAuth scopes. Cartography lists them only through SAML "
-        "SSO credential authorizations, so they are not visible for organizations "
-        "without SAML SSO or on GitHub Enterprise Server."
+        "breadth of their OAuth scopes. Cartography lists them through SAML SSO "
+        "credential authorizations on GitHub Enterprise Cloud, so they are not "
+        "visible for organizations without SAML SSO. On GitHub Enterprise Server, "
+        "it lists them from a collector snapshot of `GET /admin/tokens` and links "
+        "each token to the organizations its owner belongs to."
     ),
     condition="n.token_kind = 'classic'",
     current_value=(

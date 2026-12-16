@@ -90,7 +90,7 @@ data while continuing ingestion.
 | GHCR packages, image manifests, layers, and tags | Not available: GitHub Packages and `ghcr.io` refuse App installation tokens and fine-grained PATs, so GHCR is skipped for such organizations | `read:packages` |
 | SLSA attestations | Repository **Attestations: Read** | Included in `repo` |
 | Fine-grained PAT inventory | GitHub App with organization **Personal access tokens: Read**; PAT authentication is not supported | Not available |
-| Classic PAT inventory | SAML SSO credential authorizations on SAML-enabled organizations; a GitHub App installation token needs organization **Administration: Read** | SAML SSO credential authorizations on SAML-enabled organizations, organization owner access, and `read:org` |
+| Classic PAT inventory | SAML SSO credential authorizations on SAML-enabled organizations; a GitHub App installation token needs organization **Administration: Read**. On GitHub Enterprise Server, see [Classic PATs on GitHub Enterprise Server](#classic-pats-on-github-enterprise-server). | SAML SSO credential authorizations on SAML-enabled organizations, organization owner access, and `read:org` |
 | Two-factor authentication status | Organization owner access | Organization owner access |
 | Organization settings: base repository permission, repository creation and forking restrictions, 2FA requirement, and legacy security defaults for new repositories | Organization owner access | Organization owner access and `admin:org` |
 | Verified and approved domains, IP allow list status, and email notification restriction | Organization owner access with organization **Administration: Read** | Organization owner access and `admin:org` |
@@ -266,6 +266,7 @@ cartography \
 |----------|-------------|
 | `--github-config-env-var` | Environment variable containing the base64-encoded configuration |
 | `--github-commit-lookback-days` | Number of days of commit history to ingest. The default is 30. |
+| `--github-enterprise-server-token-source` | Location of GitHub Enterprise Server collector snapshots: a local file or directory, `s3://bucket/prefix`, `gs://bucket/prefix`, or `azblob://account/container/prefix`. See [Classic PATs on GitHub Enterprise Server](#classic-pats-on-github-enterprise-server). |
 
 For GitHub Enterprise, use the same token scopes and permissions. Set `url` to
 the enterprise GraphQL endpoint:
@@ -277,6 +278,45 @@ the enterprise GraphQL endpoint:
     "name": "your-enterprise-org",
 }
 ```
+
+## Classic PATs on GitHub Enterprise Server
+
+GitHub Enterprise Server lists classic PATs only through
+[`GET /admin/tokens`](https://docs.github.com/en/enterprise-server@latest/rest/enterprise-admin/users#list-personal-access-tokens),
+which needs a site administrator's classic PAT with the `site_admin` scope.
+GitHub Apps can't call it. Cartography doesn't hold that token. Instead, you run
+the [GitHub Enterprise Server collector](https://github.com/subimagesec/collectors/tree/main/github-enterprise-server)
+in your own environment. It writes a JSON snapshot of every classic PAT's owner,
+scopes, note, creation time, and expiration, and never the token value or its
+hash.
+
+To ingest the snapshots, follow these steps:
+
+1. Deploy the collector on a daily schedule, writing to a file or a bucket.
+1. Give Cartography read access to the snapshot location.
+1. Run the GitHub module with the snapshot location, in the same run that syncs
+   the instance's organizations:
+
+   ```bash
+   cartography \
+     --selected-modules github \
+     --github-config-env-var GITHUB_CONFIG \
+     --github-enterprise-server-token-source s3://example-bucket/github-enterprise-server/
+   ```
+
+Cartography reads every `.json` object under the location and keeps the newest
+snapshot for each instance. A location without snapshots, or a partial or
+malformed snapshot, stops the GitHub sync before it changes the graph. If the run
+syncs organizations of an instance that has no snapshot in the location, the sync
+fails before it writes any of that instance's organizations or any classic token. GitHub Enterprise Server organizations
+accept the classic PAT of every member, so each token whose owner is a member of
+a synced organization becomes a `GitHubPersonalAccessToken` node with
+`token_kind` `classic`, and gets an `AUTHORIZED_CREDENTIAL` edge from each of
+those organizations. The `github_personal_access_token_hygiene` rule reads those
+edges. The token also gets an `OWNED_BY` edge to its owner, and the deprecated
+`OWNS` edge from its owner, which is removed in 1.0.0. A token that leaves the snapshot, or whose owner
+leaves every synced organization, loses its edges and is deleted. GitHub Enterprise Server
+doesn't report when a classic PAT was last used, so `last_used_at` is unset.
 
 ## Security rules
 
@@ -305,7 +345,9 @@ optional permissions above for full coverage. See
 |-------|----------|
 | `FORBIDDEN` warnings for collaborators or branch protection rules | Ensure a fine-grained PAT includes repository **Administration: Read** and the token owner has organization owner or repository administrator rights. |
 | `403 Forbidden` or `400 Bad Request` for `/orgs/{org}/packages` and no `GitHubPackage` nodes | GHCR ingestion requires a classic PAT with `read:packages`. Fine-grained PATs (403) and GitHub App installation tokens (400) cannot access GitHub Packages. Use a classic PAT for that organization, or run `cartography.intel.github.sync_ghcr()` with one. |
-| No `GitHubPersonalAccessToken` nodes | Fine-grained PAT inventory requires GitHub App authentication with **Personal access tokens: Read**. Classic PAT metadata is limited to SAML SSO credential authorizations on SAML-enabled organizations, and needs organization **Administration: Read** for a GitHub App or organization owner access with `read:org` for a classic PAT. |
+| No `GitHubPersonalAccessToken` nodes | Fine-grained PAT inventory requires GitHub App authentication with **Personal access tokens: Read**. Classic PAT metadata is limited to SAML SSO credential authorizations on SAML-enabled organizations, and needs organization **Administration: Read** for a GitHub App or organization owner access with `read:org` for a classic PAT. On GitHub Enterprise Server, ingest a collector snapshot with `--github-enterprise-server-token-source`. |
+| No `AUTHORIZED_CREDENTIAL` edges for GitHub Enterprise Server tokens | The token's owner isn't a member of an organization that the same run synced. Cartography logs a warning when a snapshot matches no synced organization, and fails the sync when a synced instance has no snapshot, for example because the snapshot's `server_url` doesn't match the organizations' host. |
+| No `GitHubWorkflow`, `GitHubActionsSecret`, or other Actions nodes on GitHub Enterprise Server, and a warning that GitHub Actions is not available | The appliance does not have GitHub Actions enabled, so `/orgs/{org}/actions/permissions` returns 404. Cartography skips the Actions sync for that organization and removes Actions nodes from earlier syncs. Enable GitHub Actions on the appliance to sync them. |
 | Empty dependency data | Ensure the [dependency graph](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/about-the-dependency-graph) is enabled. |
 | Missing two-factor authentication status | This status is visible only to organization owners. |
 | Null organization settings, such as `default_repository_permission` or `actions_allowed_actions` | These settings are visible only to organization owners. Classic PATs also need `admin:org`. |
