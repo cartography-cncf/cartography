@@ -400,6 +400,7 @@ def transform_assume_role_events_to_role_assumptions(
                     aggregated[key]["first_seen_in_time_window"] = event_time
                 if existing_last is None or event_time > existing_last:
                     aggregated[key]["last_used"] = event_time
+                    aggregated[key]["last_event_id"] = event.get("EventId")
         else:
             aggregated[key] = {
                 "source_principal_arn": normalized_source_principal,
@@ -407,6 +408,7 @@ def transform_assume_role_events_to_role_assumptions(
                 "times_used": 1,
                 "first_seen_in_time_window": event_time,
                 "last_used": event_time,
+                "last_event_id": event.get("EventId"),
             }
 
     return list(aggregated.values())
@@ -480,6 +482,7 @@ def transform_saml_role_events_to_role_assumptions(
                     aggregated[key]["first_seen_in_time_window"] = event_time
                 if existing_last is None or event_time > existing_last:
                     aggregated[key]["last_used"] = event_time
+                    aggregated[key]["last_event_id"] = event.get("EventId")
         else:
             aggregated[key] = {
                 "source_principal_arn": source_principal,
@@ -487,6 +490,7 @@ def transform_saml_role_events_to_role_assumptions(
                 "times_used": 1,
                 "first_seen_in_time_window": event_time,
                 "last_used": event_time,
+                "last_event_id": event.get("EventId"),
             }
 
     return list(aggregated.values())
@@ -568,6 +572,9 @@ def transform_web_identity_role_events_to_role_assumptions(
                             ] = event_time
                         if existing_last is None or event_time > existing_last:
                             github_aggregated[key]["last_used"] = event_time
+                            github_aggregated[key]["last_event_id"] = event.get(
+                                "EventId"
+                            )
                 else:
                     github_aggregated[key] = {
                         "source_repo_fullname": github_repo,
@@ -575,6 +582,7 @@ def transform_web_identity_role_events_to_role_assumptions(
                         "times_used": 1,
                         "first_seen_in_time_window": event_time,
                         "last_used": event_time,
+                        "last_event_id": event.get("EventId"),
                     }
             else:
                 # Skip non-GitHub events for now
@@ -634,6 +642,7 @@ def transform_resource_creation_events(
                 "principal_arn": principal_arn,
                 "resource_id": resource_id,
                 "created_at": event["EventTime"],
+                "event_id": event.get("EventId"),
                 "event_name": creation_event.event_name,
                 "session_name": session_name,
             }
@@ -651,7 +660,7 @@ def load_role_assumptions(
     Load aggregated role assumption relationships into Neo4j using MatchLink pattern.
 
     Creates direct ASSUMED_ROLE relationships with aggregated properties:
-    (AWSUser|AWSRole|AWSPrincipal)-[:ASSUMED_ROLE {lastupdated, times_used, first_seen_in_time_window, last_used}]->(AWSRole)
+    (AWSUser|AWSRole|AWSPrincipal)-[:ASSUMED_ROLE {lastupdated, times_used, first_seen_in_time_window, last_used, last_event_id}]->(AWSRole)
 
     Assumes that both source principals and destination roles already exist in the graph.
 
@@ -689,7 +698,7 @@ def load_saml_role_assumptions(
     Load aggregated SAML role assumption relationships into Neo4j using MatchLink pattern.
 
     Creates direct ASSUMED_ROLE_WITH_SAML relationships with aggregated properties:
-    (AWSRole)-[:ASSUMED_ROLE_WITH_SAML {lastupdated, times_used, first_seen_in_time_window, last_used}]->(AWSRole)
+    (AWSRole)-[:ASSUMED_ROLE_WITH_SAML {lastupdated, times_used, first_seen_in_time_window, last_used, last_event_id}]->(AWSRole)
 
     Assumes that both source principals and destination roles already exist in the graph.
 
@@ -727,7 +736,7 @@ def load_web_identity_role_assumptions(
     Load aggregated WebIdentity role assumption relationships into Neo4j using MatchLink pattern.
 
     Creates direct ASSUMED_ROLE_WITH_WEB_IDENTITY relationships with aggregated properties:
-    (GitHubRepository)-[:ASSUMED_ROLE_WITH_WEB_IDENTITY {lastupdated, times_used, first_seen_in_time_window, last_used}]->(AWSRole)
+    (GitHubRepository)-[:ASSUMED_ROLE_WITH_WEB_IDENTITY {lastupdated, times_used, first_seen_in_time_window, last_used, last_event_id}]->(AWSRole)
 
     Assumes that both source principals and destination roles already exist in the graph.
 
@@ -856,7 +865,7 @@ def sync_assume_role_events(
     4. Run cleanup after processing all regions
 
     The resulting graph contains direct relationships like:
-    (AWSUser|AWSRole|AWSPrincipal)-[:ASSUMED_ROLE {times_used, first_seen_in_time_window, last_used, lastupdated}]->(AWSRole)
+    (AWSUser|AWSRole|AWSPrincipal)-[:ASSUMED_ROLE {times_used, first_seen_in_time_window, last_used, last_event_id, lastupdated}]->(AWSRole)
 
     :type neo4j_session: neo4j.Session
     :param neo4j_session: The Neo4j session
@@ -960,7 +969,7 @@ def sync_saml_role_events(
     3. Load role assumption relationships into Neo4j for each region
 
     The resulting graph contains direct relationships like:
-    (AWSRole)-[:ASSUMED_ROLE_WITH_SAML {times_used, first_seen_in_time_window, last_used, lastupdated}]->(AWSRole)
+    (AWSRole)-[:ASSUMED_ROLE_WITH_SAML {times_used, first_seen_in_time_window, last_used, last_event_id, lastupdated}]->(AWSRole)
 
     :type neo4j_session: neo4j.Session
     :param neo4j_session: The Neo4j session
@@ -1056,7 +1065,7 @@ def sync_web_identity_role_events(
     3. Load role assumption relationships into Neo4j for each region
 
     The resulting graph contains direct relationships like:
-    (GitHubRepository)-[:ASSUMED_ROLE_WITH_WEB_IDENTITY {times_used, first_seen_in_time_window, last_used, lastupdated}]->(AWSRole)
+    (GitHubRepository)-[:ASSUMED_ROLE_WITH_WEB_IDENTITY {times_used, first_seen_in_time_window, last_used, last_event_id, lastupdated}]->(AWSRole)
 
     :type neo4j_session: neo4j.Session
     :param neo4j_session: The Neo4j session
@@ -1148,7 +1157,7 @@ def sync_resource_creation_events(
 ) -> None:
     """
     Link each principal to the resources it created during the lookback window:
-    (AWSPrincipal)-[:CREATED {created_at, event_name, session_name}]->(resource)
+    (AWSPrincipal)-[:CREATED {created_at, event_id, event_name, session_name}]->(resource)
 
     These relationships are not cleaned up when the event leaves the lookback
     window, because who created a resource stays true for as long as the resource
