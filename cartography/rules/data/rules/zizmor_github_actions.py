@@ -36,10 +36,18 @@ def _finding_filter(severities: tuple[str, ...]) -> str:
 """
 
 
+# A clean zizmor report leaves no node, so the graph cannot say which
+# repositories zizmor audited. Repositories with workflows approximate that set,
+# and any repository with a finding is counted too, so the failing repositories
+# are always part of the total even when the GitHub module did not sync a
+# workflow for them.
 _AUDITED_REPOSITORIES_COUNT = """
     MATCH (repo:GitHubRepository)
     WHERE coalesce(repo.archived, false) = false
-      AND EXISTS { (repo)-[:HAS_WORKFLOW]->(:GitHubWorkflow) }
+      AND (
+        EXISTS { (repo)-[:HAS_WORKFLOW]->(:GitHubWorkflow) }
+        OR EXISTS { (repo)<-[:FOUND_IN]-(:ZizmorFinding) }
+      )
     RETURN COUNT(repo) AS count
 """
 
@@ -191,11 +199,12 @@ github_actions_privileged_untrusted_triggers = Rule(
     id="github_actions_privileged_untrusted_triggers",
     name="GitHub Actions Privileged Workflows on Untrusted Events",
     description=(
-        "Detects GitHub Actions workflows that run with a write token and "
-        "secrets on events an outsider can start. `pull_request_target` and "
-        "`workflow_run` run in the context of the base repository, so a workflow "
-        "that also checks out or runs code from the pull request hands that code "
-        "the repository's privileges. A spoofable bot check, such as comparing "
+        "Detects GitHub Actions workflows that an outsider can start on events "
+        "that run with the base repository's privileges. `pull_request_target`, "
+        "`workflow_run`, and `issue_comment` run in the context of the base "
+        "repository, where the token can have write access and secrets are "
+        "available, so a workflow that also checks out or runs code from the "
+        "pull request can hand that code the repository's privileges. A spoofable bot check, such as comparing "
         "`github.actor` to `dependabot[bot]`, lets an attacker reach the same "
         "privileged path. Use `pull_request` for untrusted code, and gate "
         "privileged steps on facts an attacker cannot set."
@@ -206,9 +215,9 @@ github_actions_privileged_untrusted_triggers = Rule(
         _zizmor_fact(
             "dangerous-triggers",
             "GitHub Actions workflows with dangerous triggers",
-            "Finds workflows that use `pull_request_target` or `workflow_run`, "
-            "which run with the base repository's privileges on events an "
-            "outsider can start.",
+            "Finds workflows that use `pull_request_target`, `workflow_run`, or "
+            "`issue_comment`, which run in the base repository's context on "
+            "events an outsider can start.",
             _ACTIONABLE_SEVERITIES,
         ),
         _zizmor_fact(
