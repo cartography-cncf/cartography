@@ -24,6 +24,7 @@ from tests.data.langsmith.users import HOMER_LS_USER_ID
 from tests.data.langsmith.users import MARGE_LS_USER_ID
 from tests.data.langsmith.workspace_resources import ACCESS_POLICY_ID
 from tests.data.langsmith.workspace_resources import CHECKOUT_PROJECT_ID
+from tests.data.langsmith.workspace_resources import PROD_TAG_VALUE_ID
 from tests.data.langsmith.workspace_resources import SCRATCH_PROJECT_ID
 from tests.data.langsmith.workspaces import LANGSMITH_WORKSPACES
 from tests.data.langsmith.workspaces import WORKSPACE_DEV_ID
@@ -1037,6 +1038,23 @@ def test_the_migration_moves_an_older_graph_onto_its_workspaces(neo4j_session):
         """,
         org_id=LANGSMITH_ORG_ID,
     )
+    # They also linked OAuth clients to a workspace.
+    neo4j_session.run(
+        """
+        MATCH (w:LangSmithWorkspace {id: $workspace_id}), (c:LangSmithOAuthClient)
+        MERGE (w)-[:CONTAINS]->(c)
+        """,
+        workspace_id=WORKSPACE_PROD_ID,
+    )
+    # A secret whose workspace was deleted while an earlier version skipped secret
+    # cleanup was left hanging off the organization alone.
+    neo4j_session.run(
+        """
+        MATCH (o:LangSmithOrganization {id: $org_id})
+        CREATE (o)-[:RESOURCE]->(:LangSmithSecret {id: 'deleted-workspace|OLD_KEY'})
+        """,
+        org_id=LANGSMITH_ORG_ID,
+    )
     # They also scoped TAGGED edges to the organization.
     neo4j_session.run(
         """
@@ -1077,15 +1095,29 @@ def test_the_migration_moves_an_older_graph_onto_its_workspaces(neo4j_session):
         """
     ).data()
     assert [row["org_edges"] for row in leftovers] == [0, 0, 0]
-    # A tag edge that could not be re-read is scoped to its workspace, so that
-    # workspace's cleanup can reach it once its taggings can be read again.
-    scopes = neo4j_session.run(
+    # No cleanup could ever reach the stranded secret, so the migration removes it.
+    assert "deleted-workspace|OLD_KEY" not in _ids(neo4j_session, "LangSmithSecret")
+    # Tag edges that could not be re-read are kept and scoped to their workspace, so that
+    # workspace's cleanup can reach them once its taggings can be read again.
+    tagged = neo4j_session.run(
         """
-        MATCH ()-[r:TAGGED]->(:LangSmithResourceTag)
-        RETURN DISTINCT r._sub_resource_label AS label, r._sub_resource_id AS id
+        MATCH (n)-[r:TAGGED]->(t:LangSmithResourceTag)
+        RETURN n.id AS source, t.id AS tag, r._sub_resource_label AS label,
+               r._sub_resource_id AS scope
         """
     ).data()
-    assert scopes == [{"label": "LangSmithWorkspace", "id": WORKSPACE_PROD_ID}]
+    assert sorted(tagged, key=lambda row: row["source"]) == sorted(
+        [
+            {
+                "source": source,
+                "tag": PROD_TAG_VALUE_ID,
+                "label": "LangSmithWorkspace",
+                "scope": WORKSPACE_PROD_ID,
+            }
+            for source in (CHECKOUT_PROJECT_ID, SUPPORT_DEPLOYMENT_ID)
+        ],
+        key=lambda row: row["source"],
+    )
 
 
 def test_syncing_another_organization_keeps_this_organizations_graph(neo4j_session):

@@ -52,7 +52,7 @@ def load_workspaces(
 def cleanup(
     neo4j_session: neo4j.Session, common_job_parameters: dict[str, Any]
 ) -> None:
-    # A workspace is the sub-resource of what it holds, so once its node is gone no
+    # Resources held by a workspace are its sub-resources, so once its node is gone no
     # cleanup could reach those nodes again. Deleting a workspace deletes them in
     # LangSmith too, so they are removed along with it.
     GraphJob.from_node_schema(

@@ -57,11 +57,16 @@ warning for each workspace that it skips. Cartography cleans up workspace resour
 workspace at a time, so a workspace it can't read keeps its existing nodes and every
 other workspace is still cleaned up.
 
+The workspace list itself holds only the workspaces visible to the token. If the token
+loses its role in a workspace entirely, LangSmith stops listing it, and Cartography
+treats it as deleted: it removes the workspace and every node in it.
+
 Access policies attached to the token's own role also apply to the sync. A project that a
 deny policy hides from the token is missing from the graph.
 
-Cartography keeps nodes that the token could read before but can't read now. If you
-narrow the token's access, stale data stays in the graph until you restore access.
+In a workspace that is still listed, Cartography keeps nodes that the token could read
+before but can't read now. If you narrow the token's access within a workspace, stale
+data stays in the graph until you restore access.
 
 ## Configure Cartography
 
