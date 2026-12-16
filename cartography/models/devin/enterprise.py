@@ -15,7 +15,7 @@ class DevinEnterpriseNodeProperties(CartographyNodeProperties):
 
 @dataclass(frozen=True)
 class DevinEnterpriseSchema(CartographyNodeSchema):
-    """A configured Devin enterprise; stale records are removed only after every read succeeds."""
+    """A configured Devin enterprise; upserted each run and never removed by cleanup."""
 
     label: str = "DevinEnterprise"
     properties: DevinEnterpriseNodeProperties = DevinEnterpriseNodeProperties()
