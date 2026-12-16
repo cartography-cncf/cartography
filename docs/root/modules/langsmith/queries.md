@@ -105,8 +105,9 @@ MATCH (org:LangSmithOrganization)-[:RESOURCE]->(p:LangSmithAccessPolicy)
 MATCH (org)-[:RESOURCE]->(w:LangSmithWorkspace)-[:RESOURCE]->(proj:LangSmithProject)
 WHERE (target:LangSmithRole AND (target.access_scope = 'organization' OR
   (target.access_scope = 'workspace' AND EXISTS {
-    MATCH (target)<-[:HAS_ROLE]-(assignment)-[:IN_WORKSPACE]->(w)
-    WHERE assignment:LangSmithWorkspaceMembership OR assignment:LangSmithUserGroupGrant
+    MATCH (target)<-[:HAS_ROLE]-(assignment)
+    WHERE (assignment:LangSmithWorkspaceMembership AND (w)-[:RESOURCE]->(assignment))
+       OR (assignment:LangSmithUserGroupGrant AND (assignment)-[:IN_WORKSPACE]->(w))
   })))
   OR (target:LangSmithUserGroup
   AND (a.all_workspaces OR w.id IN a.workspace_ids)
