@@ -335,6 +335,20 @@ def test_sync_github_repo_collaborators(
         ("ramonpetgrave64", "cartography"),
     }
 
+    # DIRECT_COLLAB_MODERATE, including GitHub's deprecated TRIAGE_PLUS name
+    assert check_rels(
+        neo4j_session,
+        "GitHubUser",
+        "username",
+        "GitHubRepository",
+        "name",
+        "DIRECT_COLLAB_MODERATE",
+        rel_direction_right=True,
+    ) == {
+        ("direct_moderator", "cartography"),
+        ("direct_triage_plus", "cartography"),
+    }
+
     # DIRECT_COLLAB_MAINTAIN
     assert check_rels(
         neo4j_session,
