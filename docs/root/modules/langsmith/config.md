@@ -64,8 +64,9 @@ treats it as deleted: it removes the workspace and every node in it.
 Access policies attached to the token's own role also apply to the sync. A project that a
 deny policy hides from the token is missing from the graph.
 
-Cartography keeps nodes that the token could read before but can't read now. If you
-narrow the token's access, stale data stays in the graph until you restore access.
+In a workspace that is still listed, Cartography keeps nodes that the token could read
+before but can't read now. If you narrow the token's access within a workspace, stale
+data stays in the graph until you restore access.
 
 ## Configure Cartography
 

@@ -1038,6 +1038,14 @@ def test_the_migration_moves_an_older_graph_onto_its_workspaces(neo4j_session):
         """,
         org_id=LANGSMITH_ORG_ID,
     )
+    # They also linked OAuth clients to a workspace.
+    neo4j_session.run(
+        """
+        MATCH (w:LangSmithWorkspace {id: $workspace_id}), (c:LangSmithOAuthClient)
+        MERGE (w)-[:CONTAINS]->(c)
+        """,
+        workspace_id=WORKSPACE_PROD_ID,
+    )
     # A secret whose workspace was deleted while an earlier version skipped secret
     # cleanup was left hanging off the organization alone.
     neo4j_session.run(
