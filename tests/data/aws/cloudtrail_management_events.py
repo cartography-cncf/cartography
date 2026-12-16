@@ -375,6 +375,7 @@ BASIC_ASSUME_ROLE_CLOUDTRAIL_EVENTS = [
 AGGREGATION_ASSUME_ROLE_CLOUDTRAIL_EVENTS = [
     {
         "EventName": "AssumeRole",
+        "EventId": "assume-role-at-09",
         "EventTime": "2024-01-15T09:00:00.000000",
         "UserIdentity": {"arn": "arn:aws:iam::111111111111:user/test-user"},
         "Resources": [
@@ -388,7 +389,8 @@ AGGREGATION_ASSUME_ROLE_CLOUDTRAIL_EVENTS = [
     },
     {
         "EventName": "AssumeRole",
-        "EventTime": "2024-01-15T13:00:00.000000",
+        "EventId": "assume-role-at-17",
+        "EventTime": "2024-01-15T17:00:00.000000",
         "UserIdentity": {"arn": "arn:aws:iam::111111111111:user/test-user"},
         "Resources": [
             {
@@ -401,7 +403,8 @@ AGGREGATION_ASSUME_ROLE_CLOUDTRAIL_EVENTS = [
     },
     {
         "EventName": "AssumeRole",
-        "EventTime": "2024-01-15T17:00:00.000000",
+        "EventId": "assume-role-at-13",
+        "EventTime": "2024-01-15T13:00:00.000000",
         "UserIdentity": {"arn": "arn:aws:iam::111111111111:user/test-user"},
         "Resources": [
             {
@@ -541,6 +544,7 @@ ACCESS_DENIED_WEB_IDENTITY_ASSUME_ROLE_CLOUDTRAIL_EVENTS = [
 
 def _creation_event(event_name, time, user_identity, **cloudtrail_fields):
     return {
+        "EventId": f"{event_name}-{time.isoformat()}",
         "EventName": event_name,
         "EventTime": time,
         "CloudTrailEvent": json.dumps(
