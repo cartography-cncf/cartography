@@ -136,6 +136,8 @@ def transform(
         # Extract the first serial number from postureIdentity if available
         serial_numbers = (device.get("postureIdentity") or {}).get("serialNumbers", [])
         device["serial_number"] = serial_numbers[0] if serial_numbers else None
+        # The API omits isEphemeral for devices that are not ephemeral.
+        device["isEphemeral"] = device.get("isEphemeral", False)
 
         for raw_tag in device.get("tags", []):
             if raw_tag not in transformed_tags:
