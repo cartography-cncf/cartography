@@ -77,18 +77,16 @@ history with the `LookupEvents` API. Event history is on by default in every
 AWS account and Region, and it keeps management events for 90 days. You don't
 need to create a trail, an S3 bucket, or a CloudTrail Lake event data store.
 
-To enable these relationships, follow these steps:
+The `SecurityAudit` policy that Cartography already uses grants
+`cloudtrail:LookupEvents`. To enable these relationships, run Cartography with
+the lookback window, in hours:
 
-1. Grant the role that Cartography uses the `cloudtrail:LookupEvents`
-   permission. The AWS managed `SecurityAudit` policy includes it.
-1. Run Cartography with the lookback window, in hours:
+```bash
+cartography --aws-cloudtrail-management-events-lookback-hours LOOKBACK_HOURS
+```
 
-   ```bash
-   cartography --aws-cloudtrail-management-events-lookback-hours LOOKBACK_HOURS
-   ```
-
-   Replace `LOOKBACK_HOURS` with the number of hours of event history to read.
-   The maximum that CloudTrail keeps is 2160 hours (90 days).
+Replace `LOOKBACK_HOURS` with the number of hours of event history to read. The
+maximum that CloudTrail keeps is 2160 hours (90 days).
 
 If you don't set the lookback window, Cartography skips the CloudTrail
 management events sync.
