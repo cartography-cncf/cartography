@@ -30,7 +30,8 @@ All operations are `GET` requests to `https://api.fivetran.com`.
 Cartography uses the user and team membership resources, not effective-access
 lists. Grants from those resources stay separate in the graph. `CONNECTED_BY`
 identifies an actor, not a grant. Cartography doesn't expand team, group, or
-account roles into effective user permissions.
+account roles into effective user permissions. Cartography skips an assignment
+whose user, group, or connection is missing from the base inventory.
 
 For external logging, Cartography stores only the service ID, provider type,
 enabled flag, and scope links. Fivetran's
@@ -86,9 +87,8 @@ account log forwarding. The corresponding `*_collected` properties on
 `FivetranAccount` report whether each inventory was collected in the latest sync.
 Only a complete inventory can remove stale records in its scope. A denied,
 unavailable, malformed, or incomplete response preserves prior records at
-their old update tags. For each retained optional relationship, Cartography
-keeps the relationship, its endpoints, and their links to the account.
-It removes other stale users, groups, and connections in the same account.
+their old update tags. Base inventory cleanup always runs, so removing a
+user, group, or connection also removes any optional relationship to it.
 
 Cartography treats an empty list as authoritative only when it can verify
 visibility. An account-level logging `404` does not confirm that forwarding

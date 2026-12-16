@@ -217,9 +217,6 @@ def test_optional_inventory_updates_and_preserves_incomplete_account(
     # Arrange
     neo4j_session.run("MATCH (n) DETACH DELETE n").consume()
     payloads = optional_payloads("one")
-    payloads["/v1/groups/group/connections"]["items"].append(
-        {"id": "unassigned", "group_id": "group", "status": {}}
-    )
     mock_api(mocker, payloads)
     # Act
     sync(neo4j_session, "one", "key", "secret", 10)
@@ -270,7 +267,6 @@ def test_optional_inventory_updates_and_preserves_incomplete_account(
 
     # Assert
     assert optional_edges() == expected("one", 10) | expected("two", 10)
-    assert ("FivetranConnection", "one/unassigned", 10) in _nodes(neo4j_session, "one")
     assert set(
         map(
             tuple,
@@ -303,15 +299,14 @@ def test_optional_inventory_updates_and_preserves_incomplete_account(
     sync(neo4j_session, "one", "key", "secret", 20)
 
     # Assert
-    assert optional_edges() == expected("one", 10) | expected("two", 10)
-    assert neo4j_session.run(
-        "MATCH (c:FivetranConnection) OPTIONAL MATCH (a:FivetranAccount)-[r:RESOURCE]->(c) "
-        "RETURN c.id, c.lastupdated, a.id, r.lastupdated ORDER BY c.id"
-    ).values() == [["one/connection", 10, "one", 10], ["two/connection", 10, "two", 10]]
-    assert not any(
-        start == "one/connection" and kind == "CONNECTED_BY"
-        for start, kind, *_ in _edges(neo4j_session)
-    )
+    assert optional_edges() == {
+        edge
+        for edge in expected("one", 10)
+        if edge[1] not in ("HAS_TEAM_CONNECTION_ROLE", "HAS_DIRECT_CONNECTION_ROLE")
+    } | expected("two", 10)
+    assert check_nodes(neo4j_session, "FivetranConnection", ["id"]) == {
+        ("two/connection",)
+    }
     assert neo4j_session.run(
         "MATCH (a:FivetranAccount {id: 'one'}) "
         "RETURN a.lastupdated, a.team_access_collected, a.direct_connection_roles_collected, "

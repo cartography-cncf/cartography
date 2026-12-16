@@ -12,7 +12,6 @@ import neo4j
 from cartography.client.core.tx import load
 from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
-from cartography.graph.statement import GraphStatement
 from cartography.intel.fivetran.client import FivetranClient
 from cartography.intel.fivetran.client import FivetranError
 from cartography.models.core.nodes import CartographyNodeSchema
@@ -223,9 +222,16 @@ def _assignments(
     seen: set[str] = set()
     for row in rows:
         member = _provider_id(row, "user_id" if team_users else "id")
-        if member in seen or member not in known_ids:
-            raise FivetranError("Duplicate or unknown Fivetran assignment endpoint")
+        if member in seen:
+            raise FivetranError("Duplicate Fivetran assignment")
         seen.add(member)
+        if member not in known_ids:
+            logger.warning(
+                "Skipping Fivetran assignment to %s: it is missing from the base "
+                "listing.",
+                member,
+            )
+            continue
         resource_id = _scoped(account_id, member)
         source, target = (
             (resource_id, principal_id) if team_users else (principal_id, resource_id)
@@ -453,46 +459,6 @@ def read_snapshot(client: FivetranClient, account_id: str) -> Snapshot:
     return snapshot
 
 
-def _cleanup_access_endpoints(
-    session: neo4j.Session, account_id: str, update_tag: int
-) -> None:
-    """Keep stale endpoints only while an optional relationship still needs them."""
-    parameters = {"account_id": account_id, "update_tag": update_tag}
-    # Base inventory is complete even when an optional read failed.
-    GraphStatement(
-        """
-        MATCH (:FivetranAccount {id: $account_id})-[:RESOURCE]->(n)-[r:HAS_ROLE|CONNECTED_BY|RESOURCE]->(m)
-        WHERE r.lastupdated <> $update_tag AND (
-            (n:FivetranUser AND r:HAS_ROLE AND m:FivetranRole)
-            OR (n:FivetranConnection AND r:CONNECTED_BY AND m:FivetranUser)
-            OR (n:FivetranGroup AND r:RESOURCE AND m:FivetranConnection)
-        )
-        WITH r LIMIT $LIMIT_SIZE
-        DELETE r
-        """,
-        parameters,
-        iterative=True,
-        iterationsize=1000,
-    ).run(session)
-    # Completed inventories have already removed revoked grants and log services.
-    # Keep the account RESOURCE edge and original tags on each retained endpoint.
-    GraphStatement(
-        """
-        MATCH (:FivetranAccount {id: $account_id})-[:RESOURCE]->(n:FivetranUser|FivetranGroup|FivetranConnection)
-        WHERE n.lastupdated <> $update_tag
-          AND NOT (n)-[:MEMBER_OF]->(:FivetranTeam)
-          AND NOT (:FivetranTeam)-[:HAS_TEAM_GROUP_ROLE|HAS_TEAM_CONNECTION_ROLE]->(n)
-          AND NOT (n)-[:HAS_DIRECT_CONNECTION_ROLE]-()
-          AND NOT (n)-[:FORWARDS_LOGS_TO]->(:FivetranGroupLogService)
-        WITH n LIMIT $LIMIT_SIZE
-        DETACH DELETE n
-        """,
-        parameters,
-        iterative=True,
-        iterationsize=1000,
-    ).run(session)
-
-
 @timeit
 def sync(
     neo4j_session: neo4j.Session,
@@ -553,16 +519,7 @@ def sync(
         GraphJob.from_matchlink(rel, account.label, account_id, update_tag).run(
             neo4j_session
         )
-    incomplete = not all(
-        snapshot.account[key] for key in (_TEAM_ACCESS, _DIRECT_ROLES, _GROUP_LOGS)
-    )
     for schema in reversed(schemas):
-        if incomplete and isinstance(
-            schema, (FivetranUserSchema, FivetranGroupSchema, FivetranConnectionSchema)
-        ):
-            continue
         GraphJob.from_node_schema(
             schema, {"UPDATE_TAG": update_tag, "ACCOUNT_ID": account_id}
         ).run(neo4j_session)
-    if incomplete:
-        _cleanup_access_endpoints(neo4j_session, account_id, update_tag)

@@ -228,7 +228,7 @@ def test_optional_inventory_requires_verified_admin(mocker, principal):
         ),
         (
             "/v1/users/user/connections",
-            {"items": [{"id": "unknown", "role": "Viewer"}]},
+            {"items": [{"id": "connection"}]},
             "direct_connection_roles_collected",
             "HAS_DIRECT_CONNECTION_ROLE",
         ),
