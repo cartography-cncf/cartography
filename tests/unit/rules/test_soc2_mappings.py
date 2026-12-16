@@ -172,6 +172,9 @@ EXPECTED_SOC2_REQUIREMENTS = {
     "tailscale_tailnet_approval_disabled": {"CC6.1"},
     "unmanaged-account": {"CC6.2"},
     "unpinned-github-actions": {"CC6.8"},
+    "github_actions_code_injection": {"CC6.8"},
+    "github_actions_privileged_untrusted_triggers": {"CC6.8"},
+    "github_actions_compromised_actions": {"CC6.8"},
     "workload_identity_admin_capabilities": {"CC6.3"},
 }
 

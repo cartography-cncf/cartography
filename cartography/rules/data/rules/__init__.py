@@ -399,6 +399,15 @@ from cartography.rules.data.rules.unpinned_github_actions import unpinned_github
 from cartography.rules.data.rules.workload_identity_admin_capabilities import (
     workload_identity_admin_capabilities,
 )
+from cartography.rules.data.rules.zizmor_github_actions import (
+    github_actions_code_injection,
+)
+from cartography.rules.data.rules.zizmor_github_actions import (
+    github_actions_compromised_actions,
+)
+from cartography.rules.data.rules.zizmor_github_actions import (
+    github_actions_privileged_untrusted_triggers,
+)
 from cartography.rules.data.rules.zoom_security_review import zoom_security_review
 
 # Rule registry - all available rules
@@ -485,6 +494,9 @@ RULES = {
     aws_security_hub_configuration_gaps.id: aws_security_hub_configuration_gaps,
     malicious_npm_dependencies_shai_hulud.id: malicious_npm_dependencies_shai_hulud,
     unpinned_github_actions.id: unpinned_github_actions,
+    github_actions_code_injection.id: github_actions_code_injection,
+    github_actions_privileged_untrusted_triggers.id: github_actions_privileged_untrusted_triggers,
+    github_actions_compromised_actions.id: github_actions_compromised_actions,
     # NIST AI RMF Rules
     ai_third_party_app_inventory.id: ai_third_party_app_inventory,
     ai_third_party_app_sensitive_scopes.id: ai_third_party_app_sensitive_scopes,
