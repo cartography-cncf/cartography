@@ -70,6 +70,29 @@ When `role_arn` is absent, CloudFormation uses the caller's permissions.
 Treating every `CAN_EXEC` relationship as privilege escalation would therefore
 overstate access.
 
+### Enable CloudTrail management event relationships
+
+Cartography reads role assumptions and resource creations from CloudTrail event
+history with the `LookupEvents` API. Event history is on by default in every
+AWS account and Region, and it keeps management events for 90 days. You don't
+need to create a trail, an S3 bucket, or a CloudTrail Lake event data store.
+
+To enable these relationships, follow these steps:
+
+1. Grant the role that Cartography uses the `cloudtrail:LookupEvents`
+   permission. The AWS managed `SecurityAudit` policy includes it.
+1. Run Cartography with the lookback window, in hours:
+
+   ```bash
+   cartography --aws-cloudtrail-management-events-lookback-hours LOOKBACK_HOURS
+   ```
+
+   Replace `LOOKBACK_HOURS` with the number of hours of event history to read.
+   The maximum that CloudTrail keeps is 2160 hours (90 days).
+
+If you don't set the lookback window, Cartography skips the CloudTrail
+management events sync.
+
 ### CloudTrail role-assumption evidence
 
 CloudTrail management events produce relationships that summarize observed
@@ -164,7 +187,7 @@ Calls that failed and calls made by an AWS service, including a service-linked
 role such as Auto Scaling, create no relationship. A resource is linked only
 when the account being synced holds it.
 
-Limits:
+The creation relationships have the following limits:
 
 - IAM is a global service, and CloudTrail records `CreateRole` in one Region of
   the partition (`us-east-1` for commercial accounts). Include that Region in
