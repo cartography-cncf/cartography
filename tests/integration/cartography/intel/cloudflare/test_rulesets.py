@@ -53,8 +53,8 @@ def _fake_rulesets(client, account_id, zone_id):
     return tests.data.cloudflare.rulesets.CLOUDFLARE_ACCOUNT_RULESETS
 
 
-def _fake_ruleset_rules(client, account_id, zone_id, ruleset_id):
-    return tests.data.cloudflare.rulesets.CLOUDFLARE_RULESET_RULES[ruleset_id]
+def _fake_ruleset_rules(client, account_id, zone_id, ruleset):
+    return tests.data.cloudflare.rulesets.CLOUDFLARE_RULESET_RULES[ruleset["id"]]
 
 
 def _ensure_local_neo4j_has_test_rulesets(neo4j_session):
@@ -633,3 +633,98 @@ def test_shared_managed_ruleset_does_not_merge_scopes_or_accounts(
         """
     )
     assert [dict(record) for record in result] == []
+
+
+@patch.object(
+    cartography.intel.cloudflare.rulesets,
+    "get_rulesets",
+    side_effect=_fake_rulesets,
+)
+@patch("cloudflare.Cloudflare")
+def test_unreadable_ruleset_does_not_wipe_previous_data(
+    mock_cloudflare, mock_rulesets, neo4j_session
+):
+    """
+    Ensure that a ruleset the token may not read (403) keeps the rules and the
+    deployments ingested by an earlier run: cleanup deletes whatever a run did
+    not refresh, and this run could not refresh them
+    """
+    # Arrange: a first, complete run
+    _ensure_local_neo4j_has_test_accounts(neo4j_session)
+    _ensure_local_neo4j_has_test_zones(neo4j_session)
+    with patch.object(
+        cartography.intel.cloudflare.rulesets,
+        "get_ruleset_rules",
+        side_effect=_fake_ruleset_rules,
+    ):
+        cartography.intel.cloudflare.rulesets.sync(
+            neo4j_session,
+            mock_cloudflare,
+            {"UPDATE_TAG": TEST_UPDATE_TAG, "account_id": ACCOUNT_ID},
+            ACCOUNT_ID,
+            tests.data.cloudflare.zones.CLOUDFLARE_ZONES,
+        )
+
+    # Act: a later run where the zone's custom firewall entry point, which
+    # deploys the managed and the bot rulesets, cannot be read
+    def _refuse_zone_firewall(client, account_id, zone_id, ruleset):
+        if ruleset["id"] == CUSTOM_FIREWALL_RULESET_ID:
+            return None
+        return _fake_ruleset_rules(client, account_id, zone_id, ruleset)
+
+    with patch.object(
+        cartography.intel.cloudflare.rulesets,
+        "get_ruleset_rules",
+        side_effect=_refuse_zone_firewall,
+    ):
+        cartography.intel.cloudflare.rulesets.sync(
+            neo4j_session,
+            mock_cloudflare,
+            {"UPDATE_TAG": TEST_UPDATE_TAG + 1, "account_id": ACCOUNT_ID},
+            ACCOUNT_ID,
+            tests.data.cloudflare.zones.CLOUDFLARE_ZONES,
+        )
+
+    # Assert the unreadable entry point's rules survive
+    result = neo4j_session.run(
+        """
+        MATCH (:CloudflareRuleset {id: $deployment})-[:HAS_RULE]->(r:CloudflareRulesetRule)
+        RETURN r.rule_id AS rule_id
+        """,
+        deployment=ZONE_FIREWALL_DEPLOYMENT,
+    )
+    assert {record["rule_id"] for record in result} >= {
+        BLOCK_RULE_ID,
+        CHALLENGE_RULE_ID,
+    }
+
+    # Assert the deployments it enables survive, and so do their rules
+    result = neo4j_session.run(
+        """
+        MATCH (r:CloudflareRuleset) WHERE r.id IN $ids
+        RETURN r.id AS id
+        """,
+        ids=[ZONE_MANAGED_DEPLOYMENT, ZONE_BOT_DEPLOYMENT],
+    )
+    assert {record["id"] for record in result} == {
+        ZONE_MANAGED_DEPLOYMENT,
+        ZONE_BOT_DEPLOYMENT,
+    }
+    result = neo4j_session.run(
+        """
+        MATCH (:CloudflareRuleset {id: $deployment})-[:HAS_RULE]->(r:CloudflareRulesetRule)
+        RETURN r.rule_id AS rule_id
+        """,
+        deployment=ZONE_BOT_DEPLOYMENT,
+    )
+    assert [record["rule_id"] for record in result] == [BOT_RULE_ID]
+
+    # Assert the readable rulesets were still refreshed by the second run
+    result = neo4j_session.run(
+        """
+        MATCH (:CloudflareRuleset {id: $deployment})-[:HAS_RULE]->(r:CloudflareRulesetRule)
+        RETURN r.lastupdated AS lastupdated
+        """,
+        deployment=ZONE_CACHE_DEPLOYMENT,
+    )
+    assert [record["lastupdated"] for record in result] == [TEST_UPDATE_TAG + 1]
