@@ -8,6 +8,7 @@ from workos import WorkOSClient
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.workos.util import paginated_list
+from cartography.intel.workos.util import truncate_indexed_name
 from cartography.models.workos.application import WorkOSApplicationSchema
 from cartography.util import timeit
 
@@ -64,7 +65,7 @@ def transform(apps: list[Any]) -> list[dict[str, Any]]:
         app_dict = {
             "id": app.id,
             "client_id": app.client_id,
-            "name": app.name,
+            "name": truncate_indexed_name(app.name),
             "description": app.description,
             "application_type": app.application_type,
             "organization_id": app.organization_id,
