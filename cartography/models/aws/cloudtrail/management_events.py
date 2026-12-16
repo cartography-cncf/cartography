@@ -6,6 +6,7 @@ from cartography.models.core.relationships import CartographyRelSchema
 from cartography.models.core.relationships import LinkDirection
 from cartography.models.core.relationships import make_source_node_matcher
 from cartography.models.core.relationships import make_target_node_matcher
+from cartography.models.core.relationships import MatchLinkSubResource
 from cartography.models.core.relationships import SourceNodeMatcher
 from cartography.models.core.relationships import TargetNodeMatcher
 
@@ -205,6 +206,18 @@ class CreatedResourceRelProperties(CartographyRelProperties):
     )
 
 
+# A bucket name or a role name can be released and taken by another account, so
+# a creation event only links to a resource that the syncing account holds.
+_RESOURCE_IN_SYNCED_ACCOUNT = MatchLinkSubResource(
+    target_node_label="AWSAccount",
+    target_node_matcher=make_target_node_matcher(
+        {"id": PropertyRef("_sub_resource_id", set_in_kwargs=True)},
+    ),
+    direction=LinkDirection.INWARD,
+    rel_label="RESOURCE",
+)
+
+
 @dataclass(frozen=True)
 class PrincipalCreatedEC2InstanceMatchLink(CartographyRelSchema):
     source_node_label: str = "AWSPrincipal"
@@ -215,6 +228,7 @@ class PrincipalCreatedEC2InstanceMatchLink(CartographyRelSchema):
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {"id": PropertyRef("resource_id")},
     )
+    target_node_sub_resource: MatchLinkSubResource = _RESOURCE_IN_SYNCED_ACCOUNT
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "CREATED"
     properties: CreatedResourceRelProperties = CreatedResourceRelProperties()
@@ -230,6 +244,7 @@ class PrincipalCreatedS3BucketMatchLink(CartographyRelSchema):
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {"id": PropertyRef("resource_id")},
     )
+    target_node_sub_resource: MatchLinkSubResource = _RESOURCE_IN_SYNCED_ACCOUNT
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "CREATED"
     properties: CreatedResourceRelProperties = CreatedResourceRelProperties()
@@ -245,6 +260,7 @@ class PrincipalCreatedLambdaMatchLink(CartographyRelSchema):
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {"id": PropertyRef("resource_id")},
     )
+    target_node_sub_resource: MatchLinkSubResource = _RESOURCE_IN_SYNCED_ACCOUNT
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "CREATED"
     properties: CreatedResourceRelProperties = CreatedResourceRelProperties()
@@ -260,6 +276,7 @@ class PrincipalCreatedRDSInstanceMatchLink(CartographyRelSchema):
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {"id": PropertyRef("resource_id")},
     )
+    target_node_sub_resource: MatchLinkSubResource = _RESOURCE_IN_SYNCED_ACCOUNT
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "CREATED"
     properties: CreatedResourceRelProperties = CreatedResourceRelProperties()
@@ -275,6 +292,7 @@ class PrincipalCreatedSecretMatchLink(CartographyRelSchema):
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {"id": PropertyRef("resource_id")},
     )
+    target_node_sub_resource: MatchLinkSubResource = _RESOURCE_IN_SYNCED_ACCOUNT
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "CREATED"
     properties: CreatedResourceRelProperties = CreatedResourceRelProperties()
@@ -290,6 +308,7 @@ class PrincipalCreatedRoleMatchLink(CartographyRelSchema):
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {"id": PropertyRef("resource_id")},
     )
+    target_node_sub_resource: MatchLinkSubResource = _RESOURCE_IN_SYNCED_ACCOUNT
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "CREATED"
     properties: CreatedResourceRelProperties = CreatedResourceRelProperties()

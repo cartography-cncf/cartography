@@ -80,6 +80,9 @@ def _collect_lookup_events(page_iterator: Any) -> List[Dict[str, Any]]:
     return all_events
 
 
+_MAX_LOOKUP_EVENTS = 10000
+
+
 @dataclass(frozen=True)
 class ResourceCreationEvent:
     event_name: str
@@ -97,8 +100,8 @@ RESOURCE_CREATION_EVENTS: tuple[ResourceCreationEvent, ...] = (
         "RunInstances",
         PrincipalCreatedEC2InstanceMatchLink(),
         lambda event: [
-            item["instanceId"]
-            for item in (_response(event).get("instancesSet") or {}).get("items", [])
+            item.get("instanceId")
+            for item in (_response(event).get("instancesSet") or {}).get("items") or []
         ],
     ),
     ResourceCreationEvent(
@@ -143,9 +146,18 @@ def get_resource_creation_events(
         LookupAttributes=[{"AttributeKey": "EventName", "AttributeValue": event_name}],
         StartTime=end_time - timedelta(hours=lookback_hours),
         EndTime=end_time,
-        PaginationConfig={"MaxItems": 10000, "PageSize": 50},
+        PaginationConfig={"MaxItems": _MAX_LOOKUP_EVENTS, "PageSize": 50},
     )
-    return _collect_lookup_events(page_iterator)
+    events = _collect_lookup_events(page_iterator)
+    if len(events) >= _MAX_LOOKUP_EVENTS:
+        logger.warning(
+            "CloudTrail returned the maximum of %s %s events in region %s; "
+            "older creations in the lookback window are not linked to a creator",
+            _MAX_LOOKUP_EVENTS,
+            event_name,
+            region,
+        )
+    return events
 
 
 @timeit
@@ -576,9 +588,13 @@ def transform_web_identity_role_events_to_role_assumptions(
 def _creating_principal(user_identity: Dict[str, Any]) -> tuple[str, str | None] | None:
     """
     Return the ARN of the IAM principal that made the call, and the role session
-    name when that principal is a role. AWS services and federated callers have
-    no IAM principal node, so they return None.
+    name when that principal is a role. AWS services and federated callers return
+    None: nobody chose to create the resource, or no IAM principal node exists.
     """
+    # A service acting through a service-linked role, such as Auto Scaling
+    # launching an instance, records an AssumedRole identity with invokedBy set.
+    if user_identity.get("invokedBy"):
+        return None
     identity_type = user_identity.get("type")
     arn = user_identity.get("arn")
     if identity_type == "AssumedRole" and arn:
@@ -1148,14 +1164,19 @@ def sync_resource_creation_events(
         return
 
     total = 0
-    for region in regions:
-        for creation_event in RESOURCE_CREATION_EVENTS:
+    for creation_event in RESOURCE_CREATION_EVENTS:
+        # Bucket and role names are global, so the latest creator is chosen
+        # across every region before anything is written.
+        events: List[Dict[str, Any]] = []
+        for region in regions:
             try:
-                events = get_resource_creation_events(
-                    boto3_session=boto3_session,
-                    region=region,
-                    lookback_hours=lookback_hours,
-                    event_name=creation_event.event_name,
+                events.extend(
+                    get_resource_creation_events(
+                        boto3_session=boto3_session,
+                        region=region,
+                        lookback_hours=lookback_hours,
+                        event_name=creation_event.event_name,
+                    )
                 )
             except CloudTrailTransientRegionFailure:
                 logger.warning(
@@ -1164,17 +1185,16 @@ def sync_resource_creation_events(
                     current_aws_account_id,
                     region,
                 )
-                continue
-            created = transform_resource_creation_events(events, creation_event)
-            load_matchlinks(
-                neo4j_session,
-                creation_event.matchlink,
-                created,
-                lastupdated=update_tag,
-                _sub_resource_label="AWSAccount",
-                _sub_resource_id=current_aws_account_id,
-            )
-            total += len(created)
+        created = transform_resource_creation_events(events, creation_event)
+        load_matchlinks(
+            neo4j_session,
+            creation_event.matchlink,
+            created,
+            lastupdated=update_tag,
+            _sub_resource_label="AWSAccount",
+            _sub_resource_id=current_aws_account_id,
+        )
+        total += len(created)
     logger.info(
         "Loaded %s CloudTrail resource creation relationships for account %s",
         total,

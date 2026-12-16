@@ -775,20 +775,40 @@ def test_cloudtrail_management_events_link_a_principal_to_the_resources_it_creat
         ("AWSRDSInstance", _DB_ARN),
         ("AWSSecretsManagerSecret", _SECRET_ARN),
     ):
-        neo4j_session.run(f"MERGE (:{label} {{id: $id}})", id=resource_id)
+        neo4j_session.run(
+            f"MATCH (a:AWSAccount {{id: $account}}) "
+            f"MERGE (a)-[:RESOURCE]->(:{label} {{id: $id}})",
+            account=INTEGRATION_TEST_BASIC_ACCOUNT_ID,
+            id=resource_id,
+        )
+    neo4j_session.run(
+        "MERGE (:AWSAccount {id: '999999999999'})-[:RESOURCE]->"
+        "(:AWSS3Bucket {id: 'name-now-held-by-another-account'})"
+    )
+    job_parameters = {
+        "UPDATE_TAG": TEST_UPDATE_TAG,
+        "AWS_ID": INTEGRATION_TEST_BASIC_ACCOUNT_ID,
+        "aws_cloudtrail_management_events_lookback_hours": 24,
+    }
 
-    # Act
+    # Act: the second sync sees no events, as when they leave the lookback window.
     sync(
         neo4j_session,
         MagicMock(),
         [TEST_REGION],
         INTEGRATION_TEST_BASIC_ACCOUNT_ID,
         TEST_UPDATE_TAG,
-        {
-            "UPDATE_TAG": TEST_UPDATE_TAG,
-            "AWS_ID": INTEGRATION_TEST_BASIC_ACCOUNT_ID,
-            "aws_cloudtrail_management_events_lookback_hours": 24,
-        },
+        job_parameters,
+    )
+    mock_get_resource_creation_events.side_effect = None
+    mock_get_resource_creation_events.return_value = []
+    sync(
+        neo4j_session,
+        MagicMock(),
+        [TEST_REGION],
+        INTEGRATION_TEST_BASIC_ACCOUNT_ID,
+        TEST_UPDATE_TAG + 1,
+        {**job_parameters, "UPDATE_TAG": TEST_UPDATE_TAG + 1},
     )
 
     # Assert
@@ -810,7 +830,7 @@ def test_cloudtrail_management_events_link_a_principal_to_the_resources_it_creat
             "alice@example.com",
             "2024-01-15T10:30:15",
         ),
-        (role, _SECRET_ARN, "CreateSecret", "alice@example.com", "2024-01-16T09:00:00"),
+        (john, _SECRET_ARN, "CreateSecret", None, "2024-01-14T09:00:00"),
         (john, role, "CreateRole", None, "2024-01-14T09:00:00"),
         (john, "i-01", "RunInstances", None, "2024-01-14T09:00:00"),
         (john, "i-02", "RunInstances", None, "2024-01-14T09:00:00"),

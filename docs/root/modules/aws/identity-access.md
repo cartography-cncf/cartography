@@ -111,6 +111,9 @@ names:
 
 Generic web-identity providers are not currently modeled by that relationship.
 
+Take care with the property names: the standard, SAML, and web-identity
+relationships do not use one common timestamp vocabulary.
+
 ### CloudTrail resource creation evidence
 
 CloudTrail management events also record which principal created a resource
@@ -138,22 +141,40 @@ When the caller is an assumed role, the relationship starts at the role and
 `session_name` holds the role session name. For an IAM Identity Center
 permission set role, the session name is the user name. A user name is unique
 only within one identity store, so match the user through the role's
-`ALLOWED_BY` relationship. This query names the person who created each bucket:
+`ALLOWED_BY` relationship.
+
+An id that is deleted and created again by another principal, such as a bucket
+name, can carry more than one `CREATED` relationship. The one with the latest
+`created_at` names the current creator. This query names the person who
+created each bucket:
 
 ```cypher
-MATCH (role:AWSRole)-[created:CREATED]->(bucket:AWSS3Bucket)
+MATCH (principal:AWSPrincipal)-[created:CREATED]->(bucket:AWSS3Bucket)
+WITH bucket, principal, created ORDER BY created.created_at DESC
+WITH bucket, head(collect({principal: principal, created: created})) AS latest
+WITH bucket, latest.principal AS role, latest.created AS created
 MATCH (role)-[:ALLOWED_BY]->(user:AWSSSOUser {user_name: created.session_name})
 RETURN bucket.name, user.user_name, created.created_at
 ```
 
-Calls that failed and calls made by an AWS service create no relationship.
+`ALLOWED_BY` reflects current assignments, so a creator whose assignment was
+removed does not match.
+
+Calls that failed and calls made by an AWS service, including a service-linked
+role such as Auto Scaling, create no relationship. A resource is linked only
+when the account being synced holds it.
+
+Limits:
+
+- IAM is a global service, and CloudTrail records `CreateRole` in one Region of
+  the partition (`us-east-1` for commercial accounts). Include that Region in
+  the sync to link roles to their creators.
+- At most 10,000 events are read for each event name and Region. Cartography
+  logs a warning when a query reaches that limit.
+- In `us-east-1`, S3 accepts `CreateBucket` for a bucket the caller's account
+  already owns, so a repeated call can replace the recorded creator.
 A `CREATED` relationship stays after its event leaves the lookback window,
 because the fact stays true. It is removed with the resource node.
-An id that is deleted and created again by another principal, such as a bucket
-name, can carry more than one `CREATED` relationship. The one with the latest
-`created_at` names the current creator.
-Take care with the property names: the standard, SAML, and web-identity
-relationships do not use one common timestamp vocabulary.
 
 ### Identity Center assignments
 

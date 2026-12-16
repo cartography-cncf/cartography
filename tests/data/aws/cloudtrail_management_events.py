@@ -583,6 +583,21 @@ RESOURCE_CREATION_CLOUDTRAIL_EVENTS = {
             {"type": "AWSService", "invokedBy": "cloudtrail.amazonaws.com"},
             requestParameters={"bucketName": "example-artifacts"},
         ),
+        # The bucket name was first created by another principal. The later
+        # creator wins.
+        _creation_event(
+            "CreateBucket",
+            datetime(2024, 1, 10, 10, 30, 15),
+            _JOHN,
+            requestParameters={"bucketName": "example-artifacts"},
+        ),
+        # Another account holds this bucket name now.
+        _creation_event(
+            "CreateBucket",
+            datetime(2024, 1, 11, 10, 30, 15),
+            _JOHN,
+            requestParameters={"bucketName": "name-now-held-by-another-account"},
+        ),
     ],
     "CreateRole": [
         _creation_event(
@@ -604,6 +619,13 @@ RESOURCE_CREATION_CLOUDTRAIL_EVENTS = {
                     "items": [{"instanceId": "i-01"}, {"instanceId": "i-02"}]
                 }
             },
+        ),
+        # Auto Scaling launches instances through its service-linked role.
+        _creation_event(
+            "RunInstances",
+            datetime(2024, 1, 18, 9, 0, 0),
+            {**_DEPLOY_SESSION, "invokedBy": "autoscaling.amazonaws.com"},
+            responseElements={"instancesSet": {"items": [{"instanceId": "i-01"}]}},
         ),
     ],
     "CreateFunction20150331": [
@@ -627,15 +649,6 @@ RESOURCE_CREATION_CLOUDTRAIL_EVENTS = {
         ),
     ],
     "CreateSecret": [
-        # The same secret name was created twice. The later creator wins.
-        _creation_event(
-            "CreateSecret",
-            datetime(2024, 1, 16, 9, 0, 0),
-            _DEPLOY_SESSION,
-            responseElements={
-                "arn": "arn:aws:secretsmanager:us-east-1:123456789012:secret:api-key"
-            },
-        ),
         _creation_event(
             "CreateSecret",
             datetime(2024, 1, 14, 9, 0, 0),
