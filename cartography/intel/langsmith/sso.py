@@ -4,7 +4,6 @@ from typing import Any
 import neo4j
 
 from cartography.client.core.tx import load
-from cartography.client.core.tx import read_list_of_dicts_tx
 from cartography.intel.langsmith.util import cleanup_if_complete
 from cartography.intel.langsmith.util import LangSmithClient
 from cartography.intel.langsmith.util import LangSmithFetchError
@@ -27,7 +26,6 @@ def sync(
     raw_providers, providers_complete = get_sso_settings(client, org_id)
     raw_policies, policies_complete = get_access_policies(client, org_id)
     data_planes, data_planes_complete = get_data_planes(client, org_id)
-    data_planes = keep_known_created_at(neo4j_session, data_planes, org_id)
     load_sso(
         neo4j_session,
         transform_providers(raw_providers, org_id),
@@ -109,7 +107,7 @@ def get_data_planes(
     The full view needs organization:infrastructure:read, which only Organization Admin
     and Operator hold. When it is denied, the summary view is requested instead: it
     needs only organization:read and still carries id, name and status, but not
-    created_at; sync() carries a previously stored created_at forward.
+    created_at.
     """
     path = "/orgs/current/data-planes"
     try:
@@ -118,7 +116,7 @@ def get_data_planes(
         if err.not_found or err.status_code not in (401, 403):
             logger.warning("Skipping LangSmith %s: %s", path, err)
             return [], err.not_found
-        logger.info(
+        logger.warning(
             "LangSmith %s full view was denied (%s); using the summary view, which "
             "omits created_at.",
             path,
@@ -132,42 +130,6 @@ def get_data_planes(
     if isinstance(payload, dict):
         return payload.get("data_planes") or [], True
     return payload or [], True
-
-
-def keep_known_created_at(
-    neo4j_session: neo4j.Session,
-    data_planes: list[dict[str, Any]],
-    org_id: str,
-) -> list[dict[str, Any]]:
-    """
-    Carry a data plane's stored created_at forward when the summary view omitted it.
-
-    Ingestion writes every schema property, so a row without created_at would clear the
-    value an earlier full-view sync recorded. A data plane's creation time never
-    changes, so the stored value is still correct.
-    """
-    missing = [dp["id"] for dp in data_planes if "created_at" not in dp]
-    if not missing:
-        return data_planes
-    known = {
-        row["id"]: row["created_at"]
-        for row in neo4j_session.execute_read(
-            read_list_of_dicts_tx,
-            "MATCH (:LangSmithOrganization {id: $ORG_ID})-[:RESOURCE]->"
-            "(d:LangSmithDataPlane) WHERE d.id IN $IDS AND d.created_at IS NOT NULL "
-            "RETURN d.id AS id, d.created_at AS created_at",
-            ORG_ID=org_id,
-            IDS=missing,
-        )
-    }
-    return [
-        (
-            {**dp, "created_at": known[dp["id"]]}
-            if "created_at" not in dp and dp["id"] in known
-            else dp
-        )
-        for dp in data_planes
-    ]
 
 
 def transform_providers(
@@ -207,21 +169,36 @@ def transform_providers(
 
 def _summarize_conditions(condition_groups: list[dict[str, Any]] | None) -> str | None:
     """
-    Render a policy's nested attribute condition groups as one readable line.
+    Render a policy's condition groups as one readable line.
 
-    The raw structure is arbitrarily nested JSON, which Neo4j cannot store as a property, so
-    it is flattened into a summary rather than dropped entirely.
+    Groups are ORed and the conditions within a group are ANDed, so the summary reads, for
+    example, ``(runs:read on project: resource_tag_key:env equals prod) OR (...)``. The raw
+    structure is nested JSON, which Neo4j cannot store as a property.
     """
-    if not condition_groups:
-        return None
-    parts: list[str] = []
-    for group in condition_groups:
-        for condition in group.get("conditions") or []:
-            attribute = condition.get("attribute") or condition.get("key")
-            operator = condition.get("operator") or "="
-            value = condition.get("value") or condition.get("values")
-            parts.append(f"{attribute} {operator} {value}")
-    return " AND ".join(parts) if parts else None
+    groups: list[str] = []
+    for group in condition_groups or []:
+        conditions = " AND ".join(
+            f"{condition.get('attribute_name')}:{condition.get('attribute_key')} "
+            f"{condition.get('operator')} {condition.get('attribute_value')}"
+            for condition in group.get("conditions") or []
+        )
+        groups.append(
+            f"({group.get('permission')} on {group.get('resource_type')}: {conditions})"
+        )
+    return " OR ".join(groups) or None
+
+
+def _condition_tag_keys(condition_groups: list[dict[str, Any]] | None) -> list[str]:
+    """List the resource tag keys a policy's conditions match on."""
+    return sorted(
+        {
+            condition["attribute_key"]
+            for group in condition_groups or []
+            for condition in group.get("conditions") or []
+            if condition.get("attribute_name") == "resource_tag_key"
+            and condition.get("attribute_key")
+        }
+    )
 
 
 def transform_policies(
@@ -236,6 +213,9 @@ def transform_policies(
                 "description": policy.get("description"),
                 "effect": policy.get("effect"),
                 "condition_summary": _summarize_conditions(
+                    policy.get("condition_groups")
+                ),
+                "condition_tag_keys": _condition_tag_keys(
                     policy.get("condition_groups")
                 ),
                 "role_ids": [

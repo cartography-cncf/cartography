@@ -17,6 +17,7 @@ import cartography.intel.github.dependabot_alerts
 import cartography.intel.github.external_identities
 import cartography.intel.github.organizations
 import cartography.intel.github.packages
+import cartography.intel.github.personal_access_token_snapshots
 import cartography.intel.github.personal_access_tokens
 import cartography.intel.github.repos
 import cartography.intel.github.supply_chain
@@ -32,15 +33,14 @@ from cartography.util import timeit
 logger = logging.getLogger(__name__)
 
 
-def _get_repos_from_graph(neo4j_session: neo4j.Session, organization: str) -> list[str]:
+def _get_repos_from_graph(neo4j_session: neo4j.Session, org_url: str) -> list[str]:
     """
     Get repository names for an organization from the graph instead of making an API call.
 
     :param neo4j_session: Neo4j session for database interface
-    :param organization: GitHub organization name
+    :param org_url: The organization URL, as GitHub reports it
     :return: List of repository names
     """
-    org_url = f"https://github.com/{organization}"
     query = """
     MATCH (org:GitHubOrganization {id: $org_url})<-[:OWNER]-(repo:GitHubRepository)
     RETURN repo.name
@@ -69,6 +69,10 @@ def cleanup_unscoped_github_resources(
     have been refreshed with the same update tag.
     """
     cartography.intel.github.users.cleanup(neo4j_session, common_job_parameters)
+    cartography.intel.github.personal_access_tokens.cleanup_orphaned_classic_personal_access_tokens(
+        neo4j_session,
+        common_job_parameters,
+    )
     cartography.intel.github.repos.cleanup_global_resources(
         neo4j_session,
         common_job_parameters,
@@ -184,6 +188,17 @@ def start_github_ingestion(
     common_job_parameters = {
         "UPDATE_TAG": config.update_tag,
     }
+    # Read the token snapshots before any organization syncs, so a missing or
+    # malformed snapshot fails the run before the graph changes.
+    token_source = config.github_enterprise_server_token_source
+    token_snapshots = (
+        cartography.intel.github.personal_access_token_snapshots.read(
+            token_source, config
+        )
+        if token_source
+        else {}
+    )
+    org_members: dict[str, set[str]] = {}
     processed_any_org = False
     cartography.intel.supply_chain.migrate_source_folder_urls(
         neo4j_session,
@@ -202,6 +217,10 @@ def start_github_ingestion(
         user_data, owners_data, org_data = (
             cartography.intel.github.users.get_organization(token, api_url, org_name)
         )
+        if token_source:
+            cartography.intel.github.personal_access_token_snapshots.require_snapshot(
+                token_snapshots, org_data["url"]
+            )
         # Writes the GitHubOrganization node; every later sync attaches to it.
         cartography.intel.github.organizations.sync(
             neo4j_session,
@@ -211,6 +230,7 @@ def start_github_ingestion(
             org_name,
             org_data,
         )
+        org_url = org_data["url"]
         github_users = cartography.intel.github.users.sync(
             neo4j_session,
             common_job_parameters,
@@ -218,6 +238,9 @@ def start_github_ingestion(
             owners_data,
             org_data,
         )
+        org_members[org_url] = {
+            user["url"] for user in github_users if user.get("MEMBER_OF") == org_url
+        }
         cartography.intel.github.external_identities.sync(
             neo4j_session,
             common_job_parameters,
@@ -238,6 +261,7 @@ def start_github_ingestion(
             token,
             api_url,
             org_name,
+            org_url=org_url,
         )
         cartography.intel.github.app_installations.sync(
             neo4j_session,
@@ -245,6 +269,7 @@ def start_github_ingestion(
             token,
             api_url,
             org_name,
+            org_url=org_url,
         )
         cartography.intel.github.webhooks.sync(
             neo4j_session,
@@ -254,6 +279,7 @@ def start_github_ingestion(
             org_name,
             repo_sync_result.repos,
             repos_complete=repo_sync_result.repos_complete,
+            org_url=org_url,
         )
         cartography.intel.github.dependabot_alerts.sync(
             neo4j_session,
@@ -261,6 +287,7 @@ def start_github_ingestion(
             token,
             api_url,
             org_name,
+            org_url=org_url,
         )
         github_teams = cartography.intel.github.teams.sync_github_teams(
             neo4j_session,
@@ -280,6 +307,7 @@ def start_github_ingestion(
             dependency_manifests_cleanup_safe=repo_sync_result.manifests_cleanup_safe,
             github_users=github_users,
             github_teams=github_teams,
+            org_url=org_url,
         )
 
         # Sync GitHub Actions (workflows, secrets, variables, environments)
@@ -289,11 +317,12 @@ def start_github_ingestion(
             token,
             api_url,
             org_name,
+            org_url=org_url,
         )
 
         # Sync commit relationships for the configured lookback period
         # Get repo names from the graph instead of making another API call
-        repo_names = _get_repos_from_graph(neo4j_session, org_name)
+        repo_names = _get_repos_from_graph(neo4j_session, org_url)
 
         cartography.intel.github.commits.sync_github_commits(
             neo4j_session,
@@ -303,6 +332,7 @@ def start_github_ingestion(
             repo_names,
             common_job_parameters["UPDATE_TAG"],
             config.github_commit_lookback_days,
+            org_url=org_url,
         )
 
         repos_json = cartography.intel.github.repos.get(
@@ -337,6 +367,14 @@ def start_github_ingestion(
             )
 
         processed_any_org = True
+
+    if token_snapshots:
+        cartography.intel.github.personal_access_token_snapshots.sync(
+            neo4j_session,
+            token_snapshots,
+            org_members,
+            common_job_parameters,
+        )
 
     if processed_any_org and not skip_unscoped_cleanup:
         cleanup_unscoped_github_resources(

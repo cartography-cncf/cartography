@@ -2,6 +2,7 @@ from unittest.mock import MagicMock
 from unittest.mock import patch
 
 import cartography.intel.workos.api_keys
+import cartography.intel.workos.util
 import tests.data.workos.api_keys
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
@@ -118,4 +119,38 @@ def test_load_workos_api_keys(mock_api, neo4j_session):
             rel_direction_right=False,
         )
         == expected_org_rels
+    )
+
+
+@patch.object(
+    cartography.intel.workos.api_keys,
+    "get",
+    return_value=tests.data.workos.api_keys.WORKOS_API_KEYS_WITH_OVERSIZED_NAMES,
+)
+def test_load_workos_api_keys_with_oversized_names(mock_api, neo4j_session):
+    """
+    An API key name over Neo4j's ~8 KB index value limit must not fail the
+    sync: the name is truncated before it reaches the indexed APIKey._ont_name.
+    """
+    _ensure_local_neo4j_has_test_environment(neo4j_session)
+    _ensure_local_neo4j_has_test_organizations(neo4j_session)
+    common_job_parameters = {
+        "UPDATE_TAG": TEST_UPDATE_TAG,
+        "WORKOS_CLIENT_ID": TEST_CLIENT_ID,
+    }
+
+    cartography.intel.workos.api_keys.sync(
+        neo4j_session,
+        MagicMock(),
+        ["org_01HXYZ1234567890ABCDEFGHIJ"],
+        common_job_parameters,
+    )
+
+    max_length = cartography.intel.workos.util.MAX_INDEXED_NAME_LENGTH
+    expected = {
+        (key_id, name[:max_length], name[:max_length])
+        for key_id, name in tests.data.workos.api_keys.OVERSIZED_API_KEY_NAMES.items()
+    }
+    assert expected <= check_nodes(
+        neo4j_session, "WorkOSAPIKey", ["id", "name", "_ont_name"]
     )

@@ -25,7 +25,10 @@ TEST_PROJECT_ID = "prj_abc"
 def _ensure_local_neo4j_has_test_firewall_bypass_rules(neo4j_session):
     cartography.intel.vercel.firewallbypassrules.load_firewall_bypass_rules(
         neo4j_session,
-        tests.data.vercel.firewallbypassrules.VERCEL_FIREWALL_BYPASS_RULES,
+        cartography.intel.vercel.firewallbypassrules.transform(
+            tests.data.vercel.firewallbypassrules.VERCEL_FIREWALL_BYPASS_RULES,
+            TEST_TEAM_ID,
+        ),
         TEST_PROJECT_ID,
         TEST_UPDATE_TAG,
     )
@@ -90,8 +93,8 @@ def test_load_vercel_firewall_bypass_rules(mock_api, neo4j_session):
 
     # Assert Firewall Bypass Rules are connected to VercelUser via CREATED_BY
     expected_user_rels = {
-        ("fbr_123", "user_homer"),
-        ("fbr_456", "user_homer"),
+        ("fbr_123", f"{TEST_TEAM_ID}/user_homer"),
+        ("fbr_456", f"{TEST_TEAM_ID}/user_homer"),
     }
     assert (
         check_rels(

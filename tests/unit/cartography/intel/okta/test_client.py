@@ -12,6 +12,7 @@ import okta.dpop
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from multidict import CIMultiDict
 from okta.http_client import HTTPClient
 
 from cartography.config import Config
@@ -48,8 +49,9 @@ class _Response:
     status: int
     body: dict[str, Any]
     content_type: str = "application/json"
-    headers: dict[str, str] = field(default_factory=dict)
+    headers: CIMultiDict[str] = field(default_factory=CIMultiDict)
     links: dict[str, Any] = field(default_factory=dict)
+    reason: str = "OK"
 
 
 @dataclass
@@ -69,9 +71,18 @@ class _FakeOktaApi:
     def __init__(self) -> None:
         self.requests: list[_Request] = []
         self.token_error: dict[str, str] | None = None
+        self.ungranted_scopes: set[str] = set()
+        self.rate_limited_api_requests = 0
+        self.used_proof_ids: set[str] = set()
 
     def reject_token(self, error: str, description: str) -> None:
         self.token_error = {"error": error, "error_description": description}
+
+    def reject_token_requests_for(self, scope: str) -> None:
+        self.ungranted_scopes.add(scope)
+
+    def rate_limit_next_api_request(self) -> None:
+        self.rate_limited_api_requests += 1
 
     async def send_request(
         self,
@@ -87,10 +98,36 @@ class _FakeOktaApi:
                 http_client._timeout.total,
             ),
         )
-        if request["url"] != TOKEN_URL:
+        proof_id = (
+            _dpop_proof_claims(headers["DPoP"])["jti"] if "DPoP" in headers else None
+        )
+        if request["url"] != TOKEN_URL and proof_id in self.used_proof_ids:
+            # Okta accepts each DPoP proof once.
+            response = _Response(400, {})
+        elif request["url"] != TOKEN_URL and self.rate_limited_api_requests:
+            self.rate_limited_api_requests -= 1
+            response = _Response(
+                429,
+                {"errorCode": "E0000047", "errorSummary": "API call exceeded"},
+                headers=CIMultiDict(
+                    {
+                        "Date": "Thu, 01 Jan 1970 00:00:02 GMT",
+                        "X-Rate-Limit-Reset": "1",
+                    },
+                ),
+            )
+        elif request["url"] != TOKEN_URL:
             response = _Response(200, {})
         elif self.token_error:
             response = _Response(400, self.token_error)
+        elif self.ungranted_scopes & set(request["form"]["scope"].split()):
+            response = _Response(
+                400,
+                {
+                    "error": "invalid_scope",
+                    "error_description": "The following scopes are not allowed.",
+                },
+            )
         else:
             # Okta binds the token with DPoP when the request carries a proof.
             token_type = "DPoP" if "DPoP" in headers else "Bearer"
@@ -102,6 +139,8 @@ class _FakeOktaApi:
                     "expires_in": 3600,
                 },
             )
+        if proof_id:
+            self.used_proof_ids.add(proof_id)
         return None, response, json.dumps(response.body), None
 
 
@@ -138,6 +177,23 @@ def _oauth_config(**kwargs: Any) -> Config:
 def _fetch_org(config: Config) -> None:
     client = okta_intel.create_okta_client(config)
     asyncio.run(get_raw_json(client, "/api/v1/org"))
+
+
+class _SyncStopped(Exception):
+    pass
+
+
+@pytest.fixture
+def stop_after_authentication(monkeypatch):
+    """End the ingestion once the organization step has fetched a token.
+
+    The fake API cannot serve the rest of the sync.
+    """
+
+    def stop(*args: Any, **kwargs: Any) -> None:
+        raise _SyncStopped
+
+    monkeypatch.setattr(okta_intel.users, "sync_okta_users", stop)
 
 
 def _dpop_proof_claims(proof: str) -> dict[str, Any]:
@@ -195,7 +251,7 @@ def test_oauth_token_request_is_signed_with_the_service_app_key(
     assert claims["sub"] == "0oaclient"
 
 
-def test_oauth_token_request_asks_for_the_default_scopes(
+def test_oauth_token_request_asks_for_the_default_and_optional_scopes(
     okta_api: _FakeOktaApi,
 ) -> None:
     # Act
@@ -203,7 +259,49 @@ def test_oauth_token_request_asks_for_the_default_scopes(
 
     # Assert
     token_request, _ = okta_api.requests
-    assert token_request.form["scope"] == " ".join(OKTA_OAUTH_DEFAULT_SCOPES)
+    assert token_request.form["scope"] == " ".join(
+        [*OKTA_OAUTH_DEFAULT_SCOPES, "okta.agentPools.read"],
+    )
+
+
+def test_start_okta_ingestion_retries_without_a_refused_optional_scope(
+    okta_api: _FakeOktaApi,
+    stop_after_authentication: None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    okta_api.reject_token_requests_for("okta.agentPools.read")
+
+    # Act
+    with caplog.at_level(logging.WARNING), pytest.raises(_SyncStopped):
+        okta_intel.start_okta_ingestion(
+            MagicMock(),
+            _oauth_config(okta_dpop_enabled=False),
+        )
+
+    # Assert
+    refused, retried = (r for r in okta_api.requests if r.url == TOKEN_URL)
+    assert "okta.agentPools.read" in refused.form["scope"]
+    assert retried.form["scope"] == " ".join(OKTA_OAUTH_DEFAULT_SCOPES)
+    assert "grant them to the service app" in caplog.text
+
+
+def test_start_okta_ingestion_fails_when_a_configured_scope_is_refused(
+    okta_api: _FakeOktaApi,
+) -> None:
+    # Arrange
+    okta_api.reject_token_requests_for("okta.agentPools.read")
+
+    # Act / Assert
+    with pytest.raises(OktaApiError) as exc_info:
+        okta_intel.start_okta_ingestion(
+            MagicMock(),
+            _oauth_config(
+                okta_dpop_enabled=False,
+                okta_scopes="okta.users.read,okta.agentPools.read",
+            ),
+        )
+    assert exc_info.value.error_code == "invalid_scope"
 
 
 def test_oauth_token_request_asks_for_configured_scopes(
@@ -230,6 +328,23 @@ def test_oauth_requests_are_bound_with_dpop_by_default(
     proof_claims = _dpop_proof_claims(api_request.headers["DPoP"])
     assert proof_claims["htm"] == "GET"
     assert proof_claims["htu"] == ORG_URL
+
+
+def test_rate_limited_dpop_request_is_retried_with_a_new_proof(
+    okta_api: _FakeOktaApi,
+) -> None:
+    # Arrange
+    okta_api.rate_limit_next_api_request()
+
+    # Act
+    _fetch_org(_oauth_config())
+
+    # Assert
+    assert [request.url for request in okta_api.requests] == [
+        TOKEN_URL,
+        ORG_URL,
+        ORG_URL,
+    ]
 
 
 def test_oauth_requests_use_bearer_tokens_when_dpop_is_disabled(

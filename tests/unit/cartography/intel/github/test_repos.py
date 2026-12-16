@@ -1,8 +1,10 @@
 import logging
 from copy import deepcopy
+from unittest.mock import Mock
 from unittest.mock import patch
 
 import pytest
+import requests
 
 import cartography.intel.github.repos
 import cartography.intel.github.util
@@ -54,6 +56,7 @@ def _make_dep(
         "ecosystem": ecosystem,
         "repo_url": repo_url,
         "manifest_path": manifest_path,
+        "manifest_repo_relative_path": manifest_path.lstrip("/"),
         "version": version,
         "type": pkg_type,
         "purl": purl,
@@ -191,13 +194,14 @@ def test_transform_dependency_manifests_converts_to_expected_format():
     assert pom_manifest["blob_path"] == "/pom.xml"
 
 
-def test_transform_dependency_manifests_uses_default_branch_for_blob_paths():
+def test_transform_dependency_manifests_uses_filename_for_repo_relative_path():
     # Arrange
     repo_url = "https://github.com/test-org/test-repo"
     dependency_manifests = {
         "nodes": [
             {
                 "blobPath": "/test-org/test-repo/blob/release/2026/services/api/go.mod",
+                "filename": "services/api/go.mod",
                 "dependencies": {"nodes": []},
             },
         ],
@@ -205,12 +209,7 @@ def test_transform_dependency_manifests_uses_default_branch_for_blob_paths():
     output_list = []
 
     # Act
-    _transform_dependency_manifests(
-        dependency_manifests,
-        repo_url,
-        output_list,
-        default_branch="release/2026",
-    )
+    _transform_dependency_manifests(dependency_manifests, repo_url, output_list)
 
     # Assert
     assert output_list == [
@@ -296,6 +295,7 @@ def test_transform_dependency_version_confidence_range():
         "nodes": [
             {
                 "blobPath": "/package.json",
+                "filename": "package.json",
                 "dependencies": {
                     "nodes": [
                         {
@@ -921,25 +921,54 @@ def test_enrich_dependencies_with_lockfile_versions():
     assert by_name["lodash"]["source"] == "lockfile"
 
 
-def test_enrich_dependencies_uses_colocated_lockfile():
+@pytest.mark.parametrize(
+    "default_branch, blob_prefix",
+    [
+        ("release/v1", "/test-org/monorepo/blob/release/v1"),
+        ("main", "/Test-Org/MonoRepo/blob/main"),
+        ("main", "/test-org/monorepo/blob/release/v1"),
+    ],
+    ids=["slashed-default-branch", "owner-repo-casing", "slashed-other-ref"],
+)
+def test_enrich_dependencies_uses_colocated_lockfile(default_branch, blob_prefix):
     """
     In a monorepo each dependency is enriched only from the lockfile co-located
     with its own manifest. The root lockfile must not leak its version into a
-    dependency declared under a subdirectory manifest.
+    dependency declared under a subdirectory manifest. GitHub reports each
+    manifest's `blobPath` as a web path whose owner, repo, and ref need not
+    match the repo URL or default branch, so the lockfile is fetched next to
+    the manifest's repo-relative `filename`.
     """
-    repo_url = "https://github.com/test-org/monorepo"
-    dependencies = [
-        # Root project: lodash@^4.0.0 locked to 4.17.21 in /package-lock.json.
-        _make_dep("lodash|^4.0.0", "lodash", repo_url=repo_url),
-        # Sub-project: lodash@^3.0.0 (distinct id, distinct node) locked to 3.10.1
-        # in /services/api/package-lock.json.
-        _make_dep(
-            "lodash|^3.0.0",
-            "lodash",
-            repo_url=repo_url,
-            manifest_path="/services/api/package.json",
-        ),
-    ]
+    repo = deepcopy(GET_REPOS[0])
+    repo["url"] = "https://github.com/test-org/monorepo"
+    repo["defaultBranchRef"] = {"name": default_branch, "id": "branch_ref_id=="}
+    lodash = {"packageName": "lodash", "packageUrl": "pkg:npm/lodash"}
+    repo["dependencyGraphManifests"] = {
+        "nodes": [
+            # Root project: lodash@^4.0.0 locked to 4.17.21 in package-lock.json.
+            {
+                "blobPath": f"{blob_prefix}/package.json",
+                "filename": "package.json",
+                "dependencies": {
+                    "nodes": [
+                        {**lodash, "requirements": "^4.0.0", "packageManager": "NPM"}
+                    ]
+                },
+            },
+            # Sub-project: lodash@^3.0.0 (distinct id, distinct node) locked to
+            # 3.10.1 in services/api/package-lock.json.
+            {
+                "blobPath": f"{blob_prefix}/services/api/package.json",
+                "filename": "services/api/package.json",
+                "dependencies": {
+                    "nodes": [
+                        {**lodash, "requirements": "^3.0.0", "packageManager": "NPM"}
+                    ]
+                },
+            },
+        ]
+    }
+    dependencies = transform([repo], {}, {})["dependencies"]
 
     lockfiles = {
         "package-lock.json": '{"packages": {"node_modules/lodash": {"version": "4.17.21"}}}',
@@ -968,13 +997,12 @@ def test_enrich_dependencies_uses_colocated_lockfile():
     }
 
     by_manifest = {dep["manifest_path"]: dep for dep in dependencies}
-    assert by_manifest["/package.json"]["version"] == "4.17.21"
-    assert by_manifest["/package.json"]["normalized_id"] == "npm|lodash|4.17.21"
-    assert by_manifest["/services/api/package.json"]["version"] == "3.10.1"
-    assert (
-        by_manifest["/services/api/package.json"]["normalized_id"]
-        == "npm|lodash|3.10.1"
-    )
+    root = by_manifest[f"{blob_prefix}/package.json"]
+    assert root["version"] == "4.17.21"
+    assert root["normalized_id"] == "npm|lodash|4.17.21"
+    api = by_manifest[f"{blob_prefix}/services/api/package.json"]
+    assert api["version"] == "3.10.1"
+    assert api["normalized_id"] == "npm|lodash|3.10.1"
 
 
 def test_enrich_declines_conflicting_versions_for_shared_id():
@@ -1250,6 +1278,54 @@ def test_transform_includes_branch_protection_rules():
     assert rule["repo_url"] == repo_with_branch_protection_rules["url"]
 
 
+def _with_truncated_branch_protection_rules(repo):
+    repo = deepcopy(repo)
+    repo["branchProtectionRules"]["totalCount"] = 51
+    return repo
+
+
+@pytest.mark.parametrize(
+    "repo,branch_protection_rules_visible,rulesets_visible",
+    [
+        (GET_REPOS[2], True, True),
+        # Without administration access GitHub returns null for both connections.
+        (GET_REPOS[0], False, False),
+        # A page that left rules out cannot show which rule protects the branch.
+        (_with_truncated_branch_protection_rules(GET_REPOS[2]), False, True),
+    ],
+)
+def test_transform_records_whether_protection_was_visible(
+    repo, branch_protection_rules_visible, rulesets_visible
+):
+    result = transform([repo], {repo["url"]: []}, {repo["url"]: []})
+
+    assert (
+        result["repos"][0]["branch_protection_rules_visible"]
+        is branch_protection_rules_visible
+    )
+    assert result["repos"][0]["rulesets_visible"] is rulesets_visible
+
+
+@pytest.mark.parametrize(
+    "default_branch_rule,default_branch_ruleset_ids,applies",
+    [
+        ({"id": "BPR_kwDOAbc123=="}, [5351760], True),
+        (None, [], False),
+    ],
+)
+def test_transform_marks_controls_github_applies_to_the_default_branch(
+    default_branch_rule, default_branch_ruleset_ids, applies
+):
+    repo = deepcopy(GET_REPOS[2])
+    repo["defaultBranchProtectionRule"] = default_branch_rule
+    repo["rulesets"]["defaultBranchRulesetIds"] = default_branch_ruleset_ids
+
+    result = transform([repo], {repo["url"]: []}, {repo["url"]: []})
+
+    assert result["branch_protection_rules"][0]["protects_default_branch"] is applies
+    assert result["rulesets"][0]["applies_to_default_branch"] is applies
+
+
 def test_transform_includes_rulesets():
     """
     Test that the transform function includes rulesets in the output.
@@ -1316,10 +1392,17 @@ def test_get_repo_rulesets_by_url_fetches_rest_ruleset_details_and_reuses_cache(
         {
             "name": "repo-one",
             "url": "https://github.com/simpsoncorp/repo-one",
+            "defaultBranchRef": {"name": "release/v1"},
         },
         {
             "name": "repo-two",
             "url": "https://github.com/simpsoncorp/repo-two",
+            "defaultBranchRef": None,
+        },
+        {
+            "name": "repo-three",
+            "url": "https://github.com/simpsoncorp/repo-three",
+            "defaultBranchRef": {"name": "main"},
         },
     ]
     ruleset_summary = {
@@ -1330,7 +1413,14 @@ def test_get_repo_rulesets_by_url_fetches_rest_ruleset_details_and_reuses_cache(
     }
     mock_fetch_all_rest_api_pages.side_effect = [
         [ruleset_summary],
+        # Rules GitHub applies to repo-one's default branch.
+        [
+            {"type": "deletion", "ruleset_id": 5351760},
+            {"type": "pull_request", "ruleset_id": 5351760},
+        ],
         [ruleset_summary],
+        # repo-three has no rulesets, so its default branch is not queried.
+        [],
     ]
     mock_call_github_rest_api.return_value = REST_RULESET_PRODUCTION
 
@@ -1344,12 +1434,27 @@ def test_get_repo_rulesets_by_url_fetches_rest_ruleset_details_and_reuses_cache(
     assert set(result) == {
         "https://github.com/simpsoncorp/repo-one",
         "https://github.com/simpsoncorp/repo-two",
+        "https://github.com/simpsoncorp/repo-three",
     }
     assert result["https://github.com/simpsoncorp/repo-one"]["totalCount"] == 1
     assert result["https://github.com/simpsoncorp/repo-two"]["nodes"][0]["id"] == (
         "RRS_lACkVXNlcs4AXenizgBRqVA"
     )
-    assert mock_fetch_all_rest_api_pages.call_count == 2
+    assert result["https://github.com/simpsoncorp/repo-one"][
+        "defaultBranchRulesetIds"
+    ] == [5351760]
+    assert (
+        result["https://github.com/simpsoncorp/repo-two"]["defaultBranchRulesetIds"]
+        == []
+    )
+    assert (
+        result["https://github.com/simpsoncorp/repo-three"]["defaultBranchRulesetIds"]
+        == []
+    )
+    assert mock_fetch_all_rest_api_pages.call_count == 4
+    assert mock_fetch_all_rest_api_pages.call_args_list[1].args[2] == (
+        "/repos/simpsoncorp/repo-one/rules/branches/release%2Fv1"
+    )
     assert mock_fetch_all_rest_api_pages.call_args_list[0].args == (
         "token",
         "https://api.github.com",
@@ -1371,6 +1476,30 @@ def test_get_repo_rulesets_by_url_fetches_rest_ruleset_details_and_reuses_cache(
         "https://api.github.com",
         params={"includes_parents": "true"},
     )
+
+
+@patch.object(cartography.intel.github.repos, "fetch_all_rest_api_pages")
+def test_get_repo_rulesets_by_url_skips_only_the_repo_github_refuses(
+    mock_fetch_all_rest_api_pages,
+):
+    forbidden = requests.exceptions.HTTPError(response=Mock(status_code=403))
+    mock_fetch_all_rest_api_pages.side_effect = [forbidden, [], []]
+
+    result = _get_repo_rulesets_by_url(
+        "token",
+        "https://api.github.com/graphql",
+        "simpsoncorp",
+        [
+            {"name": "locked", "url": "https://github.com/simpsoncorp/locked"},
+            {
+                "name": "open",
+                "url": "https://github.com/simpsoncorp/open",
+                "defaultBranchRef": {"name": "main"},
+            },
+        ],
+    )
+
+    assert set(result) == {"https://github.com/simpsoncorp/open"}
 
 
 def test_transform_rulesets_requires_ruleset_id():
@@ -1755,7 +1884,8 @@ def test_sync_continues_when_privileged_fetch_fails(
     # sync cycle), not from per-org sync(); see GitHubDependencySchema.
     mock_cleanup_github_dependencies.assert_not_called()
     mock_cleanup_github_manifests.assert_called_once()
-    mock_cleanup_branch_protection_rules.assert_called_once()
+    # The failed fetch returned no rules, so cleaning up would delete them all.
+    mock_cleanup_branch_protection_rules.assert_not_called()
     mock_cleanup_rulesets.assert_not_called()
     mock_migrate_dependency_graph_manifest_label.assert_called_once_with(
         None,

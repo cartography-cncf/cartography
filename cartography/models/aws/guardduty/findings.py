@@ -193,6 +193,19 @@ class GuardDutyFindingNodeProperties(CartographyNodeProperties):
         "api_call_remote_account_affiliated",
         description="Whether the remote AWS account is affiliated with the affected account.",
     )
+    associated_attack_sequence_arn: PropertyRef = PropertyRef(
+        "associated_attack_sequence_arn",
+        extra_index=True,
+        description="ARN of the Extended Threat Detection attack sequence finding that this finding is a signal of.",
+    )
+    sequence_tactics: PropertyRef = PropertyRef(
+        "sequence_tactics",
+        description="MITRE ATT&CK tactics GuardDuty observed across an attack sequence. Set on attack sequence findings only.",
+    )
+    sequence_techniques: PropertyRef = PropertyRef(
+        "sequence_techniques",
+        description="MITRE ATT&CK techniques GuardDuty observed across an attack sequence. Set on attack sequence findings only.",
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
 
@@ -244,7 +257,7 @@ class GuardDutyFindingToEC2InstanceRelRelProperties(CartographyRelProperties):
 class GuardDutyFindingToEC2InstanceRel(CartographyRelSchema):
     target_node_label: str = "AWSEC2Instance"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("resource_id")},
+        {"id": PropertyRef("_instance_ids", one_to_many=True)},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "AFFECTS"
@@ -298,7 +311,7 @@ class GuardDutyFindingToEKSClusterRelRelProperties(CartographyRelProperties):
 class GuardDutyFindingToEKSClusterRel(CartographyRelSchema):
     target_node_label: str = "AWSEKSCluster"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("eks_cluster_arn")},
+        {"id": PropertyRef("_eks_cluster_arns", one_to_many=True)},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "AFFECTS"
@@ -334,7 +347,7 @@ class GuardDutyFindingToS3BucketRelRelProperties(CartographyRelProperties):
 class GuardDutyFindingToS3BucketRel(CartographyRelSchema):
     target_node_label: str = "AWSS3Bucket"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("resource_id")},
+        {"id": PropertyRef("_s3_bucket_names", one_to_many=True)},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "AFFECTS"
@@ -352,7 +365,7 @@ class GuardDutyFindingToAccountAccessKeyRelRelProperties(CartographyRelPropertie
 class GuardDutyFindingToAccountAccessKeyRel(CartographyRelSchema):
     target_node_label: str = "AWSAccountAccessKey"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("access_key_id")},
+        {"id": PropertyRef("_access_key_ids", one_to_many=True)},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "AFFECTS"
@@ -370,7 +383,7 @@ class GuardDutyFindingToAWSUserRelRelProperties(CartographyRelProperties):
 class GuardDutyFindingToAWSUserRel(CartographyRelSchema):
     target_node_label: str = "AWSUser"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"userid": PropertyRef("principal_user_id")},
+        {"userid": PropertyRef("_principal_user_ids", one_to_many=True)},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "AFFECTS"
@@ -388,12 +401,30 @@ class GuardDutyFindingToAWSRoleRelRelProperties(CartographyRelProperties):
 class GuardDutyFindingToAWSRoleRel(CartographyRelSchema):
     target_node_label: str = "AWSRole"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"roleid": PropertyRef("principal_role_id")},
+        {"roleid": PropertyRef("_principal_role_ids", one_to_many=True)},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "AFFECTS"
     properties: GuardDutyFindingToAWSRoleRelRelProperties = (
         GuardDutyFindingToAWSRoleRelRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class GuardDutyFindingToAttackSequenceRelRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class GuardDutyFindingToAttackSequenceRel(CartographyRelSchema):
+    target_node_label: str = "AWSGuardDutyFinding"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"arn": PropertyRef("associated_attack_sequence_arn")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "PART_OF_SEQUENCE"
+    properties: GuardDutyFindingToAttackSequenceRelRelProperties = (
+        GuardDutyFindingToAttackSequenceRelRelProperties()
     )
 
 
@@ -422,5 +453,6 @@ class GuardDutyFindingSchema(CartographyNodeSchema):
             GuardDutyFindingToAccountAccessKeyRel(),
             GuardDutyFindingToAWSUserRel(),
             GuardDutyFindingToAWSRoleRel(),
+            GuardDutyFindingToAttackSequenceRel(),
         ],
     )

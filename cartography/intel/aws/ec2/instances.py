@@ -16,9 +16,6 @@ from cartography.intel.aws.util.arns import get_base_region
 from cartography.intel.aws.util.arns import get_partition
 from cartography.intel.aws.util.botocore_config import create_boto3_client
 from cartography.intel.aws.util.botocore_config import get_botocore_config
-from cartography.models.aws.ec2.auto_scaling_groups import (
-    EC2InstanceAutoScalingGroupSchema,
-)
 from cartography.models.aws.ec2.filesystem_snapshot import EC2FilesystemSnapshotSchema
 from cartography.models.aws.ec2.instances import EC2InstanceSchema
 from cartography.models.aws.ec2.instances import EC2InstanceToRoleAssumesMatchLink
@@ -661,10 +658,6 @@ def cleanup(
     GraphJob.from_node_schema(EC2FilesystemSnapshotSchema(), common_job_parameters).run(
         neo4j_session,
     )
-    GraphJob.from_node_schema(
-        EC2InstanceAutoScalingGroupSchema(),
-        common_job_parameters,
-    ).run(neo4j_session)
     GraphJob.from_node_schema(EC2Ipv6AddressSchema(), common_job_parameters).run(
         neo4j_session,
     )

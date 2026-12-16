@@ -1,4 +1,4 @@
-from unittest.mock import patch
+from unittest.mock import Mock
 
 import requests
 
@@ -14,14 +14,12 @@ TEST_UPDATE_TAG = 123456789
 TEST_TENANT_ID = "tenant-abc-123"
 
 
-@patch.object(
-    cartography.intel.subimage.modules,
-    "get",
-    return_value=tests.data.subimage.modules.SUBIMAGE_MODULES_RAW,
-)
-def test_load_subimage_modules(mock_api, neo4j_session):
+def test_load_subimage_modules(neo4j_session):
     # Arrange
-    api_session = requests.Session()
+    api_session = Mock(spec=requests.Session)
+    api_session.get.return_value.json.return_value = (
+        tests.data.subimage.modules.SUBIMAGE_MODULES_RAW
+    )
     common_job_parameters = {
         "UPDATE_TAG": TEST_UPDATE_TAG,
         "TENANT_ID": TEST_TENANT_ID,
@@ -38,12 +36,15 @@ def test_load_subimage_modules(mock_api, neo4j_session):
         common_job_parameters,
     )
 
-    # Assert nodes exist
+    # Assert
     expected_nodes = {
-        ("aws",),
-        ("gcp",),
+        ("aws", True),
+        ("gcp", False),
     }
-    assert check_nodes(neo4j_session, "SubImageModule", ["id"]) == expected_nodes
+    assert (
+        check_nodes(neo4j_session, "SubImageModule", ["id", "is_configured"])
+        == expected_nodes
+    )
 
     # Assert rels to tenant
     expected_rels = {
@@ -65,19 +66,22 @@ def test_load_subimage_modules(mock_api, neo4j_session):
 
 
 def test_transform():
+    # Arrange
     raw = {
-        "aws": {"is_configured": True, "last_sync_status": "success"},
-        "gcp": {"is_configured": False, "last_sync_status": None},
+        "aws": {"is_configured": True},
+        "gcp": {"is_configured": False},
     }
+
+    # Act
     result = cartography.intel.subimage.modules.transform(raw)
+
+    # Assert
     assert len(result) == 2
     assert {
         "module_name": "aws",
         "is_configured": True,
-        "last_sync_status": "success",
     } in result
     assert {
         "module_name": "gcp",
         "is_configured": False,
-        "last_sync_status": None,
     } in result

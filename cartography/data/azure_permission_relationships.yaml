@@ -134,6 +134,18 @@
   - Microsoft.Web/sites/extensions/write
   relationship_name: CAN_EXEC
 
+# Map principals that can change the image or configuration of an Azure
+# container app, or open a shell in its containers (getAuthtoken and the exec
+# data action). Either one runs code as the
+# app's managed identity.
+- target_label: AzureContainerApp
+  permissions:
+  - Microsoft.App/containerApps/write
+  - Microsoft.App/containerApps/getAuthtoken/action
+  data_permissions:
+  - Microsoft.App/containerApps/exec/action
+  relationship_name: CAN_EXEC
+
 # Map principals that can deploy code to, or change the configuration of, an
 # Azure App Service app.
 - target_label: AzureAppService

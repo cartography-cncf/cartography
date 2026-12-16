@@ -1,7 +1,10 @@
 import json
 import logging
 import re
+from collections.abc import Iterable
+from collections.abc import Iterator
 from typing import Any
+from typing import NamedTuple
 
 import neo4j
 from kubernetes.client.exceptions import ApiException
@@ -10,6 +13,7 @@ from kubernetes.client.models import V1Node
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.container_arch import normalize_architecture
+from cartography.intel.container_arch import normalize_os
 from cartography.intel.gcp.gke_utils import instance_id_from_provider_id
 from cartography.intel.kubernetes.util import format_resource_quantities
 from cartography.intel.kubernetes.util import get_gke_cluster_ref
@@ -22,9 +26,13 @@ from cartography.util import timeit
 logger = logging.getLogger(__name__)
 
 
-@timeit
-def get_nodes(client: K8sClient) -> list[V1Node]:
-    return k8s_paginate(client.core.list_node, raise_on_error=True)
+class NodePlatform(NamedTuple):
+    architecture_normalized: str
+    os_normalized: str | None
+
+
+def get_nodes(client: K8sClient) -> Iterator[V1Node]:
+    return k8s_paginate(client.core.list_node)
 
 
 def _ec2_instance_id_from_provider_id(provider_id: str | None) -> str | None:
@@ -56,7 +64,7 @@ def _azure_scope_from_provider_id(
 
 
 def transform_nodes(
-    nodes: list[V1Node],
+    nodes: Iterable[V1Node],
     cluster_name: str,
     gke_resource_name: str | None = None,
 ) -> list[dict[str, Any]]:
@@ -141,9 +149,12 @@ def sync_nodes(
     client: K8sClient,
     update_tag: int,
     common_job_parameters: dict[str, Any],
-) -> dict[str, str]:
+) -> dict[str, NodePlatform]:
+    gke_ref = get_gke_cluster_ref(client)
     try:
-        raw_nodes = get_nodes(client)
+        transformed = transform_nodes(
+            get_nodes(client), client.name, gke_ref.resource_name if gke_ref else None
+        )
     except ApiException as err:
         if err.status in (401, 403):
             # A partial nodes snapshot cannot be told apart from an empty one, so skip
@@ -156,10 +167,6 @@ def sync_nodes(
             )
             return {}
         raise
-    gke_ref = get_gke_cluster_ref(client)
-    transformed = transform_nodes(
-        raw_nodes, client.name, gke_ref.resource_name if gke_ref else None
-    )
     load_nodes(
         session,
         transformed,
@@ -168,10 +175,10 @@ def sync_nodes(
         client.name,
     )
     cleanup(session, common_job_parameters)
-    # Return a node-name → architecture_normalized lookup so callers can stamp
-    # the runtime arch onto pods and containers without a graph traversal.
+    # Return a node-name → platform lookup so callers can stamp the runtime
+    # architecture and OS onto pods and containers without a graph traversal.
     return {
-        n["name"]: n["architecture_normalized"]
+        n["name"]: NodePlatform(n["architecture_normalized"], normalize_os(n["os"]))
         for n in transformed
         if n.get("architecture_normalized")
     }

@@ -203,6 +203,7 @@ def transform_lambda_functions(
         transformed_function["architecture_normalized"] = (
             normalize_architecture(architectures[0]) if architectures else None
         )
+        transformed_function["os_normalized"] = "linux"
 
         transformed_functions.append(transformed_function)
 

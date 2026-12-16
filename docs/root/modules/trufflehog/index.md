@@ -1,0 +1,6 @@
+# TruffleHog
+
+```{toctree}
+config
+schema
+```

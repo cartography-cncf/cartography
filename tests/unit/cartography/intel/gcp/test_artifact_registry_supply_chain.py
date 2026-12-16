@@ -63,30 +63,55 @@ from tests.data.gcp.artifact_registry import MOCK_SUPPLY_CHAIN_SBOM_URI
 
 
 @pytest.mark.parametrize(
-    "source_label, expected_source_uri",
+    "source_label, expected_source_uri, expected_source_path_uri",
     [
-        ("https://github.com/foo/bar.git", "https://github.com/foo/bar"),
+        ("https://github.com/foo/bar.git", "https://github.com/foo/bar", None),
         (
-            "https://github.com/foo/bar/tree/main/services/api",
+            "https://github.com/foo/bar/tree/main/services/api/",
             "https://github.com/foo/bar",
+            "https://github.com/foo/bar/tree/main/services/api",
         ),
         (
             "https://gitlab.example.com/foo/sub/bar/-/tree/main/services/api",
             "https://gitlab.example.com/foo/sub/bar",
+            "https://gitlab.example.com/foo/sub/bar/-/tree/main/services/api",
         ),
         (
             "https://github.com/foo/bar/blob/main/services/api/Dockerfile",
             "https://github.com/foo/bar",
+            "https://github.com/foo/bar/blob/main/services/api/Dockerfile",
         ),
         (
             "https://gitlab.example.com/foo/bar/-/blob/main/Dockerfile",
             "https://gitlab.example.com/foo/bar",
+            "https://gitlab.example.com/foo/bar/-/blob/main/Dockerfile",
         ),
         (
             "https://github.com/foo/bar/tree/main/examples/-/tree/x",
             "https://github.com/foo/bar",
+            "https://github.com/foo/bar/tree/main/examples/-/tree/x",
         ),
-        ("https://github.com/tree/bar", "https://github.com/tree/bar"),
+        ("https://github.com/tree/bar", "https://github.com/tree/bar", None),
+        (
+            "https://github.com/foo/bar.git/tree/main/services/api",
+            "https://github.com/foo/bar",
+            "https://github.com/foo/bar/tree/main/services/api",
+        ),
+        (
+            "git@github.com:foo/bar/tree/main/services/api",
+            "https://github.com/foo/bar",
+            "https://github.com/foo/bar/tree/main/services/api",
+        ),
+        (
+            "https://github.com/foo/bar/tree/main",
+            "https://github.com/foo/bar",
+            "https://github.com/foo/bar/tree/main",
+        ),
+        (
+            "https://github.com/foo/bar.git#0db70ae354ee747109ce0b9a0cfbcd3c907bc822:aarch64",
+            "https://github.com/foo/bar",
+            None,
+        ),
     ],
     ids=[
         "dot-git",
@@ -96,10 +121,14 @@ from tests.data.gcp.artifact_registry import MOCK_SUPPLY_CHAIN_SBOM_URI
         "gitlab-file",
         "github-folder-named-dash",
         "owner-named-tree",
+        "dot-git-folder",
+        "ssh-folder",
+        "branch-root",
+        "docker-git-context",
     ],
 )
 def test_extract_provenance_from_oci_config_reads_labels(
-    source_label, expected_source_uri
+    source_label, expected_source_uri, expected_source_path_uri
 ):
     config = {
         "config": {
@@ -113,7 +142,39 @@ def test_extract_provenance_from_oci_config_reads_labels(
     provenance = extract_provenance_from_oci_config(config)
 
     assert provenance["source_uri"] == expected_source_uri
+    assert provenance.get("source_path_uri") == expected_source_path_uri
     assert provenance["source_revision"] == "deadbeef"
+
+
+@pytest.mark.parametrize(
+    ("labels", "annotations", "expected_source_uri"),
+    [
+        (
+            {"vcs.source": "https://github.com/foo/from-label"},
+            {
+                "org.opencontainers.image.source": "https://github.com/foo/from-annotation"
+            },
+            "https://github.com/foo/from-label",
+        ),
+        (
+            {"org.opencontainers.image.source": ""},
+            {
+                "org.opencontainers.image.source": "https://github.com/foo/from-annotation"
+            },
+            "https://github.com/foo/from-annotation",
+        ),
+    ],
+    ids=["label-of-other-name-beats-annotation", "empty-label-falls-back"],
+)
+def test_extract_provenance_prefers_config_labels_over_manifest_annotations(
+    labels, annotations, expected_source_uri
+):
+    provenance = extract_provenance_from_oci_config(
+        {"config": {"Labels": labels}},
+        annotations,
+    )
+
+    assert provenance["source_uri"] == expected_source_uri
 
 
 @pytest.mark.parametrize(

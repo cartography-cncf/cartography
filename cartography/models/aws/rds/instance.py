@@ -97,6 +97,14 @@ class RDSInstanceNodeProperties(CartographyNodeProperties):
         "PerformanceInsightsKMSKeyId",
         description="Identifier of the performance insights KMS key linked to this `AWSRDSInstance` node.",
     )
+    master_user_secret_arn: PropertyRef = PropertyRef(
+        "MasterUserSecretArn",
+        description="The ARN of the Secrets Manager secret that holds the master user password, when RDS manages that password in Secrets Manager.",
+    )
+    master_user_secret_status: PropertyRef = PropertyRef(
+        "MasterUserSecretStatus",
+        description="The status of the RDS-managed master user secret: `creating`, `active`, `rotating`, or `impaired`.",
+    )
     region: PropertyRef = PropertyRef(
         "Region",
         set_in_kwargs=True,
@@ -243,6 +251,27 @@ class RDSInstanceToKMSKeyRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class RDSInstanceToSecretsManagerSecretRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+# Only created when RDS manages the master user password in Secrets Manager
+# (ManageMasterUserPassword). Anyone who can read the secret can log in as the
+# master user.
+class RDSInstanceToSecretsManagerSecretRel(CartographyRelSchema):
+    target_node_label: str = "AWSSecretsManagerSecret"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"arn": PropertyRef("MasterUserSecretArn")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "USES_SECRET"
+    properties: RDSInstanceToSecretsManagerSecretRelProperties = (
+        RDSInstanceToSecretsManagerSecretRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class RDSInstanceSchema(CartographyNodeSchema):
     """Representation of an AWS Relational Database Service [DBInstance](https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_DBInstance.html)."""
 
@@ -259,5 +288,6 @@ class RDSInstanceSchema(CartographyNodeSchema):
             RDSInstanceToRDSInstanceRel(),
             RDSInstanceToRDSClusterRel(),
             RDSInstanceToKMSKeyRel(),
+            RDSInstanceToSecretsManagerSecretRel(),
         ]
     )

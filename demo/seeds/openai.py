@@ -98,6 +98,7 @@ class OpenAISeed(Seed):
             common_job_parameters={
                 "UPDATE_TAG": self.update_tag,
                 "BASE_URL": "https://api.openai.com/v1",
+                "ORG_ID": ORG_ID,
                 "project_id": project_id,
             },
             project_id=project_id,

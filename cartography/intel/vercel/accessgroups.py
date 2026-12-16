@@ -8,6 +8,7 @@ from cartography.client.core.tx import load
 from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
 from cartography.intel.vercel.util import paginated_get
+from cartography.intel.vercel.util import team_scoped_user_id
 from cartography.models.vercel.accessgroup import VercelAccessGroupSchema
 from cartography.models.vercel.accessgroup import VercelAccessGroupToProjectRel
 from cartography.util import timeit
@@ -26,7 +27,9 @@ def sync(
         common_job_parameters["BASE_URL"],
         common_job_parameters["TEAM_ID"],
     )
-    groups, project_assignments = transform_access_groups(groups)
+    groups, project_assignments = transform_access_groups(
+        groups, common_job_parameters["TEAM_ID"]
+    )
     load_access_groups(
         neo4j_session,
         groups,
@@ -81,6 +84,7 @@ def get(
 
 def transform_access_groups(
     groups: list[dict[str, Any]],
+    team_id: str,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     # Flatten member objects to a list of uids (HAS_MEMBER is loaded via
     # one_to_many on the node), and extract (group, project, role) tuples for
@@ -89,6 +93,9 @@ def transform_access_groups(
     for group in groups:
         members = group.pop("members", []) or []
         group["member_ids"] = [m["uid"] for m in members]
+        group["member_user_ids"] = [
+            team_scoped_user_id(team_id, m["uid"]) for m in members
+        ]
 
         projects = group.pop("projects", []) or []
         for project in projects:

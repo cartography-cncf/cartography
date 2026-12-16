@@ -5,6 +5,8 @@ from cartography.rules.data.rules.eol_software import (
 from cartography.rules.data.rules.eol_software import (
     _build_kubernetes_ingress_nginx_eol_query,
 )
+from cartography.rules.data.rules.eol_software import _build_lambda_runtime_eol_query
+from cartography.rules.data.rules.eol_software import _build_rds_engine_eol_query
 from cartography.rules.data.rules.eol_software import eol_software
 
 
@@ -372,4 +374,144 @@ def test_ec2_fact_flags_amazon_linux_2_after_eol(neo4j_session) -> None:
             "support_basis": "vendor",
             "support_status": "eol",
         }
+    ]
+
+
+def test_lambda_fact_flags_deprecated_runtimes(neo4j_session) -> None:
+    # Arrange
+    _reset_graph(neo4j_session)
+    neo4j_session.run(
+        """
+        CREATE (:AWSLambda {
+            id: 'arn:aws:lambda:us-east-1:000000000000:function:old',
+            name: 'old', runtime: 'python3.8', region: 'us-east-1'
+        })
+        CREATE (:AWSLambda {
+            id: 'arn:aws:lambda:us-east-1:000000000000:function:current',
+            name: 'current', runtime: 'python3.12', region: 'us-east-1'
+        })
+        CREATE (:AWSLambda {
+            id: 'arn:aws:lambda:us-east-1:000000000000:function:image',
+            name: 'image', region: 'us-east-1'
+        })
+        CREATE (:AWSLambda {
+            id: 'arn:aws:lambda:us-east-1:000000000000:function:unknown',
+            name: 'unknown', runtime: 'python9.9', region: 'us-east-1'
+        })
+        """
+    )
+
+    # Act
+    findings = neo4j_session.execute_read(
+        read_list_of_dicts_tx,
+        _build_lambda_runtime_eol_query("date('2026-11-01')"),
+    )
+
+    # Assert
+    assert findings == [
+        {
+            "asset_id": "arn:aws:lambda:us-east-1:000000000000:function:old",
+            "asset_name": "old",
+            "asset_type": "AWSLambda",
+            "software_name": "python3.8",
+            "software_version": "python3.8",
+            "software_major": None,
+            "software_minor": None,
+            "location": "us-east-1",
+            "support_basis": "provider",
+            "support_status": "eol",
+            "end_of_life_date": "2024-10-14",
+        }
+    ]
+
+
+def test_lambda_fact_respects_the_deprecation_date(neo4j_session) -> None:
+    # Arrange
+    _reset_graph(neo4j_session)
+    neo4j_session.run(
+        """
+        CREATE (:AWSLambda {
+            id: 'arn:aws:lambda:us-east-1:000000000000:function:py310',
+            name: 'py310', runtime: 'python3.10', region: 'us-east-1'
+        })
+        """
+    )
+
+    # Act
+    before = neo4j_session.execute_read(
+        read_list_of_dicts_tx,
+        _build_lambda_runtime_eol_query("date('2026-10-31')"),
+    )
+    after = neo4j_session.execute_read(
+        read_list_of_dicts_tx,
+        _build_lambda_runtime_eol_query("date('2026-11-01')"),
+    )
+
+    # Assert
+    assert before == []
+    assert [finding["asset_name"] for finding in after] == ["py310"]
+
+
+def test_rds_fact_flags_engines_past_standard_support(neo4j_session) -> None:
+    # Arrange
+    _reset_graph(neo4j_session)
+    neo4j_session.run(
+        """
+        CREATE (:AWSRDSInstance {
+            id: 'arn:aws:rds:us-east-1:000000000000:db:mysql57',
+            db_instance_identifier: 'mysql57', engine: 'mysql',
+            engine_version: '5.7.44-RDS.20240808', region: 'us-east-1'
+        })
+        CREATE (:AWSRDSInstance {
+            id: 'arn:aws:rds:us-east-1:000000000000:db:pg11',
+            db_instance_identifier: 'pg11', engine: 'postgres',
+            engine_version: '11.22', region: 'us-east-1'
+        })
+        CREATE (:AWSRDSInstance {
+            id: 'arn:aws:rds:us-east-1:000000000000:db:pg16',
+            db_instance_identifier: 'pg16', engine: 'postgres',
+            engine_version: '16.4', region: 'us-east-1'
+        })
+        CREATE (:AWSRDSInstance {
+            id: 'arn:aws:rds:us-east-1:000000000000:db:aurora',
+            db_instance_identifier: 'aurora', engine: 'aurora-postgresql',
+            engine_version: '11.9', region: 'us-east-1'
+        })
+        """
+    )
+
+    # Act
+    findings = neo4j_session.execute_read(
+        read_list_of_dicts_tx,
+        _build_rds_engine_eol_query("date('2027-06-01')"),
+    )
+
+    # Assert
+    assert findings == [
+        {
+            "asset_id": "arn:aws:rds:us-east-1:000000000000:db:mysql57",
+            "asset_name": "mysql57",
+            "asset_type": "AWSRDSInstance",
+            "software_name": "mysql",
+            "software_version": "5.7.44-RDS.20240808",
+            "software_major": 5,
+            "software_minor": 7,
+            "location": "us-east-1",
+            "support_basis": "provider",
+            "support_status": "standard-support-eol",
+            "end_of_life_date": "2024-02-29",
+        },
+        {
+            "asset_id": "arn:aws:rds:us-east-1:000000000000:db:pg11",
+            "asset_name": "pg11",
+            "asset_type": "AWSRDSInstance",
+            "software_name": "postgres",
+            "software_version": "11.22",
+            "software_major": 11,
+            "software_minor": None,
+            "location": "us-east-1",
+            "support_basis": "provider",
+            "support_status": "eol",
+            "end_of_life_date": "2024-02-29",
+        },
     ]

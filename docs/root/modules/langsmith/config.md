@@ -46,13 +46,19 @@ expires and the sync fails with `401`. Rotate the token before it expires.
 | --- | --- | --- |
 | `organization:pats:read` | The organization-wide personal access token inventory | Cartography logs a warning and skips other members' tokens. |
 | `deployments:read` | Deployments, agents, OAuth providers, and agent credentials | Cartography logs a warning and skips the agent-to-user OAuth graph for that workspace. |
-| `organization:infrastructure:read` | The full data plane listing, including `created_at` | Cartography falls back to the summary listing, which needs only `organization:read`. Data planes keep a `created_at` value from an earlier full sync, and new ones have none. |
+| `projects:read` | Tracing projects and the resource tags applied to them | Cartography logs a warning and skips tracing projects for that workspace. |
+| `organization:user-groups:read` | User groups, their members, their roles in each workspace, and the access policies attached to them | Cartography logs a warning and skips user groups. LangSmith also answers this way when the organization doesn't have user groups. |
+| `workspaces:user-groups:read` | Workspace-scoped user groups, which hold workspace-only members and policies | LangSmith omits the workspace-scoped user groups in that workspace from the listing. |
+| `organization:infrastructure:read` | The full data plane listing, including `created_at` | Cartography falls back to the summary listing, which needs only `organization:read`. Data planes have no `created_at`. |
 
 LangSmith evaluates permissions per workspace. If the token holds `workspaces:read` in
 only some workspaces, the graph covers only those workspaces, and Cartography logs a
 warning for each workspace that it skips. Cartography cleans up workspace resources one
 workspace at a time, so a workspace it can't read keeps its existing nodes and every
 other workspace is still cleaned up.
+
+Access policies attached to the token's own role also apply to the sync. A project that a
+deny policy hides from the token is missing from the graph.
 
 Cartography keeps nodes that the token could read before but can't read now. If you
 narrow the token's access, stale data stays in the graph until you restore access.

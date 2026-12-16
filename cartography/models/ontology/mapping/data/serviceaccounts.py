@@ -172,10 +172,116 @@ onepassword_mapping = OntologyMapping(
 )
 
 
+# Pylon
+devin_mapping = OntologyMapping(
+    module_name="devin",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="DevinServiceUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # email: Not available
+                # active: Devin lists only active service users
+            ],
+        ),
+    ],
+)
+pylon_mapping = OntologyMapping(
+    module_name="pylon",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="PylonServiceAccount",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="active",
+                    node_field="is_deactivated",
+                    special_handling="invert_boolean",
+                ),
+                # email: Not available; API tokens and bots have no email.
+            ],
+        ),
+    ],
+)
+
+# Fireworks AI
+fireworks_mapping = OntologyMapping(
+    module_name="fireworks",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="FireworksServiceAccount",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name",
+                    node_field="display_name",
+                    special_handling="coalesce",
+                    extra={"fields": ["user_id"]},
+                    required=True,
+                ),
+                OntologyFieldMapping(ontology_field="email", node_field="email"),
+                # active: Not available
+            ],
+        ),
+    ],
+)
+
+
+datadog_mapping = OntologyMapping(
+    module_name="datadog",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="DatadogServiceAccount",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                OntologyFieldMapping(ontology_field="email", node_field="email"),
+                OntologyFieldMapping(
+                    ontology_field="active",
+                    node_field="disabled",
+                    special_handling="invert_boolean",
+                ),
+            ],
+        ),
+    ],
+)
+
+
+# ZITADEL
+zitadel_mapping = OntologyMapping(
+    module_name="zitadel",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="ZitadelServiceUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # email: Not available
+                OntologyFieldMapping(
+                    ontology_field="active",
+                    node_field="state",
+                    extra={"values": ["USER_STATE_ACTIVE"]},
+                    special_handling="equal_boolean",
+                ),
+            ],
+        ),
+    ],
+)
+
+
 SERVICEACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
+    "datadog": datadog_mapping,
+    "devin": devin_mapping,
+    "fireworks": fireworks_mapping,
     "gcp": gcp_mapping,
     "kubernetes": kubernetes_mapping,
     "openai": openai_mapping,
+    "pylon": pylon_mapping,
     "scaleway": scaleway_mapping,
     "aws": aws_mapping,
     "microsoft": microsoft_mapping,
@@ -230,4 +336,5 @@ SERVICEACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
         ],
     ),
     "langsmith": langsmith_mapping,
+    "zitadel": zitadel_mapping,
 }

@@ -1,3 +1,4 @@
+import copy
 from unittest.mock import patch
 
 import requests
@@ -18,7 +19,9 @@ TEST_BASE_URL = "https://api.fake-vercel.com"
 def _ensure_local_neo4j_has_test_users(neo4j_session):
     cartography.intel.vercel.users.load_users(
         neo4j_session,
-        tests.data.vercel.users.VERCEL_USERS,
+        cartography.intel.vercel.users.transform_users(
+            copy.deepcopy(tests.data.vercel.users.VERCEL_USERS), TEST_TEAM_ID
+        ),
         TEST_TEAM_ID,
         TEST_UPDATE_TAG,
     )
@@ -52,15 +55,18 @@ def test_load_vercel_users(mock_api, neo4j_session):
 
     # Assert Users exist
     expected_nodes = {
-        ("user_homer", "homer@example.com"),
-        ("user_marge", "marge@example.com"),
+        (f"{TEST_TEAM_ID}/user_homer", "user_homer", "homer@example.com"),
+        (f"{TEST_TEAM_ID}/user_marge", "user_marge", "marge@example.com"),
     }
-    assert check_nodes(neo4j_session, "VercelUser", ["id", "email"]) == expected_nodes
+    assert (
+        check_nodes(neo4j_session, "VercelUser", ["id", "user_id", "email"])
+        == expected_nodes
+    )
 
     # Assert Users are connected with Team via RESOURCE (Team -RESOURCE-> User)
     expected_rels = {
-        ("user_homer", TEST_TEAM_ID),
-        ("user_marge", TEST_TEAM_ID),
+        (f"{TEST_TEAM_ID}/user_homer", TEST_TEAM_ID),
+        (f"{TEST_TEAM_ID}/user_marge", TEST_TEAM_ID),
     }
     assert (
         check_rels(

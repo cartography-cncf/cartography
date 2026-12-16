@@ -52,6 +52,7 @@ from okta.models.user_factor_u2_f import UserFactorU2F
 from okta.models.user_factor_web import UserFactorWeb
 from okta.models.user_factor_web_authn import UserFactorWebAuthn
 from okta.pagination import PaginationHelper
+from okta.request_executor import RequestExecutor
 
 logger = logging.getLogger(__name__)
 
@@ -60,12 +61,14 @@ OKTA_RESOURCE_NOT_FOUND_ERROR_CODE = "E0000007"
 OKTA_MISSING_SCOPE_ERROR_CODE = "E0000006"
 # Logged with a resource name and the scope it needs when Okta refuses it.
 OKTA_MISSING_SCOPE_WARNING = (
-    "Unable to sync %s - the Okta credential needs an admin role that allows "
-    "it, and an OAuth service app also needs the %s scope"
+    "Skipping %s because Okta denied the request. OAuth service app: grant the "
+    "app the %s scope, add that scope to --okta-scopes if you set that option, "
+    "and give the app an admin role that can read this resource. API token: "
+    "create the token as an admin whose role can read this resource."
 )
 
-# Read-only scopes covering every endpoint the Okta sync calls. An OAuth service
-# app must be granted all of them, or Okta refuses to issue an access token.
+# Read-only scopes that the Okta sync needs. An OAuth service app must be
+# granted all of them.
 OKTA_OAUTH_DEFAULT_SCOPES = (
     "okta.apiTokens.read",
     "okta.apps.read",
@@ -80,6 +83,13 @@ OKTA_OAUTH_DEFAULT_SCOPES = (
     "okta.userTypes.read",
     "okta.users.read",
 )
+
+# Read-only scopes requested with the defaults unless --okta-scopes is set. A
+# service app without one still syncs: only the resource that needs it is skipped.
+OKTA_OAUTH_OPTIONAL_SCOPES = ("okta.agentPools.read",)
+
+# Token endpoint error returned when the app was not granted a requested scope.
+OKTA_OAUTH_INVALID_SCOPE_ERROR_CODE = "invalid_scope"
 
 # Token endpoint errors returned when an OAuth service app cannot get an access
 # token: unknown client ID or key, scopes not granted, or a DPoP mismatch.
@@ -245,6 +255,33 @@ def _jwt_encode_with_loaded_key(
 okta.dpop.jwt_encode = _jwt_encode_with_loaded_key
 
 
+class DPoPRetryRequestExecutor(RequestExecutor):
+    """Request executor that signs a new DPoP proof for each retry."""
+
+    # Okta SDK 3.4.4 retries a rate-limited request with the DPoP proof it signed for
+    # the first attempt. Okta accepts a proof only once and answers the replay with
+    # a 400, so one 429 during a sync would fail it.
+    async def fire_request_helper(
+        self,
+        request: dict[str, Any],
+        attempts: int,
+        request_start_time: float,
+    ) -> Any:
+        if attempts and "DPoP" in request["headers"]:
+            _, access_token = request["headers"]["Authorization"].split(" ", 1)
+            proof = self._oauth.get_dpop_generator().generate_proof_jwt(
+                http_method=request["method"],
+                http_url=request["url"],
+                access_token=access_token,
+            )
+            request["headers"]["DPoP"] = proof
+        return await super().fire_request_helper(
+            request,
+            attempts,
+            request_start_time,
+        )
+
+
 class OktaApiError(RuntimeError):
     """Okta API error that preserves the SDK error_code for callers."""
 
@@ -260,7 +297,14 @@ def is_resource_not_found_error(error: OktaApiError) -> bool:
 
 
 def is_missing_scope_error(error: OktaApiError) -> bool:
-    return error.error_code == OKTA_MISSING_SCOPE_ERROR_CODE
+    if error.error_code == OKTA_MISSING_SCOPE_ERROR_CODE:
+        return True
+    # Okta answers an OAuth token that lacks an endpoint's scope with a 403 that
+    # has no JSON body, so there is no error code: the reason is in the header.
+    if not isinstance(error.error, HTTPError) or error.error.status != 403:
+        return False
+    challenge = (error.error.response_headers or {}).get("WWW-Authenticate", "")
+    return "insufficient_scope" in challenge
 
 
 def is_oauth_token_error(error: OktaApiError) -> bool:
@@ -300,10 +344,24 @@ _TRANSIENT_ERROR_RETRIES = 3
 _TRANSIENT_ERROR_BACKOFF_SECONDS = 1.0
 
 
-def _is_transient_error(error: Any) -> bool:
+def _is_transient_sdk_error(error: Any) -> bool:
     if isinstance(error, TimeoutError):
         return True
     return isinstance(error, (HTTPError, OktaAPIError)) and (error.status or 0) >= 500
+
+
+# The SDK gives up on a request that has spent its whole requestTimeout, such as
+# while waiting out 429s, with a bare Exception that carries only this message.
+# Retrying it would wait out the same budget again, so only callers that skip use it.
+_OKTA_SDK_REQUEST_TIMEOUT_MESSAGE = "Request Timeout exceeded."
+
+
+def is_transient_error(error: OktaApiError) -> bool:
+    """Return True when Okta timed out, rate limited past the timeout, or answered with a 5xx."""
+    return (
+        _is_transient_sdk_error(error.error)
+        or str(error.error) == _OKTA_SDK_REQUEST_TIMEOUT_MESSAGE
+    )
 
 
 async def _call_retrying_transient_errors(
@@ -314,7 +372,7 @@ async def _call_retrying_transient_errors(
     for attempt in range(_TRANSIENT_ERROR_RETRIES):
         result = await api_method(**kwargs)
         error = result[2]
-        if not _is_transient_error(error):
+        if not _is_transient_sdk_error(error):
             return result
         delay = _TRANSIENT_ERROR_BACKOFF_SECONDS * 2**attempt
         logger.warning(

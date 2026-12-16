@@ -8,10 +8,11 @@ This guide teaches you how to write intel modules for Cartography using the mode
 
 1. [Procedure Skills](#procedure-skills) - Auto-loaded skills under `.agents/skills/`
 2. [AI Assistant Quick Reference](#ai-assistant-quick-reference) - Key concepts and imports
-3. [Git and Pull Request Guidelines](#git-and-pull-request-guidelines) - Commit signing and PR templates
-4. [Documentation Guidelines](#documentation-guidelines) - Writing style and module page layout
-5. [Quick Start](#quick-start-copy-an-existing-module) - Copy an existing module
-6. [Quick Reference Cheat Sheet](#quick-reference-cheat-sheet) - Copy-paste templates
+3. [Tenancy and node identity](#tenancy-and-node-identity) - Node IDs and values when a graph holds several tenants of one module
+4. [Git and Pull Request Guidelines](#git-and-pull-request-guidelines) - Commit signing and PR templates
+5. [Documentation Guidelines](#documentation-guidelines) - Writing style and module page layout
+6. [Quick Start](#quick-start-copy-an-existing-module) - Copy an existing module
+7. [Quick Reference Cheat Sheet](#quick-reference-cheat-sheet) - Copy-paste templates
 
 ## Procedure Skills
 
@@ -31,6 +32,7 @@ Procedures for building and extending Cartography intel modules ship as Claude s
 **Key Cartography Concepts:**
 - **Intel Module**: Component that fetches data from external APIs and loads into Neo4j
 - **Sync Pattern**: `get()` -> `transform()` -> `load()` -> `cleanup()` -> `analysis` (optional)
+- **Memory**: Stream any collection that grows with the tenant. A paginated `get()` yields pages, `transform()` runs on one page, and `load()` takes the generator and writes it in batches. Holding every record in a list runs large tenants out of memory. See the `create-module` skill's `references/sync-pattern.md`.
 - **Data Model**: Declarative schema using `CartographyNodeSchema` and `CartographyRelSchema`
 - **Update Tag**: Timestamp used for cleanup jobs to remove stale data
 - **Analysis Jobs**: Post-ingestion queries that enrich the graph (e.g., internet exposure, permission inheritance). When a job manages relationships, put `MERGE` statements before the stale-edge `DELETE`; iterative deletion exposes a window where concurrent readers see those edges missing. See the `analysis-jobs` skill.
@@ -45,6 +47,7 @@ Procedures for building and extending Cartography intel modules ship as Claude s
 **Essential Imports:**
 ```python
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass
 from cartography.models.core.common import PropertyRef
 from cartography.models.core.nodes import (
@@ -98,6 +101,28 @@ PropertyRef("exposed_internet", set_by_analysis=True)  # Owned by an analysis jo
 - For temporary compatibility shims, legacy aliases, and migration-only edges, add a code comment in the form `# DEPRECATED: ... will be removed in v1.0.0`.
 - Prefer comment-only deprecation markers for internal compatibility code that should stay quiet during normal runs.
 - Use runtime warnings or log warnings only when users are actively invoking a deprecated public module or API surface.
+
+## Tenancy and node identity
+
+Design every node and relationship for a graph that holds several tenants of the same module, whether you add a module or change an existing one. A tenant is the scope that one sync covers, such as an AWS account, an OpenAI organization, or a GitLab top-level group. Users often sync several tenants of one module into the same graph, such as two OpenAI organizations or every account in an AWS organization, and each tenant syncs on its own schedule with its own update tag.
+
+Before you add or change a node type, answer these questions:
+
+1. Can the same provider ID appear in more than one tenant of the module? User IDs are often global across organizations, and numeric IDs are often unique only within one instance of a self-hosted product.
+2. Does a value depend on the tenant? A user's role, join date, or membership state belongs to one organization.
+3. When one tenant stops returning an item, should the node disappear only from that tenant?
+
+Then apply these rules:
+
+- Key each node on an ID that is unique across every tenant the graph can hold. If the provider reuses an ID across tenants or instances, build the node ID from the tenant ID and the provider ID, such as `f"{org_id}/{user_id}"`, and store the provider ID in its own property with `extra_index=True`. See `org_scoped_user_id()` in `cartography/intel/openai/util.py`.
+- Give each node exactly one tenant through `sub_resource_relationship`. Scoped cleanup deletes a node when its tenant's sync stops returning it, so a node that two tenants share disappears from both when either one drops it.
+- Store tenant-specific values on the tenant-scoped node or on a relationship to the tenant. A node property that several tenants write holds the value of whichever tenant synced last.
+- When a relationship targets a tenant-scoped node, build the target ID the same way the target's module does.
+- Keep provider IDs in the properties you store on a node, and use separate scoped fields only for relationship matchers. For example, `VercelAccessGroup` stores `member_ids` and matches its members through `member_user_ids`.
+- Treat a change to an existing node's ID format as a breaking change. List it under "Breaking changes" in the pull request, and explain how existing graphs migrate.
+- Add an integration test that syncs the same provider ID from two tenants with different update tags, removes it from one tenant, and checks that the other tenant keeps its node and values. See `test_each_organization_holds_its_own_user_node` in `tests/integration/cartography/intel/openai/test_users.py`.
+
+Global data, such as CVE feeds and public IP ranges, has no tenant. Set `scoped_cleanup=False` for those nodes instead. A few modules model an entity as one shared node on purpose, such as `GitHubUser`, which links to organizations through `other_relationships`. Keep that design when you work in those modules, and read the schema docstring for the reasons.
 
 ## Git and Pull Request Guidelines
 
@@ -161,18 +186,16 @@ def sync(neo4j_session: neo4j.Session, api_key: str, tenant_id: str,
     """
     logger.info("Starting MyResource sync")
 
-    # 1. GET - Fetch data from API
-    logger.debug("Fetching MyResource data from API")
-    raw_data = get(api_key, tenant_id)
+    # 1-3. GET yields pages, TRANSFORM shapes one page at a time, and LOAD
+    # writes the stream in batches, so memory does not grow with the tenant.
+    load_entities(
+        neo4j_session,
+        (item for page in get(api_key, tenant_id) for item in transform(page)),
+        tenant_id,
+        update_tag,
+    )
 
-    # 2. TRANSFORM - Shape data for ingestion
-    logger.debug("Transforming %d MyResource items", len(raw_data))
-    transformed = transform(raw_data)
-
-    # 3. LOAD - Ingest to Neo4j
-    load_entities(neo4j_session, transformed, tenant_id, update_tag)
-
-    # 4. CLEANUP - Remove stale data
+    # 4. CLEANUP - Remove stale data, only after every page loaded
     logger.debug("Running MyResource cleanup job")
     cleanup(neo4j_session, common_job_parameters)
 
@@ -182,7 +205,7 @@ def sync(neo4j_session: neo4j.Session, api_key: str, tenant_id: str,
 ### Standard Load and Cleanup Patterns
 
 ```python
-def load_entities(neo4j_session: neo4j.Session, data: list[dict],
+def load_entities(neo4j_session: neo4j.Session, data: Iterable[dict],
                  tenant_id: str, update_tag: int) -> None:
     load(neo4j_session, YourSchema(), data,
          lastupdated=update_tag, TENANT_ID=tenant_id)

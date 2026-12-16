@@ -85,30 +85,59 @@ def test_search_dockerfiles_in_org_with_pagination(mock_rest_api):
     assert len(results) == 150  # 100 + 50 items
 
 
-@patch("cartography.intel.github.supply_chain.call_github_rest_api")
-def test_search_dockerfiles_in_org_propagates_http_error(mock_rest_api):
-    """
-    Test that search_dockerfiles_in_org propagates HTTP errors (fail-fast).
-
-    403 errors (rate limit, forbidden) should propagate to the caller so
-    the sync can fail loudly rather than silently returning empty results.
-    """
-    import pytest
+def _http_error(status_code, headers=None):
     import requests
 
-    # Arrange - simulate a 403 rate limit error
-    mock_response = MagicMock()
-    mock_response.status_code = 403
-    mock_response.reason = "Forbidden"
-    mock_rest_api.side_effect = requests.exceptions.HTTPError(response=mock_response)
+    response = requests.Response()
+    response.status_code = status_code
+    response.headers.update(headers or {})
+    response._content = b"{}"
+    return requests.exceptions.HTTPError(response=response)
 
-    # Act & Assert - should raise exception, not swallow it
+
+@pytest.mark.parametrize(
+    "status_code,headers",
+    [
+        (403, {"x-ratelimit-remaining": "0"}),
+        (403, {"retry-after": "60"}),
+        (500, {}),
+    ],
+)
+@patch("cartography.intel.github.supply_chain.call_github_rest_api")
+def test_search_dockerfiles_in_org_propagates_rate_limits_and_outages(
+    mock_rest_api, status_code, headers
+):
+    import requests
+
+    mock_rest_api.side_effect = _http_error(status_code, headers)
+
     with pytest.raises(requests.exceptions.HTTPError):
         cartography.intel.github.supply_chain.search_dockerfiles_in_org(
             token="test_token",
             org="testorg",
             base_url="https://api.github.com",
         )
+
+
+@pytest.mark.parametrize("status_code", [403, 404])
+@patch("cartography.intel.github.supply_chain.call_github_rest_api")
+def test_search_dockerfiles_in_org_skips_when_code_search_is_denied(
+    mock_rest_api, status_code
+):
+    """
+    A credential without the contents permission, or a proxy that blocks code
+    search, gets 403 or 404 without rate-limit headers. The Dockerfile step is
+    skipped instead of failing the organization's sync.
+    """
+    mock_rest_api.side_effect = _http_error(status_code)
+
+    results = cartography.intel.github.supply_chain.search_dockerfiles_in_org(
+        token="test_token",
+        org="testorg",
+        base_url="https://api.github.com",
+    )
+
+    assert results == []
 
 
 @patch("cartography.intel.github.supply_chain.call_github_rest_api")
@@ -306,6 +335,40 @@ def test_sync_no_unmatched_images(mock_get_unmatched_images, neo4j_session):
         update_tag=TEST_UPDATE_TAG,
         common_job_parameters=TEST_JOB_PARAMS,
         repos=TEST_REPOS,
+    )
+
+
+@pytest.mark.parametrize(
+    "api_url,rest_base",
+    [
+        ("https://api.github.com/graphql", "https://api.github.com"),
+        ("https://ghe.example.com/api/graphql", "https://ghe.example.com/api/v3"),
+    ],
+    ids=["github-com", "ghes"],
+)
+@patch(
+    "cartography.intel.github.supply_chain.get_dockerfiles_for_repos", return_value=[]
+)
+@patch(
+    "cartography.intel.github.supply_chain.get_unmatched_container_images_with_history"
+)
+def test_sync_searches_dockerfiles_on_the_rest_api(
+    mock_get_unmatched_images, mock_get_dockerfiles, neo4j_session, api_url, rest_base
+):
+    mock_get_unmatched_images.return_value = [MagicMock()]
+
+    cartography.intel.github.supply_chain.sync(
+        neo4j_session=neo4j_session,
+        token="test_token",
+        api_url=api_url,
+        organization="testorg",
+        update_tag=TEST_UPDATE_TAG,
+        common_job_parameters=TEST_JOB_PARAMS,
+        repos=TEST_REPOS,
+    )
+
+    mock_get_dockerfiles.assert_called_once_with(
+        "test_token", TEST_REPOS, "testorg", rest_base
     )
 
 

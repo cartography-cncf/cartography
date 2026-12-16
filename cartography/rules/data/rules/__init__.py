@@ -260,6 +260,11 @@ from cartography.rules.data.rules.device_security_posture_gaps import (
 )
 from cartography.rules.data.rules.device_security_posture_gaps import device_update_gaps
 from cartography.rules.data.rules.eol_software import eol_software
+from cartography.rules.data.rules.github_posture import github_codeowners_coverage
+from cartography.rules.data.rules.github_posture import github_default_branch_protection
+from cartography.rules.data.rules.github_posture import (
+    github_personal_access_token_hygiene,
+)
 from cartography.rules.data.rules.github_security_configuration import (
     github_actions_permissive_policy,
 )
@@ -354,6 +359,9 @@ from cartography.rules.data.rules.policy_administration_privileges import (
     policy_administration_privileges,
 )
 from cartography.rules.data.rules.public_snapshots import public_snapshots
+from cartography.rules.data.rules.pylon_admin_service_accounts import (
+    pylon_admin_service_accounts,
+)
 from cartography.rules.data.rules.security_monitoring_gaps import (
     aws_security_hub_configuration_gaps,
 )
@@ -391,6 +399,15 @@ from cartography.rules.data.rules.unpinned_github_actions import unpinned_github
 from cartography.rules.data.rules.workload_identity_admin_capabilities import (
     workload_identity_admin_capabilities,
 )
+from cartography.rules.data.rules.zizmor_github_actions import (
+    github_actions_code_injection,
+)
+from cartography.rules.data.rules.zizmor_github_actions import (
+    github_actions_compromised_actions,
+)
+from cartography.rules.data.rules.zizmor_github_actions import (
+    github_actions_privileged_untrusted_triggers,
+)
 from cartography.rules.data.rules.zoom_security_review import zoom_security_review
 
 # Rule registry - all available rules
@@ -402,6 +419,9 @@ RULES = {
     github_actions_permissive_policy.id: github_actions_permissive_policy,
     github_app_sensitive_permissions.id: github_app_sensitive_permissions,
     github_webhook_insecure_delivery.id: github_webhook_insecure_delivery,
+    github_default_branch_protection.id: github_default_branch_protection,
+    github_codeowners_coverage.id: github_codeowners_coverage,
+    github_personal_access_token_hygiene.id: github_personal_access_token_hygiene,
     # Databricks Rules
     databricks_pat_never_expires.id: databricks_pat_never_expires,
     databricks_ip_access_list_allows_all.id: databricks_ip_access_list_allows_all,
@@ -460,6 +480,7 @@ RULES = {
     object_storage_public.id: object_storage_public,
     policy_administration_privileges.id: policy_administration_privileges,
     public_snapshots.id: public_snapshots,
+    pylon_admin_service_accounts.id: pylon_admin_service_accounts,
     tailscale_tailnet_approval_disabled.id: tailscale_tailnet_approval_disabled,
     tailscale_network_flow_logging_disabled.id: tailscale_network_flow_logging_disabled,
     tailscale_device_auto_updates_disabled.id: tailscale_device_auto_updates_disabled,
@@ -473,6 +494,9 @@ RULES = {
     aws_security_hub_configuration_gaps.id: aws_security_hub_configuration_gaps,
     malicious_npm_dependencies_shai_hulud.id: malicious_npm_dependencies_shai_hulud,
     unpinned_github_actions.id: unpinned_github_actions,
+    github_actions_code_injection.id: github_actions_code_injection,
+    github_actions_privileged_untrusted_triggers.id: github_actions_privileged_untrusted_triggers,
+    github_actions_compromised_actions.id: github_actions_compromised_actions,
     # NIST AI RMF Rules
     ai_third_party_app_inventory.id: ai_third_party_app_inventory,
     ai_third_party_app_sensitive_scopes.id: ai_third_party_app_sensitive_scopes,

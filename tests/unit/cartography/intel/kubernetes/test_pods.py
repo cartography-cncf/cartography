@@ -9,6 +9,7 @@ from kubernetes.client import V1Volume
 from kubernetes.client import V1VolumeDevice
 from kubernetes.client import V1VolumeMount
 
+from cartography.intel.kubernetes.nodes import NodePlatform
 from cartography.intel.kubernetes.pods import get_pods
 from cartography.intel.kubernetes.pods import transform_pods
 from tests.data.kubernetes.storage import RAW_GPU_PODS
@@ -198,7 +199,7 @@ def test_transform_pods_unavailable_workloads_fall_back_to_namespace():
         assert p["_owner_replicaset_id"] is None
 
 
-def test_transform_pods_propagates_node_architecture_to_pod_and_container():
+def test_transform_pods_propagates_node_platform_to_pod_and_container():
     pod = SimpleNamespace(
         metadata=SimpleNamespace(
             uid="pod-2",
@@ -230,12 +231,13 @@ def test_transform_pods_propagates_node_architecture_to_pod_and_container():
     transformed = transform_pods(
         [pod],
         "my-cluster-1",
-        node_arch_map={"node-a": "arm64"},
+        node_platforms={"node-a": NodePlatform("arm64", "windows")},
     )
 
     assert transformed[0]["architecture_normalized"] == "arm64"
     assert transformed[0]["containers"][0]["image_pull_policy"] == "IfNotPresent"
     assert transformed[0]["containers"][0]["architecture_normalized"] == "arm64"
+    assert transformed[0]["containers"][0]["os_normalized"] == "windows"
 
 
 def test_transform_pods_extracts_container_ports():

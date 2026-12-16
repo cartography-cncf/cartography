@@ -8,11 +8,9 @@ import requests
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.openai.util import paginated_get
+from cartography.intel.openai.util import REQUEST_TIMEOUT
 from cartography.models.openai.serviceaccount import OpenAIServiceAccountSchema
 from cartography.util import timeit
-
-# Connect and read timeouts of 60 seconds each; see https://requests.readthedocs.io/en/master/user/advanced/#timeouts
-_TIMEOUT = (60, 60)
 
 
 @timeit
@@ -49,7 +47,7 @@ def get(
                 base_url=base_url,
                 project_id=project_id,
             ),
-            timeout=_TIMEOUT,
+            timeout=REQUEST_TIMEOUT,
         )
     )
 
