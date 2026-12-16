@@ -69,13 +69,14 @@ def test_load_tailscale_devices(mock_attrs, mock_api, neo4j_session):
 
     # Assert Devices exist
     expected_nodes = {
-        ("n292kg92CNTRL", "bluemarge-linux.tailfe8c.ts.net"),
-        ("p892kg92CNTRL", "itchy-windows.tailfe8c.ts.net"),
-        ("n2fskgfgCNT89", "donut-mac.tailfe8c.ts.net"),
-        ("abcskgfgCN789", "anonymous-pixel.tailfe8c.ts.net"),
+        ("n292kg92CNTRL", "bluemarge-linux.tailfe8c.ts.net", True),
+        ("p892kg92CNTRL", "itchy-windows.tailfe8c.ts.net", False),
+        ("n2fskgfgCNT89", "donut-mac.tailfe8c.ts.net", False),
+        ("abcskgfgCN789", "anonymous-pixel.tailfe8c.ts.net", False),
     }
     assert (
-        check_nodes(neo4j_session, "TailscaleDevice", ["id", "name"]) == expected_nodes
+        check_nodes(neo4j_session, "TailscaleDevice", ["id", "name", "is_ephemeral"])
+        == expected_nodes
     )
 
     # Using a direct query to assert Device properties because addresses is a unhashable list

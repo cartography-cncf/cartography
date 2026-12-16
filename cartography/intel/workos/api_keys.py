@@ -8,6 +8,7 @@ from workos import WorkOSClient
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.workos.util import paginated_list
+from cartography.intel.workos.util import truncate_indexed_name
 from cartography.models.workos.api_key import WorkOSAPIKeySchema
 from cartography.util import timeit
 
@@ -76,7 +77,7 @@ def transform(api_keys: list[Any]) -> list[dict[str, Any]]:
     for api_key in api_keys:
         key_dict = {
             "id": api_key.id,
-            "name": api_key.name,
+            "name": truncate_indexed_name(api_key.name),
             "obfuscated_value": getattr(api_key, "obfuscated_value", None),
             "permissions": (
                 json.dumps(api_key.permissions)

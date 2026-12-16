@@ -30,13 +30,6 @@ def start_jumpcloud_ingestion(neo4j_session: neo4j.Session, config: Config) -> N
         )
         return
 
-    if not config.jumpcloud_org_id:
-        logger.error(
-            "JumpCloud: jumpcloud_org_id is required but not set. "
-            "Set --jumpcloud-org-id to enable proper sync.",
-        )
-        return
-
     retry = Retry(
         total=3,
         backoff_factor=1,
@@ -51,35 +44,41 @@ def start_jumpcloud_ingestion(neo4j_session: neo4j.Session, config: Config) -> N
             "Content-Type": "application/json",
         }
     )
+    org_id = config.jumpcloud_org_id or cartography.intel.jumpcloud.tenant.get_org_id(
+        session
+    )
+    # A multi-tenant admin key reaches several organizations, and JumpCloud
+    # reads the one a request is for from x-org-id.
+    session.headers["x-org-id"] = org_id
 
     common_job_parameters = {
         "UPDATE_TAG": config.update_tag,
-        "ORG_ID": config.jumpcloud_org_id,
+        "ORG_ID": org_id,
     }
 
     cartography.intel.jumpcloud.tenant.sync(
         neo4j_session,
-        config.jumpcloud_org_id,
+        org_id,
         config.update_tag,
     )
     cartography.intel.jumpcloud.users.sync(
         neo4j_session,
         session,
-        config.jumpcloud_org_id,
+        org_id,
         config.update_tag,
         common_job_parameters,
     )
     cartography.intel.jumpcloud.systems.sync(
         neo4j_session,
         session,
-        config.jumpcloud_org_id,
+        org_id,
         config.update_tag,
         common_job_parameters,
     )
     cartography.intel.jumpcloud.applications.sync(
         neo4j_session,
         session,
-        config.jumpcloud_org_id,
+        org_id,
         config.update_tag,
         common_job_parameters,
     )

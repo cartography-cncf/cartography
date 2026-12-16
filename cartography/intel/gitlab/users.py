@@ -25,6 +25,7 @@ from cartography.graph.job import GraphJob
 from cartography.intel.gitlab.organizations import get_organization
 from cartography.intel.gitlab.util import get_paginated
 from cartography.models.gitlab.users import GitLabUserSchema
+from cartography.util import run_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -269,7 +270,6 @@ def transform_users_and_memberships(
                 "name": member.get("name"),
                 "state": member.get("state"),
                 "email": member.get("email"),
-                "is_admin": member.get("is_admin", False),
                 "group_id": group_id,
                 "gitlab_url": gitlab_url,
                 "role": role,
@@ -298,7 +298,6 @@ def transform_users_and_memberships(
                         "name": user_data.get("name"),
                         "state": user_data.get("state"),
                         "email": user_data.get("email"),
-                        "is_admin": user_data.get("is_admin", False),
                         "gitlab_url": gitlab_url,
                         # No group_id = no MEMBER_OF relationship created
                     }
@@ -381,6 +380,12 @@ def cleanup_users(
         "gitlab_url": gitlab_url,
     }
     GraphJob.from_node_schema(GitLabUserSchema(), cleanup_params).run(neo4j_session)
+    # DEPRECATED: compatibility migration for the GitLabUser.is_admin property. Remove in v1.0.0.
+    run_analysis_job(
+        "gitlab_user_is_admin_migration.json",
+        neo4j_session,
+        common_job_parameters,
+    )
 
 
 @timeit

@@ -6,6 +6,16 @@ from typing import List
 
 logger = logging.getLogger(__name__)
 
+# WorkOS does not bound free-text names, and self-serve signup lets any user
+# set them. Ontology labels copy `name` into a RANGE-indexed `_ont_name`, and
+# Neo4j rejects any index entry over ~8 KB, failing the whole sync. 1000
+# characters stays under that limit even at 4 bytes per character.
+MAX_INDEXED_NAME_LENGTH = 1000
+
+
+def truncate_indexed_name(name: str | None) -> str | None:
+    return name[:MAX_INDEXED_NAME_LENGTH] if name is not None else None
+
 
 def paginated_list(list_func: Callable, **kwargs: Any) -> List[Dict[str, Any]]:
     """

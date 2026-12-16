@@ -1,4 +1,5 @@
 import logging
+import time
 from typing import Any
 
 import neo4j
@@ -17,6 +18,40 @@ _TIMEOUT = (60, 60)
 _BASE_URL = "https://api.socket.dev/v0"
 # Keep explicit identifier queries short enough to avoid HTTP 414 responses.
 _VULNERABILITY_BATCH_SIZE = 100
+_POLL_INTERVAL_SECONDS = 2
+# Give up on a computation that never settles instead of holding the sync open.
+_POLL_TIMEOUT_SECONDS = 600
+
+
+def _start_fix_computation(
+    api_session: requests.Session,
+    org_slug: str,
+    repo_slug: str,
+    vulnerability_ids: str,
+) -> str:
+    response = api_session.post(
+        f"{_BASE_URL}/orgs/{org_slug}/fixes/computations",
+        params={
+            "repo_slug": repo_slug,
+            "vulnerability_ids": vulnerability_ids,
+        },
+        timeout=_TIMEOUT,
+    )
+    response.raise_for_status()
+    return response.json()["id"]
+
+
+def _get_fix_computation(
+    api_session: requests.Session,
+    org_slug: str,
+    computation_id: str,
+) -> dict[str, Any]:
+    response = api_session.get(
+        f"{_BASE_URL}/orgs/{org_slug}/fixes/computations/{computation_id}",
+        timeout=_TIMEOUT,
+    )
+    response.raise_for_status()
+    return response.json()
 
 
 @timeit
@@ -27,19 +62,32 @@ def get(
     vulnerability_ids: str,
 ) -> dict[str, Any]:
     """
-    Fetch fixes for the given vulnerabilities in a repository.
-    Returns the raw API response dict containing fixDetails.
+    Compute fixes for the given vulnerabilities in a repository.
+    Returns the computation result, which contains fixDetails.
     """
-    response = api_session.get(
-        f"{_BASE_URL}/orgs/{org_slug}/fixes",
-        params={
-            "repo_slug": repo_slug,
-            "vulnerability_ids": vulnerability_ids,
-        },
-        timeout=_TIMEOUT,
+    computation_id = _start_fix_computation(
+        api_session,
+        org_slug,
+        repo_slug,
+        vulnerability_ids,
     )
-    response.raise_for_status()
-    return response.json()
+    deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        time.sleep(_POLL_INTERVAL_SECONDS)
+        computation = _get_fix_computation(api_session, org_slug, computation_id)
+        status = computation["status"]
+        if status == "succeeded":
+            return computation["result"]
+        if status == "failed":
+            raise RuntimeError(
+                f"Socket.dev fix computation {computation_id} for repo "
+                f"'{repo_slug}' failed: {computation.get('failureReason')}: "
+                f"{computation.get('failureDetail')}",
+            )
+    raise TimeoutError(
+        f"Socket.dev fix computation {computation_id} for repo '{repo_slug}' "
+        f"did not finish within {_POLL_TIMEOUT_SECONDS} seconds",
+    )
 
 
 def _build_dependency_id(
@@ -162,8 +210,8 @@ def sync_fixes(
     """
     Sync Socket.dev fixes for the given organization.
 
-    Queries the fixes endpoint per-repo using vulnerability IDs from
-    previously synced alerts, then links fixes to alerts and dependencies.
+    Computes fixes per repo for the vulnerability IDs of previously synced
+    alerts, then links fixes to alerts and dependencies.
 
     Args:
         alerts: Transformed alert dicts (from alerts.transform()).

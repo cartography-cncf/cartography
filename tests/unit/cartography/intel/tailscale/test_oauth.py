@@ -78,6 +78,7 @@ def _start_full_sync_patches() -> None:
         "services",
         "postureresolution",
         "grants",
+        "keys",
     ]
     for name in targets:
         patch(f"cartography.intel.tailscale.{name}.sync").start()

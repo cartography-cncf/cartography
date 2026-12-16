@@ -25,7 +25,9 @@ class ECRImageBaseNodeProperties(CartographyNodeProperties):
         "imageDigest", extra_index=True, description="The hash of this ECR image"
     )
     region: PropertyRef = PropertyRef(
-        "Region", set_in_kwargs=True, description="The AWS region"
+        "Region",
+        set_in_kwargs=True,
+        description="One AWS region that holds the image. An image is keyed by its digest, so when several regions or accounts hold it, this is the one synced last; the repository images that contain it record each location.",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     type: PropertyRef = PropertyRef(
@@ -76,7 +78,9 @@ class ECRImageNodeProperties(CartographyNodeProperties):
         "imageDigest", extra_index=True, description="The hash of this ECR image"
     )
     region: PropertyRef = PropertyRef(
-        "Region", set_in_kwargs=True, description="The AWS region"
+        "Region",
+        set_in_kwargs=True,
+        description="One AWS region that holds the image. An image is keyed by its digest, so when several regions or accounts hold it, this is the one synced last; the repository images that contain it record each location.",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     layer_diff_ids: PropertyRef = PropertyRef(

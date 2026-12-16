@@ -1,6 +1,8 @@
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+import pytest
+
 import cartography.cli
 
 
@@ -54,3 +56,27 @@ def test_microsoft_cli_reads_access_token_from_env(monkeypatch):
     config = run.call_args.args[1]
     assert config.microsoft_access_token == "test-graph-token"
     assert config.microsoft_delegated_auth is True
+
+
+@pytest.mark.parametrize("value", [None, ""])
+def test_hex_cli_rejects_missing_token(monkeypatch, caplog, value):
+    name = "TEST_HEX_TOKEN"
+    if value is None:
+        monkeypatch.delenv(name, raising=False)
+    else:
+        monkeypatch.setenv(name, value)
+    cli = cartography.cli.CLI(MagicMock(), "test")
+    assert (
+        cli.main(
+            [
+                "--neo4j-uri",
+                "bolt://localhost:7687",
+                "--selected-modules",
+                "hex",
+                "--hex-api-token-env-var",
+                name,
+            ]
+        )
+        != 0
+    )
+    assert f"Environment variable {name} is not set or is empty" in caplog.text

@@ -87,5 +87,6 @@ generated [schema](schema.md) for graph fields and relationships.
 
 ```{toctree}
 config
+rules
 schema
 ```

@@ -151,6 +151,28 @@ class AzureContainerAppContainerToGitLabContainerImageRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class AzureContainerAppContainerToOCIRegistryImageRelProperties(
+    CartographyRelProperties
+):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class AzureContainerAppContainerToOCIRegistryImageRel(CartographyRelSchema):
+    """A container app container uses an OCI Distribution registry container image with the same digest."""
+
+    target_node_label: str = "OCIRegistryImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"digest": PropertyRef("image_digest")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "HAS_IMAGE"
+    properties: AzureContainerAppContainerToOCIRegistryImageRelProperties = (
+        AzureContainerAppContainerToOCIRegistryImageRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class AzureContainerAppContainerToGCPArtifactRegistryImageRelProperties(
     CartographyRelProperties
 ):
@@ -233,6 +255,7 @@ class AzureContainerAppContainerSchema(CartographyNodeSchema):
             AzureContainerAppContainerToAppWorkloadParentRel(),
             AzureContainerAppContainerToECRImageRel(),
             AzureContainerAppContainerToGitLabContainerImageRel(),
+            AzureContainerAppContainerToOCIRegistryImageRel(),
             AzureContainerAppContainerToGCPArtifactRegistryImageRel(),
             AzureContainerAppContainerToGitHubContainerImageRel(),
             AzureContainerAppContainerToAzureContainerRegistryImageRel(),
