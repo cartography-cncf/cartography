@@ -406,7 +406,14 @@ def fetch_all(
 
         resource = resp["data"]["organization"][resource_type]
         if resource_inner_type:
-            resource = resp["data"]["organization"][resource_type][resource_inner_type]
+            if resource is None:
+                # Callers handle TypeError, which indexing the null resource raised
+                # without saying what GitHub reported.
+                error_messages = _graphql_error_messages(resp.get("errors") or [])
+                raise TypeError(
+                    f"GitHub returned no `{resource_type}` for org `{organization}`: {error_messages}",
+                )
+            resource = resource[resource_inner_type]
 
         if resource is None:
             unusable_page_retry += 1

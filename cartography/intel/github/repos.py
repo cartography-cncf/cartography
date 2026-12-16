@@ -22,7 +22,6 @@ from packaging.utils import canonicalize_name
 
 from cartography.client.core.tx import load as load_data
 from cartography.graph.job import GraphJob
-from cartography.helpers import backoff_handler
 from cartography.intel.github.label_migrations import (
     migrate_dependency_graph_manifest_label,
 )
@@ -58,7 +57,6 @@ from cartography.models.github.repos import make_github_collaborator_schema
 from cartography.models.github.repos import ProgrammingLanguageSchema
 from cartography.models.github.ruleset_rules import GitHubRulesetRuleSchema
 from cartography.models.github.rulesets import GitHubRulesetSchema
-from cartography.util import retries_with_backoff
 from cartography.util import run_analysis_job
 from cartography.util import timeit
 
@@ -720,25 +718,36 @@ def _get_repo_collaborators_inner_func(
                 continue
 
         logger.info(f"Loading {affiliation} collaborators for repo {repo_name}.")
-        collaborators = _get_repo_collaborators(
-            token,
-            api_url,
-            org,
-            repo_name,
-            affiliation,
-        )
-
         collab_users: List[dict[str, Any]] = []
         collab_permission: List[str] = []
+        try:
+            collaborators = _get_repo_collaborators(
+                token,
+                api_url,
+                org,
+                repo_name,
+                affiliation,
+            )
 
-        # nodes and edges are expected to always be present given that we only call for them if totalCount is > 0
-        # however sometimes GitHub returns None, as in issue 1334 and 1404.
-        for collab in collaborators.nodes or []:
-            collab_users.append(collab)
+            # nodes and edges are expected to always be present given that we only call for them if totalCount is > 0
+            # however sometimes GitHub returns None, as in issue 1334 and 1404.
+            for collab in collaborators.nodes or []:
+                collab_users.append(collab)
 
-        # The `or []` is because `.edges` can be None.
-        for perm in collaborators.edges or []:
-            collab_permission.append(perm["permission"])
+            # The `or []` is because `.edges` can be None.
+            for perm in collaborators.edges or []:
+                collab_permission.append(perm["permission"])
+        except TypeError as err:
+            # GitHub returns null where data is expected for a repo that was deleted
+            # or renamed after it was listed. Retrying cannot bring it back, and the
+            # other repos in the org still have collaborators to sync.
+            logger.warning(
+                "Skipping %s collaborators for repo %s because GitHub returned incomplete data for it: %s",
+                affiliation,
+                repo_name,
+                err,
+            )
+            continue
 
         result[repo_url] = [
             UserAffiliationAndRepoPermission(user, permission, affiliation)
@@ -768,19 +777,13 @@ def _get_repo_collaborators_for_multiple_repos(
         f'Retrieving repo collaborators for affiliation "{affiliation}" on org "{org}".',
     )
 
-    result: dict[str, list[UserAffiliationAndRepoPermission]] = retries_with_backoff(
-        _get_repo_collaborators_inner_func,
-        TypeError,
-        5,
-        backoff_handler,
-    )(
+    return _get_repo_collaborators_inner_func(
         org=org,
         api_url=api_url,
         token=token,
         repo_raw_data=repo_raw_data,
         affiliation=affiliation,
     )
-    return result
 
 
 def _get_repo_collaborators(

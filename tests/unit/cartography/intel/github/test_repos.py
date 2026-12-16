@@ -851,6 +851,94 @@ def test_get_dep_manifests_for_repos_stops_the_org_on_ip_allow_list_forbidden(ca
     assert "Skipped dependency manifests" not in caplog.text
 
 
+@patch("cartography.intel.github.util.handle_rate_limit_sleep")
+@patch("cartography.intel.github.util.fetch_page")
+def test_a_repo_github_no_longer_returns_costs_only_its_own_collaborators(
+    mock_fetch_page,
+    mock_handle_rate_limit_sleep,
+    caplog,
+):
+    """
+    A repo deleted after it is listed comes back as a null repository. The other
+    repos keep their collaborators, and no repo is fetched a second time.
+    """
+    # Arrange
+    repos = [
+        {
+            "name": name,
+            "url": f"https://github.com/test-org/{name}",
+            "directCollaborators": {"totalCount": 1},
+        }
+        for name in ("repo-a", "repo-deleted", "repo-c")
+    ]
+    not_found = (
+        "Could not resolve to a Repository with the name 'test-org/repo-deleted'."
+    )
+
+    def fetch_page(_token, _api_url, _organization, _query, _cursor, **variables):
+        organization = {"url": "https://github.com/test-org", "login": "test-org"}
+        if variables["repo"] == "repo-deleted":
+            return {
+                "data": {"organization": {**organization, "repository": None}},
+                "errors": [
+                    {
+                        "type": "NOT_FOUND",
+                        "path": ["organization", "repository"],
+                        "message": not_found,
+                    },
+                ],
+            }
+        login = f"owner-of-{variables['repo']}"
+        return {
+            "data": {
+                "organization": {
+                    **organization,
+                    "repository": {
+                        "name": variables["repo"],
+                        "collaborators": {
+                            "edges": [{"permission": "ADMIN"}],
+                            "nodes": [{"url": f"https://github.com/{login}"}],
+                            "pageInfo": {"endCursor": None, "hasNextPage": False},
+                        },
+                    },
+                },
+            },
+        }
+
+    mock_fetch_page.side_effect = fetch_page
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger="cartography.intel.github.repos"):
+        collaborators = (
+            cartography.intel.github.repos._get_repo_collaborators_for_multiple_repos(
+                repos,
+                "DIRECT",
+                "test-org",
+                "https://api.github.com/graphql",
+                "token",
+            )
+        )
+
+    # Assert
+    assert {
+        url: [(collab.user["url"], collab.permission) for collab in collabs]
+        for url, collabs in collaborators.items()
+    } == {
+        "https://github.com/test-org/repo-a": [
+            ("https://github.com/owner-of-repo-a", "ADMIN"),
+        ],
+        "https://github.com/test-org/repo-c": [
+            ("https://github.com/owner-of-repo-c", "ADMIN"),
+        ],
+    }
+    assert [call.kwargs["repo"] for call in mock_fetch_page.call_args_list] == [
+        "repo-a",
+        "repo-deleted",
+        "repo-c",
+    ]
+    assert not_found in caplog.text
+
+
 def test_enrich_dependencies_with_lockfile_versions():
     """
     Range-only deps present in the repo lockfile are upgraded to exact versions
