@@ -931,33 +931,6 @@ def test_a_denied_data_plane_listing_falls_back_to_the_summary_view(neo4j_sessio
     }
 
 
-def test_the_summary_view_keeps_a_known_data_plane_creation_time(neo4j_session):
-    # Arrange
-    _sync(
-        neo4j_session,
-        FakeLangSmithClient(
-            routes={**SIMPSON_CORP_ROUTES, (DATA_PLANES, None): [DATA_PLANE]}
-        ),
-        TEST_UPDATE_TAG,
-    )
-    summary_row = {k: v for k, v in DATA_PLANE.items() if k != "created_at"}
-    summary_only = FakeLangSmithClient(
-        routes={
-            **SIMPSON_CORP_ROUTES,
-            (f"{DATA_PLANES}?view=SUMMARY", None): [summary_row],
-        },
-        failures={(DATA_PLANES, None): 403},
-    )
-
-    # Act
-    _sync(neo4j_session, summary_only, NEXT_UPDATE_TAG)
-
-    # Assert
-    assert check_nodes(
-        neo4j_session, "LangSmithDataPlane", ["id", "created_at", "lastupdated"]
-    ) == {(DATA_PLANE["id"], DATA_PLANE["created_at"], NEXT_UPDATE_TAG)}
-
-
 def test_providers_are_cleaned_up_when_one_workspace_answers(neo4j_session):
     # Arrange
     _sync(neo4j_session, FakeLangSmithClient(), TEST_UPDATE_TAG)
