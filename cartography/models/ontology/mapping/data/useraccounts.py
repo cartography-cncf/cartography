@@ -161,6 +161,20 @@ anthropic_mapping = OntologyMapping(
         ),
     ],
 )
+devin_mapping = OntologyMapping(
+    module_name="devin",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="DevinUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="email", node_field="email", required=True
+                ),
+                OntologyFieldMapping(ontology_field="fullname", node_field="name"),
+            ],
+        ),
+    ],
+)
 pylon_mapping = OntologyMapping(
     module_name="pylon",
     nodes=[
@@ -1102,6 +1116,7 @@ USERACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "onepassword": onepassword_mapping,
     "gsuite": gsuite_mapping,
     "anthropic": anthropic_mapping,
+    "devin": devin_mapping,
     "pylon": pylon_mapping,
     "airbyte": airbyte_mapping,
     "cloudflare": cloudflare_mapping,

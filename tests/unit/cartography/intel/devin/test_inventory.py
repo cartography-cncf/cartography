@@ -4,9 +4,9 @@ import pytest
 import requests
 
 from cartography.intel.devin import validate_api_url
-from cartography.intel.devin.inventory import get_pages
-from cartography.intel.devin.inventory import memberships
-from cartography.intel.devin.inventory import repository_grant
+from cartography.intel.devin.git import transform_grants
+from cartography.intel.devin.members import transform_memberships
+from cartography.intel.devin.util import get_pages
 
 
 def response(payload, status=200):
@@ -95,7 +95,7 @@ def test_grant_does_not_infer_write_when_read_only_is_absent(read_only):
         row["read_only"] = read_only
 
     # Act
-    result = repository_grant(row, "tenant", "org")
+    [result] = transform_grants([row], "tenant", "org")
 
     # Assert
     assert result["read_only"] is read_only
@@ -122,7 +122,7 @@ def test_idp_roles_keep_group_provenance_and_exclude_other_org():
     }
 
     # Act
-    result = list(memberships(user, "tenant", "a", "idp"))
+    result = transform_memberships([user], "tenant", "a", "idp")
 
     # Assert
     assert {r["group_name"]: r["role_keys"] for r in result} == {

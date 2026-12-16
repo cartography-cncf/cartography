@@ -1,6 +1,6 @@
 # Devin Enterprise configuration
 
-Use the optional `devin` module to inventory organizations, direct and identity provider (IdP) memberships, active service users, role definitions, Git connections, repositories, and organization Git grants from the Devin Enterprise v3 API. Cartography sends only `GET` requests to Devin.
+Use the `devin` module to inventory organizations, users, active service users, direct and identity provider (IdP) memberships, role definitions, Git connections, repositories, and organization Git grants from the Devin Enterprise v3 API. Cartography sends only `GET` requests to Devin.
 
 ## Authentication
 

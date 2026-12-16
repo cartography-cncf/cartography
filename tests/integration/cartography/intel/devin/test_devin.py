@@ -155,10 +155,11 @@ def test_scoped_memberships_and_repository_grants(neo4j_session, api):
     assert {
         tuple(row.values())
         for row in neo4j_session.run(
-            "MATCH (m:DevinMembership)-[:HAS_ROLE]->(r:DevinRole) "
-            "OPTIONAL MATCH (o:DevinOrganization)-[:HAS_RECORD]->(m) "
+            "MATCH (p)-[:HAS_MEMBERSHIP]->(m:DevinMembership)-[:HAS_ROLE]->(r:DevinRole) "
+            "OPTIONAL MATCH (o:DevinOrganization)-[:RESOURCE]->(m) "
             "OPTIONAL MATCH (m)-[:VIA_IDP_GROUP]->(g:DevinIdpGroup) "
-            "RETURN o.org_id, m.source, m.principal_id, r.role_type, r.role_id, g.org_id",
+            "RETURN o.org_id, m.source, coalesce(p.user_id, p.service_user_id), "
+            "r.role_type, r.role_id, g.org_id",
         )
     } == {
         (None, "direct", "user", "enterprise", "reader", None),
@@ -172,7 +173,7 @@ def test_scoped_memberships_and_repository_grants(neo4j_session, api):
     assert {
         tuple(row.values())
         for row in neo4j_session.run(
-            "MATCH (o:DevinOrganization)-[:HAS_RECORD]->(p:DevinRepositoryGrant)"
+            "MATCH (o:DevinOrganization)-[:RESOURCE]->(p:DevinRepositoryGrant)"
             "-[:USES_GIT_CONNECTION]->(c:DevinGitConnection) "
             "OPTIONAL MATCH (p)-[:GRANTS_REPOSITORY]->(r:DevinRepository)"
             "-[:USES_GIT_CONNECTION]->(rc:DevinGitConnection) "
@@ -202,13 +203,17 @@ def scoped_records(neo4j_session, enterprise):
 
 def expected_records(enterprise):
     org = f"{enterprise}/org/org-a"
-    attached = {("RESOURCE", enterprise), ("HAS_RECORD", org)}
+    attached = {("RESOURCE", enterprise), ("RESOURCE", org)}
     connection = {("USES_GIT_CONNECTION", f"{enterprise}/connection-1")}
     repository = {("GRANTS_REPOSITORY", f"{enterprise}/connection-1/repo-1")}
     return {
         f"{org}/service_user/svc/": (
             None,
-            attached | {("HAS_ROLE", f"{enterprise}/org/reader")},
+            attached
+            | {
+                ("HAS_ROLE", f"{enterprise}/org/reader"),
+                ("HAS_MEMBERSHIP", f"{enterprise}/service_user/svc"),
+            },
         ),
         f"{org}/read": (True, attached | connection | repository),
         f"{org}/write": (False, attached | connection | repository),

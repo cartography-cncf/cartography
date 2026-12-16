@@ -19,12 +19,7 @@ def test_build_default_sync():
     sync = build_default_sync()
 
     # Assert; use list because order matters
-    assert list(sync._stages) == [name for name in TOP_LEVEL_MODULES if name != "devin"]
-
-
-def test_devin_can_be_explicitly_selected():
-    # Act and assert
-    assert list(build_sync("devin")._stages) == ["devin"]
+    assert [name for name in sync._stages.keys()] == list(TOP_LEVEL_MODULES.keys())
 
 
 def test_default_sync_runs_cve_metadata_after_cve_producers():
