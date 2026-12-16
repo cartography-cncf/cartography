@@ -1,3 +1,6 @@
+import pytest
+
+from cartography.intel.container_image import image_tag_uri
 from cartography.intel.container_image import parse_image_uri
 
 
@@ -49,3 +52,19 @@ def test_parse_image_uri_trailing_at_no_digest() -> None:
         "registry.example.com/app@",
         None,
     )
+
+
+@pytest.mark.parametrize(
+    "image, expected",
+    [
+        ("myregistry.azurecr.io/app:uat", "myregistry.azurecr.io/app:uat"),
+        ("myregistry.azurecr.io/app", "myregistry.azurecr.io/app:latest"),
+        ("MyRegistry.azurecr.io/team/app:UAT", "myregistry.azurecr.io/team/app:UAT"),
+        ("registry:5000/app", "registry:5000/app:latest"),
+        ("registry:5000/app:v1", "registry:5000/app:v1"),
+        ("myregistry.azurecr.io/app:v1@sha256:abc", None),
+        (None, None),
+    ],
+)
+def test_image_tag_uri(image, expected):
+    assert image_tag_uri(image) == expected

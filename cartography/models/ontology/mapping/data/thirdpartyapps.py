@@ -337,6 +337,37 @@ langsmith_mapping = OntologyMapping(
 )
 
 
+# ZITADEL
+zitadel_mapping = OntologyMapping(
+    module_name="zitadel",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="ZitadelApplication",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="client_id",
+                    node_field="client_id",
+                    required=True,
+                ),
+                OntologyFieldMapping(
+                    ontology_field="name",
+                    node_field="name",
+                    required=True,
+                ),
+                OntologyFieldMapping(ontology_field="enabled", node_field="enabled"),
+                OntologyFieldMapping(
+                    ontology_field="native_app",
+                    node_field="app_type",
+                    extra={"values": ["OIDC_APP_TYPE_NATIVE"]},
+                    special_handling="equal_boolean",
+                ),
+                OntologyFieldMapping(ontology_field="protocol", node_field="protocol"),
+            ],
+        ),
+    ],
+)
+
+
 THIRDPARTYAPPS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "github": github_mapping,
     "zoom": zoom_mapping,
@@ -350,4 +381,5 @@ THIRDPARTYAPPS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "jumpcloud": jumpcloud_mapping,
     "netlify": netlify_mapping,
     "langsmith": langsmith_mapping,
+    "zitadel": zitadel_mapping,
 }

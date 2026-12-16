@@ -1,6 +1,8 @@
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+import pytest
+
 import cartography.intel.azure as azure
 from cartography.config import Config
 from cartography.graph.job import GraphJob
@@ -14,6 +16,12 @@ from tests.integration.util import check_nodes
 
 TEST_UPDATE_TAG = 123456789
 TEST_UPDATE_TAG_V2 = 123456790
+
+
+@pytest.fixture(autouse=True)
+def empty_role_assignments():
+    with patch.object(azure.rbac, "get_role_assignments_for_scope", return_value=[]):
+        yield
 
 
 def _make_config(update_tag: int) -> Config:

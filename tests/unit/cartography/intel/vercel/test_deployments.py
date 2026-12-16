@@ -10,7 +10,7 @@ NO_PROTECTION: dict = {
 
 def _exposed(target="production", state="READY", url="app.vercel.app", **protection):
     deployment = {"uid": "dpl_1", "state": state, "url": url, "target": target}
-    transform([deployment], {**NO_PROTECTION, **protection})
+    transform([deployment], "team_abc123", {**NO_PROTECTION, **protection})
     return deployment["exposed_internet"]
 
 

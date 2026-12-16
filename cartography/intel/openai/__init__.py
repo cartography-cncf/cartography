@@ -10,10 +10,36 @@ import cartography.intel.openai.apikeys
 import cartography.intel.openai.projects
 import cartography.intel.openai.serviceaccounts
 import cartography.intel.openai.users
+from cartography.client.core.tx import load
 from cartography.config import Config
+from cartography.intel.openai.util import get_data_retention
+from cartography.intel.openai.util import REQUEST_TIMEOUT
+from cartography.models.openai.organization import OpenAIOrganizationSchema
+from cartography.util import run_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
+
+
+@timeit
+def sync_organization(
+    neo4j_session: neo4j.Session,
+    api_session: requests.Session,
+    base_url: str,
+    org_id: str,
+    update_tag: int,
+) -> None:
+    retention = get_data_retention(
+        api_session,
+        f"{base_url}/organization/data_retention",
+        timeout=REQUEST_TIMEOUT,
+    )
+    load(
+        neo4j_session,
+        OpenAIOrganizationSchema(),
+        [{"id": org_id, "data_retention": retention.get("type")}],
+        lastupdated=update_tag,
+    )
 
 
 @timeit
@@ -54,7 +80,13 @@ def start_openai_ingestion(neo4j_session: neo4j.Session, config: Config) -> None
         "ORG_ID": config.openai_org_id,
     }
 
-    # Organization node is created during the users sync
+    sync_organization(
+        neo4j_session,
+        api_session,
+        common_job_parameters["BASE_URL"],
+        config.openai_org_id,
+        config.update_tag,
+    )
     cartography.intel.openai.users.sync(
         neo4j_session,
         api_session,
@@ -94,4 +126,12 @@ def start_openai_ingestion(neo4j_session: neo4j.Session, config: Config) -> None
         common_job_parameters,
         ORG_ID=config.openai_org_id,
         known_project_key_ids=known_project_key_ids,
+    )
+
+    # DEPRECATED: one-off migration that sweeps API keys and service accounts
+    # orphaned before project cleanup cascaded to them. It will be removed in v1.0.0.
+    run_analysis_job(
+        "openai_orphaned_project_resources_migration.json",
+        neo4j_session,
+        common_job_parameters,
     )

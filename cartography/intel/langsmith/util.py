@@ -6,6 +6,8 @@ import neo4j
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3 import Retry
+from urllib3.exceptions import MaxRetryError
+from urllib3.exceptions import ResponseError
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
@@ -20,6 +22,8 @@ _TIMEOUT = (60, 60)
 # LangSmith's member endpoints cap `limit` at 500. Deployments cap it at 100.
 _MEMBER_PAGE_SIZE = 500
 _DEPLOYMENT_PAGE_SIZE = 100
+# Cursor-paginated listings, such as user groups, cap `page_size` at 100.
+_CURSOR_PAGE_SIZE = 100
 # Assistant searches run concurrently across deployments, so one scaled-to-zero
 # deployment waking slowly no longer holds up the rest. That makes a tighter read
 # timeout safe, and it bounds the worst case for a workspace full of idle deployments.
@@ -221,6 +225,36 @@ class LangSmithClient:
                 return results
             offset += len(page)
 
+    def get_cursor_paginated(
+        self,
+        path: str,
+        *,
+        org_id: str | None = None,
+        tenant_id: str | None = None,
+        page_size: int = _CURSOR_PAGE_SIZE,
+    ) -> list[dict[str, Any]]:
+        """
+        Page through an endpoint that returns ``{"items": [...], "next_cursor": ...}``,
+        such as the user group listings.
+        """
+        results: list[dict[str, Any]] = []
+        cursor: str | None = None
+        seen: set[str] = set()
+        while True:
+            params: dict[str, Any] = {"page_size": page_size}
+            if cursor:
+                params["cursor"] = cursor
+            payload = self.get(path, params=params, org_id=org_id, tenant_id=tenant_id)
+            # Indexed rather than defaulted, for the same reason as the envelope listing.
+            results.extend(payload["items"])
+            cursor = payload.get("next_cursor")
+            if not cursor:
+                return results
+            if cursor in seen:
+                # A repeated cursor would loop forever, so treat the listing as unread.
+                raise LangSmithFetchError(path, None, "repeated pagination cursor")
+            seen.add(cursor)
+
     def search_assistants(
         self,
         deployment_url: str,
@@ -241,8 +275,10 @@ class LangSmithClient:
         Returns the assistants and, when the listing did not complete, a short reason such
         as ``HTTP 401`` or an exception class name (``None`` means it completed). A failure
         must not be reported as an empty inventory, because callers use that inventory to
-        decide what to delete. Per-deployment failures are logged at DEBUG; the caller
-        reports them in aggregate, since one organization can have hundreds.
+        decide what to delete. HTTP and transport failures are logged at DEBUG, and the
+        caller reports them in aggregate, since one organization can have hundreds. A
+        non-HTTPS URL, a refused redirect, or a malformed response also logs a WARNING,
+        because each points at a misconfigured or untrusted deployment host.
 
         Redirects are refused. The deployment host comes from API data rather than from
         operator configuration, and requests only strips the Authorization header when a
@@ -288,6 +324,9 @@ class LangSmithClient:
                 )
                 return assistants, "redirect"
             if response.status_code != 200:
+                # Unlike a control-plane 404, this one is not an empty answer: every
+                # serving deployment exposes /assistants/search, so a 404 means the
+                # request did not reach its API, and its agents may still exist.
                 logger.debug(
                     "Assistant search returned %s for %s", response.status_code, url
                 )
@@ -312,12 +351,11 @@ def _request_failure_reason(err: requests.RequestException) -> str:
     alone would lump a connect timeout together with repeated 503s.
     """
     cause = err.args[0] if err.args else None
-    reason = getattr(cause, "reason", None)
-    if isinstance(reason, Exception):
-        # urllib3's ResponseError means retryable statuses (429/5xx) never cleared.
-        if type(reason).__name__ == "ResponseError":
+    if isinstance(cause, MaxRetryError) and cause.reason is not None:
+        # ResponseError means the retryable statuses (429/5xx) never cleared.
+        if isinstance(cause.reason, ResponseError):
             return "repeated 429/5xx"
-        return type(reason).__name__
+        return type(cause.reason).__name__
     return type(err).__name__
 
 

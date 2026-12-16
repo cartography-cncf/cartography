@@ -10,6 +10,12 @@ logger = logging.getLogger(__name__)
 _TIMEOUT = (60, 60)
 
 
+def team_scoped_user_id(team_id: str, uid: str) -> str:
+    # Vercel user IDs are global, but a user's role and membership belong to one team, so each
+    # team holds its own VercelUser node for the user.
+    return f"{team_id}/{uid}"
+
+
 @timeit
 def paginated_get(
     api_session: requests.Session,

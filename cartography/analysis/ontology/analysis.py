@@ -313,6 +313,12 @@ DNS_RECORD_TARGETS = (
     DNSRecordTarget("GCPInstance", ("hostname",)),
     DNSRecordTarget("AzureAppService", ("default_host_name",)),
     DNSRecordTarget("AzureFunctionApp", ("default_host_name",)),
+    DNSRecordTarget(
+        "AzureContainerApp",
+        ("ingress_fqdn",),
+        normalized=True,
+        list_properties=("custom_domains",),
+    ),
     DNSRecordTarget("RailwayServiceDomain", ("domain_normalized",), normalized=True),
     DNSRecordTarget(
         "ModalSandboxTunnel",
@@ -561,6 +567,8 @@ PACKAGE_AFFECTS_ORCA_LINKING = AnalysisJob(
                     target_label="PackageVersion",
                 ),
             ),
+            batched_transactions=True,
+            iterationsize=10000,
         ),
     ),
 )
@@ -579,6 +587,8 @@ PACKAGE_AFFECTS_CROWDSTRIKE_LINKING = AnalysisJob(
                     target_label="PackageVersion",
                 ),
             ),
+            batched_transactions=True,
+            iterationsize=10000,
         ),
     ),
 )
@@ -600,6 +610,8 @@ PACKAGE_DEPLOYED_DEVICE_CROWDSTRIKE = AnalysisJob(
                     target_label="Device",
                 ),
             ),
+            batched_transactions=True,
+            iterationsize=10000,
         ),
     ),
 )
@@ -649,6 +661,86 @@ PACKAGE_LINKING_JOBS = (
     PACKAGE_DEPLOYED_DEVICE_CROWDSTRIKE,
     PACKAGE_SHOULD_UPDATE_TO_LINKING,
     PACKAGE_DEPENDS_ON_LINKING,
+)
+
+
+class CVEFindingSource(NamedTuple):
+    """A scanner that keeps one :CVE node per vulnerability and links its findings to it."""
+
+    vulnerability_label: str
+    finding_label: str
+    asset_labels: tuple[str, ...]
+    # For a scanner that stores a finding once and shares it through finding sets: the
+    # path from the finding to the node that affects the asset, and the condition that
+    # keeps only that node's current set.
+    holder_path: str = ""
+    holder_where: str = ""
+
+
+# These scanners keep one :CVE node per vulnerability, and only their findings name
+# the affected asset. Readers match the (:CVE)-[:AFFECTS]->(asset) edge that the
+# ontology declares, so these jobs derive it from the findings. Inspector shares a
+# finding between resources through finding sets. Its EC2 instances get no edges:
+# autoscaled fleets replace most instances every day, so the edges would be
+# rewritten daily, the churn that finding sets remove. Read an instance's CVEs
+# through its set instead.
+CVE_FINDING_SOURCES: tuple[CVEFindingSource, ...] = (
+    CVEFindingSource(
+        "AWSInspectorVulnerability",
+        "AWSInspectorFindingContent",
+        ("Image", "Function"),
+        holder_path=(
+            "<-[:CONTAINS]-(finding_set:AWSInspectorFindingSet)"
+            "<-[:HAS_FINDING_SET]-(holder)"
+        ),
+        holder_where="finding_set.id = holder.finding_set_id",
+    ),
+    CVEFindingSource(
+        "OrcaVulnerability",
+        "OrcaVulnerabilityFinding",
+        ("ComputeInstance", "Function", "PackageVersion"),
+    ),
+    CVEFindingSource("S1Vulnerability", "S1AppFinding", ("Device",)),
+    CVEFindingSource(
+        "SemgrepSCAVulnerability",
+        "SemgrepSCAFinding",
+        ("PackageVersion",),
+    ),
+    CVEFindingSource("SweetVulnerability", "SweetFindingContent", ("Image",)),
+    CVEFindingSource(
+        "WizVulnerability",
+        "WizFinding",
+        ("Image", "ComputeInstance", "Function"),
+    ),
+)
+CVE_AFFECTS_LINKING_JOBS = tuple(
+    AnalysisJob(
+        name=f"Ontology - {source.vulnerability_label} AFFECTS asset linking",
+        short_name=f"ontology_cves_{source.vulnerability_label.lower()}_affects",
+        statements=tuple(
+            AnalysisStatement(
+                match=(
+                    f"MATCH (cve:CVE:{source.vulnerability_label})"
+                    f"<-[:HAS_VULNERABILITY]-(:{source.finding_label})"
+                    f"{source.holder_path}-[:AFFECTS]->(asset:{asset_label})"
+                    + (f" WHERE {source.holder_where}" if source.holder_where else "")
+                ),
+                effects=(
+                    AddRelationship(
+                        "cve",
+                        "AFFECTS",
+                        "asset",
+                        source_label=source.vulnerability_label,
+                        target_label=asset_label,
+                    ),
+                ),
+                batched_transactions=True,
+                iterationsize=10000,
+            )
+            for asset_label in source.asset_labels
+        ),
+    )
+    for source in CVE_FINDING_SOURCES
 )
 PUBLIC_IP_POINTS_TO_DEVICE = AnalysisJob(
     name="Ontology - PublicIP POINTS_TO Device linking",
@@ -896,7 +988,7 @@ CONTAINER_RESOLVED_IMAGE = AnalysisJob(
             ),
         ),
         AnalysisStatement(
-            match="MATCH (c:Container)-[:HAS_IMAGE]->(:ImageManifestList)-[:CONTAINS_IMAGE]->(i:Image) WHERE c.architecture_normalized IS NOT NULL AND i._ont_architecture = c.architecture_normalized WITH c, collect(DISTINCT i) AS candidates WHERE size(candidates) = 1 WITH c, candidates[0] AS img",
+            match="MATCH (c:Container)-[:HAS_IMAGE]->(:ImageManifestList)-[:CONTAINS_IMAGE]->(i:Image) WHERE c.architecture_normalized IS NOT NULL AND i._ont_architecture = c.architecture_normalized AND (c.os_normalized IS NULL OR i._ont_os = c.os_normalized) WITH c, collect(DISTINCT i) AS candidates WHERE size(candidates) = 1 WITH c, candidates[0] AS img",
             effects=(
                 AddRelationship(
                     "c",
@@ -927,7 +1019,7 @@ FUNCTION_RESOLVED_IMAGE = AnalysisJob(
             ),
         ),
         AnalysisStatement(
-            match="MATCH (f:Function)-[:HAS_IMAGE]->(:ImageManifestList)-[:CONTAINS_IMAGE]->(i:Image) WHERE f.architecture_normalized IS NOT NULL AND i._ont_architecture = f.architecture_normalized WITH f, collect(DISTINCT i) AS candidates WHERE size(candidates) = 1 WITH f, candidates[0] AS img",
+            match="MATCH (f:Function)-[:HAS_IMAGE]->(:ImageManifestList)-[:CONTAINS_IMAGE]->(i:Image) WHERE f.architecture_normalized IS NOT NULL AND i._ont_architecture = f.architecture_normalized AND (f.os_normalized IS NULL OR i._ont_os = f.os_normalized) WITH f, collect(DISTINCT i) AS candidates WHERE size(candidates) = 1 WITH f, candidates[0] AS img",
             effects=(
                 AddRelationship(
                     "f",

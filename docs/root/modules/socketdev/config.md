@@ -11,12 +11,15 @@ Tokens](https://docs.socket.dev/docs/api-keys) for details.
 Cartography requires a Socket.dev API token with these org scopes:
 
 - `repo:list`
+- `dependencies:list`
 - `alerts:list`
 - `fixes:list`
 
-Organization discovery and dependency search require authentication but no
-additional token scopes. Cartography does not require create, edit, or delete
-scopes.
+Organization discovery requires authentication but no additional token scope.
+Cartography does not require create, edit, or delete scopes.
+
+To add a scope to an existing token, choose **Edit scopes** from the token's
+menu. The token itself does not change.
 
 ## Configure Cartography
 

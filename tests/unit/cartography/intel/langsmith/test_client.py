@@ -62,6 +62,41 @@ def test_envelope_without_its_rows_fails_rather_than_reading_empty():
             client.get_paginated_envelope("/v2/deployments", key="resources")
 
 
+def test_cursor_listing_follows_next_cursor_until_it_is_null():
+    # Arrange
+    client = _client()
+    pages = [
+        _response(200, {"items": [{"id": "a"}], "next_cursor": "c1"}),
+        _response(200, {"items": [{"id": "b"}], "next_cursor": None}),
+    ]
+
+    # Act
+    with patch.object(requests.Session, "get", side_effect=pages) as get:
+        rows = client.get_cursor_paginated("/user-groups", org_id="org-1")
+
+    # Assert
+    assert rows == [{"id": "a"}, {"id": "b"}]
+    assert [call.kwargs["params"] for call in get.call_args_list] == [
+        {"page_size": 100},
+        {"page_size": 100, "cursor": "c1"},
+    ]
+
+
+def test_cursor_listing_fails_on_a_repeated_cursor():
+    # Arrange
+    client = _client()
+    pages = [
+        _response(200, {"items": [{"id": "a"}], "next_cursor": "c1"}),
+        _response(200, {"items": [{"id": "a"}], "next_cursor": "c1"}),
+    ]
+
+    # Act and assert
+    with patch.object(requests.Session, "get", side_effect=pages):
+        with pytest.raises(LangSmithFetchError) as raised:
+            client.get_cursor_paginated("/user-groups")
+    assert raised.value.not_found is False
+
+
 @pytest.mark.parametrize(
     "error, expected",
     [
@@ -101,6 +136,26 @@ def test_an_unreachable_deployment_is_not_retried():
     # retry either; retrying only stretches the slowest worker.
     assert retry.connect == 0
     assert retry.read == 0
+
+
+def test_a_deployment_answering_404_leaves_the_assistant_listing_incomplete():
+    # Arrange
+    client = _client()
+    session = MagicMock()
+    session.post.return_value = MagicMock(
+        status_code=404, is_redirect=False, is_permanent_redirect=False
+    )
+    client._thread_local.session = session
+
+    # Act
+    assistants, failure = client.search_assistants("https://dep.example", "ws-1")
+
+    # Assert
+    # Every serving deployment exposes /assistants/search, so a 404 means the request
+    # did not reach its API, not that it serves no assistants. An empty, complete answer
+    # would let agent cleanup delete agents that may still hold live credentials.
+    assert assistants == []
+    assert failure == "HTTP 404"
 
 
 def test_assistant_search_asks_custom_auth_deployments_for_langsmith_auth():

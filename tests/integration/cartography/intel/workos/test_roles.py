@@ -2,6 +2,7 @@ from unittest.mock import MagicMock
 from unittest.mock import patch
 
 import cartography.intel.workos.roles
+import cartography.intel.workos.util
 import tests.data.workos.roles
 from tests.integration.cartography.intel.workos.test_organizations import (
     _ensure_local_neo4j_has_test_environment,
@@ -98,4 +99,38 @@ def test_load_workos_roles(mock_api, neo4j_session):
             rel_direction_right=False,
         )
         == expected_rels
+    )
+
+
+@patch.object(
+    cartography.intel.workos.roles,
+    "get",
+    return_value=tests.data.workos.roles.WORKOS_ROLES_WITH_OVERSIZED_NAMES,
+)
+def test_load_workos_roles_with_oversized_names(mock_api, neo4j_session):
+    """
+    A role name over Neo4j's ~8 KB index value limit must not fail the sync:
+    the name is truncated before it reaches the indexed _ont_name.
+    """
+    _ensure_local_neo4j_has_test_environment(neo4j_session)
+    _ensure_local_neo4j_has_test_organizations(neo4j_session)
+    common_job_parameters = {
+        "UPDATE_TAG": TEST_UPDATE_TAG,
+        "WORKOS_CLIENT_ID": TEST_CLIENT_ID,
+    }
+
+    cartography.intel.workos.roles.sync(
+        neo4j_session,
+        MagicMock(),
+        ["org_01HXYZ1234567890ABCDEFGHIJ"],
+        common_job_parameters,
+    )
+
+    max_length = cartography.intel.workos.util.MAX_INDEXED_NAME_LENGTH
+    expected = {
+        (role_id, name[:max_length], name[:max_length])
+        for role_id, name in tests.data.workos.roles.OVERSIZED_ROLE_NAMES.items()
+    }
+    assert expected <= check_nodes(
+        neo4j_session, "WorkOSRole", ["id", "name", "_ont_name"]
     )

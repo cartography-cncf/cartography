@@ -805,6 +805,9 @@ class Module(str, Enum):
     PAGERDUTY = "PagerDuty"
     """PagerDuty incident response"""
 
+    PYLON = "Pylon"
+    """Pylon customer support platform"""
+
     RAILWAY = "Railway"
     """Railway platform-as-a-service"""
 
@@ -837,6 +840,9 @@ class Module(str, Enum):
 
     SUBIMAGE = "SubImage"
     """SubImage platform"""
+
+    ZIZMOR = "Zizmor"
+    """zizmor GitHub Actions static analysis"""
 
     ZOOM = "Zoom"
     """Zoom collaboration platform"""
@@ -882,6 +888,7 @@ MODULE_TO_CARTOGRAPHY_INTEL = {
     Module.OKTA: "okta",
     Module.OPENAI: "openai",
     Module.PAGERDUTY: "pagerduty",
+    Module.PYLON: "pylon",
     Module.RAILWAY: "railway",
     Module.SCALEWAY: "scaleway",
     Module.SUPABASE: "supabase",
@@ -892,6 +899,7 @@ MODULE_TO_CARTOGRAPHY_INTEL = {
     Module.SPACELIFT: "spacelift",
     Module.TAILSCALE: "tailscale",
     Module.TRIVY: "trivy",
+    Module.ZIZMOR: "zizmor",
     Module.ZOOM: "zoom",
     Module.SUBIMAGE: "subimage",
 }

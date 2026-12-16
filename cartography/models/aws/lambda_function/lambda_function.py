@@ -115,6 +115,10 @@ class AWSLambdaNodeProperties(CartographyNodeProperties):
         "architecture_normalized",
         description="Canonical architecture (`amd64`, `arm64`) derived from `architectures[0]`. Used by `RESOLVED_IMAGE` to pick the right child image when the Lambda runs a multi-architecture manifest list.",
     )
+    os_normalized: PropertyRef = PropertyRef(
+        "os_normalized",
+        description="Operating system of the function. Always `linux`: Lambda runs functions, including container images, on Linux. `RESOLVED_IMAGE` uses it with `architecture_normalized` to pick the platform image from a manifest list.",
+    )
     masterarn: PropertyRef = PropertyRef(
         "MasterArn",
         description="For Lambda@Edge functions, the ARN of the main function.",

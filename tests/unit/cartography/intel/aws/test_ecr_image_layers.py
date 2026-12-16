@@ -378,17 +378,20 @@ def test_transform_ecr_image_layers_empty_input():
     assert memberships == []
 
 
-@pytest.mark.parametrize("error_code", ["AccessDenied", "AccessDeniedException"])
-def test_batch_get_manifest_access_denied_returns_empty_result(error_code):
-    """Test that access-denied errors are non-fatal when fetching manifests."""
+@pytest.mark.parametrize(
+    "error_code",
+    [
+        "AccessDenied",
+        "AccessDeniedException",
+        "ImageNotFoundException",
+        "RepositoryNotFoundException",
+    ],
+)
+def test_batch_get_manifest_skippable_error_returns_empty_result(error_code):
+    """Test that access-denied and deleted-image errors are non-fatal when fetching manifests."""
     mock_ecr_client = AsyncMock()
     mock_ecr_client.batch_get_image.side_effect = ClientError(
-        {
-            "Error": {
-                "Code": error_code,
-                "Message": "Not authorized to perform ecr:BatchGetImage",
-            }
-        },
+        {"Error": {"Code": error_code, "Message": error_code}},
         "BatchGetImage",
     )
 
@@ -480,6 +483,25 @@ def test_batch_get_manifest_transient_aws_error_raises_skip_signal():
                 ["application/vnd.oci.image.manifest.v1+json"],
             )
         )
+
+
+def test_get_blob_json_via_presigned_returns_empty_for_deleted_repository():
+    mock_ecr_client = AsyncMock()
+    mock_ecr_client.get_download_url_for_layer.side_effect = ClientError(
+        {"Error": {"Code": "RepositoryNotFoundException", "Message": "deleted"}},
+        "GetDownloadUrlForLayer",
+    )
+
+    blob = asyncio.run(
+        get_blob_json_via_presigned(
+            mock_ecr_client,
+            "example/repository",
+            "sha256:config",
+            AsyncMock(),
+        )
+    )
+
+    assert blob == {}
 
 
 def test_get_blob_json_via_presigned_retries_remote_protocol_error(mocker):
@@ -1559,22 +1581,37 @@ def test_sync_does_not_retry_non_credential_client_error(mocker):
     factory.assert_not_called()
 
 
-def test_label_provenance_backfill_candidates_reads_each_unlabeled_digest_once():
+def test_label_provenance_backfill_candidates_reads_each_stale_digest_once():
+    source = "https://github.com/exampleorg/app"
     skipped_images = [
         {"imageDigest": "sha256:unread", "repo_uri": "r.example/app-a"},
         {"imageDigest": "sha256:unread", "repo_uri": "r.example/app-b"},
-        {"imageDigest": "sha256:has-source", "repo_uri": "r.example/app"},
+        {"imageDigest": "sha256:source-read-at-v1", "repo_uri": "r.example/app"},
+        {"imageDigest": "sha256:no-source-read-at-v1", "repo_uri": "r.example/app"},
+        {"imageDigest": "sha256:has-source-path", "repo_uri": "r.example/app"},
         {"imageDigest": "sha256:already-read", "repo_uri": "r.example/app"},
         {"imageDigest": "sha256:index", "repo_uri": "r.example/app"},
     ]
     existing_properties = {
         "sha256:unread": {"type": "image"},
-        "sha256:has-source": {
+        "sha256:source-read-at-v1": {
             "type": "image",
-            "source_uri": "https://github.com/exampleorg/app",
+            "source_uri": source,
+            "label_provenance_version": 1,
+        },
+        "sha256:no-source-read-at-v1": {
+            "type": "image",
+            "label_provenance_version": 1,
+        },
+        "sha256:has-source-path": {
+            "type": "image",
+            "source_uri": source,
+            "source_path_uri": f"{source}/tree/main/services/api",
+            "label_provenance_version": 1,
         },
         "sha256:already-read": {
             "type": "image",
+            "source_uri": source,
             "label_provenance_version": ecr_layers.LABEL_PROVENANCE_VERSION,
         },
         "sha256:index": {"type": "manifest_list"},
@@ -1587,6 +1624,7 @@ def test_label_provenance_backfill_candidates_reads_each_unlabeled_digest_once()
 
     assert candidates == [
         {"imageDigest": "sha256:unread", "repo_uri": "r.example/app-a"},
+        {"imageDigest": "sha256:source-read-at-v1", "repo_uri": "r.example/app"},
     ]
 
 

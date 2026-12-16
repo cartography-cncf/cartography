@@ -200,7 +200,7 @@ github_mapping = OntologyMapping(
                     ontology_field="created_at",
                     node_field="access_granted_at",
                     special_handling="coalesce",
-                    extra={"fields": ["credential_authorized_at"]},
+                    extra={"fields": ["credential_authorized_at", "created_at"]},
                 ),
                 OntologyFieldMapping(
                     ontology_field="expires_at", node_field="expires_at"
@@ -397,7 +397,157 @@ neon_mapping = OntologyMapping(
 )
 
 
+fireworks_mapping = OntologyMapping(
+    module_name="fireworks",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="FireworksApiKey",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name",
+                    node_field="name",
+                    special_handling="coalesce",
+                    extra={"fields": ["prefix"]},
+                    required=True,
+                ),
+                OntologyFieldMapping(
+                    ontology_field="created_at", node_field="created_at"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="last_used_at", node_field="last_used_at"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="expires_at", node_field="expires_at"
+                ),
+            ],
+        ),
+    ],
+)
+
+
+baseten_mapping = OntologyMapping(
+    module_name="baseten",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="BasetenApiKey",
+            fields=[
+                # Key names are optional in Baseten; fall back to the key prefix.
+                OntologyFieldMapping(
+                    ontology_field="name",
+                    node_field="name",
+                    required=True,
+                    special_handling="coalesce",
+                    extra={"fields": ["prefix"]},
+                ),
+                OntologyFieldMapping(
+                    ontology_field="created_at", node_field="created_at"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="expires_at", node_field="expires_at"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="last_used_at", node_field="last_used_at"
+                ),
+                # updated_at: Baseten API keys cannot be modified after creation.
+            ],
+        ),
+    ],
+)
+
+
+datadog_mapping = OntologyMapping(
+    module_name="datadog",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="DatadogAPIKey",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="created_at", node_field="created_at"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="updated_at", node_field="modified_at"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="last_used_at", node_field="last_used_at"
+                ),
+                # expires_at: Not available; Datadog API keys don't expire.
+            ],
+        ),
+        OntologyNodeMapping(
+            node_label="DatadogApplicationKey",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="created_at", node_field="created_at"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="last_used_at", node_field="last_used_at"
+                ),
+                # updated_at: Not available in the list response.
+                # expires_at: Not available; application keys don't expire.
+            ],
+        ),
+        OntologyNodeMapping(
+            node_label="DatadogAccessToken",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="created_at", node_field="created_at"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="updated_at", node_field="modified_at"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="expires_at", node_field="expires_at"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="last_used_at", node_field="last_used_at"
+                ),
+            ],
+        ),
+    ],
+)
+
+
+# ZITADEL: personal access tokens and machine keys have no name, so the
+# credential ID stands in for it.
+zitadel_mapping = OntologyMapping(
+    module_name="zitadel",
+    nodes=[
+        OntologyNodeMapping(
+            node_label=node_label,
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="created_at", node_field="creation_date"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="updated_at", node_field="change_date"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="expires_at", node_field="expiration_date"
+                ),
+                # last_used_at: Not available
+            ],
+        )
+        for node_label in ("ZitadelPersonalAccessToken", "ZitadelMachineKey")
+    ],
+)
+
+
 APIKEYS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
+    "datadog": datadog_mapping,
+    "baseten": baseten_mapping,
+    "fireworks": fireworks_mapping,
     "zendesk": zendesk_mapping,
     "anthropic": anthropic_mapping,
     "github": github_mapping,
@@ -455,4 +605,5 @@ APIKEYS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
         ],
     ),
     "langsmith": langsmith_mapping,
+    "zitadel": zitadel_mapping,
 }

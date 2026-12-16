@@ -126,6 +126,7 @@ def _first_readable(
 ) -> tuple[list[dict[str, Any]], bool]:
     """Read a workspace-independent listing through the first workspace that allows it."""
     failed: list[str] = []
+    last_error: LangSmithFetchError | None = None
     for workspace in workspaces:
         try:
             rows = client.get(path, org_id=org_id, tenant_id=workspace["id"], host=True)
@@ -134,6 +135,7 @@ def _first_readable(
                 # The route is not served for this organization: nothing to list.
                 return [], True
             failed.append(workspace["id"])
+            last_error = err
             continue
         if failed:
             logger.debug(
@@ -142,13 +144,17 @@ def _first_readable(
                 len(failed),
             )
         return rows, True
-    if workspaces:
-        logger.warning(
-            "Skipping LangSmith %s: it failed in every workspace; the credential needs "
-            "deployments:read in at least one workspace.",
-            path,
-        )
-    return [], not workspaces
+    if not workspaces:
+        # Nothing was read, so this is not a complete, empty answer: report it
+        # incomplete so provider cleanup keeps what an earlier sync found.
+        return [], False
+    logger.warning(
+        "Skipping LangSmith %s: it failed in all %d workspace(s); last error: %s",
+        path,
+        len(failed),
+        last_error,
+    )
+    return [], False
 
 
 @timeit

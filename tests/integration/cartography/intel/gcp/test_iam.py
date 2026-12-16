@@ -448,10 +448,13 @@ def test_sync_org_iam_role_relationships(
     "get_gcp_org_roles",
     return_value=tests.data.gcp.iam.LIST_ORG_ROLES_RESPONSE["roles"],
 )
-def test_sync_org_iam_role_scope_property(
+def test_sync_org_iam_role_scope_and_owning_organization(
     _mock_get_org_roles, _mock_get_predefined, neo4j_session
 ):
-    """Test sync_org_iam() sets the scope property correctly on roles."""
+    """
+    Test sync_org_iam() sets each role's scope, and names the organization only on its
+    custom roles: every organization lists the same predefined and basic roles.
+    """
     neo4j_session.run("MATCH (n) DETACH DELETE n")
     _create_test_organization(neo4j_session, TEST_ORG_ID, TEST_UPDATE_TAG)
 
@@ -467,31 +470,99 @@ def test_sync_org_iam_role_scope_property(
     result = neo4j_session.run(
         """
         MATCH (r:GCPRole)
-        RETURN r.name as name, r.scope as scope, r.role_type as role_type
+        RETURN r.name as name, r.scope as scope, r.role_type as role_type,
+            r.organization_id as organization_id
         ORDER BY r.name
         """
     )
     roles = {
-        record["name"]: (record["scope"], record["role_type"]) for record in result
+        record["name"]: (
+            record["scope"],
+            record["role_type"],
+            record["organization_id"],
+        )
+        for record in result
     }
 
-    # Basic roles should have GLOBAL scope and BASIC type
-    assert roles["roles/owner"] == ("GLOBAL", "BASIC")
-    assert roles["roles/editor"] == ("GLOBAL", "BASIC")
-    assert roles["roles/viewer"] == ("GLOBAL", "BASIC")
+    # Basic roles should have GLOBAL scope, BASIC type, and no organization
+    assert roles["roles/owner"] == ("GLOBAL", "BASIC", None)
+    assert roles["roles/editor"] == ("GLOBAL", "BASIC", None)
+    assert roles["roles/viewer"] == ("GLOBAL", "BASIC", None)
 
-    # Predefined roles should have GLOBAL scope and PREDEFINED type
-    assert roles["roles/iam.securityAdmin"] == ("GLOBAL", "PREDEFINED")
+    # Predefined roles should have GLOBAL scope, PREDEFINED type, and no organization
+    assert roles["roles/iam.securityAdmin"] == ("GLOBAL", "PREDEFINED", None)
 
-    # Custom org roles should have ORGANIZATION scope and CUSTOM type
+    # Custom org roles should have ORGANIZATION scope, CUSTOM type, and their organization
     assert roles["organizations/123456789012/roles/customOrgRole1"] == (
         "ORGANIZATION",
         "CUSTOM",
+        TEST_ORG_ID,
     )
     assert roles["organizations/123456789012/roles/customOrgRole2"] == (
         "ORGANIZATION",
         "CUSTOM",
+        TEST_ORG_ID,
     )
+
+
+ORG_A = "organizations/111111111111"
+ORG_B = "organizations/222222222222"
+
+
+def _custom_org_role(org_id):
+    return {
+        "name": f"{org_id}/roles/auditor",
+        "title": "Auditor",
+        "includedPermissions": ["resourcemanager.organizations.get"],
+        "stage": "GA",
+        "etag": f"etag_{org_id}",
+        "deleted": False,
+        "version": 1,
+    }
+
+
+def _sync_org_roles(neo4j_session, org_id, update_tag, custom_roles):
+    _create_test_organization(neo4j_session, org_id, update_tag)
+    job_params = {"UPDATE_TAG": update_tag, "ORG_RESOURCE_NAME": org_id}
+    with (
+        patch.object(
+            cartography.intel.gcp.iam,
+            "get_gcp_predefined_roles",
+            return_value=tests.data.gcp.iam.LIST_PREDEFINED_ROLES_RESPONSE["roles"],
+        ),
+        patch.object(
+            cartography.intel.gcp.iam, "get_gcp_org_roles", return_value=custom_roles
+        ),
+    ):
+        cartography.intel.gcp.iam.sync_org_iam(
+            neo4j_session, MagicMock(), org_id, update_tag, job_params
+        )
+    cartography.intel.gcp.iam.cleanup_org_roles(neo4j_session, job_params)
+
+
+def test_each_organization_keeps_its_custom_roles_and_shares_predefined_ones(
+    neo4j_session,
+):
+    # Arrange: an older version named the organization that synced last on predefined roles.
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    neo4j_session.run(
+        "MERGE (r:GCPRole{id: 'roles/viewer'}) SET r.organization_id = $org_id",
+        org_id=ORG_B,
+    )
+    _sync_org_roles(neo4j_session, ORG_A, 1, [_custom_org_role(ORG_A)])
+    _sync_org_roles(neo4j_session, ORG_B, 2, [_custom_org_role(ORG_B)])
+
+    # Act: organization A deletes its custom role.
+    _sync_org_roles(neo4j_session, ORG_A, 3, [])
+
+    # Assert
+    assert check_nodes(neo4j_session, "GCPRole", ["id", "organization_id"]) == {
+        ("roles/owner", None),
+        ("roles/editor", None),
+        ("roles/viewer", None),
+        ("roles/iam.securityAdmin", None),
+        (f"{ORG_B}/roles/auditor", ORG_B),
+    }
 
 
 @patch.object(

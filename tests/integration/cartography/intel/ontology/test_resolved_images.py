@@ -316,3 +316,73 @@ def test_resolved_image_analysis_creates_rel_for_gcp_artifact_registry_manifest_
         "id",
         "RESOLVED_IMAGE",
     ) == {("cloud-run-container-1", "sha256:childamd64")}
+
+
+def test_resolved_image_analysis_matches_os_in_mixed_os_manifest_list(neo4j_session):
+    """An index such as registry.k8s.io/pause:3.9 holds a linux/amd64 image and two
+    windows/amd64 images. A workload whose OS is known resolves to the one image for
+    its OS and architecture. A workload whose OS is unknown, or whose OS and
+    architecture match several images, gets no RESOLVED_IMAGE."""
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    neo4j_session.run(
+        """
+        MERGE (ml:AzureContainerRegistryImage:ImageManifestList {id: 'sha256:pause'})
+        SET ml.lastupdated = $update_tag
+        WITH ml
+        UNWIND [
+            {id: 'sha256:linux-amd64', arch: 'amd64', os: 'linux'},
+            {id: 'sha256:linux-arm64', arch: 'arm64', os: 'linux'},
+            {id: 'sha256:windows-ltsc2019', arch: 'amd64', os: 'windows'},
+            {id: 'sha256:windows-ltsc2022', arch: 'amd64', os: 'windows'}
+        ] AS platform
+        MERGE (i:AzureContainerRegistryImage:Image {id: platform.id})
+        SET i._ont_architecture = platform.arch,
+            i._ont_os = platform.os,
+            i.lastupdated = $update_tag
+        MERGE (ml)-[r:CONTAINS_IMAGE]->(i)
+        SET r.lastupdated = $update_tag
+        WITH DISTINCT ml
+
+        MERGE (linux:Container:AzureContainerInstance {id: 'linux-container'})
+        SET linux.architecture_normalized = 'amd64',
+            linux.os_normalized = 'linux',
+            linux.lastupdated = $update_tag
+        MERGE (windows:Container:AzureContainerInstance {id: 'windows-container'})
+        SET windows.architecture_normalized = 'amd64',
+            windows.os_normalized = 'windows',
+            windows.lastupdated = $update_tag
+        MERGE (unknown:Container:KubernetesContainer {id: 'unknown-os-container'})
+        SET unknown.architecture_normalized = 'amd64',
+            unknown.lastupdated = $update_tag
+        MERGE (fn:Function:AzureFunctionApp {id: 'linux-function'})
+        SET fn.architecture_normalized = 'amd64',
+            fn.os_normalized = 'linux',
+            fn.lastupdated = $update_tag
+
+        WITH ml
+        MATCH (workload)
+        WHERE workload:Container OR workload:Function
+        MERGE (workload)-[r:HAS_IMAGE]->(ml)
+        SET r.lastupdated = $update_tag
+        """,
+        update_tag=TEST_UPDATE_TAG,
+    )
+
+    _run_resolved_image_analysis(neo4j_session)
+
+    assert check_rels(
+        neo4j_session,
+        "Container",
+        "id",
+        "Image",
+        "id",
+        "RESOLVED_IMAGE",
+    ) == {("linux-container", "sha256:linux-amd64")}
+    assert check_rels(
+        neo4j_session,
+        "Function",
+        "id",
+        "Image",
+        "id",
+        "RESOLVED_IMAGE",
+    ) == {("linux-function", "sha256:linux-amd64")}

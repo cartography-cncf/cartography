@@ -86,7 +86,7 @@ class VercelDeploymentToUserRel(CartographyRelSchema):
 
     target_node_label: str = "VercelUser"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("creator_uid")},
+        {"id": PropertyRef("creator_user_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "CREATED_BY"

@@ -18,7 +18,15 @@ class OpenAIUserNodeProperties(CartographyNodeProperties):
         "object",
         description='Object type, always "organization.user".',
     )
-    id: PropertyRef = PropertyRef("id", description="OpenAI user ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description="Organization ID and OpenAI user ID, joined by a slash. A user in several organizations has one node per organization.",
+    )
+    user_id: PropertyRef = PropertyRef(
+        "user_id",
+        extra_index=True,
+        description="OpenAI user ID, the same in every organization the user belongs to.",
+    )
     name: PropertyRef = PropertyRef("name", description="User name.")
     email: PropertyRef = PropertyRef(
         "email",
@@ -59,7 +67,7 @@ class OpenAIUserToOrganizationRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class OpenAIUserSchema(CartographyNodeSchema):
-    """A user account in an OpenAI organization."""
+    """A user's account in one OpenAI organization."""
 
     label: str = "OpenAIUser"
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels(

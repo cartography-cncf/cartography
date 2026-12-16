@@ -161,6 +161,42 @@ anthropic_mapping = OntologyMapping(
         ),
     ],
 )
+devin_mapping = OntologyMapping(
+    module_name="devin",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="DevinUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="email", node_field="email", required=True
+                ),
+                OntologyFieldMapping(ontology_field="fullname", node_field="name"),
+            ],
+        ),
+    ],
+)
+pylon_mapping = OntologyMapping(
+    module_name="pylon",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="PylonUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="email", node_field="email", required=True
+                ),
+                OntologyFieldMapping(ontology_field="fullname", node_field="name"),
+                OntologyFieldMapping(
+                    ontology_field="active",
+                    node_field="is_deactivated",
+                    special_handling="invert_boolean",
+                ),
+                # has_mfa: Not available; sign-in happens through Slack, Google,
+                # Microsoft, or SAML.
+                # lastactivity: Not available
+            ],
+        ),
+    ],
+)
 airbyte_mapping = OntologyMapping(
     module_name="airbyte",
     nodes=[
@@ -911,7 +947,120 @@ neon_mapping = OntologyMapping(
 )
 
 
+fireworks_mapping = OntologyMapping(
+    module_name="fireworks",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="FireworksUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="email", node_field="email", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="fullname", node_field="display_name"
+                ),
+            ],
+        ),
+    ],
+)
+
+
+baseten_mapping = OntologyMapping(
+    module_name="baseten",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="BasetenUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="email", node_field="email", required=True
+                ),
+                OntologyFieldMapping(ontology_field="fullname", node_field="name"),
+                # inactive: Baseten lists joined members only; deactivated users are
+                # absent from GET /v1/users.
+                # has_mfa: Baseten does not expose MFA or SSO status per user.
+            ],
+        ),
+    ],
+)
+
+
+fivetran_mapping = OntologyMapping(
+    module_name="fivetran",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="FivetranUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="email", node_field="email", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="firstname", node_field="given_name"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="lastname", node_field="family_name"
+                ),
+                OntologyFieldMapping(ontology_field="active", node_field="active"),
+                OntologyFieldMapping(
+                    ontology_field="lastactivity", node_field="logged_in_at"
+                ),
+            ],
+        ),
+    ],
+)
+
+
+# ZITADEL
+zitadel_useraccounts_mapping = OntologyMapping(
+    module_name="zitadel",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="ZitadelUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="email", node_field="email", required=True
+                ),
+                OntologyFieldMapping(ontology_field="username", node_field="username"),
+                OntologyFieldMapping(
+                    ontology_field="fullname", node_field="display_name"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="firstname", node_field="first_name"
+                ),
+                OntologyFieldMapping(ontology_field="lastname", node_field="last_name"),
+                OntologyFieldMapping(
+                    ontology_field="active",
+                    node_field="state",
+                    extra={"values": ["USER_STATE_ACTIVE"]},
+                    special_handling="equal_boolean",
+                ),
+                # has_mfa, lastactivity: Not available in the user list
+            ],
+        ),
+    ],
+)
+
+
 USERACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
+    "fivetran": fivetran_mapping,
+    "baseten": baseten_mapping,
+    "hex": OntologyMapping(
+        module_name="hex",
+        nodes=[
+            OntologyNodeMapping(
+                node_label="HexUser",
+                fields=[
+                    OntologyFieldMapping(
+                        ontology_field="email", node_field="email", required=True
+                    ),
+                    OntologyFieldMapping(ontology_field="fullname", node_field="name"),
+                    OntologyFieldMapping(
+                        ontology_field="lastactivity", node_field="last_login_date"
+                    ),
+                ],
+            ),
+        ],
+    ),
+    "fireworks": fireworks_mapping,
     "jira": OntologyMapping(
         module_name="jira",
         nodes=[
@@ -967,6 +1116,8 @@ USERACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "onepassword": onepassword_mapping,
     "gsuite": gsuite_mapping,
     "anthropic": anthropic_mapping,
+    "devin": devin_mapping,
+    "pylon": pylon_mapping,
     "airbyte": airbyte_mapping,
     "cloudflare": cloudflare_mapping,
     "duo": duo_mapping,
@@ -1069,4 +1220,5 @@ USERACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
         ],
     ),
     "langsmith": langsmith_mapping,
+    "zitadel": zitadel_useraccounts_mapping,
 }

@@ -14,9 +14,11 @@ TEST_SUBSCRIPTION_ID = "00000000-0000-0000-0000-000000000002"
 # Every per-subscription sync entry point, keyed by the resource that gates it.
 SUBSCRIPTION_SYNCS = {
     "compute": ["compute.sync"],
+    "container_registry": ["container_registry.sync"],
     "cosmosdb": ["cosmosdb.sync"],
     "app_service": ["app_service.sync"],
     "functions": ["functions.sync"],
+    "container_apps": ["container_apps.sync"],
     "event_grid": ["event_grid.sync"],
     "logic_apps": ["logic_apps.sync"],
     "rbac": ["rbac.sync"],

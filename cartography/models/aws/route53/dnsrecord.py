@@ -113,7 +113,7 @@ class AWSDNSRecordToNameServerRel(CartographyRelSchema):
     target_node_label: str = "AWSNameServer"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {
-            "id": PropertyRef("servers", one_to_many=True),
+            "id": PropertyRef("server_ids", one_to_many=True),
         }
     )
     direction: LinkDirection = LinkDirection.OUTWARD

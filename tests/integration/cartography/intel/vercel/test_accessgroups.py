@@ -97,9 +97,9 @@ def test_load_vercel_access_groups(mock_api, neo4j_session):
 
     # Assert Access Groups are connected to VercelUser via HAS_MEMBER
     expected_user_rels = {
-        ("ag_123", "user_homer"),
-        ("ag_123", "user_marge"),
-        ("ag_456", "user_homer"),
+        ("ag_123", f"{TEST_TEAM_ID}/user_homer"),
+        ("ag_123", f"{TEST_TEAM_ID}/user_marge"),
+        ("ag_456", f"{TEST_TEAM_ID}/user_homer"),
     }
     assert (
         check_rels(
