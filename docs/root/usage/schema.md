@@ -44,6 +44,7 @@ Cartography metadata schema, which is attached here to keep it out of the orphan
 - [Cve Metadata](../modules/cve_metadata/schema.md)
 - [Databricks](../modules/databricks/schema.md)
 - [Datadog](../modules/datadog/schema.md)
+- [Devin Enterprise](../modules/devin/schema.md)
 - [Digitalocean](../modules/digitalocean/schema.md)
 - [Docker Scout](../modules/docker_scout/schema.md)
 - [Duo](../modules/duo/schema.md)
