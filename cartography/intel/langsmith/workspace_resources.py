@@ -1,10 +1,12 @@
 """
-Workspace-scoped resources: secrets, resource tags, tracing projects, OAuth clients and
-MCP servers, plus the resource tags applied to projects and deployments.
+Workspace resources: secrets, resource tags, tracing projects and MCP gateways, the
+resource tags applied to projects and deployments, plus OAuth clients.
 
-These all need an ``X-Tenant-Id`` header and are fetched per workspace. A credential
-commonly holds ``workspaces:read`` in only some workspaces, so each fetch degrades to a
-warning rather than failing the module, and the resource type it belongs to skips cleanup.
+Secrets, tags and MCP gateways need an ``X-Tenant-Id`` header and are fetched per
+workspace, and each workspace is their sub-resource. A credential commonly holds
+``workspaces:read`` in only some workspaces, so a failed fetch degrades to a warning and
+skips cleanup in that workspace alone. OAuth clients are registered against the
+organization, so they are read once per organization.
 """
 
 import logging
@@ -20,7 +22,8 @@ from cartography.graph.job import GraphJob
 from cartography.intel.langsmith.util import cleanup_if_complete
 from cartography.intel.langsmith.util import LangSmithClient
 from cartography.intel.langsmith.util import LangSmithFetchError
-from cartography.models.core.nodes import CartographyNodeSchema
+from cartography.intel.langsmith.util import load_by_workspace
+from cartography.models.core.relationships import CartographyRelSchema
 from cartography.models.langsmith.deployment import LangSmithDeploymentToResourceTagRel
 from cartography.models.langsmith.mcpserver import LangSmithMcpServerSchema
 from cartography.models.langsmith.oauthclient import LangSmithOAuthClientSchema
@@ -48,30 +51,45 @@ def sync(
     workspaces: list[dict[str, Any]],
     common_job_parameters: dict[str, Any],
 ) -> None:
-    secrets: list[dict[str, Any]] = []
-    tags: list[dict[str, Any]] = []
-    oauth_clients: list[dict[str, Any]] = []
-    mcp_servers: list[dict[str, Any]] = []
-    project_tags: list[dict[str, Any]] = []
-    deployment_tags: list[dict[str, Any]] = []
-    secrets_complete = tags_complete = True
-    oauth_clients_complete = mcp_servers_complete = taggings_complete = True
+    secrets: dict[str, list[dict[str, Any]]] = {}
+    tags: dict[str, list[dict[str, Any]]] = {}
+    mcp_servers: dict[str, list[dict[str, Any]]] = {}
+    tagged: dict[str, list[tuple[CartographyRelSchema, list[dict[str, Any]]]]] = {}
+    complete: dict[str, set[str]] = {
+        "secrets": set(),
+        "tags": set(),
+        "mcp": set(),
+        "taggings": set(),
+    }
     unconnected_vendors: Counter[str] = Counter()
 
     for workspace in workspaces:
         workspace_id = workspace["id"]
 
         raw_secrets, ok = get_secrets(client, org_id, workspace_id)
-        secrets.extend(transform_secrets(workspace_id, raw_secrets))
-        secrets_complete = secrets_complete and ok
+        secrets[workspace_id] = transform_secrets(workspace_id, raw_secrets)
+        if ok:
+            complete["secrets"].add(workspace_id)
 
-        rows, ok = get_tags(client, org_id, workspace_id)
-        tags.extend(rows)
-        tags_complete = tags_complete and ok
+        tags[workspace_id], ok = get_tags(client, org_id, workspace_id)
+        if ok:
+            complete["tags"].add(workspace_id)
 
         # A resource whose taggings couldn't be read must not lose its TAGGED edges in
         # cleanup: a dropped tag could hide a deny policy.
         taggings, taggings_ok = get_taggings(client, org_id, workspace_id)
+        tagged[workspace_id] = [
+            (
+                LangSmithProjectToResourceTagRel(),
+                transform_project_tags(taggings.get("projects", {})),
+            ),
+            (
+                LangSmithDeploymentToResourceTagRel(),
+                transform_deployment_tags(taggings.get("deployments", {})),
+            ),
+        ]
+        if taggings_ok:
+            complete["taggings"].add(workspace_id)
 
         rows, ok = get_projects(client, org_id, workspace_id)
         load(
@@ -88,21 +106,11 @@ def sync(
                 {**common_job_parameters, "WORKSPACE_ID": workspace_id},
             ).run(neo4j_session)
 
-        rows, ok = get_oauth_clients(client, org_id, workspace_id)
-        oauth_clients.extend(rows)
-        oauth_clients_complete = oauth_clients_complete and ok
-
-        rows, ok = get_mcp_servers(
+        mcp_servers[workspace_id], ok = get_mcp_servers(
             client, org_id, workspace_id, unconnected_vendors=unconnected_vendors
         )
-        mcp_servers.extend(rows)
-        mcp_servers_complete = mcp_servers_complete and ok
-
-        project_tags.extend(transform_project_tags(taggings.get("projects", {})))
-        deployment_tags.extend(
-            transform_deployment_tags(taggings.get("deployments", {}))
-        )
-        taggings_complete = taggings_complete and taggings_ok
+        if ok:
+            complete["mcp"].add(workspace_id)
 
     if unconnected_vendors:
         logger.info(
@@ -117,27 +125,40 @@ def sync(
             ),
         )
 
-    load_workspace_resources(
+    for schema, rows_by_workspace, complete_ids in (
+        (LangSmithSecretSchema(), secrets, complete["secrets"]),
+        (LangSmithResourceTagSchema(), tags, complete["tags"]),
+        (LangSmithMcpServerSchema(), mcp_servers, complete["mcp"]),
+    ):
+        load_by_workspace(
+            neo4j_session,
+            schema,
+            rows_by_workspace,
+            complete_ids,
+            common_job_parameters,
+        )
+    # Projects load inside the loop and tags just above, so both ends of each edge exist.
+    load_tagged(
         neo4j_session,
-        secrets,
-        tags,
-        oauth_clients,
-        mcp_servers,
-        project_tags,
-        deployment_tags,
-        org_id,
+        tagged,
+        complete["taggings"],
         common_job_parameters["UPDATE_TAG"],
     )
-    cleanup(
+
+    # OAuth clients belong to the organization, not to a workspace.
+    oauth_clients, oauth_clients_complete = get_oauth_clients(client, org_id)
+    load(
         neo4j_session,
+        LangSmithOAuthClientSchema(),
+        oauth_clients,
+        lastupdated=common_job_parameters["UPDATE_TAG"],
+        ORG_ID=org_id,
+    )
+    cleanup_if_complete(
+        neo4j_session,
+        LangSmithOAuthClientSchema(),
+        oauth_clients_complete,
         common_job_parameters,
-        [
-            (LangSmithSecretSchema(), secrets_complete),
-            (LangSmithResourceTagSchema(), tags_complete),
-            (LangSmithOAuthClientSchema(), oauth_clients_complete),
-            (LangSmithMcpServerSchema(), mcp_servers_complete),
-        ],
-        taggings_complete,
     )
 
 
@@ -317,24 +338,21 @@ def transform_deployment_tags(
 
 @timeit
 def get_oauth_clients(
-    client: LangSmithClient, org_id: str, workspace_id: str
+    client: LangSmithClient, org_id: str
 ) -> tuple[list[dict[str, Any]], bool]:
-    """Fetch third-party apps registered to call the LangSmith API through OAuth."""
+    """
+    Fetch third-party apps registered to call the LangSmith API through OAuth.
+
+    Clients are registered against the organization and the listing needs
+    organization:read, so it is read once per organization. LangSmith answers 404 when
+    the organization has not enabled the feature, which is an empty answer.
+    """
     try:
-        payload = client.get(
-            "/api/v1/platform/oauth/clients",
-            org_id=org_id,
-            tenant_id=workspace_id,
-        )
+        payload = client.get("/api/v1/platform/oauth/clients", org_id=org_id)
     except LangSmithFetchError as err:
-        logger.warning(
-            "Skipping LangSmith OAuth clients for workspace %s: %s", workspace_id, err
-        )
+        logger.warning("Skipping LangSmith OAuth clients: %s", err)
         return [], err.not_found
-    clients = payload.get("clients") or []
-    for oauth_client in clients:
-        oauth_client["workspace_id"] = workspace_id
-    return clients, True
+    return payload.get("clients") or [], True
 
 
 @timeit
@@ -437,61 +455,40 @@ def _transform_mcp_server(
 
 
 @timeit
-def load_workspace_resources(
+def load_tagged(
     neo4j_session: neo4j.Session,
-    secrets: list[dict[str, Any]],
-    tags: list[dict[str, Any]],
-    oauth_clients: list[dict[str, Any]],
-    mcp_servers: list[dict[str, Any]],
-    project_tags: list[dict[str, Any]],
-    deployment_tags: list[dict[str, Any]],
-    org_id: str,
+    tagged: dict[str, list[tuple[CartographyRelSchema, list[dict[str, Any]]]]],
+    complete_workspace_ids: set[str],
     update_tag: int,
 ) -> None:
-    for schema, data in (
-        (LangSmithSecretSchema(), secrets),
-        (LangSmithResourceTagSchema(), tags),
-        (LangSmithOAuthClientSchema(), oauth_clients),
-        (LangSmithMcpServerSchema(), mcp_servers),
-    ):
-        load(neo4j_session, schema, data, lastupdated=update_tag, ORG_ID=org_id)
-    for rel, records in (
-        (LangSmithProjectToResourceTagRel(), project_tags),
-        (LangSmithDeploymentToResourceTagRel(), deployment_tags),
-    ):
-        load_matchlinks(
-            neo4j_session,
-            rel,
-            records,
-            lastupdated=update_tag,
-            _sub_resource_label="LangSmithOrganization",
-            _sub_resource_id=org_id,
-        )
+    """
+    Load the TAGGED edges from projects and deployments, then clean them up in each
+    workspace whose taggings were read in full.
 
-
-@timeit
-def cleanup(
-    neo4j_session: neo4j.Session,
-    common_job_parameters: dict[str, Any],
-    schemas: list[tuple[CartographyNodeSchema, bool]],
-    taggings_complete: bool,
-) -> None:
-    for schema, complete in schemas:
-        cleanup_if_complete(neo4j_session, schema, complete, common_job_parameters)
-    if not taggings_complete:
+    The edges are scoped to the workspace the taggings were read in, like the nodes at
+    both ends, so a workspace whose taggings can't be read keeps its edges without
+    blocking cleanup in the others.
+    """
+    for workspace_id, rels in tagged.items():
+        for rel, records in rels:
+            load_matchlinks(
+                neo4j_session,
+                rel,
+                records,
+                lastupdated=update_tag,
+                _sub_resource_label="LangSmithWorkspace",
+                _sub_resource_id=workspace_id,
+            )
+    for workspace_id in sorted(complete_workspace_ids):
+        for rel, _ in tagged[workspace_id]:
+            GraphJob.from_matchlink(
+                rel, "LangSmithWorkspace", workspace_id, update_tag
+            ).run(neo4j_session)
+    skipped = set(tagged) - complete_workspace_ids
+    if skipped:
         logger.warning(
-            "Skipping LangSmith project and deployment tag cleanup for organization %s: "
-            "collection was incomplete.",
-            common_job_parameters["ORG_ID"],
+            "Skipping LangSmith project and deployment tag cleanup in %d workspace(s) "
+            "whose taggings could not be read (%s); their existing edges are kept.",
+            len(skipped),
+            ", ".join(sorted(skipped)),
         )
-        return
-    for rel in (
-        LangSmithProjectToResourceTagRel(),
-        LangSmithDeploymentToResourceTagRel(),
-    ):
-        GraphJob.from_matchlink(
-            rel,
-            "LangSmithOrganization",
-            common_job_parameters["ORG_ID"],
-            common_job_parameters["UPDATE_TAG"],
-        ).run(neo4j_session)
