@@ -103,6 +103,7 @@ Standard `AssumeRole` events connect an AWS principal to an IAM role:
   times_used,
   first_seen,
   last_seen,
+  last_event_id,
   lastused
 }]->(:AWSRole)
 ```
@@ -114,6 +115,7 @@ SAML assumptions connect an Identity Center user to the role that was used:
   times_used,
   first_seen_in_time_window,
   last_used,
+  last_event_id,
   lastupdated
 }]->(:AWSRole)
 ```
@@ -126,11 +128,15 @@ names:
   times_used,
   first_seen_in_time_window,
   last_used,
+  last_event_id,
   lastupdated
 }]->(:AWSRole)
 ```
 
 Generic web-identity providers are not currently modeled by that relationship.
+
+`last_event_id` holds the ID of the most recent CloudTrail event in the window.
+Use it to look up that event in CloudTrail.
 
 Take care with the property names: the standard, SAML, and web-identity
 relationships do not use one common timestamp vocabulary.
@@ -143,6 +149,7 @@ during the lookback window:
 ```cypher
 (:AWSPrincipal)-[:CREATED {
   created_at,
+  event_id,
   event_name,
   session_name,
   lastupdated
@@ -157,6 +164,9 @@ during the lookback window:
 | `CreateDBInstance` | `AWSRDSInstance` |
 | `CreateSecret` | `AWSSecretsManagerSecret` |
 | `CreateRole` | `AWSRole` |
+
+`event_id` holds the ID of the CloudTrail event that created the resource, and
+`created_at` holds its time.
 
 When the caller is an assumed role, the relationship starts at the role and
 `session_name` holds the role session name. For an IAM Identity Center

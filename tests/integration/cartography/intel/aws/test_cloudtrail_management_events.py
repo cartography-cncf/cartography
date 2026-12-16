@@ -312,13 +312,14 @@ def test_cloudtrail_management_events_aggregates_multiple_role_assumptions(
               -[r:ASSUMED_ROLE]->
               (role:AWSRole {arn: 'arn:aws:iam::111111111111:role/TestRole'})
         RETURN r.times_used as times_used, r.first_seen_in_time_window as first_seen_in_time_window,
-               r.last_used as last_used
+               r.last_used as last_used, r.last_event_id as last_event_id
         """
     ).single()
 
     assert aggregated_usage["times_used"] == 3
     assert aggregated_usage["first_seen_in_time_window"] == "2024-01-15T09:00:00.000000"
     assert aggregated_usage["last_used"] == "2024-01-15T17:00:00.000000"
+    assert aggregated_usage["last_event_id"] == "assume-role-at-17"
 
 
 @patch.object(
@@ -817,7 +818,7 @@ def test_cloudtrail_management_events_link_a_principal_to_the_resources_it_creat
         MATCH (p:AWSPrincipal)-[r:CREATED]->(resource)
         RETURN p.arn AS principal, resource.id AS resource,
                r.event_name AS event_name, r.session_name AS session_name,
-               toString(r.created_at) AS created_at
+               toString(r.created_at) AS created_at, r.event_id AS event_id
         """,
     )
     john = "arn:aws:iam::123456789012:user/john.doe"
@@ -829,11 +830,54 @@ def test_cloudtrail_management_events_link_a_principal_to_the_resources_it_creat
             "CreateBucket",
             "alice@example.com",
             "2024-01-15T10:30:15",
+            "CreateBucket-2024-01-15T10:30:15",
         ),
-        (john, _SECRET_ARN, "CreateSecret", None, "2024-01-14T09:00:00"),
-        (john, role, "CreateRole", None, "2024-01-14T09:00:00"),
-        (john, "i-01", "RunInstances", None, "2024-01-14T09:00:00"),
-        (john, "i-02", "RunInstances", None, "2024-01-14T09:00:00"),
-        (john, _LAMBDA_ARN, "CreateFunction20150331", None, "2024-01-14T09:00:00"),
-        (john, _DB_ARN, "CreateDBInstance", None, "2024-01-14T09:00:00"),
+        (
+            john,
+            _SECRET_ARN,
+            "CreateSecret",
+            None,
+            "2024-01-14T09:00:00",
+            "CreateSecret-2024-01-14T09:00:00",
+        ),
+        (
+            john,
+            role,
+            "CreateRole",
+            None,
+            "2024-01-14T09:00:00",
+            "CreateRole-2024-01-14T09:00:00",
+        ),
+        (
+            john,
+            "i-01",
+            "RunInstances",
+            None,
+            "2024-01-14T09:00:00",
+            "RunInstances-2024-01-14T09:00:00",
+        ),
+        (
+            john,
+            "i-02",
+            "RunInstances",
+            None,
+            "2024-01-14T09:00:00",
+            "RunInstances-2024-01-14T09:00:00",
+        ),
+        (
+            john,
+            _LAMBDA_ARN,
+            "CreateFunction20150331",
+            None,
+            "2024-01-14T09:00:00",
+            "CreateFunction20150331-2024-01-14T09:00:00",
+        ),
+        (
+            john,
+            _DB_ARN,
+            "CreateDBInstance",
+            None,
+            "2024-01-14T09:00:00",
+            "CreateDBInstance-2024-01-14T09:00:00",
+        ),
     }

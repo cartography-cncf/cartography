@@ -30,6 +30,10 @@ class AssumedRoleRelProperties(CartographyRelProperties):
         "last_used",
         description="Timestamp when this relationship was last observed in use.",
     )
+    last_event_id: PropertyRef = PropertyRef(
+        "last_event_id",
+        description="ID of the CloudTrail event at `last_used`.",
+    )
     times_used: PropertyRef = PropertyRef(
         "times_used",
         description="Number of times this relationship was observed in use.",
@@ -87,6 +91,10 @@ class AssumedRoleWithSAMLRelProperties(CartographyRelProperties):
         "last_used",
         description="Timestamp when this relationship was last observed in use.",
     )
+    last_event_id: PropertyRef = PropertyRef(
+        "last_event_id",
+        description="ID of the CloudTrail event at `last_used`.",
+    )
     times_used: PropertyRef = PropertyRef(
         "times_used",
         description="Number of times this relationship was observed in use.",
@@ -143,6 +151,10 @@ class AssumeRoleWithWebIdentityRelProperties(CartographyRelProperties):
         "last_used",
         description="Timestamp when this relationship was last observed in use.",
     )
+    last_event_id: PropertyRef = PropertyRef(
+        "last_event_id",
+        description="ID of the CloudTrail event at `last_used`.",
+    )
     times_used: PropertyRef = PropertyRef(
         "times_used",
         description="Number of times this relationship was observed in use.",
@@ -192,6 +204,10 @@ class CreatedResourceRelProperties(CartographyRelProperties):
     created_at: PropertyRef = PropertyRef(
         "created_at",
         description="Time of the CloudTrail event that created the resource.",
+    )
+    event_id: PropertyRef = PropertyRef(
+        "event_id",
+        description="ID of the CloudTrail event that created the resource.",
     )
     event_name: PropertyRef = PropertyRef(
         "event_name",
