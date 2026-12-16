@@ -75,7 +75,10 @@ class TailscaleFederatedIdentityNodeProperties(CartographyNodeProperties):
     )
     custom_claim_rules: PropertyRef = PropertyRef(
         "custom_claim_rules",
-        description="A JSON object that maps other OIDC claim names to the patterns their values must match.",
+        description=(
+            "JSON-serialized dict that maps other OIDC claim names to the "
+            "patterns their values must match."
+        ),
     )
 
 

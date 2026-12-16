@@ -2,6 +2,7 @@ import json
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+import pytest
 import requests
 
 import cartography.intel.tailscale.acls
@@ -188,10 +189,11 @@ def test_sync_tailscale_keys(mock_attrs, mock_devices, mock_acls, neo4j_session)
     ) == {("kAUTH1CNTRL", "tag:byod")}
 
 
-def test_sync_keeps_keys_when_endpoint_returns_403(neo4j_session):
+@pytest.mark.parametrize("status_code", [403, 404])
+def test_sync_keeps_keys_when_endpoint_is_refused(neo4j_session, status_code):
     """
-    A credential without the key read scopes gets a 403. The sync must not
-    fail, and must not clean up keys it could not read.
+    A credential without the key read scopes gets a 403 or a 404. The sync
+    must not fail, and must not clean up keys it could not read.
     """
     # Arrange
     _ensure_local_neo4j_has_test_tailnets(neo4j_session)
@@ -205,7 +207,7 @@ def test_sync_keeps_keys_when_endpoint_returns_403(neo4j_session):
     # Act
     cartography.intel.tailscale.keys.sync(
         neo4j_session,
-        _api_session_returning(403, {}),
+        _api_session_returning(status_code, {}),
         _common_job_parameters(TEST_UPDATE_TAG + 1),
         TEST_ORG,
     )
