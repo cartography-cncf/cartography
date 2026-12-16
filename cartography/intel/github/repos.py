@@ -22,7 +22,6 @@ from packaging.utils import canonicalize_name
 
 from cartography.client.core.tx import load as load_data
 from cartography.graph.job import GraphJob
-from cartography.helpers import backoff_handler
 from cartography.intel.github.label_migrations import (
     migrate_dependency_graph_manifest_label,
 )
@@ -35,6 +34,7 @@ from cartography.intel.github.util import fetch_all_rest_api_pages_or_none
 from cartography.intel.github.util import fetch_page
 from cartography.intel.github.util import get_file_content
 from cartography.intel.github.util import github_org_url
+from cartography.intel.github.util import GitHubNullResourceError
 from cartography.intel.github.util import handle_rate_limit_sleep
 from cartography.intel.github.util import PaginatedGraphqlData
 from cartography.intel.github.util import rest_api_base_url
@@ -58,7 +58,6 @@ from cartography.models.github.repos import make_github_collaborator_schema
 from cartography.models.github.repos import ProgrammingLanguageSchema
 from cartography.models.github.ruleset_rules import GitHubRulesetRuleSchema
 from cartography.models.github.rulesets import GitHubRulesetSchema
-from cartography.util import retries_with_backoff
 from cartography.util import run_analysis_job
 from cartography.util import timeit
 
@@ -690,6 +689,8 @@ def _get_repo_collaborators_inner_func(
     affiliation: str,
 ) -> dict[str, list[UserAffiliationAndRepoPermission]]:
     result: dict[str, list[UserAffiliationAndRepoPermission]] = {}
+    missing_repo_count = 0
+    first_missing_repo_error: GitHubNullResourceError | None = None
 
     for repo in repo_raw_data:
         # GitHub can return null repo entries. See issues #1334 and #1404.
@@ -720,13 +721,26 @@ def _get_repo_collaborators_inner_func(
                 continue
 
         logger.info(f"Loading {affiliation} collaborators for repo {repo_name}.")
-        collaborators = _get_repo_collaborators(
-            token,
-            api_url,
-            org,
-            repo_name,
-            affiliation,
-        )
+        try:
+            collaborators = _get_repo_collaborators(
+                token,
+                api_url,
+                org,
+                repo_name,
+                affiliation,
+            )
+        except GitHubNullResourceError as err:
+            # Retrying cannot bring the repo back, and the other repos in the org
+            # still have collaborators to sync.
+            logger.info(
+                "Skipping %s collaborators for repo %s: %s",
+                affiliation,
+                repo_name,
+                err,
+            )
+            missing_repo_count += 1
+            first_missing_repo_error = first_missing_repo_error or err
+            continue
 
         collab_users: List[dict[str, Any]] = []
         collab_permission: List[str] = []
@@ -744,6 +758,16 @@ def _get_repo_collaborators_inner_func(
             UserAffiliationAndRepoPermission(user, permission, affiliation)
             for user, permission in zip(collab_users, collab_permission)
         ]
+    if first_missing_repo_error is not None:
+        logger.warning(
+            "Did not sync %s collaborators for %d repo(s) in org %s because GitHub no "
+            "longer returns them, as happens when a repo is deleted or renamed after "
+            "it is listed. First error: %s",
+            affiliation,
+            missing_repo_count,
+            org,
+            first_missing_repo_error,
+        )
     return result
 
 
@@ -768,19 +792,13 @@ def _get_repo_collaborators_for_multiple_repos(
         f'Retrieving repo collaborators for affiliation "{affiliation}" on org "{org}".',
     )
 
-    result: dict[str, list[UserAffiliationAndRepoPermission]] = retries_with_backoff(
-        _get_repo_collaborators_inner_func,
-        TypeError,
-        5,
-        backoff_handler,
-    )(
+    return _get_repo_collaborators_inner_func(
         org=org,
         api_url=api_url,
         token=token,
         repo_raw_data=repo_raw_data,
         affiliation=affiliation,
     )
-    return result
 
 
 def _get_repo_collaborators(
