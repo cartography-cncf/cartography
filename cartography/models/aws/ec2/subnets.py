@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from cartography.models.aws.ec2.subnet_instance import EC2SubnetToAWSAccountRel
 from cartography.models.aws.extra_labels import LEGACY_EC2_SUBNET
 from cartography.models.core.common import PropertyRef
 from cartography.models.core.nodes import CartographyNodeProperties
@@ -86,24 +87,6 @@ class EC2SubnetToVpcRel(CartographyRelSchema):
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "MEMBER_OF_AWS_VPC"
     properties: EC2SubnetToVpcRelProperties = EC2SubnetToVpcRelProperties()
-
-
-@dataclass(frozen=True)
-class EC2SubnetToAWSAccountRelRelProperties(CartographyRelProperties):
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
-class EC2SubnetToAWSAccountRel(CartographyRelSchema):
-    target_node_label: str = "AWSAccount"
-    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("AWS_ID", set_in_kwargs=True)},
-    )
-    direction: LinkDirection = LinkDirection.INWARD
-    rel_label: str = "RESOURCE"
-    properties: EC2SubnetToAWSAccountRelRelProperties = (
-        EC2SubnetToAWSAccountRelRelProperties()
-    )
 
 
 @dataclass(frozen=True)
