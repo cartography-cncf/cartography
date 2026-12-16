@@ -7,12 +7,12 @@ def test_extract_users_from_runs_marks_email_triggers_as_human():
     runs_data = [{"id": "run-1", "triggeredBy": "alice@example.com"}]
 
     # Act
-    users = extract_users_from_runs(runs_data)
+    users = extract_users_from_runs(runs_data, "test-account")
 
     # Assert
     assert users == [
         {
-            "id": "alice@example.com",
+            "id": "test-account/alice@example.com",
             "username": "alice@example.com",
             "email": "alice@example.com",
             "name": "alice",
@@ -26,12 +26,12 @@ def test_extract_users_from_runs_marks_non_email_triggers_as_system():
     runs_data = [{"id": "run-1", "triggeredBy": "vcs/commit"}]
 
     # Act
-    users = extract_users_from_runs(runs_data)
+    users = extract_users_from_runs(runs_data, "test-account")
 
     # Assert
     assert users == [
         {
-            "id": "vcs/commit",
+            "id": "test-account/vcs/commit",
             "username": "vcs/commit",
             "email": None,
             "name": "vcs/commit",

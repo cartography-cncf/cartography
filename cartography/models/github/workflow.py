@@ -21,7 +21,21 @@ from cartography.models.ontology.labels import CICD_PIPELINE
 
 @dataclass(frozen=True)
 class GitHubWorkflowNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="GitHub workflow ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description=(
+            "Repository URL and GitHub workflow ID, in the form "
+            "`<repository URL>/actions/workflows/<workflow ID>`."
+        ),
+    )
+    workflow_id: PropertyRef = PropertyRef(
+        "workflow_id",
+        extra_index=True,
+        description=(
+            "GitHub workflow ID. It is unique only within one GitHub host, such as "
+            "github.com or one GitHub Enterprise Server."
+        ),
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     name: PropertyRef = PropertyRef(
         "name", extra_index=True, description="Workflow name."
@@ -167,7 +181,9 @@ class GitHubWorkflowSchema(CartographyNodeSchema):
     """
     Schema for GitHub Actions workflows.
 
-    Uses GitHubOrganization as the sub-resource for cleanup scoping.
+    Uses GitHubOrganization as the sub-resource for cleanup scoping. GitHub numbers
+    workflows per host, so the node ID starts with the repository URL, which holds
+    the host.
     The relationship to GitHubRepository is in other_relationships.
     """
 

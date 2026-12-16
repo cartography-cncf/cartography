@@ -71,7 +71,7 @@ GITLAB_LAYER_GRAPH = ContainerImageLayerGraphShape(
     image_label="GitLabContainerImage",
     layer_label="GitLabContainerImageLayer",
     scope_label="GitLabOrganization",
-    scope_properties=("id", "gitlab_url"),
+    scope_properties=("id",),
     has_next=True,
 )
 
@@ -621,8 +621,7 @@ def transform_container_image_layers(
 def load_container_images(
     neo4j_session: neo4j.Session,
     images: list[dict[str, Any]],
-    org_id: int,
-    gitlab_url: str,
+    org_id: str,
     update_tag: int,
 ) -> None:
     """
@@ -635,7 +634,6 @@ def load_container_images(
         batch_size=GITLAB_CONTAINER_IMAGE_BATCH_SIZE,
         lastupdated=update_tag,
         org_id=org_id,
-        gitlab_url=gitlab_url,
     )
 
 
@@ -656,8 +654,7 @@ def cleanup_container_images(
 def load_container_image_layers(
     neo4j_session: neo4j.Session,
     layers: list[dict[str, Any]],
-    org_id: int,
-    gitlab_url: str,
+    org_id: str,
     update_tag: int,
 ) -> None:
     """
@@ -670,7 +667,6 @@ def load_container_image_layers(
         batch_size=GITLAB_CONTAINER_IMAGE_LAYER_BATCH_SIZE,
         lastupdated=update_tag,
         org_id=org_id,
-        gitlab_url=gitlab_url,
     )
     load(
         neo4j_session,
@@ -696,8 +692,7 @@ def cleanup_container_image_layers(
 
 def _get_manifest_list_digests(
     neo4j_session: neo4j.Session,
-    org_id: int,
-    gitlab_url: str,
+    org_id: str,
     digests: set[str],
 ) -> set[str]:
     """
@@ -714,7 +709,7 @@ def _get_manifest_list_digests(
         return set()
 
     query = """
-    MATCH (org:GitLabOrganization {id: $org_id, gitlab_url: $gitlab_url})
+    MATCH (org:GitLabOrganization {id: $org_id})
           -[:RESOURCE]->(img:GitLabContainerImage)
     WHERE img.digest IN $digests
       AND (img.type = 'manifest_list' OR img.child_image_digests IS NOT NULL)
@@ -725,7 +720,6 @@ def _get_manifest_list_digests(
         query,
         digests=sorted(digests),
         org_id=org_id,
-        gitlab_url=gitlab_url,
     )
     return {str(value) for value in values if value}
 
@@ -735,7 +729,7 @@ def sync_container_images(
     neo4j_session: neo4j.Session,
     gitlab_url: str,
     token: str,
-    org_id: int,
+    org_id: str,
     repositories: list[dict[str, Any]],
     update_tag: int,
     common_job_parameters: dict[str, Any],
@@ -757,13 +751,12 @@ def sync_container_images(
         neo4j_session,
         GITLAB_LAYER_GRAPH,
         None,
-        {"id": org_id, "gitlab_url": gitlab_url},
+        {"id": org_id},
         min_label_provenance_version=LABEL_PROVENANCE_VERSION,
     )
     manifest_list_digests = _get_manifest_list_digests(
         neo4j_session,
         org_id,
-        gitlab_url,
         complete_digests,
     )
     if manifest_list_digests:
@@ -820,14 +813,12 @@ def sync_container_images(
             neo4j_session,
             layers,
             org_id,
-            gitlab_url,
             update_tag,
         )
         load_container_images(
             neo4j_session,
             images,
             org_id,
-            gitlab_url,
             update_tag,
         )
 
@@ -838,7 +829,7 @@ def sync_container_images(
         neo4j_session,
         GITLAB_LAYER_GRAPH,
         observed_and_skipped,
-        {"id": org_id, "gitlab_url": gitlab_url},
+        {"id": org_id},
         update_tag,
     )
     cleanup_container_image_layers(neo4j_session, common_job_parameters)

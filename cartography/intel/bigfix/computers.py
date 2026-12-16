@@ -69,7 +69,7 @@ def sync(
     if not computer_keys:
         computer_keys = DEFAULT_SUPPORTED_KEYS
     headers = _get_headers(bigfix_username, bigfix_password)
-    computers = get(bigfix_root_url, headers, computer_keys)
+    computers = transform(get(bigfix_root_url, headers, computer_keys), bigfix_root_url)
     load_computers(neo4j_session, computers, bigfix_root_url, update_tag)
     cleanup(neo4j_session, common_job_parameters)
 
@@ -113,6 +113,22 @@ def get(
 
         result.append(processed_comp)
     return result
+
+
+def bigfix_computer_id(bigfix_root_url: str, computer_id: str) -> str:
+    # Each BigFix root server numbers its computers on its own, so the root URL keeps two
+    # servers' computers apart. The id matches the computer's REST API resource URL.
+    return f"{bigfix_root_url.rstrip('/')}/api/computer/{computer_id}"
+
+
+def transform(
+    computers: List[Dict[str, Any]],
+    bigfix_root_url: str,
+) -> List[Dict[str, Any]]:
+    return [
+        {**computer, "id": bigfix_computer_id(bigfix_root_url, computer["ID"])}
+        for computer in computers
+    ]
 
 
 def get_computer_list(

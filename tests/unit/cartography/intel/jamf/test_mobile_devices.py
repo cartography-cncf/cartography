@@ -32,7 +32,7 @@ def test_get_requests_groups_section(
 
 def test_transform_requires_mobile_device_id() -> None:
     with pytest.raises(KeyError, match="mobileDeviceId"):
-        transform([{"deviceType": "iPhone"}])
+        transform([{"deviceType": "iPhone"}], "https://test.jamfcloud.com")
 
 
 def test_normalize_mobile_os() -> None:
@@ -51,11 +51,15 @@ def test_normalize_mobile_os() -> None:
 
 
 def test_transform_normalizes_mobile_os_family() -> None:
-    transformed = transform(cast(list[dict[str, Any]], MOBILE_DEVICES))
+    transformed = transform(
+        cast(list[dict[str, Any]], MOBILE_DEVICES),
+        "https://test.jamfcloud.com/JSSResource/",
+    )
 
     assert transformed == [
         {
-            "id": 9001,
+            "id": "https://test.jamfcloud.com/mobiledevices/9001",
+            "mobile_device_id": 9001,
             "display_name": "Bart-iPhone-01",
             "managed": True,
             "supervised": True,
@@ -79,10 +83,11 @@ def test_transform_normalizes_mobile_os_family() -> None:
             "username": "b.simpson",
             "user_real_name": "Bart Simpson",
             "email": "b.simpson@springfield.example",
-            "group_ids": [201],
+            "group_ids": ["https://test.jamfcloud.com/mobiledevicegroups/201"],
         },
         {
-            "id": 9002,
+            "id": "https://test.jamfcloud.com/mobiledevices/9002",
+            "mobile_device_id": 9002,
             "display_name": "Lisa-iPad-01",
             "managed": True,
             "supervised": False,

@@ -89,11 +89,13 @@ class KeycloakSeed(Seed):
         for realm in realms:
             realm_name = realm["realm"]
             realm_id = realm["id"]
-            self._seed_users(api_session, realm_name)
-            self._seed_identity_providers(api_session, realm_name)
-            scopes = self._seed_scopes(api_session, realm_name)
+            self._seed_users(api_session, realm_name, realm_id)
+            self._seed_identity_providers(api_session, realm_name, realm_id)
+            scopes = self._seed_scopes(api_session, realm_name, realm_id)
             scope_ids = [scope["id"] for scope in scopes]
-            auth_flows = self._seed_authentication_flows(api_session, realm_name)
+            auth_flows = self._seed_authentication_flows(
+                api_session, realm_name, realm_id
+            )
             flow_aliases = {flow["alias"]: flow["id"] for flow in auth_flows}
             realm_default_flows = {
                 "browser": flow_aliases.get(realm.get("browserFlow")),
@@ -119,9 +121,9 @@ class KeycloakSeed(Seed):
                 api_session, realm_name, realm_id, realm_default_flows
             )
             client_ids = [client["id"] for client in clients]
-            self._seed_roles(api_session, realm_name, client_ids, scope_ids)
-            self._seed_groups(api_session, realm_name)
-            self._seed_organizations(api_session, realm_name)
+            self._seed_roles(api_session, realm_name, realm_id, client_ids, scope_ids)
+            self._seed_groups(api_session, realm_name, realm_id)
+            self._seed_organizations(api_session, realm_name, realm_id)
 
     def _seed_realms(self, api_session: Mock) -> list[dict]:
         return cartography.intel.keycloak.realms.sync(
@@ -133,7 +135,7 @@ class KeycloakSeed(Seed):
             },
         )
 
-    def _seed_users(self, api_session: Mock, realm_name: str) -> None:
+    def _seed_users(self, api_session: Mock, realm_name: str, realm_id: str) -> None:
         cartography.intel.keycloak.users.sync(
             self.neo4j_session,
             api_session,
@@ -141,10 +143,11 @@ class KeycloakSeed(Seed):
             common_job_parameters={
                 "UPDATE_TAG": self.update_tag,
                 "REALM": realm_name,
+                "REALM_ID": realm_id,
             },
         )
 
-    def _seed_groups(self, api_session: Mock, realm_name: str) -> None:
+    def _seed_groups(self, api_session: Mock, realm_name: str, realm_id: str) -> None:
         cartography.intel.keycloak.groups.sync(
             self.neo4j_session,
             api_session,
@@ -152,6 +155,7 @@ class KeycloakSeed(Seed):
             common_job_parameters={
                 "UPDATE_TAG": self.update_tag,
                 "REALM": realm_name,
+                "REALM_ID": realm_id,
             },
         )
 
@@ -159,6 +163,7 @@ class KeycloakSeed(Seed):
         self,
         api_session: Mock,
         realm_name: str,
+        realm_id: str,
         client_ids: list[str],
         scope_ids: list[str],
     ) -> None:
@@ -169,6 +174,7 @@ class KeycloakSeed(Seed):
             common_job_parameters={
                 "UPDATE_TAG": self.update_tag,
                 "REALM": realm_name,
+                "REALM_ID": realm_id,
             },
             client_ids=client_ids,
             scope_ids=scope_ids,
@@ -194,7 +200,9 @@ class KeycloakSeed(Seed):
             realm_default_flows=realm_default_flows,
         )
 
-    def _seed_scopes(self, api_session: Mock, realm_name: str) -> list[dict]:
+    def _seed_scopes(
+        self, api_session: Mock, realm_name: str, realm_id: str
+    ) -> list[dict]:
         return cartography.intel.keycloak.scopes.sync(
             self.neo4j_session,
             api_session,
@@ -202,10 +210,13 @@ class KeycloakSeed(Seed):
             common_job_parameters={
                 "UPDATE_TAG": self.update_tag,
                 "REALM": realm_name,
+                "REALM_ID": realm_id,
             },
         )
 
-    def _seed_identity_providers(self, api_session: Mock, realm_name: str) -> None:
+    def _seed_identity_providers(
+        self, api_session: Mock, realm_name: str, realm_id: str
+    ) -> None:
         cartography.intel.keycloak.identityproviders.sync(
             self.neo4j_session,
             api_session,
@@ -213,11 +224,12 @@ class KeycloakSeed(Seed):
             common_job_parameters={
                 "UPDATE_TAG": self.update_tag,
                 "REALM": realm_name,
+                "REALM_ID": realm_id,
             },
         )
 
     def _seed_authentication_flows(
-        self, api_session: Mock, realm_name: str
+        self, api_session: Mock, realm_name: str, realm_id: str
     ) -> list[dict]:
         return cartography.intel.keycloak.authenticationflows.sync(
             self.neo4j_session,
@@ -226,6 +238,7 @@ class KeycloakSeed(Seed):
             common_job_parameters={
                 "UPDATE_TAG": self.update_tag,
                 "REALM": realm_name,
+                "REALM_ID": realm_id,
             },
         )
 
@@ -244,7 +257,9 @@ class KeycloakSeed(Seed):
             flow_aliases=flow_aliases,
         )
 
-    def _seed_organizations(self, api_session: Mock, realm_name: str) -> None:
+    def _seed_organizations(
+        self, api_session: Mock, realm_name: str, realm_id: str
+    ) -> None:
         cartography.intel.keycloak.organizations.sync(
             self.neo4j_session,
             api_session,
@@ -252,5 +267,6 @@ class KeycloakSeed(Seed):
             common_job_parameters={
                 "UPDATE_TAG": self.update_tag,
                 "REALM": realm_name,
+                "REALM_ID": realm_id,
             },
         )

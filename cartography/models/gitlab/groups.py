@@ -30,7 +30,17 @@ class GitLabGroupNodeProperties(CartographyNodeProperties):
 
     id: PropertyRef = PropertyRef(
         "id",
-        description="Numeric GitLab group ID.",
+        description=(
+            "GitLab instance URL and numeric group ID, in the form "
+            "`{gitlab_url}/groups/{gitlab_id}`."
+        ),
+    )
+    gitlab_id: PropertyRef = PropertyRef(
+        "gitlab_id",
+        extra_index=True,
+        description=(
+            "Numeric GitLab group ID. Two GitLab instances can use the same ID."
+        ),
     )
     name: PropertyRef = PropertyRef(
         "name",
@@ -94,10 +104,7 @@ class GitLabGroupToParentGroupRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabGroup"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("parent_id"),
-            "gitlab_url": PropertyRef("gitlab_url"),
-        },
+        {"id": PropertyRef("parent_group_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "MEMBER_OF"
@@ -124,10 +131,7 @@ class GitLabGroupToOrganizationRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabOrganization"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("org_id", set_in_kwargs=True),
-            "gitlab_url": PropertyRef("gitlab_url", set_in_kwargs=True),
-        },
+        {"id": PropertyRef("org_id", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"

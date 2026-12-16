@@ -95,8 +95,7 @@ def test_load_container_images_uses_conservative_batch_size(monkeypatch):
     load_container_images(
         neo4j_session=Mock(),
         images=[{"digest": "sha256:image"}],
-        org_id=123,
-        gitlab_url="https://gitlab.example.com",
+        org_id="https://gitlab.example.com/groups/123",
         update_tag=123,
     )
 
@@ -113,8 +112,7 @@ def test_load_container_image_layers_sends_one_next_pair_per_row(monkeypatch):
     load_container_image_layers(
         neo4j_session=Mock(),
         layers=[{"diff_id": "sha256:a", "next_diff_ids": ["sha256:b", "sha256:c"]}],
-        org_id=123,
-        gitlab_url="https://gitlab.example.com",
+        org_id="https://gitlab.example.com/groups/123",
         update_tag=123,
     )
 
@@ -164,12 +162,12 @@ def test_sync_container_images_processes_repositories_in_batches(monkeypatch):
         neo4j_session=Mock(),
         gitlab_url="https://gitlab.example.com",
         token="pat",
-        org_id=123,
+        org_id="https://gitlab.example.com/groups/123",
         repositories=repositories,
         update_tag=123,
         common_job_parameters={
             "UPDATE_TAG": 123,
-            "org_id": 123,
+            "org_id": "https://gitlab.example.com/groups/123",
             "gitlab_url": "https://gitlab.example.com",
         },
     )
@@ -197,12 +195,12 @@ def test_sync_container_images_cleans_up_when_repositories_empty(monkeypatch):
         neo4j_session=Mock(),
         gitlab_url="https://gitlab.example.com",
         token="pat",
-        org_id=123,
+        org_id="https://gitlab.example.com/groups/123",
         repositories=[],
         update_tag=123,
         common_job_parameters={
             "UPDATE_TAG": 123,
-            "org_id": 123,
+            "org_id": "https://gitlab.example.com/groups/123",
             "gitlab_url": "https://gitlab.example.com",
         },
     )
@@ -580,7 +578,7 @@ def test_sync_container_images_excludes_manifest_lists_from_skip_set(monkeypatch
         neo4j_session=Mock(),
         gitlab_url="https://gitlab.example.com",
         token="token",
-        org_id=123,
+        org_id="https://gitlab.example.com/groups/123",
         repositories=[_repo()],
         update_tag=1,
         common_job_parameters={},
@@ -613,7 +611,7 @@ def test_sync_container_images_forwards_tags_by_repository(monkeypatch):
         neo4j_session=Mock(),
         gitlab_url="https://gitlab.example.com",
         token="token",
-        org_id=123,
+        org_id="https://gitlab.example.com/groups/123",
         repositories=[_repo()],
         update_tag=1,
         common_job_parameters={},

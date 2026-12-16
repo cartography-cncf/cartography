@@ -121,3 +121,9 @@ def start_sentry_ingestion(neo4j_session: neo4j.Session, config: Config) -> None
             neo4j_session,
             common_job_parameters,
         )
+
+        cartography.intel.sentry.organizations.migrate_legacy_organization(
+            neo4j_session,
+            org,
+            config.update_tag,
+        )

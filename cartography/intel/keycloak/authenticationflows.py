@@ -6,6 +6,7 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.keycloak.util import realm_scoped_id
 from cartography.models.keycloak.authenticationflow import (
     KeycloakAuthenticationFlowSchema,
 )
@@ -30,8 +31,9 @@ def sync(
     )
     load_authenticationflows(
         neo4j_session,
-        authenticationflows,
+        transform(authenticationflows, common_job_parameters["REALM_ID"]),
         common_job_parameters["REALM"],
+        common_job_parameters["REALM_ID"],
         common_job_parameters["UPDATE_TAG"],
     )
     cleanup(neo4j_session, common_job_parameters)
@@ -50,15 +52,23 @@ def get(
     return req.json()
 
 
+def transform(flows: list[dict[str, Any]], realm_id: str) -> list[dict[str, Any]]:
+    return [
+        {**flow, "id": realm_scoped_id(realm_id, flow["id"]), "keycloak_id": flow["id"]}
+        for flow in flows
+    ]
+
+
 @timeit
 def load_authenticationflows(
     neo4j_session: neo4j.Session,
     data: list[dict[str, Any]],
     realm: str,
+    realm_id: str,
     update_tag: int,
 ) -> None:
     logger.info(
-        "Loading %d Keycloak AuthenticationFlows (%s) into Neo4j.", len(data), realm
+        "Loading %d Keycloak AuthenticationFlows (%s) into Neo4j.", len(data), realm_id
     )
     load(
         neo4j_session,
@@ -66,6 +76,7 @@ def load_authenticationflows(
         data,
         LASTUPDATED=update_tag,
         REALM=realm,
+        REALM_ID=realm_id,
     )
 
 

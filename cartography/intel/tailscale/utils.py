@@ -344,6 +344,12 @@ class ACLParser:
         return None
 
 
+def tailnet_scoped_id(tailnet_id: str, tailscale_id: str) -> str:
+    # Names such as `group:eng`, `tag:server` and `svc:web` repeat across tailnets, and grant and
+    # posture condition IDs derive from the policy file, so they repeat too.
+    return f"{tailnet_id}/{tailscale_id}"
+
+
 def role_to_group(role: str) -> list[str]:
     """Convert Tailscale role to group
 

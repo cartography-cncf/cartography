@@ -523,6 +523,33 @@ def github_org_url(api_url: str, organization: str) -> str:
     return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
 
 
+# github.com and every GitHub Enterprise Server number objects independently, so
+# a GraphQL node ID or a numeric ID can repeat across hosts. The organization and
+# repository URLs hold the host, and node IDs built on them stay unique when one
+# graph holds several hosts.
+
+
+def github_org_scoped_id(org_url: str, node_id: str) -> str:
+    return f"{org_url}/{node_id}"
+
+
+def github_workflow_id(repo_url: str, workflow_id: int) -> str:
+    return f"{repo_url}/actions/workflows/{workflow_id}"
+
+
+def github_environment_id(repo_url: str, environment_id: int) -> str:
+    return f"{repo_url}/environments/{environment_id}"
+
+
+def github_action_id(repo_url: str, raw_uses: str) -> str:
+    # A local action belongs to one repository. Any other action is one node for
+    # the whole organization, whose URL is the parent of every repository URL.
+    if raw_uses.startswith("./"):
+        return f"{repo_url}:{raw_uses}"
+    org_url = repo_url.rsplit("/", 1)[0]
+    return f"{org_url}:{raw_uses}"
+
+
 def handle_rest_rate_limit_sleep(token: str, base_url: str) -> None:
     """
     Check the remaining REST API rate limit and sleep if remaining is below threshold.

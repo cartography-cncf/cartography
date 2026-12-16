@@ -7,6 +7,7 @@ import requests
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.keycloak.util import get_paginated
+from cartography.intel.keycloak.util import realm_scoped_id
 from cartography.models.keycloak.role import KeycloakRoleSchema
 from cartography.util import timeit
 
@@ -30,11 +31,14 @@ def sync(
         common_job_parameters["REALM"],
         scope_ids,
     )
-    transformed_roles = transform(roles, scope_role_mapping)
+    transformed_roles = transform(
+        roles, scope_role_mapping, common_job_parameters["REALM_ID"]
+    )
     load_roles(
         neo4j_session,
         transformed_roles,
         common_job_parameters["REALM"],
+        common_job_parameters["REALM_ID"],
         common_job_parameters["UPDATE_TAG"],
     )
     cleanup(neo4j_session, common_job_parameters)
@@ -113,10 +117,8 @@ def get_mapping(
 
 
 def transform(
-    roles: list[dict[str, Any]], scope_role_mapping: dict[str, Any]
+    roles: list[dict[str, Any]], scope_role_mapping: dict[str, Any], realm_id: str
 ) -> list[dict[str, Any]]:
-    transformed_roles = []
-
     # Transform the mapping of scopes to roles
     scopes_by_roles: dict[str, list[str]] = {}
     for scope_id, mapping in scope_role_mapping.items():
@@ -126,13 +128,35 @@ def transform(
         for realm_mapping in mapping.get("realmMappings", []):
             scopes_by_roles.setdefault(realm_mapping["id"], []).append(scope_id)
 
-    for role in roles:
-        role["_scope_ids"] = scopes_by_roles.get(role["id"], None)
-        transformed_roles.append(role)
-
-    return _order_dicts_dfs(
-        transformed_roles, children_key="_composite_roles", ignore_unknown_children=True
+    ordered_roles = _order_dicts_dfs(
+        roles, children_key="_composite_roles", ignore_unknown_children=True
     )
+    return [
+        {
+            **role,
+            "id": realm_scoped_id(realm_id, role["id"]),
+            "keycloak_id": role["id"],
+            # A realm role's container is the realm, so only a client role links to a client.
+            "_client_id": (
+                realm_scoped_id(realm_id, role["containerId"])
+                if role.get("clientRole")
+                else None
+            ),
+            "_composite_roles": [
+                realm_scoped_id(realm_id, composite_id)
+                for composite_id in role.get("_composite_roles", [])
+            ],
+            "_direct_members": [
+                realm_scoped_id(realm_id, member_id)
+                for member_id in role.get("_direct_members", [])
+            ],
+            "_scope_ids": [
+                realm_scoped_id(realm_id, scope_id)
+                for scope_id in scopes_by_roles.get(role["id"], [])
+            ],
+        }
+        for role in ordered_roles
+    ]
 
 
 @timeit
@@ -140,6 +164,7 @@ def load_roles(
     neo4j_session: neo4j.Session,
     data: list[dict[str, Any]],
     realm: str,
+    realm_id: str,
     update_tag: int,
 ) -> None:
     load(
@@ -148,6 +173,7 @@ def load_roles(
         data,
         LASTUPDATED=update_tag,
         REALM=realm,
+        REALM_ID=realm_id,
     )
 
 

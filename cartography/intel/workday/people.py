@@ -9,8 +9,12 @@ from requests.auth import HTTPBasicAuth
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.workday.util import workday_scoped_id
+from cartography.intel.workday.util import workday_tenant_id
 from cartography.models.workday.human import WorkdayHumanSchema
 from cartography.models.workday.organization import WorkdayOrganizationSchema
+from cartography.models.workday.tenant import WorkdayTenantSchema
+from cartography.util import run_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -56,11 +60,13 @@ def get_workday_directory(
 @timeit
 def _transform_people_data(
     directory_data: Dict[str, Any],
+    tenant_id: str,
 ) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Transform Workday directory data into separate lists for people and manager relationships.
 
     :param directory_data: Raw data from Workday API
+    :param tenant_id: ID of the Workday tenant the data comes from
     :return: Tuple of (people_list, manager_relationships_list)
     """
     people = directory_data.get("Report_Entry", [])
@@ -76,9 +82,12 @@ def _transform_people_data(
         if manager_group and len(manager_group) > 0:
             manager_id = manager_group[0].get("Manager_ID")
 
+        organization = person.get("Supervisory_Organization")
+
         # Transform Workday API fields to clean property names
         # Don't spread person to avoid duplicate fields with hyphens
         person_data = {
+            "id": workday_scoped_id(tenant_id, person["Employee_ID"]),
             # Core identification (keep original field names)
             "Employee_ID": person.get("Employee_ID"),
             "Name": person.get("Name"),
@@ -88,8 +97,14 @@ def _transform_people_data(
             "Team": person.get("Team"),
             "Sub_Team": person.get("Sub_Team"),
             "Company": person.get("Company"),
-            "Supervisory_Organization": person.get("Supervisory_Organization"),
-            "Manager_ID": manager_id,  # Flat field for schema relationship
+            "Supervisory_Organization": organization,
+            "organization_id": (
+                workday_scoped_id(tenant_id, organization) if organization else None
+            ),
+            "Manager_ID": manager_id,
+            "manager_human_id": (
+                workday_scoped_id(tenant_id, manager_id) if manager_id else None
+            ),
             # Map API fields with hyphens to clean property names
             "email": person.get("Email_-_Work"),
             "country": person.get("Location_Address_-_Country"),
@@ -114,9 +129,24 @@ def _transform_people_data(
 
 
 @timeit
+def _load_tenant(
+    neo4j_session: neo4j.Session,
+    tenant_id: str,
+    update_tag: int,
+) -> None:
+    load(
+        neo4j_session,
+        WorkdayTenantSchema(),
+        [{"id": tenant_id}],
+        lastupdated=update_tag,
+    )
+
+
+@timeit
 def _load_organizations(
     neo4j_session: neo4j.Session,
     people_data: List[Dict[str, Any]],
+    tenant_id: str,
     update_tag: int,
 ) -> None:
     """
@@ -124,22 +154,25 @@ def _load_organizations(
 
     :param neo4j_session: Neo4j session
     :param people_data: List of people data containing organization information
+    :param tenant_id: ID of the Workday tenant the organizations belong to
     :param update_tag: Update tag for tracking data freshness
     """
     # Extract unique organizations from people data
-    organizations = []
-    seen_orgs = set()
-    for person in people_data:
-        org_name = person.get("Supervisory_Organization")
-        if org_name and org_name not in seen_orgs:
-            organizations.append({"Supervisory_Organization": org_name})
-            seen_orgs.add(org_name)
+    organizations = {
+        person["organization_id"]: {
+            "id": person["organization_id"],
+            "name": person["Supervisory_Organization"],
+        }
+        for person in people_data
+        if person.get("organization_id")
+    }
 
     load(
         neo4j_session,
         WorkdayOrganizationSchema(),
-        organizations,
+        list(organizations.values()),
         lastupdated=update_tag,
+        TENANT_ID=tenant_id,
     )
 
 
@@ -147,6 +180,7 @@ def _load_organizations(
 def _load_people(
     neo4j_session: neo4j.Session,
     people_data: List[Dict[str, Any]],
+    tenant_id: str,
     update_tag: int,
 ) -> None:
     """
@@ -154,6 +188,7 @@ def _load_people(
 
     :param neo4j_session: Neo4j session
     :param people_data: List of transformed people data
+    :param tenant_id: ID of the Workday tenant the people belong to
     :param update_tag: Update tag for tracking data freshness
     """
     load(
@@ -161,6 +196,7 @@ def _load_people(
         WorkdayHumanSchema(),
         people_data,
         lastupdated=update_tag,
+        TENANT_ID=tenant_id,
     )
 
 
@@ -199,7 +235,7 @@ def _cleanup_workday_data(
     Remove stale Workday data from Neo4j.
 
     :param neo4j_session: Neo4j session
-    :param common_job_parameters: Common job parameters including UPDATE_TAG
+    :param common_job_parameters: Common job parameters including UPDATE_TAG and TENANT_ID
     """
     # Cleanup humans
     GraphJob.from_node_schema(WorkdayHumanSchema(), common_job_parameters).run(
@@ -208,6 +244,13 @@ def _cleanup_workday_data(
     # Cleanup organizations
     GraphJob.from_node_schema(WorkdayOrganizationSchema(), common_job_parameters).run(
         neo4j_session
+    )
+    # DEPRECATED: one-off migration that sweeps people and organizations loaded before they
+    # belonged to a WorkdayTenant. It will be removed in v1.0.0.
+    run_analysis_job(
+        "workday_unscoped_nodes_migration.json",
+        neo4j_session,
+        common_job_parameters,
     )
 
 
@@ -228,8 +271,10 @@ def sync_workday_people(
     :param workday_password: The Workday API password
     :param update_tag: Update tag for tracking data freshness
     """
+    tenant_id = workday_tenant_id(workday_api_url)
     common_job_parameters = {
         "UPDATE_TAG": update_tag,
+        "TENANT_ID": tenant_id,
     }
 
     logger.info("Syncing Workday people data")
@@ -240,13 +285,15 @@ def sync_workday_people(
     )
 
     # Transform data
-    people_data, manager_relationships = _transform_people_data(workday_data)
+    people_data, manager_relationships = _transform_people_data(workday_data, tenant_id)
+
+    _load_tenant(neo4j_session, tenant_id, update_tag)
 
     # Load organizations first (as they're referenced by people)
-    _load_organizations(neo4j_session, people_data, update_tag)
+    _load_organizations(neo4j_session, people_data, tenant_id, update_tag)
 
     # Load people and their organization relationships
-    _load_people(neo4j_session, people_data, update_tag)
+    _load_people(neo4j_session, people_data, tenant_id, update_tag)
 
     # Load manager relationships
     _load_manager_relationships(neo4j_session, manager_relationships, update_tag)

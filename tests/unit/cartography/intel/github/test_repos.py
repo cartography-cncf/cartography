@@ -1270,7 +1270,8 @@ def test_transform_includes_branch_protection_rules():
 
     # Assert: Check the branch protection rule has expected properties
     rule = result["branch_protection_rules"][0]
-    assert rule["id"] == "BPR_kwDOAbc123=="
+    assert rule["id"] == "https://github.com/simpsoncorp/BPR_kwDOAbc123=="
+    assert rule["node_id"] == "BPR_kwDOAbc123=="
     assert rule["pattern"] == "main"
     assert rule["allows_deletions"] is False
     assert rule["requires_approving_reviews"] is True
@@ -1345,7 +1346,8 @@ def test_transform_includes_rulesets():
     assert len(result["ruleset_rules"]) == 3
 
     ruleset = result["rulesets"][0]
-    assert ruleset["id"] == "RRS_lACkVXNlcs4AXenizgBRqVA"
+    assert ruleset["id"] == "https://github.com/simpsoncorp/RRS_lACkVXNlcs4AXenizgBRqVA"
+    assert ruleset["node_id"] == "RRS_lACkVXNlcs4AXenizgBRqVA"
     assert ruleset["name"] == "production-ruleset"
     assert ruleset["target"] == "BRANCH"
     assert ruleset["enforcement"] == "ACTIVE"
@@ -1514,6 +1516,7 @@ def test_transform_rulesets_requires_ruleset_id():
                 }
             ],
             "https://github.com/simpsoncorp/repo",
+            "https://github.com/simpsoncorp",
             out_rulesets,
             out_rules,
         )
@@ -1529,6 +1532,7 @@ def test_transform_rulesets_requires_rule_id():
         _transform_rulesets(
             [ruleset],
             "https://github.com/simpsoncorp/repo",
+            "https://github.com/simpsoncorp",
             out_rulesets,
             out_rules,
         )
@@ -1543,11 +1547,14 @@ def test_transform_rulesets_skips_null_rulesets_and_rules():
     _transform_rulesets(
         [None, ruleset],
         "https://github.com/simpsoncorp/repo",
+        "https://github.com/simpsoncorp",
         out_rulesets,
         out_rules,
     )
 
-    assert [ruleset["id"] for ruleset in out_rulesets] == [RULESET_PRODUCTION["id"]]
+    assert [ruleset["node_id"] for ruleset in out_rulesets] == [
+        RULESET_PRODUCTION["id"]
+    ]
     assert out_rules == []
 
 

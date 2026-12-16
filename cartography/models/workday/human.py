@@ -15,12 +15,18 @@ from cartography.models.workday.extra_labels import HUMAN
 
 @dataclass(frozen=True)
 class WorkdayHumanNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("Employee_ID", description="Employee ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description=(
+            "Workday tenant ID and employee ID, joined by a slash, such as `example/emp001`. "
+            "Employee IDs repeat across Workday tenants."
+        ),
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     employee_id: PropertyRef = PropertyRef(
         "Employee_ID",
         extra_index=True,
-        description="Employee ID indexed for lookups.",
+        description="Workday employee ID, unique within one Workday tenant.",
     )
     title: PropertyRef = PropertyRef(
         "businessTitle",
@@ -69,6 +75,24 @@ class WorkdayHumanNodeProperties(CartographyNodeProperties):
 
 
 @dataclass(frozen=True)
+class WorkdayTenantToHumanRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class WorkdayTenantToHumanRel(CartographyRelSchema):
+    """The Workday tenant contains the person."""
+
+    target_node_label: str = "WorkdayTenant"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("TENANT_ID", set_in_kwargs=True)},
+    )
+    direction: LinkDirection = LinkDirection.INWARD
+    rel_label: str = "RESOURCE"
+    properties: WorkdayTenantToHumanRelProperties = WorkdayTenantToHumanRelProperties()
+
+
+@dataclass(frozen=True)
 class WorkdayHumanToOrganizationRelProperties(CartographyRelProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
@@ -79,7 +103,7 @@ class WorkdayHumanToOrganizationRel(CartographyRelSchema):
 
     target_node_label: str = "WorkdayOrganization"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("Supervisory_Organization")},
+        {"id": PropertyRef("organization_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "MEMBER_OF_ORGANIZATION"
@@ -99,7 +123,7 @@ class WorkdayHumanToManagerRel(CartographyRelSchema):
 
     target_node_label: str = "WorkdayHuman"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("Manager_ID")},
+        {"id": PropertyRef("manager_human_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "REPORTS_TO"
@@ -110,18 +134,15 @@ class WorkdayHumanToManagerRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class WorkdayHumanSchema(CartographyNodeSchema):
-    """A person in Workday with the Human label for identity integration."""
+    """A person in one Workday tenant, with the Human label for identity integration."""
 
     label: str = "WorkdayHuman"
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([HUMAN])
     properties: WorkdayHumanNodeProperties = WorkdayHumanNodeProperties()
+    sub_resource_relationship: WorkdayTenantToHumanRel = WorkdayTenantToHumanRel()
     other_relationships: OtherRelationships = OtherRelationships(
         rels=[
             WorkdayHumanToOrganizationRel(),
             WorkdayHumanToManagerRel(),
         ],
     )
-
-    @property
-    def scoped_cleanup(self) -> bool:
-        return False

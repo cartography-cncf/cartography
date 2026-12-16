@@ -22,6 +22,7 @@ import cartography.intel.gitlab.supply_chain
 import cartography.intel.gitlab.users
 import cartography.intel.supply_chain
 from cartography.config import Config
+from cartography.intel.gitlab.util import group_node_id
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -46,11 +47,12 @@ def start_gitlab_ingestion(neo4j_session: neo4j.Session, config: Config) -> None
     gitlab_url: str = config.gitlab_url
     token: str = config.gitlab_token
     organization_id: int = config.gitlab_organization_id
+    org_id = group_node_id(gitlab_url, organization_id)
 
     common_job_parameters: dict[str, Any] = {
         "UPDATE_TAG": config.update_tag,
         "ORGANIZATION_ID": organization_id,
-        "org_id": organization_id,
+        "org_id": org_id,
     }
 
     logger.info(
@@ -197,7 +199,7 @@ def start_gitlab_ingestion(neo4j_session: neo4j.Session, config: Config) -> None
             neo4j_session,
             gitlab_url,
             token,
-            organization_id,
+            org_id,
             organization_id,
             config.update_tag,
             common_job_parameters,
@@ -226,7 +228,7 @@ def start_gitlab_ingestion(neo4j_session: neo4j.Session, config: Config) -> None
             neo4j_session,
             gitlab_url,
             token,
-            organization_id,
+            org_id,
             all_container_repositories,
             config.update_tag,
             common_job_parameters,
@@ -239,7 +241,7 @@ def start_gitlab_ingestion(neo4j_session: neo4j.Session, config: Config) -> None
         neo4j_session,
         gitlab_url,
         token,
-        organization_id,
+        org_id,
         all_container_repositories,
         config.update_tag,
         common_job_parameters,
@@ -251,7 +253,7 @@ def start_gitlab_ingestion(neo4j_session: neo4j.Session, config: Config) -> None
         neo4j_session,
         gitlab_url,
         token,
-        organization_id,
+        org_id,
         all_image_manifests,
         manifest_lists,
         config.update_tag,
@@ -268,7 +270,7 @@ def start_gitlab_ingestion(neo4j_session: neo4j.Session, config: Config) -> None
         neo4j_session,
         gitlab_url,
         token,
-        organization_id,
+        org_id,
         config.update_tag,
         common_job_parameters,
         all_projects,
@@ -378,22 +380,22 @@ def start_gitlab_ingestion(neo4j_session: neo4j.Session, config: Config) -> None
     # Skip if the /runners/all endpoint returned 403 (admin scope missing).
     if not runners_skipped["instance"]:
         cartography.intel.gitlab.runners.cleanup_instance_runners(
-            neo4j_session, common_job_parameters, organization_id, gitlab_url
+            neo4j_session, common_job_parameters, org_id
         )
 
     # Cleanup projects with cascade delete
     cartography.intel.gitlab.projects.cleanup_projects(
-        neo4j_session, common_job_parameters, organization_id, gitlab_url
+        neo4j_session, common_job_parameters, org_id
     )
 
     # Cleanup users
     cartography.intel.gitlab.users.cleanup_users(
-        neo4j_session, common_job_parameters, organization_id, gitlab_url
+        neo4j_session, common_job_parameters, org_id
     )
 
     # Cleanup groups with cascade delete
     cartography.intel.gitlab.groups.cleanup_groups(
-        neo4j_session, common_job_parameters, organization_id, gitlab_url
+        neo4j_session, common_job_parameters, org_id
     )
 
     # Cleanup organizations

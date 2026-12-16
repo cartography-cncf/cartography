@@ -13,7 +13,13 @@ from cartography.models.core.relationships import TargetNodeMatcher
 @dataclass(frozen=True)
 class KeycloakAuthenticationFlowNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
-        "id", description="The unique identifier of the authentication flow"
+        "id",
+        description="The realm ID and the Keycloak authentication flow ID, joined by a slash",
+    )
+    keycloak_id: PropertyRef = PropertyRef(
+        "keycloak_id",
+        extra_index=True,
+        description="The Keycloak authentication flow ID",
     )
     alias: PropertyRef = PropertyRef(
         "alias",
@@ -33,13 +39,18 @@ class KeycloakAuthenticationFlowNodeProperties(CartographyNodeProperties):
         "builtIn", description="Whether this is a built-in authentication flow"
     )
     lastupdated: PropertyRef = PropertyRef("LASTUPDATED", set_in_kwargs=True)
-    # We need to store the realm name because authentication flows are often referenced by name
-    # and not by id, so we need to be able to find the authentication flows by name (that is not unique across realms)
     realm: PropertyRef = PropertyRef(
         "REALM",
         set_in_kwargs=True,
         extra_index=True,
-        description="The realm name for flow lookup (indexed)",
+        description="The realm name",
+    )
+    # Executions reference authentication flows by alias, which is unique only within a realm.
+    realm_id: PropertyRef = PropertyRef(
+        "REALM_ID",
+        set_in_kwargs=True,
+        extra_index=True,
+        description="The ID of the realm, used with the alias to find the flow",
     )
 
 
@@ -55,7 +66,7 @@ class KeycloakAuthenticationFlowToRealmRel(CartographyRelSchema):
 
     target_node_label: str = "KeycloakRealm"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"name": PropertyRef("REALM", set_in_kwargs=True)},
+        {"id": PropertyRef("REALM_ID", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"

@@ -146,7 +146,7 @@ def test_sync_ghcr_full_pipeline(
     )
     cartography.intel.github.container_image_tags.sync_container_image_tags(
         neo4j_session,
-        TEST_ORG,
+        ORG_URL,
         tag_rows,
         TEST_UPDATE_TAG,
         TEST_JOB_PARAMS,
@@ -342,7 +342,7 @@ def test_supply_chain_package_owner_fallback(
     )
     cartography.intel.github.container_image_tags.sync_container_image_tags(
         neo4j_session,
-        TEST_ORG,
+        ORG_URL,
         tag_rows,
         TEST_UPDATE_TAG,
         TEST_JOB_PARAMS,
@@ -452,7 +452,7 @@ def test_sync_ghcr_idempotent_across_runs(
         )
         cartography.intel.github.container_image_tags.sync_container_image_tags(
             neo4j_session,
-            TEST_ORG,
+            ORG_URL,
             tag_rows,
             update_tag,
             params,
@@ -481,7 +481,25 @@ def test_sync_ghcr_idempotent_across_runs(
         == expected_image_digests
     )
 
+    attestation_ids = "MATCH (a:GitHubContainerImageAttestation) RETURN a.id AS id"
+    assert all(
+        row["id"].startswith(f"{ORG_URL}:{DIGEST_API_LATEST}:")
+        for row in neo4j_session.run(attestation_ids).data()
+    )
+    # An earlier version keyed the attestation on the organization's login.
+    neo4j_session.run(
+        "MATCH (a:GitHubContainerImageAttestation) "
+        "SET a.id = $login + substring(a.id, size($org_url))",
+        login=TEST_ORG,
+        org_url=ORG_URL,
+    ).consume()
+
     run_full_sync(second_update_tag)
+
+    # The skipped digest's attestation moved to its org URL id, and only it remains.
+    rows = neo4j_session.run(attestation_ids).data()
+    assert len(rows) == 1
+    assert rows[0]["id"].startswith(f"{ORG_URL}:{DIGEST_API_LATEST}:")
 
     # Every image must still be present after the second run.
     assert (
@@ -666,7 +684,7 @@ def test_sync_ghcr_links_image_by_oci_source_label(
             )
         cartography.intel.github.container_image_tags.sync_container_image_tags(
             neo4j_session,
-            TEST_ORG,
+            ORG_URL,
             tag_rows,
             update_tag,
             job_params,
@@ -733,3 +751,129 @@ def test_sync_ghcr_links_image_by_oci_source_label(
     # Assert
     assert image_sources() == expected_images
     assert packaged_from() == expected_packaged_from
+
+
+@patch.object(
+    cartography.intel.github.container_image_attestations,
+    "fetch_all_rest_api_pages",
+    side_effect=_attestations_paginated_side_effect,
+)
+@patch.object(
+    cartography.intel.github.container_images,
+    "fetch_ghcr_blob",
+    side_effect=_blob_side_effect,
+)
+@patch.object(
+    cartography.intel.github.container_images,
+    "fetch_ghcr_manifest",
+    side_effect=_manifest_side_effect,
+)
+@patch(
+    "cartography.intel.github.packages.fetch_all_rest_api_pages",
+    side_effect=_packages_pagination_side_effect,
+)
+def test_sync_ghcr_on_enterprise_leaves_the_same_login_on_github_com_alone(
+    mock_pages,
+    mock_manifest,
+    mock_blob,
+    mock_attestations,
+    neo4j_session,
+):
+    # Arrange: github.com's simpsoncorp has synced its registry. A GitHub Enterprise
+    # organization with the same login has no packages.
+    _seed_org_and_repo(neo4j_session)
+    cartography.intel.github.sync_ghcr(
+        neo4j_session,
+        FAKE_TOKEN,
+        TEST_GITHUB_URL,
+        TEST_ORG,
+        TEST_UPDATE_TAG,
+        TEST_JOB_PARAMS,
+    )
+    neo4j_session.run(
+        "MERGE (:GitHubOrganization {id: 'https://ghes.example.com/simpsoncorp'})"
+    )
+    owned = """
+        MATCH (:GitHubOrganization {id: $org_url})-[:RESOURCE]->(n)
+        RETURN labels(n)[0] AS label, count(n) AS count ORDER BY label
+    """
+    before = neo4j_session.run(owned, org_url=ORG_URL).data()
+    mock_pages.side_effect = None
+    mock_pages.return_value = []
+
+    # Act
+    listed = cartography.intel.github.sync_ghcr(
+        neo4j_session,
+        FAKE_TOKEN,
+        "https://ghes.example.com/api/graphql",
+        TEST_ORG,
+        TEST_UPDATE_TAG + 1,
+        {"UPDATE_TAG": TEST_UPDATE_TAG + 1},
+    )
+
+    # Assert: the Enterprise sync's cleanup left github.com's registry in place.
+    assert listed is True
+    assert before
+    assert neo4j_session.run(owned, org_url=ORG_URL).data() == before
+
+
+@patch.object(
+    cartography.intel.github.container_image_attestations,
+    "fetch_all_rest_api_pages",
+    side_effect=_attestations_paginated_side_effect,
+)
+@patch.object(
+    cartography.intel.github.container_images,
+    "fetch_ghcr_blob",
+    side_effect=_blob_side_effect,
+)
+@patch.object(
+    cartography.intel.github.container_images,
+    "fetch_ghcr_manifest",
+    side_effect=_manifest_side_effect,
+)
+@patch(
+    "cartography.intel.github.packages.fetch_all_rest_api_pages",
+    side_effect=_packages_pagination_side_effect,
+)
+def test_sync_ghcr_through_a_proxy_attaches_to_the_reported_org_url(
+    mock_pages,
+    mock_manifest,
+    mock_blob,
+    mock_attestations,
+    neo4j_session,
+):
+    # Arrange: the server reaches GitHub Enterprise through a proxy whose URL is not
+    # the server's own, so only GitHub's reported org URL names the organization node.
+    ghes_org_url = "https://ghes.example.com/simpsoncorp"
+    neo4j_session.run("MERGE (:GitHubOrganization {id: $id})", id=ghes_org_url)
+
+    # Act
+    cartography.intel.github.sync_ghcr(
+        neo4j_session,
+        FAKE_TOKEN,
+        "https://proxy.example.com/ghes/api/graphql",
+        TEST_ORG,
+        TEST_UPDATE_TAG,
+        TEST_JOB_PARAMS,
+        org_url=ghes_org_url,
+    )
+
+    # Assert
+    owned = neo4j_session.run(
+        """
+        MATCH (:GitHubOrganization {id: $org_url})-[:RESOURCE]->(n)
+        UNWIND labels(n) AS label
+        RETURN DISTINCT label
+        """,
+        org_url=ghes_org_url,
+    ).value()
+    assert {
+        "GitHubContainerImage",
+        "GitHubContainerImageAttestation",
+        "GitHubContainerImageTag",
+        "GitHubPackage",
+    } <= set(owned)
+    assert not neo4j_session.run(
+        "MATCH (org:GitHubOrganization) WHERE org.id STARTS WITH 'https://proxy.example.com' RETURN org"
+    ).data()

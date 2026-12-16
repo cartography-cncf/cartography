@@ -13,8 +13,20 @@ from cartography.models.core.relationships import TargetNodeMatcher
 
 @dataclass(frozen=True)
 class JamfComputerNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="Jamf computer inventory ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description=(
+            "Jamf base URI and computer inventory ID, such as "
+            "`https://example.jamfcloud.com/computers/1`. Every Jamf Pro server numbers "
+            "its computers from 1."
+        ),
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    computer_id: PropertyRef = PropertyRef(
+        "computer_id",
+        extra_index=True,
+        description="Jamf computer inventory ID, unique within one Jamf Pro server.",
+    )
     udid: PropertyRef = PropertyRef("udid", description="Device UDID.")
     name: PropertyRef = PropertyRef(
         "name",

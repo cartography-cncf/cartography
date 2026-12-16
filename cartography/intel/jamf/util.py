@@ -35,6 +35,12 @@ def _get_request_base_uri(jamf_base_uri: str, api_path: str) -> str:
     return f"{normalized_uri}{_CLASSIC_API_PATH}"
 
 
+def jamf_scoped_id(jamf_base_uri: str, resource: str, resource_id: Any) -> str:
+    # Jamf Pro numbers computers, mobile devices and groups from 1 on every server, so two
+    # servers synced into one graph need the server's URI to keep their records apart.
+    return f"{_get_jamf_instance_uri(jamf_base_uri)}/{resource}/{resource_id}"
+
+
 def get_http_status_code(err: requests.HTTPError) -> int | None:
     if err.response is None:
         return None

@@ -7,6 +7,7 @@ import tests.data.keycloak.groups
 from tests.integration.cartography.intel.keycloak.test_realms import (
     _ensure_local_neo4j_has_test_realms,
 )
+from tests.integration.cartography.intel.keycloak.test_realms import TEST_REALM_ID
 from tests.integration.cartography.intel.keycloak.test_roles import (
     _ensure_local_neo4j_has_test_roles,
 )
@@ -31,6 +32,7 @@ def test_load_keycloak_groups(mock_api, neo4j_session):
     common_job_parameters = {
         "UPDATE_TAG": TEST_UPDATE_TAG,
         "REALM": TEST_REALM,
+        "REALM_ID": TEST_REALM_ID,
     }
     _ensure_local_neo4j_has_test_realms(neo4j_session)
     _ensure_local_neo4j_has_test_users(neo4j_session)
@@ -55,7 +57,10 @@ def test_load_keycloak_groups(mock_api, neo4j_session):
             "Springfield Residents",
         ),
     }
-    assert check_nodes(neo4j_session, "KeycloakGroup", ["id", "name"]) == expected_nodes
+    assert (
+        check_nodes(neo4j_session, "KeycloakGroup", ["keycloak_id", "name"])
+        == expected_nodes
+    )
 
     # Assert Groups are connected with Realm
     expected_rels = {
@@ -66,7 +71,7 @@ def test_load_keycloak_groups(mock_api, neo4j_session):
         check_rels(
             neo4j_session,
             "KeycloakGroup",
-            "id",
+            "keycloak_id",
             "KeycloakRealm",
             "name",
             "RESOURCE",
@@ -91,9 +96,9 @@ def test_load_keycloak_groups(mock_api, neo4j_session):
         check_rels(
             neo4j_session,
             "KeycloakGroup",
-            "id",
+            "keycloak_id",
             "KeycloakUser",
-            "id",
+            "keycloak_id",
             "MEMBER_OF",
             rel_direction_right=False,
         )
@@ -112,9 +117,9 @@ def test_load_keycloak_groups(mock_api, neo4j_session):
         check_rels(
             neo4j_session,
             "KeycloakGroup",
-            "id",
+            "keycloak_id",
             "KeycloakGroup",
-            "id",
+            "keycloak_id",
             "SUBGROUP_OF",
             rel_direction_right=False,
         )
@@ -125,9 +130,9 @@ def test_load_keycloak_groups(mock_api, neo4j_session):
         check_rels(
             neo4j_session,
             "KeycloakGroup",
-            "id",
+            "keycloak_id",
             "KeycloakGroup",
-            "id",
+            "keycloak_id",
             "MEMBER_OF",
             rel_direction_right=False,
         )
@@ -150,9 +155,9 @@ def test_load_keycloak_groups(mock_api, neo4j_session):
         check_rels(
             neo4j_session,
             "KeycloakGroup",
-            "id",
+            "keycloak_id",
             "KeycloakRole",
-            "id",
+            "keycloak_id",
             "GRANTS",
             rel_direction_right=True,
         )
@@ -163,9 +168,9 @@ def test_load_keycloak_groups(mock_api, neo4j_session):
         check_rels(
             neo4j_session,
             "KeycloakGroup",
-            "id",
+            "keycloak_id",
             "KeycloakRole",
-            "id",
+            "keycloak_id",
             "HAS_ROLE",
             rel_direction_right=True,
         )

@@ -2,6 +2,7 @@
 
 TEST_GITLAB_URL = "https://gitlab.example.com"
 TEST_ORG_ID = 10
+TEST_ORG_NODE_ID = "https://gitlab.example.com/groups/10"
 TEST_GROUP_ID = 42
 TEST_PROJECT_ID = 123
 

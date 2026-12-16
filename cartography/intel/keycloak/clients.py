@@ -6,7 +6,9 @@ import requests
 from cartography.client.core.tx import load
 from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
+from cartography.intel.keycloak.users import transform as transform_users
 from cartography.intel.keycloak.util import get_paginated
+from cartography.intel.keycloak.util import realm_scoped_id
 from cartography.models.keycloak.client import KeycloakClientSchema
 from cartography.models.keycloak.client import KeycloakClientToFlowMatchLink
 from cartography.models.keycloak.user import KeycloakUserSchema
@@ -30,18 +32,18 @@ def sync(
         common_job_parameters["REALM"],
     )
     transformed_clients, service_accounts, flows_binding = transform(
-        clients, realm_default_flows
+        clients, realm_default_flows, common_job_parameters["REALM_ID"]
     )
     load_service_accounts(
         neo4j_session,
         service_accounts,
-        common_job_parameters["REALM"],
+        common_job_parameters["REALM_ID"],
         common_job_parameters["UPDATE_TAG"],
     )
     load_clients(
         neo4j_session,
         transformed_clients,
-        common_job_parameters["REALM"],
+        common_job_parameters["REALM_ID"],
         common_job_parameters["UPDATE_TAG"],
     )
     load_flow_bindings(
@@ -81,41 +83,52 @@ def get(
 
 
 def transform(
-    clients: list[dict[str, Any]], default_flows: dict[str, Any]
+    clients: list[dict[str, Any]], default_flows: dict[str, Any], realm_id: str
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     transformed_clients = []
     service_accounts = []
     flow_bindings = []
     for client in clients:
-        sa = client.get("service_account_user")
+        transformed_client = {
+            **client,
+            "id": realm_scoped_id(realm_id, client["id"]),
+            "keycloak_id": client["id"],
+        }
+        sa = transformed_client.pop("service_account_user", None)
         if sa:
             service_accounts.append(sa)
-            client["_service_account_user_id"] = sa["id"]
-            client.pop("service_account_user", None)
+            transformed_client["_service_account_user_id"] = realm_scoped_id(
+                realm_id, sa["id"]
+            )
 
         for flow_name, default_flow_id in default_flows.items():
-            flow_binding = {
-                "client_id": client["id"],
-                "flow_name": flow_name,
-                "flow_id": default_flow_id,
-                "default_flow": True,
-            }
+            flow_id = default_flow_id
+            default_flow = True
             if client.get("authenticationFlowBindingOverrides", {}).get(flow_name):
-                flow_binding["flow_id"] = client["authenticationFlowBindingOverrides"][
-                    flow_name
-                ]
-                flow_binding["default_flow"] = False
-            flow_bindings.append(flow_binding)
+                flow_id = client["authenticationFlowBindingOverrides"][flow_name]
+                default_flow = False
+            flow_bindings.append(
+                {
+                    "client_id": transformed_client["id"],
+                    "flow_name": flow_name,
+                    "flow_id": realm_scoped_id(realm_id, flow_id) if flow_id else None,
+                    "default_flow": default_flow,
+                }
+            )
 
-        transformed_clients.append(client)
-    return transformed_clients, service_accounts, flow_bindings
+        transformed_clients.append(transformed_client)
+    return (
+        transformed_clients,
+        transform_users(service_accounts, realm_id),
+        flow_bindings,
+    )
 
 
 @timeit
 def load_clients(
     neo4j_session: neo4j.Session,
     data: list[dict[str, Any]],
-    realm: str,
+    realm_id: str,
     update_tag: int,
 ) -> None:
     load(
@@ -123,7 +136,7 @@ def load_clients(
         KeycloakClientSchema(),
         data,
         LASTUPDATED=update_tag,
-        REALM=realm,
+        REALM_ID=realm_id,
     )
 
 
@@ -131,7 +144,7 @@ def load_clients(
 def load_service_accounts(
     neo4j_session: neo4j.Session,
     data: list[dict[str, Any]],
-    realm: str,
+    realm_id: str,
     update_tag: int,
 ) -> None:
     load(
@@ -139,7 +152,7 @@ def load_service_accounts(
         KeycloakUserSchema(),
         data,
         LASTUPDATED=update_tag,
-        REALM=realm,
+        REALM_ID=realm_id,
     )
 
 

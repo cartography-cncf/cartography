@@ -24,6 +24,7 @@ from cartography.client.core.tx import load
 from cartography.client.github.container_images import get_ghcr_enriched_attestations
 from cartography.graph.job import GraphJob
 from cartography.intel.github.util import fetch_all_rest_api_pages
+from cartography.intel.github.util import github_org_url
 from cartography.intel.github.util import rest_api_base_url
 from cartography.models.github.container_image_attestations import (
     GitHubContainerImageAttestationSchema,
@@ -153,7 +154,7 @@ def get_attestations_for_digest(
 
 
 def transform_attestations(
-    organization: str,
+    org_url: str,
     attestations_by_digest: dict[str, list[dict[str, Any]]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """
@@ -189,7 +190,7 @@ def transform_attestations(
             )
             provenance = _extract_provenance(statement)
 
-            row_id = f"{organization}:{digest}:{predicate_type or 'unknown'}:{idx}"
+            row_id = f"{org_url}:{digest}:{predicate_type or 'unknown'}:{idx}"
             attestation_rows.append(
                 {
                     "id": row_id,
@@ -277,6 +278,21 @@ def cleanup_attestations(
     ).run(neo4j_session)
 
 
+def _scope_legacy_attestation_id(
+    row: dict[str, Any],
+    organization: str,
+    org_url: str,
+) -> dict[str, Any]:
+    # DEPRECATED: earlier versions keyed attestations on the organization's login,
+    # which a github.com and a GitHub Enterprise organization can share. Reload a
+    # skipped digest's stored attestation under its org URL id, so this sync's
+    # cleanup deletes the login-keyed node. Remove in v1.0.0.
+    legacy_prefix = f"{organization}:"
+    if not row["id"].startswith(legacy_prefix):
+        return row
+    return {**row, "id": f"{org_url}:{row['id'][len(legacy_prefix):]}"}
+
+
 @timeit
 def sync_container_image_attestations(
     neo4j_session: neo4j.Session,
@@ -287,6 +303,7 @@ def sync_container_image_attestations(
     update_tag: int,
     common_job_parameters: dict[str, Any],
     additional_observed_digests: set[str] | None = None,
+    org_url: str | None = None,
 ) -> None:
     """
     Sync attestations for every digest seen this run.
@@ -296,7 +313,7 @@ def sync_container_image_attestations(
     they are still live in GHCR even though their manifest was not re-fetched,
     so we must refresh ``lastupdated`` on their attestation nodes too.
     """
-    org_url = f"https://github.com/{organization}"
+    org_url = org_url or github_org_url(api_url, organization)
     digests = list(_digests_from_manifests(raw_manifests))
     if additional_observed_digests:
         seen = set(digests)
@@ -323,7 +340,7 @@ def sync_container_image_attestations(
             attestations_by_digest[digest] = attestations
 
     attestation_rows, provenance_rows = transform_attestations(
-        organization,
+        org_url,
         attestations_by_digest,
     )
     if attestation_rows:
@@ -341,7 +358,7 @@ def sync_container_image_attestations(
     load_attestations(
         neo4j_session,
         [
-            row
+            _scope_legacy_attestation_id(row, organization, org_url)
             for row in enriched_attestations
             if row["attests_digest"] in observed_and_skipped
         ],

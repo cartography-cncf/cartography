@@ -14,7 +14,7 @@ def test_get_unmatched_container_images_limits_before_layer_history_expansion():
     # Act
     get_unmatched_container_images_with_history(
         neo4j_session,
-        organization="example",
+        org_url="https://github.com/example",
         update_tag=1,
         limit=10,
     )

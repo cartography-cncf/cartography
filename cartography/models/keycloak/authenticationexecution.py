@@ -16,7 +16,13 @@ from cartography.models.core.relationships import TargetNodeMatcher
 @dataclass(frozen=True)
 class KeycloakAuthenticationExecutionNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
-        "id", description="The unique identifier of the authentication execution"
+        "id",
+        description="The realm ID and the Keycloak authentication execution ID, joined by a slash",
+    )
+    keycloak_id: PropertyRef = PropertyRef(
+        "keycloak_id",
+        extra_index=True,
+        description="The Keycloak authentication execution ID",
     )
     display_name: PropertyRef = PropertyRef(
         "displayName", description="The display name of the authentication execution"
@@ -70,7 +76,7 @@ class KeycloakAuthenticationExecutionToRealmRel(CartographyRelSchema):
 
     target_node_label: str = "KeycloakRealm"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"name": PropertyRef("REALM", set_in_kwargs=True)},
+        {"id": PropertyRef("REALM_ID", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"
@@ -93,7 +99,7 @@ class ExecutionToFlowRel(CartographyRelSchema):
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {
             "alias": PropertyRef("_parent_flow"),
-            "realm": PropertyRef("REALM", set_in_kwargs=True),
+            "realm_id": PropertyRef("REALM_ID", set_in_kwargs=True),
         },
     )
     direction: LinkDirection = LinkDirection.INWARD
@@ -190,9 +196,8 @@ class ExecutionToFlowMatchLink(CartographyRelSchema):
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {
             "alias": PropertyRef("flow_name"),
-            "realm": PropertyRef(
-                "realm"
-            ),  # We need to pass the realm to match the flow correctly as aliases can be shared across realms
+            # Flow aliases repeat across realms.
+            "realm_id": PropertyRef("realm_id"),
         },
     )
     direction: LinkDirection = LinkDirection.INWARD

@@ -19,6 +19,7 @@ from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.github.util import call_github_api
 from cartography.intel.github.util import call_github_rest_api_or_none
+from cartography.intel.github.util import github_org_scoped_id
 from cartography.intel.github.util import handle_rate_limit_sleep
 from cartography.intel.github.util import parse_github_timestamp
 from cartography.models.github.domains import GitHubOrganizationDomainSchema
@@ -265,10 +266,14 @@ def transform_organization(
     return transformed
 
 
-def transform_domains(domains: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def transform_domains(
+    domains: list[dict[str, Any]],
+    org_url: str,
+) -> list[dict[str, Any]]:
     return [
         {
-            "id": domain["id"],
+            "id": github_org_scoped_id(org_url, domain["id"]),
+            "node_id": domain["id"],
             "domain": domain.get("domain"),
             "is_verified": domain.get("isVerified"),
             "is_approved": domain.get("isApproved"),
@@ -357,5 +362,7 @@ def sync(
             organization,
         )
         return
-    load_domains(neo4j_session, transform_domains(domains), org_url, update_tag)
+    load_domains(
+        neo4j_session, transform_domains(domains, org_url), org_url, update_tag
+    )
     cleanup_domains(neo4j_session, org_url, update_tag)

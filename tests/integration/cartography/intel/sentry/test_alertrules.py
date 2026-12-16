@@ -14,9 +14,9 @@ from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
-TEST_ORG_ID = "100"
 TEST_ORG_SLUG = "simpson-corp"
 TEST_BASE_URL = "https://sentry.io/api/0"
+TEST_ORG_ID = f"{TEST_BASE_URL}/organizations/100"
 
 
 def _setup_org_teams_projects(neo4j_session):
@@ -75,7 +75,7 @@ def test_sync_sentry_alert_rules(mock_api, neo4j_session):
     _setup_org_teams_projects(neo4j_session)
     common_job_parameters = {"UPDATE_TAG": TEST_UPDATE_TAG, "ORG_ID": TEST_ORG_ID}
 
-    project = {"id": "400", "slug": "backend-api"}
+    project = {"id": f"{TEST_ORG_ID}/projects/400", "slug": "backend-api"}
 
     # Act
     cartography.intel.sentry.alertrules.sync(
@@ -89,18 +89,20 @@ def test_sync_sentry_alert_rules(mock_api, neo4j_session):
     )
 
     # Assert alert rules exist
-    assert check_nodes(neo4j_session, "SentryAlertRule", ["id", "name"]) == {
-        ("500", "High Error Rate"),
-        ("501", "New Issue Alert"),
+    assert check_nodes(
+        neo4j_session, "SentryAlertRule", ["id", "sentry_id", "name"]
+    ) == {
+        (f"{project['id']}/rules/500", "500", "High Error Rate"),
+        (f"{project['id']}/rules/501", "501", "New Issue Alert"),
     }
 
     # Assert HAS_RULE relationship to project
     assert check_rels(
         neo4j_session,
         "SentryAlertRule",
-        "id",
+        "sentry_id",
         "SentryProject",
-        "id",
+        "sentry_id",
         "HAS_RULE",
         rel_direction_right=False,
     ) == {("500", "400"), ("501", "400")}
@@ -109,7 +111,7 @@ def test_sync_sentry_alert_rules(mock_api, neo4j_session):
     assert check_rels(
         neo4j_session,
         "SentryAlertRule",
-        "id",
+        "sentry_id",
         "SentryOrganization",
         "id",
         "RESOURCE",
@@ -120,7 +122,7 @@ def test_sync_sentry_alert_rules(mock_api, neo4j_session):
     cartography.intel.sentry.alertrules.cleanup(neo4j_session, common_job_parameters)
 
     # Assert nodes still exist (same update tag, nothing to clean)
-    assert check_nodes(neo4j_session, "SentryAlertRule", ["id"]) == {
+    assert check_nodes(neo4j_session, "SentryAlertRule", ["sentry_id"]) == {
         ("500",),
         ("501",),
     }

@@ -69,7 +69,10 @@ def test_load_tailscale_tags(mock_attrs, mock_devices, mock_acls, neo4j_session)
 
     # Assert Tags exist
     expected_nodes = {("tag:byod", "byod"), ("tag:compromized", "compromized")}
-    assert check_nodes(neo4j_session, "TailscaleTag", ["id", "name"]) == expected_nodes
+    assert (
+        check_nodes(neo4j_session, "TailscaleTag", ["tailscale_id", "name"])
+        == expected_nodes
+    )
 
     # Assert Tag to Tailnet relationships exist
     expected_rels = {("tag:byod", TEST_ORG), ("tag:compromized", TEST_ORG)}
@@ -77,7 +80,7 @@ def test_load_tailscale_tags(mock_attrs, mock_devices, mock_acls, neo4j_session)
         check_rels(
             neo4j_session,
             "TailscaleTag",
-            "id",
+            "tailscale_id",
             "TailscaleTailnet",
             "id",
             "RESOURCE",
@@ -91,9 +94,9 @@ def test_load_tailscale_tags(mock_attrs, mock_devices, mock_acls, neo4j_session)
         check_rels(
             neo4j_session,
             "TailscaleGroup",
-            "id",
+            "tailscale_id",
             "TailscaleTag",
-            "id",
+            "tailscale_id",
             "OWNS",
             rel_direction_right=True,
         )
@@ -110,7 +113,7 @@ def test_load_tailscale_tags(mock_attrs, mock_devices, mock_acls, neo4j_session)
             "TailscaleUser",
             "id",
             "TailscaleTag",
-            "id",
+            "tailscale_id",
             "OWNS",
             rel_direction_right=True,
         )
@@ -125,7 +128,7 @@ def test_load_tailscale_tags(mock_attrs, mock_devices, mock_acls, neo4j_session)
         check_rels(
             neo4j_session,
             "TailscaleTag",
-            "id",
+            "tailscale_id",
             "TailscaleDevice",
             "id",
             "TAGGED",

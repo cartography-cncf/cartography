@@ -18,9 +18,17 @@ class SpaceliftUserNodeProperties(CartographyNodeProperties):
     Properties for a Spacelift User node.
     """
 
-    id: PropertyRef = PropertyRef("id", description="Spacelift user ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description=(
+            "Spacelift account ID and `username`, joined by a slash. A user who "
+            "triggers runs in several accounts has one node per account."
+        ),
+    )
     username: PropertyRef = PropertyRef(
-        "username", extra_index=True, description="User login name."
+        "username",
+        extra_index=True,
+        description="Value of the run's `triggeredBy` field: an email address or a system name.",
     )
     email: PropertyRef = PropertyRef(
         "email", extra_index=True, description="User email address."
@@ -62,7 +70,7 @@ class SpaceliftUserToAccountRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class SpaceliftUserSchema(CartographyNodeSchema):
-    """A Spacelift identity with the UserAccount label."""
+    """A Spacelift identity that triggered runs in one Spacelift account, with the UserAccount label."""
 
     label: str = "SpaceliftUser"
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels(

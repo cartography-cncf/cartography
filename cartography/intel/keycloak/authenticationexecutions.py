@@ -9,6 +9,7 @@ import requests
 from cartography.client.core.tx import load
 from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
+from cartography.intel.keycloak.util import realm_scoped_id
 from cartography.models.keycloak.authenticationexecution import (
     ExecutionToExecutionMatchLink,
 )
@@ -38,12 +39,12 @@ def sync(
         flow_aliases,
     )
     transformed_exec, flow_steps, initial_flow_steps = transform(
-        exec_by_flow, common_job_parameters["REALM"]
+        exec_by_flow, common_job_parameters["REALM_ID"]
     )
     load_authenticationexecutions(
         neo4j_session,
         transformed_exec,
-        common_job_parameters["REALM"],
+        common_job_parameters["REALM_ID"],
         common_job_parameters["UPDATE_TAG"],
     )
     load_execution_flow(
@@ -196,7 +197,7 @@ def _recursive_transform_flow(
 
 
 def transform(
-    exec_by_flow: dict[str, list[dict[str, Any]]], realm: str
+    exec_by_flow: dict[str, list[dict[str, Any]]], realm_id: str
 ) -> tuple[list[dict[str, Any]], list[dict[str, str]], list[dict[str, str]]]:
     transformed_by_id: OrderedDict[str, dict[str, Any]] = OrderedDict()
     initial_flow_steps: list[dict[str, str]] = []
@@ -236,43 +237,58 @@ def transform(
             initial_flow_steps.append(
                 {
                     "flow_name": flow_name,
-                    "execution_id": entry,
-                    "realm": realm,
+                    "execution_id": realm_scoped_id(realm_id, entry),
+                    "realm_id": realm_id,
                 }
             )
 
         for link in links:
             flow_steps.append(
                 {
-                    "source": link[0],
-                    "target": link[1],
+                    "source": realm_scoped_id(realm_id, link[0]),
+                    "target": realm_scoped_id(realm_id, link[1]),
                 }
             )
 
         for node_id in terminals:
             transformed_by_id[node_id]["is_terminal_step"] = True
 
-    return list(transformed_by_id.values()), flow_steps, initial_flow_steps
+    transformed_exec = []
+    for execution in transformed_by_id.values():
+        parent_subflow = execution.get("_parent_subflow")
+        transformed_exec.append(
+            {
+                **execution,
+                "id": realm_scoped_id(realm_id, execution["id"]),
+                "keycloak_id": execution["id"],
+                "_parent_subflow": (
+                    realm_scoped_id(realm_id, parent_subflow)
+                    if parent_subflow
+                    else None
+                ),
+            }
+        )
+    return transformed_exec, flow_steps, initial_flow_steps
 
 
 @timeit
 def load_authenticationexecutions(
     neo4j_session: neo4j.Session,
     data: list[dict[str, Any]],
-    realm: str,
+    realm_id: str,
     update_tag: int,
 ) -> None:
     logger.info(
         "Loading %d Keycloak AuthenticationExecutions (%s) into Neo4j.",
         len(data),
-        realm,
+        realm_id,
     )
     load(
         neo4j_session,
         KeycloakAuthenticationExecutionSchema(),
         data,
         LASTUPDATED=update_tag,
-        REALM=realm,
+        REALM_ID=realm_id,
     )
 
 

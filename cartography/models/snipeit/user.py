@@ -20,8 +20,19 @@ class SnipeitUserNodeProperties(CartographyNodeProperties):
     """
 
     # Common properties
-    id: PropertyRef = PropertyRef("id", description="Snipe-IT user ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description=(
+            "Snipe-IT base URI and user ID, such as `https://snipeit.example.com/users/1`. "
+            "Every Snipe-IT server numbers its users from 1."
+        ),
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    user_id: PropertyRef = PropertyRef(
+        "user_id",
+        extra_index=True,
+        description="Snipe-IT user ID, unique within one Snipe-IT server.",
+    )
 
     # SnipeIT specific properties
     company: PropertyRef = PropertyRef(

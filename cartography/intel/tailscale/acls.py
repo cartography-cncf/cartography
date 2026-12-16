@@ -9,6 +9,7 @@ from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
 from cartography.intel.tailscale.utils import ACLParser
 from cartography.intel.tailscale.utils import role_to_group
+from cartography.intel.tailscale.utils import tailnet_scoped_id
 from cartography.models.tailscale.deviceposture import (
     TailscaleDevicePostureConditionSchema,
 )
@@ -164,7 +165,24 @@ def load_groups(
     update_tag: str,
     org: str,
 ) -> None:
-    load(neo4j_session, TailscaleGroupSchema(), groups, lastupdated=update_tag, org=org)
+    load(
+        neo4j_session,
+        TailscaleGroupSchema(),
+        [
+            {
+                **group,
+                "id": tailnet_scoped_id(org, group["id"]),
+                "tailscale_id": group["id"],
+                "sub_groups": [
+                    tailnet_scoped_id(org, sub_group)
+                    for sub_group in group["sub_groups"]
+                ],
+            }
+            for group in groups
+        ],
+        lastupdated=update_tag,
+        org=org,
+    )
 
 
 @timeit
@@ -177,7 +195,17 @@ def load_tags(
     load(
         neo4j_session,
         TailscaleTagSchema(),
-        data,
+        [
+            {
+                **tag,
+                "id": tailnet_scoped_id(org, tag["id"]),
+                "tailscale_id": tag["id"],
+                "group_owners": [
+                    tailnet_scoped_id(org, group_id) for group_id in tag["group_owners"]
+                ],
+            }
+            for tag in data
+        ],
         lastupdated=update_tag,
         org=org,
     )
@@ -194,7 +222,18 @@ def load_postures(
     load(
         neo4j_session,
         TailscaleDevicePostureSchema(),
-        data,
+        [
+            {
+                **posture,
+                "id": tailnet_scoped_id(org, posture["id"]),
+                "tailscale_id": posture["id"],
+                "condition_ids": [
+                    tailnet_scoped_id(org, condition_id)
+                    for condition_id in posture["condition_ids"]
+                ],
+            }
+            for posture in data
+        ],
         lastupdated=update_tag,
         org=org,
     )
@@ -211,7 +250,14 @@ def load_posture_conditions(
     load(
         neo4j_session,
         TailscaleDevicePostureConditionSchema(),
-        data,
+        [
+            {
+                **condition,
+                "id": tailnet_scoped_id(org, condition["id"]),
+                "tailscale_id": condition["id"],
+            }
+            for condition in data
+        ],
         lastupdated=update_tag,
         org=org,
     )
@@ -288,7 +334,7 @@ def load_inherited_members(
     load_matchlinks(
         neo4j_session,
         TailscaleUserToGroupInheritedMemberMatchLink(),
-        data,
+        [{**row, "group_id": tailnet_scoped_id(org, row["group_id"])} for row in data],
         lastupdated=update_tag,
         _sub_resource_label="TailscaleTailnet",
         _sub_resource_id=org,

@@ -10,9 +10,9 @@ from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
-TEST_ORG_ID = "100"
 TEST_ORG_SLUG = "simpson-corp"
 TEST_BASE_URL = "https://sentry.io/api/0"
+TEST_ORG_ID = f"{TEST_BASE_URL}/organizations/100"
 
 
 @patch.object(
@@ -48,22 +48,22 @@ def test_sync_sentry_teams(mock_teams, mock_orgs, neo4j_session):
     )
 
     # Assert teams exist
-    assert check_nodes(neo4j_session, "SentryTeam", ["id", "slug"]) == {
-        ("200", "backend-team"),
-        ("201", "frontend-team"),
+    assert check_nodes(neo4j_session, "SentryTeam", ["id", "sentry_id", "slug"]) == {
+        (f"{TEST_ORG_ID}/teams/200", "200", "backend-team"),
+        (f"{TEST_ORG_ID}/teams/201", "201", "frontend-team"),
     }
 
     # Assert UserGroup semantic label
     assert check_nodes(neo4j_session, "UserGroup", ["id"]) == {
-        ("200",),
-        ("201",),
+        (f"{TEST_ORG_ID}/teams/200",),
+        (f"{TEST_ORG_ID}/teams/201",),
     }
 
     # Assert RESOURCE relationship to org
     assert check_rels(
         neo4j_session,
         "SentryTeam",
-        "id",
+        "sentry_id",
         "SentryOrganization",
         "id",
         "RESOURCE",

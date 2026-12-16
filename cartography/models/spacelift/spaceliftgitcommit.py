@@ -18,7 +18,11 @@ class SpaceliftGitCommitNodeProperties(CartographyNodeProperties):
     """
 
     id: PropertyRef = PropertyRef(
-        "sha", description="Git commit SHA used as the unique ID."
+        "id",
+        description=(
+            "Spacelift account ID and Git commit SHA, joined by a slash. A commit that "
+            "runs use in several accounts has one node per account."
+        ),
     )
     sha: PropertyRef = PropertyRef(
         "sha", extra_index=True, description="Git commit SHA."
@@ -76,7 +80,7 @@ class SpaceliftGitCommitToAuthorRel(CartographyRelSchema):
 
     target_node_label: str = "SpaceliftUser"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("author_user_id")},
+        {"id": PropertyRef("_author_user_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "CONFIRMED"
@@ -124,7 +128,12 @@ class SpaceliftGitCommitToRunRel(CartographyRelSchema):
 
     target_node_label: str = "SpaceliftRun"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"commit_sha": PropertyRef("sha")},
+        {
+            "commit_sha": PropertyRef("sha"),
+            "spacelift_account_id": PropertyRef(
+                "spacelift_account_id", set_in_kwargs=True
+            ),
+        },
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "COMMITTED"

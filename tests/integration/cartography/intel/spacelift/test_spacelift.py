@@ -28,6 +28,10 @@ TEST_AWS_REGION = "us-east-1"
 TEST_AWS_ROLE_ARN = "arn:aws:iam::000000000000:role/SpaceLift-Administrator-Access"
 
 
+def _scoped(spacelift_id: str) -> str:
+    return f"{TEST_ACCOUNT_ID}/{spacelift_id}"
+
+
 @patch.object(
     cartography.intel.aws.ec2.instances,
     "get_ec2_instances",
@@ -189,21 +193,21 @@ def test_spacelift_end_to_end(
 
     # Check that SpaceliftSpace nodes were created
     expected_space_nodes = {
-        ("root-space", "Root Space"),
-        ("child-space-1", "Child Space 1"),
+        (_scoped("root-space"), "root-space", "Root Space"),
+        (_scoped("child-space-1"), "child-space-1", "Child Space 1"),
     }
     actual_space_nodes = check_nodes(
         neo4j_session,
         "SpaceliftSpace",
-        ["id", "name"],
+        ["id", "spacelift_id", "name"],
     )
     assert actual_space_nodes is not None
     assert expected_space_nodes == actual_space_nodes
 
     # Check that SpaceliftStack nodes were created
     expected_stack_nodes = {
-        ("stack-1", "Production Stack", "ACTIVE"),
-        ("stack-2", "Staging Stack", "ACTIVE"),
+        (_scoped("stack-1"), "Production Stack", "ACTIVE"),
+        (_scoped("stack-2"), "Staging Stack", "ACTIVE"),
     }
     actual_stack_nodes = check_nodes(
         neo4j_session,
@@ -215,8 +219,8 @@ def test_spacelift_end_to_end(
 
     # Check that SpaceliftWorkerPool nodes were created
     expected_pool_nodes = {
-        ("pool-1", "Default Pool"),
-        ("pool-2", "Private Pool"),
+        (_scoped("pool-1"), "Default Pool"),
+        (_scoped("pool-2"), "Private Pool"),
     }
     actual_pool_nodes = check_nodes(
         neo4j_session,
@@ -228,8 +232,8 @@ def test_spacelift_end_to_end(
 
     # Check that SpaceliftWorker nodes were created
     expected_worker_nodes = {
-        ("worker-1", "ACTIVE"),
-        ("worker-2", "ACTIVE"),
+        (_scoped("worker-1"), "ACTIVE"),
+        (_scoped("worker-2"), "ACTIVE"),
     }
     actual_worker_nodes = check_nodes(
         neo4j_session,
@@ -241,8 +245,8 @@ def test_spacelift_end_to_end(
 
     # Check that SpaceliftRun nodes were created
     expected_run_nodes = {
-        ("run-1", "PROPOSED", "FINISHED"),
-        ("run-2", "TRACKED", "FINISHED"),
+        (_scoped("run-1"), "PROPOSED", "FINISHED"),
+        (_scoped("run-2"), "TRACKED", "FINISHED"),
     }
     actual_run_nodes = check_nodes(
         neo4j_session,
@@ -261,7 +265,7 @@ def test_spacelift_end_to_end(
     actual_run_ec2_relationships = check_rels(
         neo4j_session,
         "SpaceliftRun",
-        "id",
+        "spacelift_id",
         "AWSEC2Instance",
         "instanceid",
         "AFFECTED",
@@ -277,9 +281,9 @@ def test_spacelift_end_to_end(
     actual_stack_run_relationships = check_rels(
         neo4j_session,
         "SpaceliftStack",
-        "id",
+        "spacelift_id",
         "SpaceliftRun",
-        "id",
+        "spacelift_id",
         "GENERATED",
     )
     assert actual_stack_run_relationships is not None
@@ -293,9 +297,9 @@ def test_spacelift_end_to_end(
     actual_space_stack_relationships = check_rels(
         neo4j_session,
         "SpaceliftSpace",
-        "id",
+        "spacelift_id",
         "SpaceliftStack",
-        "id",
+        "spacelift_id",
         "CONTAINS",
     )
     assert actual_space_stack_relationships is not None
@@ -309,9 +313,9 @@ def test_spacelift_end_to_end(
     actual_pool_worker_relationships = check_rels(
         neo4j_session,
         "SpaceliftWorkerPool",
-        "id",
+        "spacelift_id",
         "SpaceliftWorker",
-        "id",
+        "spacelift_id",
         "CONTAINS",
     )
     assert actual_pool_worker_relationships is not None
@@ -325,10 +329,76 @@ def test_spacelift_end_to_end(
     actual_stack_role_relationships = check_rels(
         neo4j_session,
         "SpaceliftStack",
-        "id",
+        "spacelift_id",
         "AWSRole",
         "arn",
         "ASSUMES",
     )
     assert actual_stack_role_relationships is not None
     assert expected_stack_role_relationships == actual_stack_role_relationships
+
+    assert check_rels(
+        neo4j_session,
+        "SpaceliftSpace",
+        "spacelift_id",
+        "SpaceliftSpace",
+        "spacelift_id",
+        "CONTAINS",
+    ) == {("root-space", "child-space-1")}
+    assert check_rels(
+        neo4j_session,
+        "SpaceliftSpace",
+        "spacelift_id",
+        "SpaceliftWorkerPool",
+        "spacelift_id",
+        "CONTAINS",
+    ) == {("root-space", "pool-1"), ("root-space", "pool-2")}
+    assert check_rels(
+        neo4j_session,
+        "SpaceliftUser",
+        "username",
+        "SpaceliftRun",
+        "spacelift_id",
+        "TRIGGERED",
+    ) == {("john.doe@example.com", "run-1"), ("vcs/commit", "run-2")}
+    assert check_rels(
+        neo4j_session,
+        "SpaceliftGitCommit",
+        "sha",
+        "SpaceliftUser",
+        "username",
+        "CONFIRMED",
+    ) == {("abc123def456", "john.doe@example.com"), ("def456ghi789", "vcs/commit")}
+
+
+@patch("cartography.intel.spacelift.spaces.get_spaces")
+def test_each_account_holds_its_own_space_node(mock_get_spaces, neo4j_session):
+    # Arrange
+    query = """
+        MATCH (s:SpaceliftSpace{spacelift_id: 'root'})
+        OPTIONAL MATCH (a:SpaceliftAccount)-[:RESOURCE]->(s)
+        RETURN s.id, a.id, s.name ORDER BY s.id
+    """
+
+    def sync(account_id, spaces, tag):
+        mock_get_spaces.return_value = spaces
+        common_job_parameters = {"UPDATE_TAG": tag, "spacelift_account_id": account_id}
+        api_endpoint = f"https://{account_id}.app.spacelift.io/graphql"
+        sync_account(neo4j_session, api_endpoint, common_job_parameters)
+        sync_spaces(
+            neo4j_session, MagicMock(), api_endpoint, account_id, common_job_parameters
+        )
+
+    # Act: each account syncs on its own, with its own update tag.
+    sync("account-a", [{"id": "root", "name": "A", "parentSpace": None}], 1)
+    sync("account-b", [{"id": "root", "name": "B", "parentSpace": None}], 2)
+
+    # Assert: each account holds its own root space with its own values.
+    assert neo4j_session.run(query).values() == [
+        ["account-a/root", "account-a", "A"],
+        ["account-b/root", "account-b", "B"],
+    ]
+
+    # Act and assert: dropping the space from one account deletes only that account's node.
+    sync("account-a", [], 3)
+    assert neo4j_session.run(query).values() == [["account-b/root", "account-b", "B"]]

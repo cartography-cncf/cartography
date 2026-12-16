@@ -34,6 +34,7 @@ from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
 TEST_ORG_ID = 12345
+TEST_ORG_NODE_ID = "https://gitlab.example.com/groups/12345"
 TEST_ATTESTATION_BLOB = {
     "payload": base64.b64encode(
         json.dumps(
@@ -81,7 +82,7 @@ def _create_test_org(neo4j_session):
             o.web_url = $org_url,
             o.gitlab_url = $gitlab_url
         """,
-        org_id=TEST_ORG_ID,
+        org_id=TEST_ORG_NODE_ID,
         org_url=TEST_ORG_URL,
         gitlab_url=TEST_GITLAB_URL,
         update_tag=TEST_UPDATE_TAG,
@@ -149,7 +150,7 @@ def test_sync_container_registry(
     common_job_parameters = {
         "UPDATE_TAG": TEST_UPDATE_TAG,
         "ORGANIZATION_ID": TEST_ORG_ID,
-        "org_id": TEST_ORG_ID,
+        "org_id": TEST_ORG_NODE_ID,
         "gitlab_url": TEST_GITLAB_URL,
     }
 
@@ -159,7 +160,7 @@ def test_sync_container_registry(
         neo4j_session,
         TEST_GITLAB_URL,
         "fake-token",
-        TEST_ORG_ID,
+        TEST_ORG_NODE_ID,
         TEST_ORG_ID,
         TEST_UPDATE_TAG,
         common_job_parameters,
@@ -169,7 +170,7 @@ def test_sync_container_registry(
         neo4j_session,
         TEST_GITLAB_URL,
         "fake-token",
-        TEST_ORG_ID,
+        TEST_ORG_NODE_ID,
         raw_repositories,
         TEST_UPDATE_TAG,
         common_job_parameters,
@@ -179,7 +180,7 @@ def test_sync_container_registry(
         neo4j_session,
         TEST_GITLAB_URL,
         "fake-token",
-        TEST_ORG_ID,
+        TEST_ORG_NODE_ID,
         raw_repositories,
         TEST_UPDATE_TAG,
         common_job_parameters,
@@ -189,7 +190,7 @@ def test_sync_container_registry(
         neo4j_session,
         TEST_GITLAB_URL,
         "fake-token",
-        TEST_ORG_ID,
+        TEST_ORG_NODE_ID,
         raw_manifests,
         manifest_lists,
         TEST_UPDATE_TAG,
@@ -208,8 +209,8 @@ def test_sync_container_registry(
 
     # Verify container repository RESOURCE relationships
     expected_repo_rels = {
-        (TEST_ORG_ID, "registry.gitlab.example.com/myorg/awesome-project/app"),
-        (TEST_ORG_ID, "registry.gitlab.example.com/myorg/awesome-project/worker"),
+        (TEST_ORG_NODE_ID, "registry.gitlab.example.com/myorg/awesome-project/app"),
+        (TEST_ORG_NODE_ID, "registry.gitlab.example.com/myorg/awesome-project/worker"),
     }
     assert (
         check_rels(
@@ -254,23 +255,23 @@ def test_sync_container_registry(
     # Verify container image RESOURCE relationships
     expected_image_rels = {
         (
-            TEST_ORG_ID,
+            TEST_ORG_NODE_ID,
             "sha256:aaa111222333444555666777888999000aaabbbcccdddeeefff000111222333",
         ),
         (
-            TEST_ORG_ID,
+            TEST_ORG_NODE_ID,
             "sha256:bbb222333444555666777888999000aaabbbcccdddeeefff000111222333444",
         ),
         (
-            TEST_ORG_ID,
+            TEST_ORG_NODE_ID,
             "sha256:child1amd64555666777888999000aaabbbcccdddeeefff000111222333444",
         ),
         (
-            TEST_ORG_ID,
+            TEST_ORG_NODE_ID,
             "sha256:child2arm64555666777888999000aaabbbcccdddeeefff000111222333444",
         ),
         (
-            TEST_ORG_ID,
+            TEST_ORG_NODE_ID,
             "sha256:ccc333444555666777888999000aaabbbcccdddeeefff000111222333444555",
         ),
     }
@@ -322,10 +323,16 @@ def test_sync_container_registry(
 
     # Verify tag RESOURCE relationships
     expected_tag_rels = {
-        (TEST_ORG_ID, "registry.gitlab.example.com/myorg/awesome-project/app:latest"),
-        (TEST_ORG_ID, "registry.gitlab.example.com/myorg/awesome-project/app:v1.0.0"),
         (
-            TEST_ORG_ID,
+            TEST_ORG_NODE_ID,
+            "registry.gitlab.example.com/myorg/awesome-project/app:latest",
+        ),
+        (
+            TEST_ORG_NODE_ID,
+            "registry.gitlab.example.com/myorg/awesome-project/app:v1.0.0",
+        ),
+        (
+            TEST_ORG_NODE_ID,
             "registry.gitlab.example.com/myorg/awesome-project/worker:v0.9.0",
         ),
     }
@@ -442,11 +449,11 @@ def test_sync_container_registry(
     # Verify attestation RESOURCE relationships
     expected_attestation_rels = {
         (
-            TEST_ORG_ID,
+            TEST_ORG_NODE_ID,
             "sha256:sig111222333444555666777888999000aaabbbcccdddeeefff000111222333",
         ),
         (
-            TEST_ORG_ID,
+            TEST_ORG_NODE_ID,
             "sha256:att111222333444555666777888999000aaabbbcccdddeeefff000111222333",
         ),
     }
@@ -500,15 +507,15 @@ def test_sync_container_registry(
     # Verify layer RESOURCE relationships
     expected_layer_rels = {
         (
-            TEST_ORG_ID,
+            TEST_ORG_NODE_ID,
             "sha256:diff1111222333444555666777888999000aaabbbcccdddeeefff000111222",
         ),
         (
-            TEST_ORG_ID,
+            TEST_ORG_NODE_ID,
             "sha256:diff2222333444555666777888999000aaabbbcccdddeeefff000111222333",
         ),
         (
-            TEST_ORG_ID,
+            TEST_ORG_NODE_ID,
             "sha256:diff3333444555666777888999000aaabbbcccdddeeefff000111222333444",
         ),
     }
@@ -724,7 +731,7 @@ def test_sync_container_images_skips_manifest_fetch_on_second_run(
     common_job_parameters = {
         "UPDATE_TAG": TEST_UPDATE_TAG,
         "ORGANIZATION_ID": TEST_ORG_ID,
-        "org_id": TEST_ORG_ID,
+        "org_id": TEST_ORG_NODE_ID,
         "gitlab_url": TEST_GITLAB_URL,
     }
 
@@ -733,7 +740,7 @@ def test_sync_container_images_skips_manifest_fetch_on_second_run(
         neo4j_session,
         TEST_GITLAB_URL,
         "fake-token",
-        TEST_ORG_ID,
+        TEST_ORG_NODE_ID,
         [DEDUP_REPO],
         TEST_UPDATE_TAG,
         common_job_parameters,
@@ -759,7 +766,7 @@ def test_sync_container_images_skips_manifest_fetch_on_second_run(
         neo4j_session,
         TEST_GITLAB_URL,
         "fake-token",
-        TEST_ORG_ID,
+        TEST_ORG_NODE_ID,
         [DEDUP_REPO],
         second_update_tag,
         common_job_parameters,
@@ -786,7 +793,7 @@ def test_sync_container_images_skips_manifest_fetch_on_second_run(
         "digest",
         "RESOURCE",
         rel_direction_right=True,
-    ) == {(TEST_ORG_ID, DEDUP_IMAGE_DIGEST)}
+    ) == {(TEST_ORG_NODE_ID, DEDUP_IMAGE_DIGEST)}
 
 
 LABEL_SOURCE = "https://gitlab.example.com/myorg/awesome-project"
@@ -843,8 +850,7 @@ def test_attestation_and_label_source(
     load_container_images(
         neo4j_session,
         transform_container_images([manifest]),
-        TEST_ORG_ID,
-        TEST_GITLAB_URL,
+        TEST_ORG_NODE_ID,
         TEST_UPDATE_TAG,
     )
     load_image_provenance(

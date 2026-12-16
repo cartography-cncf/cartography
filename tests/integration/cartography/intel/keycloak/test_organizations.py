@@ -9,6 +9,7 @@ from tests.integration.cartography.intel.keycloak.test_identityproviders import 
 from tests.integration.cartography.intel.keycloak.test_realms import (
     _ensure_local_neo4j_has_test_realms,
 )
+from tests.integration.cartography.intel.keycloak.test_realms import TEST_REALM_ID
 from tests.integration.cartography.intel.keycloak.test_users import (
     _ensure_local_neo4j_has_test_users,
 )
@@ -17,6 +18,9 @@ from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
 TEST_REALM = "simpson-corp"
+TEST_DOMAIN_ID = (
+    f"{TEST_REALM_ID}/6f326c1f-5c52-4293-9d33-b15eed19c220-burns-lovers.com"
+)
 
 
 @patch.object(
@@ -30,6 +34,7 @@ def test_load_keycloak_organizations(_mock_api, neo4j_session):
     common_job_parameters = {
         "UPDATE_TAG": TEST_UPDATE_TAG,
         "REALM": TEST_REALM,
+        "REALM_ID": TEST_REALM_ID,
     }
     _ensure_local_neo4j_has_test_realms(neo4j_session)
     _ensure_local_neo4j_has_test_users(neo4j_session)
@@ -48,13 +53,13 @@ def test_load_keycloak_organizations(_mock_api, neo4j_session):
         ("6f326c1f-5c52-4293-9d33-b15eed19c220", "springfield-powerplant-ltd"),
     }
     assert (
-        check_nodes(neo4j_session, "KeycloakOrganization", ["id", "name"])
+        check_nodes(neo4j_session, "KeycloakOrganization", ["keycloak_id", "name"])
         == expected_nodes
     )
 
     # Assert Organization Domains exist
     expected_nodes = {
-        ("6f326c1f-5c52-4293-9d33-b15eed19c220-burns-lovers.com", "burns-lovers.com"),
+        (TEST_DOMAIN_ID, "burns-lovers.com"),
     }
     assert (
         check_nodes(neo4j_session, "KeycloakOrganizationDomain", ["id", "name"])
@@ -69,7 +74,7 @@ def test_load_keycloak_organizations(_mock_api, neo4j_session):
         check_rels(
             neo4j_session,
             "KeycloakOrganization",
-            "id",
+            "keycloak_id",
             "KeycloakRealm",
             "name",
             "RESOURCE",
@@ -80,7 +85,7 @@ def test_load_keycloak_organizations(_mock_api, neo4j_session):
 
     # Assert Organization Domains are connected with Realm
     expected_rels = {
-        ("6f326c1f-5c52-4293-9d33-b15eed19c220-burns-lovers.com", TEST_REALM),
+        (TEST_DOMAIN_ID, TEST_REALM),
     }
     assert (
         check_rels(
@@ -98,7 +103,7 @@ def test_load_keycloak_organizations(_mock_api, neo4j_session):
     # Assert Organization Domains are connected with Organizations
     expected_rels = {
         (
-            "6f326c1f-5c52-4293-9d33-b15eed19c220-burns-lovers.com",
+            TEST_DOMAIN_ID,
             "6f326c1f-5c52-4293-9d33-b15eed19c220",
         ),
     }
@@ -108,7 +113,7 @@ def test_load_keycloak_organizations(_mock_api, neo4j_session):
             "KeycloakOrganizationDomain",
             "id",
             "KeycloakOrganization",
-            "id",
+            "keycloak_id",
             "BELONGS_TO",
             rel_direction_right=True,
         )
@@ -126,9 +131,9 @@ def test_load_keycloak_organizations(_mock_api, neo4j_session):
         check_rels(
             neo4j_session,
             "KeycloakOrganization",
-            "id",
+            "keycloak_id",
             "KeycloakUser",
-            "id",
+            "keycloak_id",
             "UNMANAGED_MEMBER_OF",
             rel_direction_right=False,
         )
@@ -146,9 +151,9 @@ def test_load_keycloak_organizations(_mock_api, neo4j_session):
         check_rels(
             neo4j_session,
             "KeycloakOrganization",
-            "id",
+            "keycloak_id",
             "KeycloakIdentityProvider",
-            "id",
+            "keycloak_id",
             "ENFORCES",
             rel_direction_right=True,
         )

@@ -18,7 +18,13 @@ from cartography.models.ontology.labels import USER_GROUP
 @dataclass(frozen=True)
 class TailscaleGroupNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
-        "id", description="Group ID (eg. `group:example` or `autogroup:admin`)."
+        "id",
+        description="The tailnet ID and the group ID, joined by a slash (eg. `T1234CNTRL/group:example`).",
+    )
+    tailscale_id: PropertyRef = PropertyRef(
+        "tailscale_id",
+        extra_index=True,
+        description="Group ID from the policy file (eg. `group:example` or `autogroup:admin`).",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     name: PropertyRef = PropertyRef(
@@ -89,7 +95,10 @@ class TailscaleGroupToGroupRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class TailscaleGroupSchema(CartographyNodeSchema):
-    """A group in Tailscale (either `group` or `autogroup`)."""
+    """A group in Tailscale (either `group` or `autogroup`).
+
+    Every tailnet can define the same group IDs, so the node ID starts with the tailnet ID.
+    """
 
     label: str = "TailscaleGroup"
     properties: TailscaleGroupNodeProperties = TailscaleGroupNodeProperties()

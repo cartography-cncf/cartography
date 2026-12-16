@@ -1,6 +1,8 @@
+from unittest.mock import AsyncMock
 from unittest.mock import patch
 
 import pytest
+from msgraph.generated.models.unified_role_assignment import UnifiedRoleAssignment
 
 import cartography.intel.microsoft.entra.directory_roles
 from cartography.intel.microsoft.entra.directory_roles import sync_entra_directory_roles
@@ -92,7 +94,7 @@ async def test_sync_entra_directory_roles(
     assert check_nodes(
         neo4j_session,
         "EntraRoleDefinition",
-        ["id", "display_name", "is_built_in"],
+        ["role_definition_id", "display_name", "is_built_in"],
     ) == {
         (GLOBAL_ADMIN_ROLE_ID, "Global Administrator", True),
         (USER_ADMIN_ROLE_ID, "User Administrator", True),
@@ -113,7 +115,7 @@ async def test_sync_entra_directory_roles(
     assert check_rels(
         neo4j_session,
         "EntraRoleDefinition",
-        "id",
+        "role_definition_id",
         "AzureTenant",
         "id",
         "RESOURCE",
@@ -144,7 +146,7 @@ async def test_sync_entra_directory_roles(
         "EntraRoleAssignment",
         "id",
         "EntraRoleDefinition",
-        "id",
+        "role_definition_id",
         "ASSIGNED_TO",
         rel_direction_right=True,
     ) == {
@@ -191,3 +193,85 @@ async def test_sync_entra_directory_roles(
     ) == {
         (TEST_SP_ID, "assignment-ga-sp"),
     }
+
+
+async def _sync_directory_roles(
+    neo4j_session, tenant_id, update_tag, role_definitions, role_assignments
+):
+    with (
+        patch.object(
+            cartography.intel.microsoft.entra.directory_roles,
+            "get_role_definitions",
+            new=AsyncMock(return_value=role_definitions),
+        ),
+        patch.object(
+            cartography.intel.microsoft.entra.directory_roles,
+            "get_role_assignments",
+            new=AsyncMock(return_value=role_assignments),
+        ),
+    ):
+        await sync_entra_directory_roles(
+            neo4j_session,
+            tenant_id,
+            TEST_CLIENT_ID,
+            TEST_CLIENT_SECRET,
+            update_tag,
+            {"UPDATE_TAG": update_tag, "TENANT_ID": tenant_id},
+        )
+
+
+def _global_admin_assignment(assignment_id):
+    return UnifiedRoleAssignment(
+        id=assignment_id,
+        role_definition_id=GLOBAL_ADMIN_ROLE_ID,
+        principal_id=TEST_USER_ID,
+        directory_scope_id="/",
+    )
+
+
+@pytest.mark.asyncio
+async def test_each_tenant_holds_its_own_built_in_role_definition_node(
+    neo4j_session,
+):
+    # Arrange
+    tenant_a = "aaaaaaaa-0000-4000-8000-000000000001"
+    tenant_b = "bbbbbbbb-0000-4000-8000-000000000002"
+    global_admin = MOCK_ROLE_DEFINITIONS[0]
+    query = """
+        MATCH (t:AzureTenant)-[:RESOURCE]->(d:EntraRoleDefinition)
+        WHERE t.id IN $tenant_ids
+        OPTIONAL MATCH (d)<-[:ASSIGNED_TO]-(a:EntraRoleAssignment)
+        RETURN t.id, d.id, collect(a.id) ORDER BY t.id
+    """
+    load_tenant(neo4j_session, {"id": tenant_a}, 1)
+    load_tenant(neo4j_session, {"id": tenant_b}, 2)
+
+    # Act: both tenants return the built-in Global Administrator role, each with
+    # its own assignment and update tag.
+    await _sync_directory_roles(
+        neo4j_session,
+        tenant_a,
+        1,
+        [global_admin],
+        [_global_admin_assignment("assignment-tenant-a")],
+    )
+    await _sync_directory_roles(
+        neo4j_session,
+        tenant_b,
+        2,
+        [global_admin],
+        [_global_admin_assignment("assignment-tenant-b")],
+    )
+
+    # Assert
+    assert neo4j_session.run(query, tenant_ids=[tenant_a, tenant_b]).values() == [
+        [tenant_a, f"{tenant_a}/{GLOBAL_ADMIN_ROLE_ID}", ["assignment-tenant-a"]],
+        [tenant_b, f"{tenant_b}/{GLOBAL_ADMIN_ROLE_ID}", ["assignment-tenant-b"]],
+    ]
+
+    # Act and assert: dropping the role from one tenant deletes only that tenant's
+    # node.
+    await _sync_directory_roles(neo4j_session, tenant_a, 3, [], [])
+    assert neo4j_session.run(query, tenant_ids=[tenant_a, tenant_b]).values() == [
+        [tenant_b, f"{tenant_b}/{GLOBAL_ADMIN_ROLE_ID}", ["assignment-tenant-b"]],
+    ]

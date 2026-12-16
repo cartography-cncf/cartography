@@ -5,7 +5,9 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.sentry.util import child_node_id
 from cartography.intel.sentry.util import get_paginated_results
+from cartography.intel.sentry.util import team_node_id
 from cartography.models.sentry.member import SentryUserSchema
 from cartography.util import timeit
 
@@ -23,7 +25,7 @@ def sync(
 ) -> None:
     raw_members = get(api_session, base_url, org_slug)
     team_memberships = _get_team_memberships(api_session, base_url, org_slug, teams)
-    transformed = transform(raw_members, team_memberships, teams)
+    transformed = transform(raw_members, team_memberships, teams, org_id)
     load_members(neo4j_session, transformed, org_id, update_tag)
     cleanup(neo4j_session, common_job_parameters)
 
@@ -50,7 +52,7 @@ def _get_team_memberships(
     member_to_teams: dict[str, list[tuple[str, str]]] = {}
     for team in teams:
         team_slug = team["slug"]
-        team_id = team["id"]
+        team_id = team["sentry_id"]
         team_members = get_paginated_results(
             api_session,
             f"{base_url}/teams/{org_slug}/{team_slug}/members/",
@@ -67,12 +69,14 @@ def transform(
     raw_members: list[dict[str, Any]],
     team_memberships: dict[str, list[tuple[str, str]]],
     teams: list[dict[str, Any]],
+    org_id: str,
 ) -> list[dict[str, Any]]:
     all_team_ids = [t["id"] for t in teams]
     result: list[dict[str, Any]] = []
     for member in raw_members:
         m = member.copy()
-        m["id"] = member["id"]
+        m["id"] = child_node_id(org_id, "members", member["id"])
+        m["sentry_id"] = member["id"]
         # Extract user details if the member has accepted
         user = member.get("user") or {}
         m["has2fa"] = user.get("has2fa")
@@ -82,8 +86,12 @@ def transform(
             m["admin_team_ids"] = all_team_ids
         else:
             memberships = team_memberships.get(str(member["id"]), [])
-            m["team_ids"] = [tid for tid, _ in memberships]
-            m["admin_team_ids"] = [tid for tid, role in memberships if role == "admin"]
+            m["team_ids"] = [team_node_id(org_id, tid) for tid, _ in memberships]
+            m["admin_team_ids"] = [
+                team_node_id(org_id, tid)
+                for tid, role in memberships
+                if role == "admin"
+            ]
         result.append(m)
     return result
 

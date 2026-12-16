@@ -14,6 +14,7 @@ from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
 TEST_ORG_ID = 10
+TEST_PROJECT_NODE_ID = "https://gitlab.example.com/projects/123"
 
 
 def _create_project(neo4j_session):
@@ -23,7 +24,7 @@ def _create_project(neo4j_session):
         ON CREATE SET p.firstseen = timestamp()
         SET p.lastupdated = $update_tag
         """,
-        project_id=TEST_PROJECT_ID,
+        project_id=TEST_PROJECT_NODE_ID,
         gitlab_url=TEST_GITLAB_URL,
         update_tag=TEST_UPDATE_TAG,
     )
@@ -33,7 +34,7 @@ def _common_job_parameters():
     return {
         "UPDATE_TAG": TEST_UPDATE_TAG,
         "ORGANIZATION_ID": TEST_ORG_ID,
-        "org_id": TEST_ORG_ID,
+        "org_id": "https://gitlab.example.com/groups/10",
         "gitlab_url": TEST_GITLAB_URL,
     }
 
@@ -73,9 +74,9 @@ def test_sync_environments_creates_env_to_variable_links(
     )
 
     expected_envs = {
-        (f"{TEST_PROJECT_ID}:1", "production"),
-        (f"{TEST_PROJECT_ID}:2", "staging"),
-        (f"{TEST_PROJECT_ID}:3", "review/feature-x"),
+        (f"{TEST_PROJECT_NODE_ID}/environments/1", "production"),
+        (f"{TEST_PROJECT_NODE_ID}/environments/2", "staging"),
+        (f"{TEST_PROJECT_NODE_ID}/environments/3", "review/feature-x"),
     }
     assert (
         check_nodes(neo4j_session, "GitLabEnvironment", ["id", "name"]) == expected_envs
@@ -129,7 +130,7 @@ def test_sync_environments_creates_env_to_variable_links(
         "HAS_ENVIRONMENT",
     )
     assert {env_id for _, env_id in project_env_rels} == {
-        f"{TEST_PROJECT_ID}:1",
-        f"{TEST_PROJECT_ID}:2",
-        f"{TEST_PROJECT_ID}:3",
+        f"{TEST_PROJECT_NODE_ID}/environments/1",
+        f"{TEST_PROJECT_NODE_ID}/environments/2",
+        f"{TEST_PROJECT_NODE_ID}/environments/3",
     }

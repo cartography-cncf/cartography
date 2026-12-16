@@ -15,7 +15,12 @@ from cartography.models.ontology.labels import PERMISSION_ROLE
 
 @dataclass(frozen=True)
 class KeycloakRoleNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="The unique identifier of the role")
+    id: PropertyRef = PropertyRef(
+        "id", description="The realm ID and the Keycloak role ID, joined by a slash"
+    )
+    keycloak_id: PropertyRef = PropertyRef(
+        "keycloak_id", extra_index=True, description="The Keycloak role ID"
+    )
     name: PropertyRef = PropertyRef(
         "name",
         extra_index=True,
@@ -36,13 +41,18 @@ class KeycloakRoleNodeProperties(CartographyNodeProperties):
     container_id: PropertyRef = PropertyRef(
         "containerId", description="The container ID (realm or client)"
     )
-    # We need to store the realm name because role are often referenced by name
-    # and not by id, so we need to be able to find the role by name (that is not unique across realms)
     realm: PropertyRef = PropertyRef(
         "REALM",
         set_in_kwargs=True,
         extra_index=True,
-        description="The realm name for role lookup (indexed)",
+        description="The realm name",
+    )
+    # Groups reference roles by name, which is unique only within a realm.
+    realm_id: PropertyRef = PropertyRef(
+        "REALM_ID",
+        set_in_kwargs=True,
+        extra_index=True,
+        description="The ID of the realm, used with the name to find the role",
     )
     lastupdated: PropertyRef = PropertyRef("LASTUPDATED", set_in_kwargs=True)
 
@@ -59,7 +69,7 @@ class KeycloakRoleToRealmRel(CartographyRelSchema):
 
     target_node_label: str = "KeycloakRealm"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"name": PropertyRef("REALM", set_in_kwargs=True)},
+        {"id": PropertyRef("REALM_ID", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"
@@ -78,7 +88,7 @@ class KeycloakRoleToClientRel(CartographyRelSchema):
 
     target_node_label: str = "KeycloakClient"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("containerId")},
+        {"id": PropertyRef("_client_id")},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "DEFINES"

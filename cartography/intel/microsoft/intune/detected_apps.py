@@ -13,6 +13,7 @@ from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
 from cartography.intel.microsoft.intune.reports import export_report_rows
 from cartography.intel.microsoft.intune.reports import ExportedReportRows
+from cartography.intel.microsoft.util import tenant_scoped_id
 from cartography.models.microsoft.intune.detected_app import IntuneDetectedAppSchema
 from cartography.models.microsoft.intune.detected_app import (
     IntuneManagedDeviceToDetectedAppMatchLink,
@@ -66,9 +67,16 @@ async def get_detected_app_raw_rows(
     )
 
 
-def transform_detected_app(row: Mapping[str, str | None]) -> dict[str, Any]:
+def transform_detected_app(
+    tenant_id: str,
+    row: Mapping[str, str | None],
+) -> dict[str, Any]:
+    application_key = _get_required_value(
+        row, "ApplicationKey", APPINVAGGREGATE_REPORT_NAME
+    )
     return {
-        "id": _get_required_value(row, "ApplicationKey", APPINVAGGREGATE_REPORT_NAME),
+        "id": tenant_scoped_id(tenant_id, application_key),
+        "application_key": application_key,
         "application_id": _get_optional_value(row, "ApplicationId"),
         "display_name": _get_optional_value(row, "ApplicationName"),
         "version": _get_optional_value(row, "ApplicationVersion"),
@@ -78,9 +86,16 @@ def transform_detected_app(row: Mapping[str, str | None]) -> dict[str, Any]:
     }
 
 
-def transform_detected_app_from_raw(row: Mapping[str, str | None]) -> dict[str, Any]:
+def transform_detected_app_from_raw(
+    tenant_id: str,
+    row: Mapping[str, str | None],
+) -> dict[str, Any]:
+    application_key = _get_required_value(
+        row, "ApplicationKey", APPINVRAWDATA_REPORT_NAME
+    )
     return {
-        "id": _get_required_value(row, "ApplicationKey", APPINVRAWDATA_REPORT_NAME),
+        "id": tenant_scoped_id(tenant_id, application_key),
+        "application_key": application_key,
         "application_id": None,
         "display_name": _get_optional_value(row, "ApplicationName"),
         "version": _get_optional_value(row, "ApplicationVersion"),
@@ -91,10 +106,14 @@ def transform_detected_app_from_raw(row: Mapping[str, str | None]) -> dict[str, 
 
 
 def transform_detected_app_relationship(
+    tenant_id: str,
     row: Mapping[str, str | None],
 ) -> dict[str, str]:
     return {
-        "app_id": _get_required_value(row, "ApplicationKey", APPINVRAWDATA_REPORT_NAME),
+        "app_id": tenant_scoped_id(
+            tenant_id,
+            _get_required_value(row, "ApplicationKey", APPINVRAWDATA_REPORT_NAME),
+        ),
         "device_id": _get_required_value(row, "DeviceId", APPINVRAWDATA_REPORT_NAME),
     }
 
@@ -159,6 +178,7 @@ def cleanup_detected_app_relationships(
 
 
 def build_detected_app_nodes(
+    tenant_id: str,
     aggregate_rows: Iterable[Mapping[str, str | None]],
     raw_rows: Iterable[Mapping[str, str | None]],
 ) -> list[dict[str, Any]]:
@@ -180,19 +200,19 @@ def build_detected_app_nodes(
     """
     aggregate_apps_by_id: dict[str, dict[str, Any]] = {}
     for row in aggregate_rows:
-        app = transform_detected_app(row)
+        app = transform_detected_app(tenant_id, row)
         aggregate_apps_by_id[app["id"]] = app
 
     raw_apps_by_id: dict[str, dict[str, Any]] = {}
     raw_device_ids_by_app_id: dict[str, set[str]] = defaultdict(set)
     for row in raw_rows:
-        relationship = transform_detected_app_relationship(row)
+        relationship = transform_detected_app_relationship(tenant_id, row)
         app_id = relationship["app_id"]
         aggregate_app = aggregate_apps_by_id.get(app_id)
         if aggregate_app is None or aggregate_app["device_count"] is None:
             raw_device_ids_by_app_id[app_id].add(relationship["device_id"])
         if app_id not in raw_apps_by_id:
-            raw_apps_by_id[app_id] = transform_detected_app_from_raw(row)
+            raw_apps_by_id[app_id] = transform_detected_app_from_raw(tenant_id, row)
 
     return [
         _merge_detected_app_payloads(
@@ -206,13 +226,14 @@ def build_detected_app_nodes(
 
 
 def iter_detected_app_relationships(
+    tenant_id: str,
     raw_rows: Iterable[Mapping[str, str | None]],
 ) -> Iterator[dict[str, str]]:
     # Duplicate (device, app) rows are not deduplicated here: the matchlink
     # MERGE is idempotent, and a seen-set over every pair would hold the whole
     # report in memory.
     for row in raw_rows:
-        yield transform_detected_app_relationship(row)
+        yield transform_detected_app_relationship(tenant_id, row)
 
 
 def _merge_detected_app_payloads(
@@ -232,6 +253,7 @@ def _merge_detected_app_payloads(
     # raw so the node remains useful even when the aggregate row is sparse.
     return {
         "id": app_id,
+        "application_key": preferred["application_key"],
         "application_id": _coalesce_field(aggregate_app, raw_app, "application_id"),
         "display_name": _coalesce_field(aggregate_app, raw_app, "display_name"),
         "version": _coalesce_field(aggregate_app, raw_app, "version"),
@@ -283,11 +305,11 @@ async def sync_detected_apps(
         )
         # Matchlinks only attach to existing nodes, so every app node, including
         # raw-only apps, must be loaded before the relationship pass.
-        apps = build_detected_app_nodes(aggregate_rows, raw_report.rows)
+        apps = build_detected_app_nodes(tenant_id, aggregate_rows, raw_report.rows)
         load_detected_app_nodes(neo4j_session, apps, tenant_id, update_tag)
         load_detected_app_relationships(
             neo4j_session,
-            iter_detected_app_relationships(raw_report.rows),
+            iter_detected_app_relationships(tenant_id, raw_report.rows),
             tenant_id,
             update_tag,
         )

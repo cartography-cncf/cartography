@@ -10,9 +10,9 @@ from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
-TEST_ORG_ID = "100"
 TEST_ORG_SLUG = "simpson-corp"
 TEST_BASE_URL = "https://sentry.io/api/0"
+TEST_ORG_ID = f"{TEST_BASE_URL}/organizations/100"
 
 
 @patch.object(
@@ -46,22 +46,22 @@ def test_sync_sentry_releases(mock_releases, mock_orgs, neo4j_session):
         TEST_BASE_URL,
     )
 
-    # Assert releases exist (id is org_id/version to avoid cross-org collisions)
+    # Assert releases exist
     assert check_nodes(neo4j_session, "SentryRelease", ["id", "version"]) == {
-        (f"{TEST_ORG_ID}/backend-api@1.0.0", "backend-api@1.0.0"),
-        (f"{TEST_ORG_ID}/frontend-app@2.0.0", "frontend-app@2.0.0"),
+        (f"{TEST_ORG_ID}/releases/backend-api@1.0.0", "backend-api@1.0.0"),
+        (f"{TEST_ORG_ID}/releases/frontend-app@2.0.0", "frontend-app@2.0.0"),
     }
 
     # Assert RESOURCE relationship to org
     assert check_rels(
         neo4j_session,
         "SentryRelease",
-        "id",
+        "version",
         "SentryOrganization",
         "id",
         "RESOURCE",
         rel_direction_right=False,
     ) == {
-        (f"{TEST_ORG_ID}/backend-api@1.0.0", TEST_ORG_ID),
-        (f"{TEST_ORG_ID}/frontend-app@2.0.0", TEST_ORG_ID),
+        ("backend-api@1.0.0", TEST_ORG_ID),
+        ("frontend-app@2.0.0", TEST_ORG_ID),
     }

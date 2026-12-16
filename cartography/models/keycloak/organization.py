@@ -14,7 +14,11 @@ from cartography.models.core.relationships import TargetNodeMatcher
 @dataclass(frozen=True)
 class KeycloakOrganizationNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
-        "id", description="The unique identifier of the organization"
+        "id",
+        description="The realm ID and the Keycloak organization ID, joined by a slash",
+    )
+    keycloak_id: PropertyRef = PropertyRef(
+        "keycloak_id", extra_index=True, description="The Keycloak organization ID"
     )
     name: PropertyRef = PropertyRef("name", description="The name of the organization")
     alias: PropertyRef = PropertyRef(
@@ -44,7 +48,7 @@ class KeycloakOrganizationToRealmRel(CartographyRelSchema):
 
     target_node_label: str = "KeycloakRealm"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"name": PropertyRef("REALM", set_in_kwargs=True)},
+        {"id": PropertyRef("REALM_ID", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"

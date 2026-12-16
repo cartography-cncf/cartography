@@ -11,6 +11,7 @@ from cartography.intel.microsoft import credentials
 from cartography.intel.microsoft.entra.utils import (
     get_paginated_values_with_expired_page_retry,
 )
+from cartography.intel.microsoft.util import tenant_scoped_id
 from cartography.models.microsoft.entra.domain import EntraDomainSchema
 from cartography.util import timeit
 
@@ -46,7 +47,7 @@ def transform_domains(domains: list[Domain], tenant_id: str) -> list[dict[str, A
         name = domain.id.lower()
         result.append(
             {
-                "id": f"{tenant_id}/{name}",
+                "id": tenant_scoped_id(tenant_id, name),
                 "name": name,
                 "authentication_type": domain.authentication_type,
                 "is_default": domain.is_default,

@@ -12,8 +12,20 @@ from cartography.models.core.relationships import TargetNodeMatcher
 
 @dataclass(frozen=True)
 class JamfComputerGroupNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="Jamf computer group ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description=(
+            "Jamf base URI and computer group ID, such as "
+            "`https://example.jamfcloud.com/computergroups/1`. Every Jamf Pro server "
+            "numbers its computer groups from 1."
+        ),
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    group_id: PropertyRef = PropertyRef(
+        "group_id",
+        extra_index=True,
+        description="Jamf computer group ID, unique within one Jamf Pro server.",
+    )
     name: PropertyRef = PropertyRef(
         "name",
         description="Friendly name of the group.",

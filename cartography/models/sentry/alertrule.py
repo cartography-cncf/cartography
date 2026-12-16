@@ -13,7 +13,13 @@ from cartography.models.core.relationships import TargetNodeMatcher
 
 @dataclass(frozen=True)
 class SentryAlertRuleNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="Sentry alert rule ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description="The project ID and the Sentry alert rule ID, in the form `{project ID}/rules/{Sentry ID}`.",
+    )
+    sentry_id: PropertyRef = PropertyRef(
+        "sentry_id", extra_index=True, description="The Sentry alert rule ID."
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     name: PropertyRef = PropertyRef("name", description="Alert rule name.")
     date_created: PropertyRef = PropertyRef(

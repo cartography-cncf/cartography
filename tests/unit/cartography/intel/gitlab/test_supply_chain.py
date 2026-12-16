@@ -51,8 +51,7 @@ def test_get_unmatched_container_images_limits_before_layer_history_expansion():
 
     get_unmatched_gitlab_container_images_with_history(
         neo4j_session,
-        organization_id=1,
-        gitlab_url="https://gitlab.example.com",
+        org_id="https://gitlab.example.com/groups/1",
         update_tag=1,
         limit=10,
     )

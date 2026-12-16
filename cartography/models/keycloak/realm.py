@@ -10,7 +10,13 @@ from cartography.models.ontology.labels import TENANT
 @dataclass(frozen=True)
 class KeycloakRealmNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
-        "id", description="The unique identifier of the realm"
+        "id",
+        description="The Keycloak base URL and the realm UUID, in the form `{base URL}/realms/{realm UUID}`",
+    )
+    keycloak_id: PropertyRef = PropertyRef(
+        "keycloak_id",
+        extra_index=True,
+        description="The Keycloak realm ID. Realm export and import copy it, so a copied realm on another server has the same ID.",
     )
     # We need to index realm name as Keycloak use this slug instead of ID in all queries
     name: PropertyRef = PropertyRef(
@@ -327,7 +333,11 @@ class KeycloakRealmNodeProperties(CartographyNodeProperties):
 
 @dataclass(frozen=True)
 class KeycloakRealmSchema(CartographyNodeSchema):
-    """Represents a Keycloak realm, which is a security domain where users, groups, roles, and other entities are managed."""
+    """Represents a Keycloak realm, which is a security domain where users, groups, roles, and other entities are managed.
+
+    The node ID includes the server URL because realm export and import copy every ID in the realm.
+    Every other Keycloak node ID starts with the ID of its realm.
+    """
 
     label: str = "KeycloakRealm"
     properties: KeycloakRealmNodeProperties = KeycloakRealmNodeProperties()

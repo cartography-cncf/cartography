@@ -16,19 +16,22 @@ from cartography.intel.microsoft.intune.detected_apps import sync_detected_apps
 from cartography.intel.microsoft.intune.reports import ExportedReportRows
 from tests.data.microsoft.intune.detected_apps import MOCK_DETECTED_APP_AGGREGATE_ROWS
 from tests.data.microsoft.intune.detected_apps import MOCK_DETECTED_APP_RAW_ROWS
+from tests.data.microsoft.intune.managed_devices import TEST_TENANT_ID
 
 
 def test_build_detected_app_nodes_unions_both_reports():
     raw_rows = cast(list[dict[str, str | None]], MOCK_DETECTED_APP_RAW_ROWS)
     apps = build_detected_app_nodes(
+        TEST_TENANT_ID,
         cast(list[dict[str, str | None]], MOCK_DETECTED_APP_AGGREGATE_ROWS),
         raw_rows,
     )
-    relationships = list(iter_detected_app_relationships(raw_rows))
+    relationships = list(iter_detected_app_relationships(TEST_TENANT_ID, raw_rows))
 
     assert apps == [
         {
-            "id": "0142ec1846a5fe5aae49d155590a2116300000904abcd",
+            "id": f"{TEST_TENANT_ID}/0142ec1846a5fe5aae49d155590a2116300000904abcd",
+            "application_key": "0142ec1846a5fe5aae49d155590a2116300000904abcd",
             "application_id": None,
             "display_name": "Microsoft Device Inventory Agent",
             "version": "26.4.20.2000",
@@ -37,7 +40,8 @@ def test_build_detected_app_nodes_unions_both_reports():
             "platform": "Windows",
         },
         {
-            "id": "4f5cf2a0a1c0f5b9d4601f6ca58f5a0c9b5d77e11c1f",
+            "id": f"{TEST_TENANT_ID}/4f5cf2a0a1c0f5b9d4601f6ca58f5a0c9b5d77e11c1f",
+            "application_key": "4f5cf2a0a1c0f5b9d4601f6ca58f5a0c9b5d77e11c1f",
             "application_id": None,
             "display_name": "Google Chrome",
             "version": "123.0.6312.86",
@@ -46,7 +50,8 @@ def test_build_detected_app_nodes_unions_both_reports():
             "platform": "macOS",
         },
         {
-            "id": "75c4c0a1f23d4e5b98aa1274c1e0dbbb73f0fffeabcd",
+            "id": f"{TEST_TENANT_ID}/75c4c0a1f23d4e5b98aa1274c1e0dbbb73f0fffeabcd",
+            "application_key": "75c4c0a1f23d4e5b98aa1274c1e0dbbb73f0fffeabcd",
             "application_id": None,
             "display_name": "Cursor (User)",
             "version": "0.45.14",
@@ -55,7 +60,8 @@ def test_build_detected_app_nodes_unions_both_reports():
             "platform": "Windows",
         },
         {
-            "id": "da8ab4f0d2cfe2bb9486778d6a628673da7a6e20b1dd",
+            "id": f"{TEST_TENANT_ID}/da8ab4f0d2cfe2bb9486778d6a628673da7a6e20b1dd",
+            "application_key": "da8ab4f0d2cfe2bb9486778d6a628673da7a6e20b1dd",
             "application_id": "windows-store-app-002",
             "display_name": "Tailscale",
             "version": "1.62.0",
@@ -66,19 +72,19 @@ def test_build_detected_app_nodes_unions_both_reports():
     ]
     assert relationships == [
         {
-            "app_id": "4f5cf2a0a1c0f5b9d4601f6ca58f5a0c9b5d77e11c1f",
+            "app_id": f"{TEST_TENANT_ID}/4f5cf2a0a1c0f5b9d4601f6ca58f5a0c9b5d77e11c1f",
             "device_id": "device-001",
         },
         {
-            "app_id": "4f5cf2a0a1c0f5b9d4601f6ca58f5a0c9b5d77e11c1f",
+            "app_id": f"{TEST_TENANT_ID}/4f5cf2a0a1c0f5b9d4601f6ca58f5a0c9b5d77e11c1f",
             "device_id": "device-002",
         },
         {
-            "app_id": "da8ab4f0d2cfe2bb9486778d6a628673da7a6e20b1dd",
+            "app_id": f"{TEST_TENANT_ID}/da8ab4f0d2cfe2bb9486778d6a628673da7a6e20b1dd",
             "device_id": "device-001",
         },
         {
-            "app_id": "0142ec1846a5fe5aae49d155590a2116300000904abcd",
+            "app_id": f"{TEST_TENANT_ID}/0142ec1846a5fe5aae49d155590a2116300000904abcd",
             "device_id": "device-002",
         },
     ]

@@ -6,6 +6,7 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.spacelift.util import account_scoped_id
 from cartography.intel.spacelift.util import call_spacelift_api
 from cartography.models.spacelift.stack import SpaceliftStackSchema
 from cartography.util import timeit
@@ -58,9 +59,11 @@ def transform_stacks(
         integrations = stack.get("integrations") or {}
         aws_integration = integrations.get("aws") or {}
         aws_role_arn = aws_integration.get("assumedRoleArn")
+        space_id = stack.get("space")
 
         transformed_stack = {
-            "id": stack["id"],
+            "id": account_scoped_id(account_id, stack["id"]),
+            "spacelift_id": stack["id"],
             "name": stack.get("name"),
             "description": stack.get("description"),
             "state": stack.get("state"),
@@ -68,7 +71,8 @@ def transform_stacks(
             "repository": stack.get("repository"),
             "branch": stack.get("branch"),
             "project_root": stack.get("projectRoot"),
-            "space_id": stack.get("space"),
+            "space_id": space_id,
+            "_space_id": account_scoped_id(account_id, space_id) if space_id else None,
             "spacelift_account_id": account_id,
             "aws_role_arn": aws_role_arn,
         }

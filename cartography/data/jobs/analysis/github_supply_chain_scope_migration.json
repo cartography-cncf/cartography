@@ -1,0 +1,15 @@
+{
+  "name": "GitHub supply chain scope migration",
+  "statements": [
+    {
+      "__comment__": "DEPRECATED: earlier versions scoped GitHub PACKAGED_FROM MatchLinks by the organization's login, which a github.com and a GitHub Enterprise organization can share. Move the links into a repository on this organization's host to the organization's URL, so the image matching that skips images another organization claimed still treats them as this organization's, and the MatchLink cleanup still reaches them. Remove in v1.0.0.",
+      "query": "MATCH (:Image)-[r:PACKAGED_FROM {_sub_resource_label: 'GitHubOrganization', _sub_resource_id: $ORGANIZATION}]->(repo:GitHubRepository) WHERE repo.id STARTS WITH $host_url SET r._sub_resource_id = $org_url",
+      "iterative": false
+    },
+    {
+      "__comment__": "DEPRECATED: the same move for PACKAGED_BY MatchLinks into a workflow on this organization's host. Remove in v1.0.0.",
+      "query": "MATCH (:Image)-[r:PACKAGED_BY {_sub_resource_label: 'GitHubOrganization', _sub_resource_id: $ORGANIZATION}]->(workflow:GitHubWorkflow) WHERE workflow.repo_url STARTS WITH $host_url SET r._sub_resource_id = $org_url",
+      "iterative": false
+    }
+  ]
+}

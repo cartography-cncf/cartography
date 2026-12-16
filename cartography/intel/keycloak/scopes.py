@@ -5,6 +5,7 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.keycloak.util import realm_scoped_id
 from cartography.models.keycloak.scope import KeycloakScopeSchema
 from cartography.util import timeit
 
@@ -26,8 +27,9 @@ def sync(
     )
     load_scopes(
         neo4j_session,
-        scopes,
+        transform(scopes, common_job_parameters["REALM_ID"]),
         common_job_parameters["REALM"],
+        common_job_parameters["REALM_ID"],
         common_job_parameters["UPDATE_TAG"],
     )
     cleanup(neo4j_session, common_job_parameters)
@@ -46,11 +48,23 @@ def get(
     return req.json()
 
 
+def transform(scopes: list[dict[str, Any]], realm_id: str) -> list[dict[str, Any]]:
+    return [
+        {
+            **scope,
+            "id": realm_scoped_id(realm_id, scope["id"]),
+            "keycloak_id": scope["id"],
+        }
+        for scope in scopes
+    ]
+
+
 @timeit
 def load_scopes(
     neo4j_session: neo4j.Session,
     data: list[dict[str, Any]],
     realm: str,
+    realm_id: str,
     update_tag: int,
 ) -> None:
     load(
@@ -59,6 +73,7 @@ def load_scopes(
         data,
         LASTUPDATED=update_tag,
         REALM=realm,
+        REALM_ID=realm_id,
     )
 
 

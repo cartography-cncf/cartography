@@ -12,6 +12,7 @@ from cartography.models.snipeit.tenant import SnipeitTenantSchema
 from cartography.util import timeit
 
 from .util import call_snipeit_api
+from .util import snipeit_scoped_id
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,26 @@ def get(base_uri: str, token: str) -> List[Dict]:
             break
 
     return results
+
+
+def transform(assets: List[Dict[str, Any]], base_uri: str) -> List[Dict[str, Any]]:
+    result: List[Dict[str, Any]] = []
+    for asset in assets:
+        assigned_to = asset.get("assigned_to") or {}
+        result.append(
+            {
+                **asset,
+                "id": snipeit_scoped_id(base_uri, "hardware", asset["id"]),
+                "asset_id": asset["id"],
+                # An asset can also be checked out to a location or to another asset.
+                "assigned_user_id": (
+                    snipeit_scoped_id(base_uri, "users", assigned_to["id"])
+                    if assigned_to.get("type") == "user"
+                    else None
+                ),
+            }
+        )
+    return result
 
 
 @timeit
@@ -71,7 +92,7 @@ def sync(
     base_uri: str,
     token: str,
 ) -> None:
-    assets = get(base_uri=base_uri, token=token)
+    assets = transform(get(base_uri=base_uri, token=token), base_uri)
     load_assets(
         neo4j_session=neo4j_session,
         common_job_parameters=common_job_parameters,

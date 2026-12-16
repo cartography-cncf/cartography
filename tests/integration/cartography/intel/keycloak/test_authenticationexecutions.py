@@ -10,12 +10,12 @@ from tests.integration.cartography.intel.keycloak.test_authenticationflows impor
 from tests.integration.cartography.intel.keycloak.test_realms import (
     _ensure_local_neo4j_has_test_realms,
 )
+from tests.integration.cartography.intel.keycloak.test_realms import TEST_REALM_ID
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
 TEST_REALM = "simpson-corp"
-TEST_REALM_ID = "abcd1234-efgh-5678-ijkl-9012mnop3456"
 
 
 def _ensure_local_neo4j_has_test_authenticationexecutions(neo4j_session):
@@ -24,13 +24,13 @@ def _ensure_local_neo4j_has_test_authenticationexecutions(neo4j_session):
     )
     transformed_exec, flow_steps, initial_flow_steps = (
         cartography.intel.keycloak.authenticationexecutions.transform(
-            raw_data, TEST_REALM
+            raw_data, TEST_REALM_ID
         )
     )
     cartography.intel.keycloak.authenticationexecutions.load_authenticationexecutions(
         neo4j_session,
         transformed_exec,
-        TEST_REALM,
+        TEST_REALM_ID,
         TEST_UPDATE_TAG,
     )
     cartography.intel.keycloak.authenticationexecutions.load_execution_flow(
@@ -83,7 +83,11 @@ def test_load_keycloak_authenticationexecutions(_mock_api, neo4j_session):
             expected_nodes.add((execution["id"], execution["index"]))
     assert len(expected_nodes) > 0
     assert (
-        check_nodes(neo4j_session, "KeycloakAuthenticationExecution", ["id", "index"])
+        check_nodes(
+            neo4j_session,
+            "KeycloakAuthenticationExecution",
+            ["keycloak_id", "index"],
+        )
         == expected_nodes
     )
 
@@ -100,7 +104,7 @@ def test_load_keycloak_authenticationexecutions(_mock_api, neo4j_session):
         check_rels(
             neo4j_session,
             "KeycloakAuthenticationExecution",
-            "id",
+            "keycloak_id",
             "KeycloakRealm",
             "name",
             "RESOURCE",
@@ -124,7 +128,7 @@ def test_load_keycloak_authenticationexecutions(_mock_api, neo4j_session):
         check_rels(
             neo4j_session,
             "KeycloakAuthenticationExecution",
-            "id",
+            "keycloak_id",
             "KeycloakAuthenticationFlow",
             "alias",
             "HAS_STEP",
@@ -363,9 +367,9 @@ def test_load_keycloak_authenticationexecutions_flow_compute(_mock_api, neo4j_se
         check_rels(
             neo4j_session,
             "KeycloakAuthenticationExecution",
-            "id",
+            "keycloak_id",
             "KeycloakAuthenticationExecution",
-            "id",
+            "keycloak_id",
             "NEXT_STEP",
             rel_direction_right=False,
         )

@@ -15,6 +15,7 @@ from cartography.models.azure.rbac import AzureUnscopedPermissionsSchema
 from cartography.models.azure.rbac import AzureUnscopedRoleDefinitionSchema
 from cartography.util import timeit
 
+from .util.common import tenant_scoped_management_group_id
 from .util.credentials import Credentials
 
 logger = logging.getLogger(__name__)
@@ -430,6 +431,10 @@ def sync_management_group_role_assignments(
     )
 
     transformed_assignments = transform_role_assignments(role_assignments)
+    management_group_node_id = tenant_scoped_management_group_id(
+        common_job_parameters["TENANT_ID"],
+        management_group_id,
+    )
 
     load_unscoped_role_definitions_and_permissions(
         neo4j_session,
@@ -439,13 +444,13 @@ def sync_management_group_role_assignments(
     load_management_group_role_assignments(
         neo4j_session,
         transformed_assignments,
-        management_group_id,
+        management_group_node_id,
         update_tag,
     )
     cleanup_management_group_role_assignments(
         neo4j_session,
         common_job_parameters,
-        management_group_id,
+        management_group_node_id,
     )
 
 
@@ -459,7 +464,7 @@ def sync_management_group_role_assignments_for_management_groups(
     common_job_parameters: dict,
 ) -> None:
     for management_group in management_group_data:
-        management_group_id = management_group.get("id")
+        management_group_id = management_group.get("resource_id")
         if not management_group_id:
             continue
 

@@ -1,0 +1,17 @@
+{
+  "name": "Workday unscoped nodes migration",
+  "statements": [
+    {
+      "__comment__": "DEPRECATED: temporary backward-compatibility migration. Earlier versions keyed WorkdayHuman nodes on the bare employee ID, with no tenant, and cleaned them up across the whole graph. Those nodes carry no incoming RESOURCE edge from a WorkdayTenant, so the tenant-scoped cleanup cannot reach them; this sweeps them. Only nodes that the current sync did not write are swept. Idempotent. Remove in v1.0.0.",
+      "query": "MATCH (h:WorkdayHuman) WHERE h.lastupdated <> $UPDATE_TAG AND NOT (h)<-[:RESOURCE]-(:WorkdayTenant) WITH h LIMIT $LIMIT_SIZE DETACH DELETE h RETURN count(*) AS TotalCompleted",
+      "iterative": true,
+      "iterationsize": 1000
+    },
+    {
+      "__comment__": "DEPRECATED: same migration for WorkdayOrganization nodes, which earlier versions keyed on the bare organization name. Idempotent. Remove in v1.0.0.",
+      "query": "MATCH (o:WorkdayOrganization) WHERE o.lastupdated <> $UPDATE_TAG AND NOT (o)<-[:RESOURCE]-(:WorkdayTenant) WITH o LIMIT $LIMIT_SIZE DETACH DELETE o RETURN count(*) AS TotalCompleted",
+      "iterative": true,
+      "iterationsize": 1000
+    }
+  ]
+}

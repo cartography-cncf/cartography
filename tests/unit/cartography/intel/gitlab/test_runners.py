@@ -10,6 +10,7 @@ from cartography.intel.gitlab.runners import get_runner_details
 from cartography.intel.gitlab.runners import transform_runners
 from tests.data.gitlab.runners import RUNNER_DETAILS
 from tests.data.gitlab.runners import TEST_GITLAB_URL
+from tests.data.gitlab.runners import TEST_ORG_NODE_ID
 
 
 def _http_error(status_code: int) -> requests.exceptions.HTTPError:
@@ -22,11 +23,12 @@ def _http_error(status_code: int) -> requests.exceptions.HTTPError:
 def test_transform_runners_maps_all_fields():
     """transform_runners must propagate every security-relevant field."""
     raw = [RUNNER_DETAILS[3001]]
-    result = transform_runners(raw, TEST_GITLAB_URL)
+    result = transform_runners(raw, TEST_ORG_NODE_ID, TEST_GITLAB_URL)
 
     assert len(result) == 1
     runner = result[0]
-    assert runner["id"] == 3001
+    assert runner["id"] == "https://gitlab.example.com/groups/10/runners/3001"
+    assert runner["gitlab_id"] == 3001
     assert runner["runner_type"] == "project_type"
     assert runner["run_untagged"] is True
     assert runner["locked"] is False
@@ -41,7 +43,7 @@ def test_transform_runners_maps_all_fields():
 def test_transform_runners_preserves_tag_list():
     """tag_list is stored as an array, not stringified."""
     raw = [RUNNER_DETAILS[1001], RUNNER_DETAILS[2001]]
-    result = transform_runners(raw, TEST_GITLAB_URL)
+    result = transform_runners(raw, TEST_ORG_NODE_ID, TEST_GITLAB_URL)
 
     assert result[0]["tag_list"] == ["shared", "linux"]
     assert result[1]["tag_list"] == ["group-only"]
@@ -50,22 +52,22 @@ def test_transform_runners_preserves_tag_list():
 def test_transform_runners_handles_missing_tag_list():
     """A runner without tag_list yields an empty array, not None."""
     raw = [{"id": 9, "runner_type": "instance_type"}]
-    result = transform_runners(raw, TEST_GITLAB_URL)
+    result = transform_runners(raw, TEST_ORG_NODE_ID, TEST_GITLAB_URL)
     assert result[0]["tag_list"] == []
 
 
 def test_transform_runners_skips_none_entries():
     """None entries (e.g. from skipped detail fetches) are dropped."""
     raw = [None, RUNNER_DETAILS[1001], None]
-    result = transform_runners(raw, TEST_GITLAB_URL)
+    result = transform_runners(raw, TEST_ORG_NODE_ID, TEST_GITLAB_URL)
     assert len(result) == 1
-    assert result[0]["id"] == 1001
+    assert result[0]["gitlab_id"] == 1001
 
 
 def test_transform_runners_marks_protected_runner():
     """A locked, ref_protected, untagged-disallowed runner is the safe baseline."""
     raw = [RUNNER_DETAILS[2001]]
-    result = transform_runners(raw, TEST_GITLAB_URL)
+    result = transform_runners(raw, TEST_ORG_NODE_ID, TEST_GITLAB_URL)
     runner = result[0]
     assert runner["locked"] is True
     assert runner["access_level"] == "ref_protected"

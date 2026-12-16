@@ -9,6 +9,7 @@ This test follows the VPC integration test pattern:
 
 from typing import Any
 from typing import AsyncGenerator
+from unittest.mock import ANY
 from unittest.mock import AsyncMock
 from unittest.mock import MagicMock
 from unittest.mock import patch
@@ -66,13 +67,15 @@ def _create_test_azure_management_group(neo4j_session) -> None:
         """
         MERGE (t:AzureTenant {id: $tenant_id})
         SET t.lastupdated = $update_tag
-        MERGE (mg:AzureManagementGroup {id: $management_group_id})
-        SET mg.name = 'test-management-group',
+        MERGE (mg:AzureManagementGroup {id: $management_group_node_id})
+        SET mg.resource_id = $management_group_id,
+            mg.name = 'test-management-group',
             mg.lastupdated = $update_tag
         MERGE (t)-[r:RESOURCE]->(mg)
         SET r.lastupdated = $update_tag
         """,
         tenant_id=TEST_TENANT_ID,
+        management_group_node_id=f"/tenants/{TEST_TENANT_ID}{TEST_MANAGEMENT_GROUP_ID}",
         management_group_id=TEST_MANAGEMENT_GROUP_ID,
         update_tag=TEST_UPDATE_TAG,
     )
@@ -489,7 +492,7 @@ def test_sync_management_group_role_assignments(
     assert check_rels(
         neo4j_session,
         "AzureManagementGroup",
-        "id",
+        "resource_id",
         "AzureRoleAssignment",
         "id",
         "RESOURCE",
@@ -677,7 +680,12 @@ def test_management_group_role_assignment_access_loss_preserves_existing_assignm
     cartography.intel.azure.rbac.sync_management_group_role_assignments_for_management_groups(
         neo4j_session,
         MagicMock(),
-        [{"id": TEST_MANAGEMENT_GROUP_ID}],
+        [
+            {
+                "id": f"/tenants/{TEST_TENANT_ID}{TEST_MANAGEMENT_GROUP_ID}",
+                "resource_id": TEST_MANAGEMENT_GROUP_ID,
+            },
+        ],
         TEST_SUBSCRIPTION_ID,
         TEST_UPDATE_TAG + 1,
         {
@@ -687,6 +695,11 @@ def test_management_group_role_assignment_access_loss_preserves_existing_assignm
     )
 
     # Assert
+    mock_get_role_assignments_for_scope.assert_called_with(
+        ANY,
+        TEST_SUBSCRIPTION_ID,
+        TEST_MANAGEMENT_GROUP_ID,
+    )
     assert (TEST_MANAGEMENT_GROUP_ROLE_ASSIGNMENT_ID,) in check_nodes(
         neo4j_session,
         "AzureRoleAssignment",

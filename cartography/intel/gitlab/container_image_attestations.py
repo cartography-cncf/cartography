@@ -357,8 +357,7 @@ def transform_image_provenance_records(
 def load_container_image_attestations(
     neo4j_session: neo4j.Session,
     attestations: list[dict[str, Any]],
-    org_id: int,
-    gitlab_url: str,
+    org_id: str,
     update_tag: int,
 ) -> None:
     """
@@ -373,7 +372,6 @@ def load_container_image_attestations(
         attestations,
         lastupdated=update_tag,
         org_id=org_id,
-        gitlab_url=gitlab_url,
     )
 
 
@@ -423,7 +421,7 @@ def sync_container_image_attestations(
     neo4j_session: neo4j.Session,
     gitlab_url: str,
     token: str,
-    org_id: int,
+    org_id: str,
     manifests: list[dict[str, Any]],
     manifest_lists: list[dict[str, Any]],
     update_tag: int,
@@ -448,7 +446,6 @@ def sync_container_image_attestations(
         neo4j_session,
         transformed,
         org_id,
-        gitlab_url,
         update_tag,
     )
     load_image_provenance(

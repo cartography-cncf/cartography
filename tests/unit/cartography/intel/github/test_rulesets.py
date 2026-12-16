@@ -17,7 +17,8 @@ from tests.data.github.rulesets import RULESET_TAGS
 from tests.data.github.rulesets import RULESETS_DATA
 from tests.data.github.rulesets import SINGLE_RULESET
 
-TEST_REPO_URL = "https://github.com/test-org/test-repo"
+TEST_ORG_URL = "https://github.com/test-org"
+TEST_REPO_URL = f"{TEST_ORG_URL}/test-repo"
 
 
 def test_transform_rulesets_with_multiple_rulesets():
@@ -30,6 +31,7 @@ def test_transform_rulesets_with_multiple_rulesets():
     _transform_rulesets(
         RULESETS_DATA,
         TEST_REPO_URL,
+        TEST_ORG_URL,
         output_rulesets,
         output_rules,
     )
@@ -39,9 +41,9 @@ def test_transform_rulesets_with_multiple_rulesets():
 
     ruleset_ids = {r["id"] for r in output_rulesets}
     expected_ids = {
-        RULESET_PRODUCTION["id"],
-        RULESET_EVALUATE["id"],
-        RULESET_TAGS["id"],
+        f"{TEST_ORG_URL}/{RULESET_PRODUCTION['id']}",
+        f"{TEST_ORG_URL}/{RULESET_EVALUATE['id']}",
+        f"{TEST_ORG_URL}/{RULESET_TAGS['id']}",
     }
     assert ruleset_ids == expected_ids
 
@@ -56,6 +58,7 @@ def test_transform_rulesets_field_mapping():
     _transform_rulesets(
         SINGLE_RULESET,
         TEST_REPO_URL,
+        TEST_ORG_URL,
         output_rulesets,
         output_rules,
     )
@@ -63,7 +66,8 @@ def test_transform_rulesets_field_mapping():
     assert len(output_rulesets) == 1
     ruleset = output_rulesets[0]
 
-    assert ruleset["id"] == RULESET_PRODUCTION["id"]
+    assert ruleset["id"] == f"{TEST_ORG_URL}/{RULESET_PRODUCTION['id']}"
+    assert ruleset["node_id"] == RULESET_PRODUCTION["id"]
     assert ruleset["database_id"] == RULESET_PRODUCTION["databaseId"]
     assert ruleset["name"] == RULESET_PRODUCTION["name"]
     assert ruleset["target"] == RULESET_PRODUCTION["target"]
@@ -99,6 +103,7 @@ def test_transform_rulesets_rules():
     _transform_rulesets(
         SINGLE_RULESET,
         TEST_REPO_URL,
+        TEST_ORG_URL,
         output_rulesets,
         output_rules,
     )
@@ -110,8 +115,8 @@ def test_transform_rulesets_rules():
     assert rule_types == expected_types
 
     for rule in output_rules:
-        assert rule["id"] is not None
-        assert rule["ruleset_id"] == RULESET_PRODUCTION["id"]
+        assert rule["id"].startswith(f"{TEST_ORG_URL}/")
+        assert rule["ruleset_id"] == f"{TEST_ORG_URL}/{RULESET_PRODUCTION['id']}"
 
     deletion_rule = next(r for r in output_rules if r["type"] == "DELETION")
     assert deletion_rule["parameters"] is None
@@ -141,6 +146,7 @@ def test_transform_rulesets_requires_ruleset_id():
         _transform_rulesets(
             [ruleset_without_id],
             TEST_REPO_URL,
+            TEST_ORG_URL,
             output_rulesets,
             output_rules,
         )
@@ -164,6 +170,7 @@ def test_transform_rulesets_requires_rule_id():
         _transform_rulesets(
             [ruleset_with_rule_without_id],
             TEST_REPO_URL,
+            TEST_ORG_URL,
             output_rulesets,
             output_rules,
         )
@@ -181,6 +188,7 @@ def test_transform_rulesets_skips_null_nodes():
     _transform_rulesets(
         [None, ruleset_with_null_rule],
         TEST_REPO_URL,
+        TEST_ORG_URL,
         output_rulesets,
         output_rules,
     )
@@ -234,6 +242,7 @@ def test_transform_rulesets_empty_list():
     _transform_rulesets(
         NO_RULESETS,
         TEST_REPO_URL,
+        TEST_ORG_URL,
         output_rulesets,
         output_rules,
     )
@@ -252,6 +261,7 @@ def test_transform_rulesets_target_types():
     _transform_rulesets(
         RULESETS_DATA,
         TEST_REPO_URL,
+        TEST_ORG_URL,
         output_rulesets,
         output_rules,
     )
@@ -271,6 +281,7 @@ def test_transform_rulesets_enforcement_modes():
     _transform_rulesets(
         RULESETS_DATA,
         TEST_REPO_URL,
+        TEST_ORG_URL,
         output_rulesets,
         output_rules,
     )

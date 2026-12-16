@@ -1,8 +1,10 @@
 """
 GitLab User Schema
 
-GitLab users belong to organizations and can be members of groups.
-Users are scoped to their organization for cleanup purposes.
+GitLab users belong to organizations and can be members of groups. A user ID
+is unique across one GitLab instance, and one user can be a member of several
+top-level groups. Each organization holds its own node for the user, so one
+organization's cleanup never deletes a user that another organization still has.
 """
 
 from dataclasses import dataclass
@@ -30,7 +32,18 @@ class GitLabUserNodeProperties(CartographyNodeProperties):
 
     id: PropertyRef = PropertyRef(
         "id",
-        description="Numeric GitLab user ID.",
+        description=(
+            "Organization ID and numeric GitLab user ID, in the form "
+            "`{organization id}/users/{gitlab_id}`. A user in several organizations "
+            "has one node per organization."
+        ),
+    )
+    gitlab_id: PropertyRef = PropertyRef(
+        "gitlab_id",
+        extra_index=True,
+        description=(
+            "Numeric GitLab user ID, the same in every organization on the instance."
+        ),
     )
     username: PropertyRef = PropertyRef(
         "username",
@@ -80,10 +93,7 @@ class GitLabUserToOrganizationRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabOrganization"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("org_id", set_in_kwargs=True),
-            "gitlab_url": PropertyRef("gitlab_url", set_in_kwargs=True),
-        },
+        {"id": PropertyRef("org_id", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"
@@ -118,10 +128,7 @@ class GitLabUserMemberOfGroupRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabGroup"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("group_id"),
-            "gitlab_url": PropertyRef("gitlab_url"),
-        },
+        {"id": PropertyRef("group_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "MEMBER_OF"
@@ -159,10 +166,7 @@ class GitLabUserCommittedToProjectRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabProject"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("project_id"),
-            "gitlab_url": PropertyRef("gitlab_url"),
-        },
+        {"id": PropertyRef("project_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "COMMITTED_TO"
@@ -173,7 +177,7 @@ class GitLabUserCommittedToProjectRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class GitLabUserSchema(CartographyNodeSchema):
-    """A current GitLab organization or group member."""
+    """A current member's account in one GitLab organization."""
 
     label: str = "GitLabUser"
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels(

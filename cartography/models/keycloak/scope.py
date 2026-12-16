@@ -14,7 +14,10 @@ from cartography.models.core.relationships import TargetNodeMatcher
 @dataclass(frozen=True)
 class KeycloakScopeNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
-        "id", description="The unique identifier of the scope"
+        "id", description="The realm ID and the Keycloak scope ID, joined by a slash"
+    )
+    keycloak_id: PropertyRef = PropertyRef(
+        "keycloak_id", extra_index=True, description="The Keycloak client scope ID"
     )
     name: PropertyRef = PropertyRef(
         "name",
@@ -35,13 +38,18 @@ class KeycloakScopeNodeProperties(CartographyNodeProperties):
         "attributes.display.on.consent.screen",
         description="Whether to display on consent screen",
     )
-    # We need to store the realm name because scope are often referenced by name
-    # and not by id, so we need to be able to find the scope by name (that is not unique across realms)
     realm: PropertyRef = PropertyRef(
         "REALM",
         set_in_kwargs=True,
         extra_index=True,
-        description="The realm name for scope lookup (indexed)",
+        description="The realm name",
+    )
+    # Clients reference scopes by name, which is unique only within a realm.
+    realm_id: PropertyRef = PropertyRef(
+        "REALM_ID",
+        set_in_kwargs=True,
+        extra_index=True,
+        description="The ID of the realm, used with the name to find the scope",
     )
     lastupdated: PropertyRef = PropertyRef("LASTUPDATED", set_in_kwargs=True)
 
@@ -58,7 +66,7 @@ class KeycloakScopeToRealmRel(CartographyRelSchema):
 
     target_node_label: str = "KeycloakRealm"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"name": PropertyRef("REALM", set_in_kwargs=True)},
+        {"id": PropertyRef("REALM_ID", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"

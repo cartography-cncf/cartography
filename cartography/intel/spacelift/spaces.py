@@ -6,6 +6,7 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.spacelift.util import account_scoped_id
 from cartography.intel.spacelift.util import call_spacelift_api
 from cartography.models.spacelift.space import SpaceliftSpaceSchema
 from cartography.util import timeit
@@ -48,13 +49,17 @@ def transform_spaces(
         is_root = parent_space is None
 
         transformed_space = {
-            "id": space["id"],
+            "id": account_scoped_id(account_id, space["id"]),
+            "spacelift_id": space["id"],
             "name": space.get("name"),
             "description": space.get("description"),
             "is_root": is_root,
             "spacelift_account_id": account_id,
             "parent_spacelift_account_id": account_id if is_root else None,
             "parent_space_id": parent_space,
+            "_parent_space_id": (
+                account_scoped_id(account_id, parent_space) if parent_space else None
+            ),
         }
 
         result.append(transformed_space)

@@ -8,6 +8,7 @@ from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.circleci.util import paginated_get
 from cartography.intel.circleci.util import parse_iso
+from cartography.intel.circleci.util import project_scoped_id
 from cartography.models.circleci.checkout_key import CircleCICheckoutKeySchema
 from cartography.util import timeit
 
@@ -22,7 +23,7 @@ def sync(
     project_slug: str,
 ) -> None:
     raw = get(api_session, common_job_parameters["BASE_URL"], project_slug)
-    keys = transform(raw, project_slug)
+    keys = transform(raw, common_job_parameters["PROJECT_ID"], project_slug)
     load_checkout_keys(
         neo4j_session,
         keys,
@@ -46,11 +47,12 @@ def get(
 
 def transform(
     raw: list[dict[str, Any]],
+    project_id: str,
     project_slug: str,
 ) -> list[dict[str, Any]]:
     return [
         {
-            "id": f"{project_slug}:{item['fingerprint']}",
+            "id": project_scoped_id(project_id, item["fingerprint"]),
             "fingerprint": item["fingerprint"],
             "type": item.get("type"),
             "preferred": item.get("preferred"),

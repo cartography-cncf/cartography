@@ -6,6 +6,7 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.spacelift.util import account_scoped_id
 from cartography.intel.spacelift.util import call_spacelift_api
 from cartography.models.spacelift.workerpool import SpaceliftWorkerPoolSchema
 from cartography.util import timeit
@@ -45,12 +46,15 @@ def transform_worker_pools(
     result: list[dict[str, Any]] = []
 
     for pool in worker_pools_data:
+        space_id = pool.get("space")
         transformed_pool = {
-            "id": pool["id"],
+            "id": account_scoped_id(account_id, pool["id"]),
+            "spacelift_id": pool["id"],
             "name": pool.get("name"),
             "description": pool.get("description"),
             "pool_type": None,  # WorkerPool type doesn't have a 'type' field in the API
-            "space_id": pool.get("space"),
+            "space_id": space_id,
+            "_space_id": account_scoped_id(account_id, space_id) if space_id else None,
             "spacelift_account_id": account_id,
         }
 

@@ -19,7 +19,21 @@ from cartography.models.core.relationships import TargetNodeMatcher
 
 @dataclass(frozen=True)
 class GitHubEnvironmentNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="GitHub deployment environment ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description=(
+            "Repository URL and GitHub deployment environment ID, in the form "
+            "`<repository URL>/environments/<environment ID>`."
+        ),
+    )
+    environment_id: PropertyRef = PropertyRef(
+        "environment_id",
+        extra_index=True,
+        description=(
+            "GitHub deployment environment ID. It is unique only within one GitHub "
+            "host, such as github.com or one GitHub Enterprise Server."
+        ),
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     name: PropertyRef = PropertyRef(
         "name", extra_index=True, description="Deployment environment name."
@@ -84,7 +98,9 @@ class GitHubEnvironmentSchema(CartographyNodeSchema):
     """
     Schema for GitHub deployment environments.
 
-    Uses GitHubOrganization as the sub-resource for cleanup scoping.
+    Uses GitHubOrganization as the sub-resource for cleanup scoping. GitHub numbers
+    environments per host, so the node ID starts with the repository URL, which
+    holds the host.
     The relationship to GitHubRepository is in other_relationships.
     """
 

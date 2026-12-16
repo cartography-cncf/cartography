@@ -25,9 +25,9 @@ def test_transform_environments_uses_composite_id():
     )
     ids = {e["id"] for e in transformed}
     assert ids == {
-        f"{TEST_PROJECT_ID}:1",
-        f"{TEST_PROJECT_ID}:2",
-        f"{TEST_PROJECT_ID}:3",
+        "https://gitlab.example.com/projects/123/environments/1",
+        "https://gitlab.example.com/projects/123/environments/2",
+        "https://gitlab.example.com/projects/123/environments/3",
     }
 
 

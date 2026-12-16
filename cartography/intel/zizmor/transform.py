@@ -25,6 +25,8 @@ from dataclasses import field
 from pathlib import PurePosixPath
 from typing import Any
 
+from cartography.intel.github.util import github_action_id
+
 logger = logging.getLogger(__name__)
 
 
@@ -271,19 +273,6 @@ def _extract_uses_reference(locations: list[dict[str, Any]]) -> str | None:
     return None
 
 
-def _build_action_id(owner: str, repo: str, raw_uses: str) -> str:
-    """
-    Rebuild the GitHubAction id that the GitHub module assigns.
-
-    See `transform_actions` in cartography/intel/github/actions.py: local actions
-    are namespaced by repository because they are repo-specific, everything else
-    is namespaced by organization.
-    """
-    if raw_uses.startswith("./"):
-        return f"{owner}/{repo}:{raw_uses}"
-    return f"{owner}:{raw_uses}"
-
-
 def _build_zizmor_finding_id(
     audit_id: str,
     repository_url: str,
@@ -404,11 +393,7 @@ def transform_zizmor_report(
                 "yaml_route": route,
                 "uses_reference": raw_uses,
                 "action_id": (
-                    _build_action_id(
-                        repo_context["owner"],
-                        repo_context["repo"],
-                        raw_uses,
-                    )
+                    github_action_id(repo_context["repositoryUrl"], raw_uses)
                     if raw_uses
                     else None
                 ),

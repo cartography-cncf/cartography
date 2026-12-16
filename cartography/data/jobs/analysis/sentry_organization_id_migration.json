@@ -1,0 +1,16 @@
+{
+  "name": "Sentry organization ID migration",
+  "statements": [
+    {
+      "__comment__": "DEPRECATED: temporary backward-compatibility migration. Earlier versions keyed SentryOrganization and its children on their Sentry IDs, which every self-hosted Sentry numbers from 1. The organization is now keyed on the instance's API URL and its Sentry ID, and its children on the organization ID. No scoped cleanup reaches the children of the old organization node, so delete them. $LEGACY_ORG_ID is the Sentry ID of an organization that the current sync returned. Idempotent. Remove in v1.0.0.",
+      "query": "MATCH (:SentryOrganization {id: $LEGACY_ORG_ID})-[:RESOURCE]->(n) WITH n LIMIT $LIMIT_SIZE DETACH DELETE n RETURN count(*) AS TotalCompleted",
+      "iterative": true,
+      "iterationsize": 1000
+    },
+    {
+      "__comment__": "DEPRECATED: delete the old organization node itself. Nothing cleans up SentryOrganization nodes, so the old node would otherwise stay forever. Idempotent. Remove in v1.0.0.",
+      "query": "MATCH (o:SentryOrganization {id: $LEGACY_ORG_ID}) DETACH DELETE o",
+      "iterative": false
+    }
+  ]
+}

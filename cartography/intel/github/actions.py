@@ -22,7 +22,10 @@ from cartography.intel.github.util import call_github_rest_api
 from cartography.intel.github.util import fetch_all_rest_api_pages
 from cartography.intel.github.util import fetch_all_rest_api_pages_or_none
 from cartography.intel.github.util import get_file_content
+from cartography.intel.github.util import github_action_id
+from cartography.intel.github.util import github_environment_id
 from cartography.intel.github.util import github_org_url
+from cartography.intel.github.util import github_workflow_id
 from cartography.intel.github.util import is_github_dotcom_api_url
 from cartography.intel.github.util import UNAVAILABLE_STATUSES
 from cartography.intel.github.workflow_parser import deduplicate_actions
@@ -284,6 +287,8 @@ def transform_workflows(
         result.append(
             {
                 **wf,
+                "id": github_workflow_id(repo_url, wf["id"]),
+                "workflow_id": wf["id"],
                 "repo_url": repo_url,
             }
         )
@@ -304,6 +309,8 @@ def transform_environments(
         result.append(
             {
                 **env,
+                "id": github_environment_id(repo_url, env["id"]),
+                "environment_id": env["id"],
                 "repo_url": repo_url,
             }
         )
@@ -375,7 +382,7 @@ def transform_env_secrets(
                 **secret,
                 "id": f"{org_url}/{repo_name}/environments/{env_name}/secrets/{secret['name']}",
                 "level": "environment",
-                "env_id": env_id,
+                "env_id": github_environment_id(f"{org_url}/{repo_name}", env_id),
                 # env-level secrets don't have visibility
                 "visibility": None,
             }
@@ -400,7 +407,7 @@ def transform_env_variables(
                 **var,
                 "id": f"{org_url}/{repo_name}/environments/{env_name}/variables/{var['name']}",
                 "level": "environment",
-                "env_id": env_id,
+                "env_id": github_environment_id(f"{org_url}/{repo_name}", env_id),
                 # env-level variables don't have visibility
                 "visibility": None,
             }
@@ -503,33 +510,25 @@ def enrich_workflow_with_parsed_content(
 
 def transform_actions(
     parsed: ParsedWorkflow,
-    workflow_id: int,
-    organization: str,
-    repo_name: str,
+    workflow_id: str,
+    repo_url: str,
 ) -> list[dict[str, Any]]:
     """
     Transform parsed actions into data dicts for loading.
 
     :param parsed: The parsed workflow content
-    :param workflow_id: The workflow ID (for relationship)
-    :param organization: The organization name
-    :param repo_name: The repository name
+    :param workflow_id: The `GitHubWorkflow` node ID that uses the actions
+    :param repo_url: The URL of the repository that holds the workflow
     :return: List of action data dicts
     """
     actions = deduplicate_actions(parsed.actions)
     result = []
 
     for action in actions:
-        # Local actions (e.g., ./.github/actions/build) are repo-specific,
-        # so include repo_name to avoid cross-repo ID collisions.
-        if action.is_local:
-            action_id = f"{organization}/{repo_name}:{action.raw_uses}"
-        else:
-            action_id = f"{organization}:{action.raw_uses}"
-
         result.append(
             {
-                "id": action_id,
+                "id": github_action_id(repo_url, action.raw_uses),
+                "uses": action.raw_uses,
                 "owner": action.owner or None,
                 "name": action.name,
                 "version": action.version or None,
@@ -867,7 +866,7 @@ def sync(
                 # Extract actions for loading
                 if parsed and workflow_id is not None:
                     actions = transform_actions(
-                        parsed, workflow_id, organization, repo_name
+                        parsed, workflow_id, f"{org_url}/{repo_name}"
                     )
                     repo_actions.extend(actions)
 

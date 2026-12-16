@@ -13,7 +13,13 @@ from cartography.models.core.relationships import TargetNodeMatcher
 
 @dataclass(frozen=True)
 class SentryProjectNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="Sentry project ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description="The organization ID and the Sentry project ID, in the form `{organization ID}/projects/{Sentry ID}`.",
+    )
+    sentry_id: PropertyRef = PropertyRef(
+        "sentry_id", extra_index=True, description="The Sentry project ID."
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     name: PropertyRef = PropertyRef("name", description="Project name.")
     slug: PropertyRef = PropertyRef(

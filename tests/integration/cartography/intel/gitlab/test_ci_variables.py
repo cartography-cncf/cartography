@@ -34,8 +34,8 @@ def _reset_db_and_create_group_and_project(neo4j_session):
         ON CREATE SET p.firstseen = timestamp()
         SET p.lastupdated = $update_tag
         """,
-        group_id=TEST_GROUP_ID,
-        project_id=TEST_PROJECT_ID,
+        group_id=f"{TEST_GITLAB_URL}/groups/{TEST_GROUP_ID}",
+        project_id=f"{TEST_GITLAB_URL}/projects/{TEST_PROJECT_ID}",
         gitlab_url=TEST_GITLAB_URL,
         update_tag=TEST_UPDATE_TAG,
     )
@@ -45,7 +45,7 @@ def _common_job_parameters():
     return {
         "UPDATE_TAG": TEST_UPDATE_TAG,
         "ORGANIZATION_ID": TEST_ORG_ID,
-        "org_id": TEST_ORG_ID,
+        "org_id": f"{TEST_GITLAB_URL}/groups/{TEST_ORG_ID}",
         "gitlab_url": TEST_GITLAB_URL,
     }
 

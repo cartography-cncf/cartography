@@ -12,9 +12,9 @@ from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
-TEST_ORG_ID = "100"
 TEST_ORG_SLUG = "simpson-corp"
 TEST_BASE_URL = "https://sentry.io/api/0"
+TEST_ORG_ID = f"{TEST_BASE_URL}/organizations/100"
 
 
 def _setup_org_and_teams(neo4j_session):
@@ -70,16 +70,16 @@ def test_sync_sentry_projects(mock_api, neo4j_session):
     )
 
     # Assert projects exist
-    assert check_nodes(neo4j_session, "SentryProject", ["id", "slug"]) == {
-        ("400", "backend-api"),
-        ("401", "frontend-app"),
+    assert check_nodes(neo4j_session, "SentryProject", ["id", "sentry_id", "slug"]) == {
+        (f"{TEST_ORG_ID}/projects/400", "400", "backend-api"),
+        (f"{TEST_ORG_ID}/projects/401", "401", "frontend-app"),
     }
 
     # Assert RESOURCE relationship to org
     assert check_rels(
         neo4j_session,
         "SentryProject",
-        "id",
+        "sentry_id",
         "SentryOrganization",
         "id",
         "RESOURCE",
@@ -90,9 +90,9 @@ def test_sync_sentry_projects(mock_api, neo4j_session):
     assert check_rels(
         neo4j_session,
         "SentryProject",
-        "id",
+        "sentry_id",
         "SentryTeam",
-        "id",
+        "sentry_id",
         "HAS_TEAM",
         rel_direction_right=True,
     ) == {

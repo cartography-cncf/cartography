@@ -66,7 +66,7 @@ class EntraRoleAssignmentToRoleDefinitionRel(CartographyRelSchema):
 
     target_node_label: str = "EntraRoleDefinition"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("role_definition_id")},
+        {"id": PropertyRef("_role_definition_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "ASSIGNED_TO"

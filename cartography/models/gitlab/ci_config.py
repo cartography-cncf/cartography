@@ -30,7 +30,10 @@ class GitLabCIConfigNodeProperties(CartographyNodeProperties):
 
     id: PropertyRef = PropertyRef(
         "id",
-        description="Composite identifier formed from the project ID and CI config file path.",
+        description=(
+            "GitLab project node ID and CI config file path, in the form "
+            "`{gitlab_url}/projects/{gitlab project id}/ci_config/{file_path}`."
+        ),
     )
     project_id: PropertyRef = PropertyRef(
         "project_id",
@@ -107,10 +110,7 @@ class GitLabCIConfigToProjectRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabProject"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("project_id", set_in_kwargs=True),
-            "gitlab_url": PropertyRef("gitlab_url", set_in_kwargs=True),
-        },
+        {"id": PropertyRef("project_id", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"

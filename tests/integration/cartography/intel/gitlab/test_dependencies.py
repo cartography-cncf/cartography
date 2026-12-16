@@ -9,6 +9,7 @@ from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
+TEST_PROJECT_NODE_ID = "https://gitlab.example.com/projects/123"
 
 
 def _create_test_project(neo4j_session):
@@ -22,7 +23,7 @@ def _create_test_project(neo4j_session):
             p.web_url = $project_url,
             p.gitlab_url = $gitlab_url
         """,
-        project_id=TEST_PROJECT_ID,
+        project_id=TEST_PROJECT_NODE_ID,
         project_url=TEST_PROJECT_URL,
         gitlab_url=TEST_GITLAB_URL,
         update_tag=TEST_UPDATE_TAG,
@@ -100,19 +101,19 @@ def test_load_gitlab_dependencies_resource_relationships(neo4j_session):
     # Assert - Check RESOURCE relationships from Project to Dependency
     expected = {
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project:npm:express@4.18.2",
         ),
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project:npm:lodash@4.17.21",
         ),
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project:pypi:requests@2.31.0",
         ),
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project:golang:gin@1.9.1",
         ),
     }
@@ -146,19 +147,19 @@ def test_load_gitlab_dependencies_requires_relationships(neo4j_session):
     # Assert - Check REQUIRES relationships
     expected = {
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project:npm:express@4.18.2",
         ),
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project:npm:lodash@4.17.21",
         ),
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project:pypi:requests@2.31.0",
         ),
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project:golang:gin@1.9.1",
         ),
     }

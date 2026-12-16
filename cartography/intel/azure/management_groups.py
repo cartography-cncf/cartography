@@ -10,6 +10,7 @@ from cartography.graph.job import GraphJob
 from cartography.models.azure.management_group import AzureManagementGroupSchema
 from cartography.util import timeit
 
+from .util.common import tenant_scoped_management_group_id
 from .util.credentials import Credentials
 
 logger = logging.getLogger(__name__)
@@ -149,6 +150,7 @@ def get_azure_management_groups(credentials: Credentials) -> list[dict[str, Any]
 
 def transform_azure_management_groups(
     management_groups: list[dict[str, Any]],
+    tenant_id: str,
 ) -> list[dict[str, Any]]:
     transformed_management_groups: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
@@ -157,6 +159,18 @@ def transform_azure_management_groups(
             management_group,
             transformed_management_groups,
             seen_ids,
+        )
+    for management_group in transformed_management_groups:
+        resource_id = management_group["id"]
+        parent_id = management_group["parent_management_group_id"]
+        management_group["id"] = tenant_scoped_management_group_id(
+            tenant_id, resource_id
+        )
+        management_group["resource_id"] = resource_id
+        management_group["_parent_management_group_id"] = (
+            tenant_scoped_management_group_id(tenant_id, parent_id)
+            if parent_id
+            else None
         )
     return transformed_management_groups
 
@@ -202,6 +216,7 @@ def sync(
     management_groups = get_azure_management_groups(credentials)
     transformed_management_groups = transform_azure_management_groups(
         management_groups,
+        tenant_id,
     )
     if transformed_management_groups:
         load_azure_management_groups(

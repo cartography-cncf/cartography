@@ -24,6 +24,9 @@ from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.gitlab.organizations import get_organization
 from cartography.intel.gitlab.util import get_paginated
+from cartography.intel.gitlab.util import group_node_id
+from cartography.intel.gitlab.util import project_node_id
+from cartography.intel.gitlab.util import user_node_id
 from cartography.models.gitlab.users import GitLabUserSchema
 from cartography.util import run_analysis_job
 from cartography.util import timeit
@@ -103,6 +106,7 @@ def transform_commit_activity(
     users_by_email: dict[str, int],
     users_by_name: dict[str, int],
     user_records: list[dict[str, Any]],
+    gitlab_url: str,
 ) -> list[dict[str, Any]]:
     """
     Transform commits into user-project commit activity records.
@@ -121,8 +125,7 @@ def transform_commit_activity(
     :param user_records: Existing user records with all user properties
     :return: List of commit activity records (user data + commit properties)
     """
-    # Build a lookup from web_url to user record for quick access
-    users_by_id = {record["id"]: record for record in user_records}
+    users_by_id = {record["gitlab_id"]: record for record in user_records}
 
     # Aggregate: (user_id, project_id) -> list of commit dates
     activity: dict[tuple[int, int], list[str]] = {}
@@ -185,7 +188,7 @@ def transform_commit_activity(
         # Create new record with user properties + commit properties
         record = {
             **base_user_data,  # Copy all user properties
-            "project_id": project_id,
+            "project_id": project_node_id(gitlab_url, project_id),
             "commit_count": len(dates),
             "first_commit_date": first_date,
             "last_commit_date": last_date,
@@ -204,6 +207,7 @@ def transform_commit_activity(
 def transform_users_and_memberships(
     org_members: list[dict[str, Any]],
     group_members_by_group: dict[int, list[dict[str, Any]]],
+    org_id: str,
     gitlab_url: str,
 ) -> list[dict[str, Any]]:
     """
@@ -264,13 +268,14 @@ def transform_users_and_memberships(
             )
 
             membership = {
-                "id": user_id,
+                "id": user_node_id(org_id, user_id),
+                "gitlab_id": user_id,
                 "web_url": member.get("web_url"),
                 "username": member.get("username"),
                 "name": member.get("name"),
                 "state": member.get("state"),
                 "email": member.get("email"),
-                "group_id": group_id,
+                "group_id": group_node_id(gitlab_url, group_id),
                 "gitlab_url": gitlab_url,
                 "role": role,
                 "access_level": access_level,
@@ -292,7 +297,8 @@ def transform_users_and_memberships(
             if user_data:
                 records.append(
                     {
-                        "id": user_id,
+                        "id": user_node_id(org_id, user_id),
+                        "gitlab_id": user_id,
                         "web_url": user_data.get("web_url"),
                         "username": user_data.get("username"),
                         "name": user_data.get("name"),
@@ -316,8 +322,7 @@ def transform_users_and_memberships(
 def load_users(
     neo4j_session: neo4j.Session,
     user_records: list[dict[str, Any]],
-    org_id: int,
-    gitlab_url: str,
+    org_id: str,
     update_tag: int,
 ) -> None:
     """
@@ -334,7 +339,6 @@ def load_users(
         user_records,
         lastupdated=update_tag,
         org_id=org_id,
-        gitlab_url=gitlab_url,
     )
 
 
@@ -342,8 +346,7 @@ def load_users(
 def load_commit_activity(
     neo4j_session: neo4j.Session,
     activity_records: list[dict[str, Any]],
-    org_id: int,
-    gitlab_url: str,
+    org_id: str,
     update_tag: int,
 ) -> None:
     """
@@ -359,7 +362,6 @@ def load_commit_activity(
         activity_records,
         lastupdated=update_tag,
         org_id=org_id,
-        gitlab_url=gitlab_url,
     )
 
 
@@ -367,18 +369,13 @@ def load_commit_activity(
 def cleanup_users(
     neo4j_session: neo4j.Session,
     common_job_parameters: dict[str, Any],
-    org_id: int,
-    gitlab_url: str,
+    org_id: str,
 ) -> None:
     """
     Remove stale GitLab users from the graph for a specific organization.
     """
     logger.info(f"Running GitLab users cleanup for organization {org_id}")
-    cleanup_params = {
-        **common_job_parameters,
-        "org_id": org_id,
-        "gitlab_url": gitlab_url,
-    }
+    cleanup_params = {**common_job_parameters, "org_id": org_id}
     GraphJob.from_node_schema(GitLabUserSchema(), cleanup_params).run(neo4j_session)
     # DEPRECATED: compatibility migration for the GitLabUser.is_admin property. Remove in v1.0.0.
     run_analysis_job(
@@ -451,8 +448,9 @@ def sync_gitlab_users(
     )
 
     # Transform users and memberships into records
+    org_id = group_node_id(gitlab_url, organization_id)
     user_records = transform_users_and_memberships(
-        org_members, group_members_by_group, gitlab_url
+        org_members, group_members_by_group, org_id, gitlab_url
     )
 
     if not user_records:
@@ -460,7 +458,7 @@ def sync_gitlab_users(
         return
 
     # Load users and their group memberships into Neo4j
-    load_users(neo4j_session, user_records, organization_id, gitlab_url, update_tag)
+    load_users(neo4j_session, user_records, org_id, update_tag)
 
     # Build email/name mappings for commit author matching.
     users_by_email: dict[str, int] = {}
@@ -522,14 +520,17 @@ def sync_gitlab_users(
     # Transform and load commit activity
     if commits_by_project:
         activity_records = transform_commit_activity(
-            commits_by_project, users_by_email, users_by_name, user_records
+            commits_by_project,
+            users_by_email,
+            users_by_name,
+            user_records,
+            gitlab_url,
         )
         if activity_records:
             load_commit_activity(
                 neo4j_session,
                 activity_records,
-                organization_id,
-                gitlab_url,
+                org_id,
                 update_tag,
             )
 

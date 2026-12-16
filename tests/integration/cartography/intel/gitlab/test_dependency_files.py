@@ -9,6 +9,7 @@ from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
 TEST_UPDATE_TAG = 123456789
+TEST_PROJECT_NODE_ID = "https://gitlab.example.com/projects/123"
 
 
 def _create_test_project(neo4j_session):
@@ -22,7 +23,7 @@ def _create_test_project(neo4j_session):
             p.web_url = $project_url,
             p.gitlab_url = $gitlab_url
         """,
-        project_id=TEST_PROJECT_ID,
+        project_id=TEST_PROJECT_NODE_ID,
         project_url=TEST_PROJECT_URL,
         gitlab_url=TEST_GITLAB_URL,
         update_tag=TEST_UPDATE_TAG,
@@ -81,15 +82,15 @@ def test_load_gitlab_dependency_files_resource_relationships(neo4j_session):
     # Assert - Check RESOURCE relationships from Project to DependencyFile
     expected = {
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project/blob/package.json",
         ),
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project/blob/backend/requirements.txt",
         ),
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project/blob/services/api/go.mod",
         ),
     }
@@ -123,15 +124,15 @@ def test_load_gitlab_dependency_files_has_dependency_file_relationships(neo4j_se
     # Assert - Check HAS_DEPENDENCY_FILE relationships
     expected = {
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project/blob/package.json",
         ),
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project/blob/backend/requirements.txt",
         ),
         (
-            TEST_PROJECT_ID,
+            TEST_PROJECT_NODE_ID,
             "https://gitlab.example.com/myorg/awesome-project/blob/services/api/go.mod",
         ),
     }

@@ -14,6 +14,8 @@ from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.gitlab.organizations import get_organization
 from cartography.intel.gitlab.util import get_paginated
+from cartography.intel.gitlab.util import group_node_id
+from cartography.intel.gitlab.util import project_node_id
 from cartography.models.gitlab.projects import GitLabProjectSchema
 from cartography.util import timeit
 
@@ -115,7 +117,6 @@ def get_projects(gitlab_url: str, token: str, group_id: int) -> list[dict[str, A
 
 def transform_projects(
     raw_projects: list[dict[str, Any]],
-    org_id: int,
     org_url: str,
     gitlab_url: str,
     languages_by_project: dict[int, dict[str, float]] | None = None,
@@ -150,7 +151,7 @@ def transform_projects(
             group_id = None
         else:
             # Group-level project - has relationship to nested group
-            group_id = namespace_id
+            group_id = group_node_id(gitlab_url, namespace_id)
 
         # GitLab project IDs are canonical and required for identity/matching.
         project_id = project["id"]
@@ -159,7 +160,8 @@ def transform_projects(
         languages_json = json.dumps(project_languages) if project_languages else None
 
         transformed_project = {
-            "id": project_id,
+            "id": project_node_id(gitlab_url, project_id),
+            "gitlab_id": project_id,
             "web_url": project.get("web_url"),
             "name": project.get("name"),
             "path": project.get("path"),
@@ -170,7 +172,6 @@ def transform_projects(
             "archived": project.get("archived", False),
             "created_at": project.get("created_at"),
             "last_activity_at": project.get("last_activity_at"),
-            "org_id": org_id,
             "group_id": group_id,
             "gitlab_url": gitlab_url,
             "languages": languages_json,
@@ -185,8 +186,7 @@ def transform_projects(
 def load_projects(
     neo4j_session: neo4j.Session,
     projects: list[dict[str, Any]],
-    org_id: int,
-    gitlab_url: str,
+    org_id: str,
     update_tag: int,
 ) -> None:
     """
@@ -198,7 +198,6 @@ def load_projects(
         projects,
         lastupdated=update_tag,
         org_id=org_id,
-        gitlab_url=gitlab_url,
     )
 
 
@@ -206,19 +205,14 @@ def load_projects(
 def cleanup_projects(
     neo4j_session: neo4j.Session,
     common_job_parameters: dict[str, Any],
-    org_id: int,
-    gitlab_url: str,
+    org_id: str,
 ) -> None:
     """
     Remove stale GitLab projects from the graph for a specific organization.
     Uses cascade delete to also remove child branches, dependency files, and dependencies.
     """
     logger.info(f"Running GitLab projects cleanup for organization {org_id}")
-    cleanup_params = {
-        **common_job_parameters,
-        "org_id": org_id,
-        "gitlab_url": gitlab_url,
-    }
+    cleanup_params = {**common_job_parameters, "org_id": org_id}
     GraphJob.from_node_schema(
         GitLabProjectSchema(), cleanup_params, cascade_delete=True
     ).run(neo4j_session)
@@ -269,7 +263,7 @@ def sync_gitlab_projects(
     logger.info(f"Found languages for {projects_with_languages} projects")
 
     transformed_projects = transform_projects(
-        raw_projects, organization_id, org_url, gitlab_url, languages_by_project
+        raw_projects, org_url, gitlab_url, languages_by_project
     )
 
     if not transformed_projects:
@@ -283,8 +277,7 @@ def sync_gitlab_projects(
     load_projects(
         neo4j_session,
         transformed_projects,
-        organization_id,
-        gitlab_url,
+        group_node_id(gitlab_url, organization_id),
         update_tag,
     )
 

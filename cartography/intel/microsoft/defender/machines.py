@@ -10,6 +10,7 @@ from cartography.graph.job import GraphJob
 from cartography.intel.microsoft.defender.client import get_collection
 from cartography.intel.microsoft.defender.client import parse_timestamps
 from cartography.intel.microsoft.util import normalize_azure_ad_device_id
+from cartography.intel.microsoft.util import tenant_scoped_id
 from cartography.models.microsoft.defender.machine import DefenderMachineSchema
 from cartography.util import timeit
 
@@ -43,7 +44,7 @@ def transform_machines(
         normalized_id = normalize_azure_ad_device_id(machine.get("aadDeviceId"))
         data = {
             **machine,
-            "id": f"{tenant_id}/{machine['id']}",
+            "id": tenant_scoped_id(tenant_id, machine["id"]),
             "machine_id": machine["id"],
             "aadDeviceId": machine.get("aadDeviceId") if normalized_id else None,
             "aad_device_id_normalized": normalized_id,

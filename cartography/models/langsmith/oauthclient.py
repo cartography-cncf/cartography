@@ -16,7 +16,16 @@ from cartography.models.ontology.labels import THIRD_PARTY_APP
 @dataclass(frozen=True)
 class LangSmithOAuthClientNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
-        "client_id", description="OAuth client ID issued by LangSmith."
+        "id",
+        description=(
+            "LangSmith organization ID and `client_id`, joined by `|`. A client ID "
+            "registered in several organizations has one node per organization."
+        ),
+    )
+    client_id: PropertyRef = PropertyRef(
+        "client_id",
+        extra_index=True,
+        description="OAuth client ID, unique only within its LangSmith organization.",
     )
     name: PropertyRef = PropertyRef(
         "client_name", extra_index=True, description="Display name of the OAuth client."
@@ -106,6 +115,9 @@ class LangSmithOAuthClientSchema(CartographyNodeSchema):
     A third-party application registered to call the LangSmith API through OAuth. This is
     LangSmith acting as the authorization server, the reverse direction from
     LangSmithOAuthProvider.
+
+    The node belongs to one LangSmith organization, so its ID starts with the
+    organization ID, and `client_id` holds the OAuth client ID.
     """
 
     label: str = "LangSmithOAuthClient"

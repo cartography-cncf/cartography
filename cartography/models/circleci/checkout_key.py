@@ -12,13 +12,13 @@ from cartography.models.core.relationships import TargetNodeMatcher
 
 @dataclass(frozen=True)
 class CircleCICheckoutKeyNodeProperties(CartographyNodeProperties):
-    # Synthesized stable id: "{project_slug}:{fingerprint}".
     id: PropertyRef = PropertyRef(
-        "id", description="Synthesized CircleCI checkout key ID."
+        "id",
+        description="The CircleCI project ID and the key fingerprint, joined by a slash.",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     fingerprint: PropertyRef = PropertyRef(
-        "fingerprint", extra_index=True, description="Checkout key fingerprint."
+        "fingerprint", extra_index=True, description="The checkout key fingerprint."
     )
     type: PropertyRef = PropertyRef("type", description="Checkout key type.")
     preferred: PropertyRef = PropertyRef(
@@ -56,7 +56,11 @@ class CircleCICheckoutKeyToProjectRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class CircleCICheckoutKeySchema(CartographyNodeSchema):
-    """A public checkout or deploy key for a CircleCI project."""
+    """A public checkout or deploy key for a CircleCI project.
+
+    The node ID starts with the project ID rather than the project slug, because
+    circleci.com and a CircleCI server can each have a project with the same slug.
+    """
 
     label: str = "CircleCICheckoutKey"
     properties: CircleCICheckoutKeyNodeProperties = CircleCICheckoutKeyNodeProperties()

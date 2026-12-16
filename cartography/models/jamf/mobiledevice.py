@@ -15,9 +15,18 @@ from cartography.models.core.relationships import TargetNodeMatcher
 class JamfMobileDeviceNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
-        description="Jamf mobile device inventory ID.",
+        description=(
+            "Jamf base URI and mobile device inventory ID, such as "
+            "`https://example.jamfcloud.com/mobiledevices/1`. Every Jamf Pro server "
+            "numbers its mobile devices from 1."
+        ),
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    mobile_device_id: PropertyRef = PropertyRef(
+        "mobile_device_id",
+        extra_index=True,
+        description="Jamf mobile device inventory ID, unique within one Jamf Pro server.",
+    )
     display_name: PropertyRef = PropertyRef(
         "display_name",
         extra_index=True,

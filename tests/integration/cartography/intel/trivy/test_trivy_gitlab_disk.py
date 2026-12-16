@@ -26,7 +26,7 @@ from tests.integration.cartography.intel.trivy.test_helpers import (
 )
 
 TEST_UPDATE_TAG = 123456789
-TEST_ORG_ID = 12345
+TEST_ORG_ID = "https://gitlab.example.com/groups/12345"
 TEST_GITLAB_URL = "https://gitlab.example.com"
 TEST_REPOSITORIES = [
     {"id": 1, "project_id": 1, "location": "registry.gitlab.com/myorg/app"}

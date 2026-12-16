@@ -22,6 +22,12 @@ mutation GetSpaceliftToken($id: ID!, $secret: String!) {
 """
 
 
+def account_scoped_id(account_id: str, spacelift_id: str) -> str:
+    # Spacelift IDs are unique only within one account: every account has a `root`
+    # space, and stack IDs are slugs the customer chooses.
+    return f"{account_id}/{spacelift_id}"
+
+
 def call_spacelift_api(
     session: requests.Session,
     api_endpoint: str,

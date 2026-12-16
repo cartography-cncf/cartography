@@ -7,6 +7,7 @@ import neo4j
 
 from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
+from cartography.intel.tailscale.utils import tailnet_scoped_id
 from cartography.models.tailscale.deviceposture import (
     TailscaleDeviceToPostureConditionMatchLink,
 )
@@ -31,24 +32,25 @@ def sync(
     posture_conditions: list[dict[str, Any]],
     device_posture_attributes: dict[str, dict[str, Any]],
 ) -> list[dict[str, str]]:
-    posture_resolution = get(
+    condition_matches, posture_matches = get(
         postures,
         posture_conditions,
         device_posture_attributes,
     )
-    condition_matches, posture_matches = transform(posture_resolution)
+    condition_rows, posture_rows = transform((condition_matches, posture_matches), org)
     load(
         neo4j_session,
         org,
         update_tag,
-        condition_matches,
-        posture_matches,
+        condition_rows,
+        posture_rows,
     )
     cleanup(
         neo4j_session,
         org,
         update_tag,
     )
+    # Grant resolution compares these posture IDs with the srcPosture names in the policy file.
     return posture_matches
 
 
@@ -67,8 +69,19 @@ def get(
 
 def transform(
     posture_resolution: tuple[list[dict[str, str]], list[dict[str, str]]],
+    org: str,
 ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
-    return posture_resolution
+    condition_matches, posture_matches = posture_resolution
+    return (
+        [
+            {**match, "condition_id": tailnet_scoped_id(org, match["condition_id"])}
+            for match in condition_matches
+        ],
+        [
+            {**match, "posture_id": tailnet_scoped_id(org, match["posture_id"])}
+            for match in posture_matches
+        ],
+    )
 
 
 def load(

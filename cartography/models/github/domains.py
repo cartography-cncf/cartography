@@ -12,7 +12,21 @@ from cartography.models.core.relationships import TargetNodeMatcher
 
 @dataclass(frozen=True)
 class GitHubOrganizationDomainNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="GitHub GraphQL node ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description=(
+            "Organization URL and GitHub GraphQL node ID, in the form "
+            "`<organization URL>/<node ID>`."
+        ),
+    )
+    node_id: PropertyRef = PropertyRef(
+        "node_id",
+        extra_index=True,
+        description=(
+            "GitHub GraphQL node ID. It is unique only within one GitHub host, "
+            "such as github.com or one GitHub Enterprise Server."
+        ),
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     domain: PropertyRef = PropertyRef(
         "domain", extra_index=True, description="Domain name."

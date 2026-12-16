@@ -70,7 +70,7 @@ class AzureSubscriptionToManagementGroupParentRel(CartographyRelSchema):
 
     target_node_label: str = "AzureManagementGroup"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("parent_management_group_id")},
+        {"id": PropertyRef("_parent_management_group_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "PARENT"

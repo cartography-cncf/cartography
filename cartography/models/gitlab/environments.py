@@ -2,9 +2,8 @@
 GitLab Environment Schema
 
 Environments are GitLab's deployment targets (production, staging, ...). Each
-project has its own set of environments. The composite `id` includes the
-project_id because GitLab's environment IDs are unique per-project, not
-globally.
+project has its own set of environments. The `id` starts with the project's
+`id` because GitLab's environment IDs are unique per-project, not globally.
 
 The environment carries an ``HAS_CI_VARIABLE`` relationship to every
 project-level CI variable that applies to it (exact-name match on
@@ -32,10 +31,14 @@ from cartography.models.core.relationships import TargetNodeMatcher
 class GitLabEnvironmentNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
-        description="Composite identifier formed from the project ID and GitLab environment ID.",
+        description=(
+            "Project ID and numeric GitLab environment ID, in the form "
+            "`{project id}/environments/{gitlab_id}`."
+        ),
     )
     gitlab_id: PropertyRef = PropertyRef(
         "gitlab_id",
+        extra_index=True,
         description="Numeric GitLab environment ID, unique within its project.",
     )
     name: PropertyRef = PropertyRef(
@@ -95,10 +98,7 @@ class GitLabProjectHasEnvironmentRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabProject"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("project_id"),
-            "gitlab_url": PropertyRef("gitlab_url"),
-        },
+        {"id": PropertyRef("project_id", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "HAS_ENVIRONMENT"
@@ -118,10 +118,7 @@ class GitLabEnvironmentToProjectRel(CartographyRelSchema):
 
     target_node_label: str = "GitLabProject"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "id": PropertyRef("project_id", set_in_kwargs=True),
-            "gitlab_url": PropertyRef("gitlab_url", set_in_kwargs=True),
-        },
+        {"id": PropertyRef("project_id", set_in_kwargs=True)},
     )
     direction: LinkDirection = LinkDirection.INWARD
     rel_label: str = "RESOURCE"

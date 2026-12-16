@@ -14,7 +14,13 @@ from cartography.models.core.relationships import TargetNodeMatcher
 @dataclass(frozen=True)
 class TailscaleServiceNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
-        "id", description="Service ID in grant selector format (eg. `svc:web-server`)."
+        "id",
+        description="The tailnet ID and the service ID, joined by a slash (eg. `T1234CNTRL/svc:web-server`).",
+    )
+    tailscale_id: PropertyRef = PropertyRef(
+        "tailscale_id",
+        extra_index=True,
+        description="Service ID in grant selector format (eg. `svc:web-server`).",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     name: PropertyRef = PropertyRef(
@@ -84,6 +90,8 @@ class TailscaleServiceSchema(CartographyNodeSchema):
     """
     A Tailscale Service published in the tailnet. Services are named resources backed by
     one or more device hosts, accessible via stable MagicDNS names.
+
+    Service names are unique only within a tailnet, so the node ID starts with the tailnet ID.
     """
 
     label: str = "TailscaleService"
