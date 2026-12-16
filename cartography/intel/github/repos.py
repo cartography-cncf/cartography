@@ -34,6 +34,7 @@ from cartography.intel.github.util import fetch_all_rest_api_pages_or_none
 from cartography.intel.github.util import fetch_page
 from cartography.intel.github.util import get_file_content
 from cartography.intel.github.util import github_org_url
+from cartography.intel.github.util import GitHubNullResourceError
 from cartography.intel.github.util import handle_rate_limit_sleep
 from cartography.intel.github.util import PaginatedGraphqlData
 from cartography.intel.github.util import rest_api_base_url
@@ -688,6 +689,8 @@ def _get_repo_collaborators_inner_func(
     affiliation: str,
 ) -> dict[str, list[UserAffiliationAndRepoPermission]]:
     result: dict[str, list[UserAffiliationAndRepoPermission]] = {}
+    missing_repo_count = 0
+    first_missing_repo_error: GitHubNullResourceError | None = None
 
     for repo in repo_raw_data:
         # GitHub can return null repo entries. See issues #1334 and #1404.
@@ -718,8 +721,6 @@ def _get_repo_collaborators_inner_func(
                 continue
 
         logger.info(f"Loading {affiliation} collaborators for repo {repo_name}.")
-        collab_users: List[dict[str, Any]] = []
-        collab_permission: List[str] = []
         try:
             collaborators = _get_repo_collaborators(
                 token,
@@ -728,31 +729,45 @@ def _get_repo_collaborators_inner_func(
                 repo_name,
                 affiliation,
             )
-
-            # nodes and edges are expected to always be present given that we only call for them if totalCount is > 0
-            # however sometimes GitHub returns None, as in issue 1334 and 1404.
-            for collab in collaborators.nodes or []:
-                collab_users.append(collab)
-
-            # The `or []` is because `.edges` can be None.
-            for perm in collaborators.edges or []:
-                collab_permission.append(perm["permission"])
-        except TypeError as err:
-            # GitHub returns null where data is expected for a repo that was deleted
-            # or renamed after it was listed. Retrying cannot bring it back, and the
-            # other repos in the org still have collaborators to sync.
-            logger.warning(
-                "Skipping %s collaborators for repo %s because GitHub returned incomplete data for it: %s",
+        except GitHubNullResourceError as err:
+            # Retrying cannot bring the repo back, and the other repos in the org
+            # still have collaborators to sync.
+            logger.info(
+                "Skipping %s collaborators for repo %s: %s",
                 affiliation,
                 repo_name,
                 err,
             )
+            missing_repo_count += 1
+            first_missing_repo_error = first_missing_repo_error or err
             continue
+
+        collab_users: List[dict[str, Any]] = []
+        collab_permission: List[str] = []
+
+        # nodes and edges are expected to always be present given that we only call for them if totalCount is > 0
+        # however sometimes GitHub returns None, as in issue 1334 and 1404.
+        for collab in collaborators.nodes or []:
+            collab_users.append(collab)
+
+        # The `or []` is because `.edges` can be None.
+        for perm in collaborators.edges or []:
+            collab_permission.append(perm["permission"])
 
         result[repo_url] = [
             UserAffiliationAndRepoPermission(user, permission, affiliation)
             for user, permission in zip(collab_users, collab_permission)
         ]
+    if first_missing_repo_error is not None:
+        logger.warning(
+            "Did not sync %s collaborators for %d repo(s) in org %s because GitHub no "
+            "longer returns them, as happens when a repo is deleted or renamed after "
+            "it is listed. First error: %s",
+            affiliation,
+            missing_repo_count,
+            org,
+            first_missing_repo_error,
+        )
     return result
 
 
