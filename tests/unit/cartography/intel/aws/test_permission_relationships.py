@@ -655,6 +655,27 @@ def test_multiple_comma():
     )
 
 
+@pytest.mark.parametrize(
+    ("clause", "match", "expected"),
+    [
+        pytest.param(
+            "s3:GetObject???",
+            "s3:GetObject",
+            False,
+            id="question-mark-is-exactly-one-character",
+        ),
+        pytest.param(
+            "arn:aws:secretsmanager:us-east-1:123456789012:secret:db+ro-??????",
+            "arn:aws:secretsmanager:us-east-1:123456789012:secret:db+ro-AbCdEf",
+            True,
+            id="regex-metacharacter-is-literal",
+        ),
+    ],
+)
+def test_evaluate_clause_follows_aws_wildcards(clause, match, expected):
+    assert permission_relationships.evaluate_clause(clause, match) is expected
+
+
 def test_evaluate_clause_with_none_match():
     with pytest.raises(ValueError, match="match must not be None"):
         permission_relationships.evaluate_clause("*", None)
