@@ -1,5 +1,7 @@
 import json
 
+from cartography.intel.azure.container_registry import _summarize_supply_chain
+
 # Recorded from a live registry and sanitized: the subscription, resource group
 # and registry names are replaced, and nothing else is edited.
 
@@ -431,10 +433,11 @@ MOCK_REPOSITORIES = [
                     "can_list": True,
                     "can_read": True,
                 },
-                "supply_chain": {
-                    "config": json.loads(MOCK_IMAGE_CONFIG),
-                    "provenance": json.loads(MOCK_PROVENANCE)["predicate"],
-                },
+                "supply_chain": _summarize_supply_chain(
+                    "sha256:b9cec4d6b50c6bf25e3f7f93bdc1628e5dca972cf132d38ed8f5bc955bb179c3",
+                    json.loads(MOCK_IMAGE_CONFIG),
+                    json.loads(MOCK_PROVENANCE)["predicate"],
+                ),
             },
         ],
     },

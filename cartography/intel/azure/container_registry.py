@@ -1,5 +1,6 @@
 import json
 import logging
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -184,8 +185,9 @@ def get_repositories(
     """
     Return each repository in the registry with its manifests, and whether
     every repository and manifest could be read. A manifest whose read failed
-    is marked `read_failed`. A platform image not in `skip_digests` carries its
-    config and provenance under `supply_chain`, or is marked
+    is marked `read_failed`. A platform image not in `skip_digests` carries
+    what the graph keeps of its config and provenance under `supply_chain`, or
+    is marked
     `supply_chain_read_failed`. Return None when the registry's data plane
     cannot be read at all (a missing role, a private endpoint or firewall rule,
     or a pre-issued ARM token on a registry that refuses one).
@@ -348,7 +350,7 @@ def _read_image_supply_chain(
             e,
         )
         return None
-    return {"supply_chain": {"config": config, "provenance": provenance}}
+    return {"supply_chain": _summarize_supply_chain(digest, config, provenance)}
 
 
 def _read_supply_chains(
@@ -592,9 +594,39 @@ def transform_repositories(
     return repository_records, image_records, tag_records
 
 
-def _supply_chain_record(digest: str, supply_chain: dict[str, Any]) -> dict[str, Any]:
-    config = supply_chain["config"]
-    diff_ids, _ = extract_layers_from_oci_config(config)
+def _summarize_supply_chain(
+    digest: str,
+    config: dict[str, Any],
+    predicate: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """
+    The image record and layer commands the graph keeps of a platform image's
+    config and provenance. The documents are dropped once read: a registry's
+    configs and BuildKit provenance, which can carry the whole build
+    definition, are held until the registry loads and can exceed the sync's
+    memory.
+    """
+    diff_ids, history = extract_layers_from_oci_config(config)
+    # An empty layer, such as one from ENV or WORKDIR, has no diff_id. Images
+    # built on the same base repeat its layers' commands, so interning holds one
+    # copy of each until the registry loads.
+    commands = [
+        sys.intern(entry["created_by"]) if entry["created_by"] else None
+        for entry in history
+        if not entry["empty_layer"]
+    ]
+    return {
+        "record": _supply_chain_record(digest, config, predicate, diff_ids),
+        "layer_commands": commands,
+    }
+
+
+def _supply_chain_record(
+    digest: str,
+    config: dict[str, Any],
+    predicate: dict[str, Any] | None,
+    diff_ids: list[str],
+) -> dict[str, Any]:
     record: dict[str, Any] = {
         "digest": digest,
         "layer_diff_ids": diff_ids,
@@ -602,7 +634,6 @@ def _supply_chain_record(digest: str, supply_chain: dict[str, Any]) -> dict[str,
         "tail_layer_diff_id": diff_ids[-1] if diff_ids else None,
         **image_config_label_provenance(config),
     }
-    predicate = supply_chain.get("provenance")
     if not predicate:
         return record
     source = extract_image_source_provenance(predicate)
@@ -631,16 +662,12 @@ def _supply_chain_record(digest: str, supply_chain: dict[str, Any]) -> dict[str,
 
 
 def _add_layer_records(
-    supply_chain: dict[str, Any],
+    diff_ids: list[str],
+    commands: list[str | None],
     layers_by_diff_id: dict[str, dict[str, Any]],
 ) -> None:
     # A layer node is shared by every image built on it, so it holds only what
     # its diff_id fixes, not the compressed digest one image's manifest gives it.
-    diff_ids, history = extract_layers_from_oci_config(supply_chain["config"])
-    # An empty layer, such as one from ENV or WORKDIR, has no diff_id.
-    commands = [
-        entry["created_by"] or None for entry in history if not entry["empty_layer"]
-    ]
     for index, diff_id in enumerate(diff_ids):
         layer = layers_by_diff_id.setdefault(
             diff_id,
@@ -676,8 +703,13 @@ def transform_image_supply_chains(
             supply_chain = manifest.get("supply_chain")
             if supply_chain is None or digest in images:
                 continue
-            images[digest] = _supply_chain_record(digest, supply_chain)
-            _add_layer_records(supply_chain, layers_by_diff_id)
+            record = supply_chain["record"]
+            images[digest] = record
+            _add_layer_records(
+                record["layer_diff_ids"],
+                supply_chain["layer_commands"],
+                layers_by_diff_id,
+            )
     return list(images.values()), list(layers_by_diff_id.values()), complete
 
 
