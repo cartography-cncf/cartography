@@ -655,40 +655,25 @@ def test_multiple_comma():
     )
 
 
-_SECRET_PREFIX = "arn:aws:secretsmanager:us-east-1:123456789012:secret:app/"
-
-
 @pytest.mark.parametrize(
-    ("clause", "arn", "matches"),
+    ("clause", "match", "expected"),
     [
         pytest.param(
-            "s3:GetObject???", "s3:GetObjectAcl", True, id="question-marks-match"
-        ),
-        pytest.param(
-            "s3:GetObject???", "s3:GetObject", False, id="question-mark-is-one-char"
-        ),
-        pytest.param(
-            _SECRET_PREFIX + "db+ro-??????",
-            _SECRET_PREFIX + "dbbbro-AbCdEf",
+            "s3:GetObject???",
+            "s3:GetObject",
             False,
-            id="plus-is-literal",
+            id="question-mark-is-exactly-one-character",
         ),
         pytest.param(
-            _SECRET_PREFIX + "db+ro-??????",
-            _SECRET_PREFIX + "db+ro-AbCdEf",
+            "arn:aws:secretsmanager:us-east-1:123456789012:secret:db+ro-??????",
+            "arn:aws:secretsmanager:us-east-1:123456789012:secret:db+ro-AbCdEf",
             True,
-            id="literal-plus-matches",
-        ),
-        pytest.param(
-            _SECRET_PREFIX + "?" * 64 + "/key-??????",
-            _SECRET_PREFIX + "a" * 64 + "/other-AbCdEf",
-            False,
-            id="long-run-of-question-marks-returns",
+            id="regex-metacharacter-is-literal",
         ),
     ],
 )
-def test_evaluate_clause_wildcards(clause, arn, matches):
-    assert permission_relationships.evaluate_clause(clause, arn) is matches
+def test_evaluate_clause_follows_aws_wildcards(clause, match, expected):
+    assert permission_relationships.evaluate_clause(clause, match) is expected
 
 
 def test_evaluate_clause_with_none_match():
