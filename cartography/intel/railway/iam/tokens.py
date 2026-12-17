@@ -51,8 +51,21 @@ def sync(
             workspace_id,
         )
 
+    synced_projects = []
     for project in projects:
-        project_tokens = get_project_tokens(api_session, base_url, project["id"])
+        try:
+            project_tokens = get_project_tokens(api_session, base_url, project["id"])
+        except RailwayGraphQLError as err:
+            if not err.is_project_not_found:
+                raise
+            # Left out of cleanup too: its tokens stay until the project's own removal
+            # cleans them up, so a transient miss cannot delete them.
+            logger.warning(
+                "Skipping tokens of Railway project %s: it was not found, most likely "
+                "deleted during the sync.",
+                project["id"],
+            )
+            continue
         load_project_tokens(
             neo4j_session,
             project_tokens,
@@ -60,11 +73,12 @@ def sync(
             project["id"],
             update_tag,
         )
+        synced_projects.append(project)
 
     cleanup(
         neo4j_session,
         common_job_parameters,
-        projects,
+        synced_projects,
         cleanup_api_tokens=api_tokens_readable,
     )
 

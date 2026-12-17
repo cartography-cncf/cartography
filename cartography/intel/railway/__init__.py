@@ -127,6 +127,39 @@ def start_railway_ingestion(neo4j_session: neo4j.Session, config: Config) -> Non
         )
 
 
+def _get_project_bundles(
+    api_session: requests.Session,
+    base_url: str,
+    projects: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """
+    Fetch each project's bundle, keyed by project id.
+
+    A project deleted after the listing is left out. Every downstream cleanup is scoped to
+    the ids in this dict, so that project's resources stay until its own removal cleans
+    them up rather than being deleted on a transient miss.
+    """
+    bundles: dict[str, dict[str, Any]] = {}
+    for project in projects:
+        try:
+            bundles[project["id"]] = (
+                cartography.intel.railway.projects.get_project_bundle(
+                    api_session,
+                    base_url,
+                    project["id"],
+                )
+            )
+        except RailwayGraphQLError as err:
+            if not err.is_project_not_found:
+                raise
+            logger.warning(
+                "Skipping Railway project %s: it was not found, most likely deleted "
+                "during the sync.",
+                project["id"],
+            )
+    return bundles
+
+
 def _sync_workspace(
     neo4j_session: neo4j.Session,
     api_session: requests.Session,
@@ -162,14 +195,11 @@ def _sync_workspace(
 
     # One request per project pulls everything below it; the domain syncs below then work
     # off these bundles without touching the network again.
-    bundles = {
-        project["id"]: cartography.intel.railway.projects.get_project_bundle(
-            api_session,
-            common_job_parameters["BASE_URL"],
-            project["id"],
-        )
-        for project in projects
-    }
+    bundles = _get_project_bundles(
+        api_session,
+        common_job_parameters["BASE_URL"],
+        projects,
+    )
 
     cartography.intel.railway.environments.sync(
         neo4j_session,

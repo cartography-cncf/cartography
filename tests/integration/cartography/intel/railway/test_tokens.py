@@ -278,3 +278,57 @@ def test_get_api_tokens_reraises_other_errors():
                 "https://backboard.railway.com/graphql/v2",
                 TEST_WORKSPACE_ID,
             )
+
+
+@patch.object(
+    cartography.intel.railway.iam.tokens,
+    "get_api_tokens",
+    return_value=([], True),
+)
+def test_project_deleted_mid_sync_is_skipped(mock_api_tokens, neo4j_session):
+    # Arrange: a first sync ingests the project's token.
+    neo4j_session.run("MATCH (t:RailwayProjectToken) DETACH DELETE t")
+    _arrange(neo4j_session)
+    with patch.object(
+        cartography.intel.railway.iam.tokens,
+        "get_project_tokens",
+        side_effect=lambda _session, _url, project_id: (
+            tests.data.railway.tokens.RAILWAY_PROJECT_TOKENS
+            if project_id == TEST_PROJECT_ID
+            else []
+        ),
+    ):
+        cartography.intel.railway.iam.tokens.sync(
+            neo4j_session,
+            Mock(),
+            _common_job_parameters(),
+            tests.data.railway.projects.RAILWAY_PROJECTS,
+            ALICE_ID,
+            TEST_UPDATE_TAG,
+        )
+
+    # Act: the project was listed but is gone by the time its tokens are read.
+    def project_tokens(_session, _url, project_id):
+        if project_id == TEST_PROJECT_ID:
+            raise RailwayGraphQLError([{"message": "Project not found"}])
+        return []
+
+    with patch.object(
+        cartography.intel.railway.iam.tokens,
+        "get_project_tokens",
+        side_effect=project_tokens,
+    ):
+        cartography.intel.railway.iam.tokens.sync(
+            neo4j_session,
+            Mock(),
+            _common_job_parameters(TEST_UPDATE_TAG + 1),
+            tests.data.railway.projects.RAILWAY_PROJECTS,
+            ALICE_ID,
+            TEST_UPDATE_TAG + 1,
+        )
+
+    # Assert the sync finished and the missing project's token was not cleaned up on a
+    # miss: the project's own removal deletes it.
+    assert check_nodes(neo4j_session, "RailwayProjectToken", ["id"]) == {
+        (PROJECT_TOKEN_ID,),
+    }
