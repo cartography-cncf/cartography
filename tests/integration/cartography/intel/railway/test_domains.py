@@ -1,8 +1,11 @@
 from unittest.mock import Mock
 from unittest.mock import patch
 
+import pytest
+
 import cartography.intel.railway.network.domains
 import cartography.intel.railway.network.tcpproxies
+from cartography.intel.railway.utils import RailwayGraphQLError
 from tests.integration.cartography.intel.railway.test_projects import (
     _common_job_parameters,
 )
@@ -275,3 +278,60 @@ def test_tcp_proxy_get_handles_instances_without_proxies():
         )
 
     assert result == {WEB_INSTANCE_ID: []}
+
+
+def test_tcp_proxy_get_skips_a_service_deleted_mid_sync():
+    # Railway answers a deleted service's alias with Not Authorized and nulls the whole
+    # batch, so the surviving aliases have to be asked again on their own.
+    instances = [
+        {
+            "id": WEB_INSTANCE_ID,
+            "serviceId": WEB_SERVICE_ID,
+            "environmentId": PRODUCTION_ENV_ID,
+        },
+        {
+            "id": POSTGRES_INSTANCE_ID,
+            "serviceId": POSTGRES_SERVICE_ID,
+            "environmentId": PRODUCTION_ENV_ID,
+        },
+    ]
+    refused = RailwayGraphQLError([{"message": "Not Authorized", "path": ["p0"]}])
+
+    with patch(
+        "cartography.intel.railway.network.tcpproxies.call_railway_api",
+        side_effect=[
+            refused,
+            {"p0": [{"id": POSTGRES_PROXY_ID, "domain": "tokaido.proxy.rlwy.net"}]},
+        ],
+    ) as call:
+        result = cartography.intel.railway.network.tcpproxies.get(
+            Mock(),
+            "https://backboard.railway.com/graphql/v2",
+            instances,
+        )
+
+    assert result[WEB_INSTANCE_ID] == []
+    assert result[POSTGRES_INSTANCE_ID][0]["id"] == POSTGRES_PROXY_ID
+    assert result[POSTGRES_INSTANCE_ID][0]["service_id"] == POSTGRES_SERVICE_ID
+    assert WEB_SERVICE_ID not in call.call_args_list[1].args[2]
+
+
+def test_tcp_proxy_get_raises_on_an_unattributed_authorization_error():
+    instances = [
+        {
+            "id": WEB_INSTANCE_ID,
+            "serviceId": WEB_SERVICE_ID,
+            "environmentId": PRODUCTION_ENV_ID,
+        },
+    ]
+
+    with patch(
+        "cartography.intel.railway.network.tcpproxies.call_railway_api",
+        side_effect=RailwayGraphQLError([{"message": "Not Authorized"}]),
+    ):
+        with pytest.raises(RailwayGraphQLError, match="Not Authorized"):
+            cartography.intel.railway.network.tcpproxies.get(
+                Mock(),
+                "https://backboard.railway.com/graphql/v2",
+                instances,
+            )
