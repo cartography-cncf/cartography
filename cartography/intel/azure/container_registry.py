@@ -1,5 +1,6 @@
 import json
 import logging
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -606,9 +607,13 @@ def _summarize_supply_chain(
     memory.
     """
     diff_ids, history = extract_layers_from_oci_config(config)
-    # An empty layer, such as one from ENV or WORKDIR, has no diff_id.
+    # An empty layer, such as one from ENV or WORKDIR, has no diff_id. Images
+    # built on the same base repeat its layers' commands, so interning holds one
+    # copy of each until the registry loads.
     commands = [
-        entry["created_by"] or None for entry in history if not entry["empty_layer"]
+        sys.intern(entry["created_by"]) if entry["created_by"] else None
+        for entry in history
+        if not entry["empty_layer"]
     ]
     return {
         "record": _supply_chain_record(digest, config, predicate, diff_ids),
