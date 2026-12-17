@@ -189,7 +189,7 @@ These companies offer commercial support or products built on Cartography, liste
 - [CloudAnix](https://www.cloudanix.com/): a cloud and code security platform.
 - [Subimage](https://subimage.io): a managed Cartography service and cloud security platform, started by Cartography's creators.
 
-The [community page](https://cartography.dev/community#commercial-support) keeps the current list. Cartography follows the [CNCF vendor neutrality policy](https://contribute.cncf.io/maintainers/community/vendor-neutrality/). To be listed, open a pull request that updates this section and the [community page](https://github.com/cartography-cncf/cartography.dev/blob/main/src/app/community/page.tsx).
+The [commercial support page](https://cartography.dev/commercial-support) keeps the current list. Cartography follows the [CNCF vendor neutrality policy](https://contribute.cncf.io/maintainers/community/vendor-neutrality/). To be listed, open a pull request that updates this section and the [commercial support page](https://github.com/cartography-cncf/cartography.dev/blob/main/src/app/commercial-support/page.tsx).
 
 
 ## License
