@@ -655,6 +655,42 @@ def test_multiple_comma():
     )
 
 
+_SECRET_PREFIX = "arn:aws:secretsmanager:us-east-1:123456789012:secret:app/"
+
+
+@pytest.mark.parametrize(
+    ("clause", "arn", "matches"),
+    [
+        pytest.param(
+            "s3:GetObject???", "s3:GetObjectAcl", True, id="question-marks-match"
+        ),
+        pytest.param(
+            "s3:GetObject???", "s3:GetObject", False, id="question-mark-is-one-char"
+        ),
+        pytest.param(
+            _SECRET_PREFIX + "db+ro-??????",
+            _SECRET_PREFIX + "dbbbro-AbCdEf",
+            False,
+            id="plus-is-literal",
+        ),
+        pytest.param(
+            _SECRET_PREFIX + "db+ro-??????",
+            _SECRET_PREFIX + "db+ro-AbCdEf",
+            True,
+            id="literal-plus-matches",
+        ),
+        pytest.param(
+            _SECRET_PREFIX + "?" * 64 + "/key-??????",
+            _SECRET_PREFIX + "a" * 64 + "/other-AbCdEf",
+            False,
+            id="long-run-of-question-marks-returns",
+        ),
+    ],
+)
+def test_evaluate_clause_wildcards(clause, arn, matches):
+    assert permission_relationships.evaluate_clause(clause, arn) is matches
+
+
 def test_evaluate_clause_with_none_match():
     with pytest.raises(ValueError, match="match must not be None"):
         permission_relationships.evaluate_clause("*", None)

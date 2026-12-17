@@ -394,31 +394,27 @@ def calculate_permission_relationships(
 
 
 def compile_regex(item: str) -> Pattern:
-    r"""Compile a clause into a regex. Clause checking in AWS is case insensitive
-    The following regex symbols will be replaced to make AWS * and ? matching a regex
-    * -> .* (wildcard)
-    ? -> .? (single character wildcard)
-    . -> \\. (make period a literal period)
+    r"""Compile a clause into a regex. Clause checking in AWS is case insensitive.
+    AWS wildcards become their regex equivalents and every other character
+    matches literally:
+    * -> .* (zero or more characters)
+    ? -> . (exactly one character)
+
+    A "?" must not become ".?": a run of optional characters backtracks
+    exponentially on an ARN that shares the clause's prefix but not its shape,
+    which stalls the whole sync.
 
     Arguments:
         item {str} -- the item to create the regex for
 
     Returns:
         [re.Pattern] -- The precompiled regex pattern.
-        If the pattern does not compile it will return an re.Pattern of empty string
     """
 
     if isinstance(item, str):
-        item = item.replace(".", "\\.").replace("*", ".*").replace("?", ".?")
-        try:
-            return re.compile(item, flags=re.IGNORECASE)
-        except re.error:
-            logger.warning(f"Regex did not compile for {item}")
-            # in this case it must still return a regex.
-            # So it will return an re.Pattern of empry stringm
-            return re.compile("", flags=re.IGNORECASE)
-    else:
-        return item
+        pattern = re.escape(item).replace(r"\*", ".*").replace(r"\?", ".")
+        return re.compile(pattern, flags=re.IGNORECASE)
+    return item
 
 
 def compile_statement(statements: List[Any]) -> List[Any]:
