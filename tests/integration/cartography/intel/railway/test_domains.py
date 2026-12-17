@@ -310,7 +310,7 @@ def test_tcp_proxy_get_skips_a_service_deleted_mid_sync():
             instances,
         )
 
-    assert result[WEB_INSTANCE_ID] == []
+    assert WEB_INSTANCE_ID not in result
     assert result[POSTGRES_INSTANCE_ID][0]["id"] == POSTGRES_PROXY_ID
     assert result[POSTGRES_INSTANCE_ID][0]["service_id"] == POSTGRES_SERVICE_ID
     assert WEB_SERVICE_ID not in call.call_args_list[1].args[2]
@@ -334,4 +334,24 @@ def test_tcp_proxy_get_raises_on_an_unattributed_authorization_error():
                 Mock(),
                 "https://backboard.railway.com/graphql/v2",
                 instances,
+            )
+
+
+def test_tcp_proxy_get_all_raises_when_every_lookup_is_refused():
+    # Every alias refused is a token that lost access, not deleted services. Returning
+    # empty proxy lists would let cleanup delete every proxy in the workspace.
+    with patch(
+        "cartography.intel.railway.network.tcpproxies.call_railway_api",
+        side_effect=RailwayGraphQLError(
+            [
+                {"message": "Not Authorized", "path": ["p0"]},
+                {"message": "Not Authorized", "path": ["p1"]},
+            ],
+        ),
+    ):
+        with pytest.raises(RailwayGraphQLError, match="every service instance"):
+            cartography.intel.railway.network.tcpproxies.get_all(
+                Mock(),
+                "https://backboard.railway.com/graphql/v2",
+                BUNDLES,
             )

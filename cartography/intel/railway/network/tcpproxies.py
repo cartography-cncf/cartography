@@ -39,16 +39,26 @@ def get_all(
     """
     by_project: dict[str, list[dict[str, Any]]] = {}
     by_instance: dict[str, list[dict[str, Any]]] = {}
+    instance_count = 0
     for project_id, bundle in bundles.items():
-        proxies_by_instance = get(
-            api_session,
-            base_url,
-            iter_service_instances(bundle),
-        )
+        instances = iter_service_instances(bundle)
+        instance_count += len(instances)
+        proxies_by_instance = get(api_session, base_url, instances)
         by_instance.update(proxies_by_instance)
         by_project[project_id] = [
             proxy for proxies in proxies_by_instance.values() for proxy in proxies
         ]
+    # A deleted service is refused on its own. Every instance refused means the token lost
+    # access to TCP proxies, and an empty result would let cleanup delete them all.
+    if instance_count and not by_instance:
+        raise RailwayGraphQLError(
+            [
+                {
+                    "message": "Not Authorized: Railway refused the TCP proxy lookup "
+                    "for every service instance",
+                },
+            ],
+        )
     return by_project, by_instance
 
 
@@ -85,6 +95,8 @@ def get(
         # Aliases are positional (p0, p1, ...), so the response maps back onto `chunk` by
         # index. That is the only link between a proxy and the instance that owns it.
         for index, instance in enumerate(chunk):
+            if f"p{index}" not in data:
+                continue
             proxies = data.get(f"p{index}") or []
             results[instance["id"]] = [
                 {
@@ -150,7 +162,7 @@ def _get_chunk(
     A service deleted after its project bundle was fetched answers `Not Authorized` on its
     alias, and because `tcpProxies` is non-null that error nulls every other alias in the
     batch too. The refused aliases are dropped and the rest asked again, so one deleted
-    service costs only its own (now empty) proxy list rather than the whole sync.
+    service is left out rather than failing the whole sync.
     """
     remaining = list(range(len(chunk)))
     while remaining:
