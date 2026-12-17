@@ -47,6 +47,20 @@ class RailwayGraphQLError(Exception):
             for error in self.errors
         )
 
+    @property
+    def is_project_not_found(self) -> bool:
+        """
+        True when every reported error says the queried project does not exist.
+
+        A project deleted after the workspace listing returned it answers every later
+        per-project query with `Project not found`. Callers skip that project rather than
+        abort the workspace sync.
+        """
+        return bool(self.errors) and all(
+            error.get("message", "").strip().lower() == "project not found"
+            for error in self.errors
+        )
+
 
 # ServiceDomainSyncStatus, CustomDomainSyncStatus and TCPProxySyncStatus share one set of
 # values: ACTIVE, CREATING, DELETING, DELETED, UPDATING, UNSPECIFIED. Only these two mean the

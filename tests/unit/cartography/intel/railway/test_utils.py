@@ -67,6 +67,18 @@ def test_railway_graphql_error_detects_authorization_failures():
     assert mixed.is_not_authorized is False
 
 
+def test_railway_graphql_error_detects_missing_project():
+    missing = RailwayGraphQLError([{"message": "Project not found"}])
+    other = RailwayGraphQLError([{"message": "Service not found"}])
+    mixed = RailwayGraphQLError(
+        [{"message": "Project not found"}, {"message": "Not Authorized"}],
+    )
+
+    assert missing.is_project_not_found is True
+    assert other.is_project_not_found is False
+    assert mixed.is_project_not_found is False
+
+
 @patch("cartography.intel.railway.utils.time.sleep")
 def test_call_railway_api_retries_after_429(mock_sleep):
     session = _session(
