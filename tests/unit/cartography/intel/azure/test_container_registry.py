@@ -8,6 +8,7 @@ import requests
 import responses
 from azure.core.exceptions import HttpResponseError
 
+from cartography.intel.azure.container_registry import _summarize_supply_chain
 from cartography.intel.azure.container_registry import ARM_TOKEN_AUDIENCE
 from cartography.intel.azure.container_registry import get_registries
 from cartography.intel.azure.container_registry import get_repositories
@@ -171,10 +172,11 @@ def test_get_repositories_reads_each_image_config_and_provenance_once():
 
     assert complete is True
     manifests = {m["digest"]: m for m in repositories[0]["manifests"]}
-    assert manifests[AMD64_IMAGE]["supply_chain"] == {
-        "config": json.loads(MOCK_IMAGE_CONFIG),
-        "provenance": json.loads(MOCK_PROVENANCE)["predicate"],
-    }
+    assert manifests[AMD64_IMAGE]["supply_chain"] == _summarize_supply_chain(
+        AMD64_IMAGE,
+        json.loads(MOCK_IMAGE_CONFIG),
+        json.loads(MOCK_PROVENANCE)["predicate"],
+    )
     # Only the platform image has a config to read; its attestation is read for
     # the provenance it carries.
     assert "supply_chain" not in manifests[ATTESTATION]
@@ -215,10 +217,9 @@ def test_attested_source_replaces_label_source(label, path_uri):
             "manifests": [
                 {
                     "digest": AMD64_IMAGE,
-                    "supply_chain": {
-                        "config": config,
-                        "provenance": predicate,
-                    },
+                    "supply_chain": _summarize_supply_chain(
+                        AMD64_IMAGE, config, predicate
+                    ),
                 }
             ],
         }
