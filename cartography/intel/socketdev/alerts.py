@@ -2,10 +2,10 @@ import logging
 from typing import Any
 
 import neo4j
-import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.socketdev.util import _create_session
 from cartography.models.socketdev.alert import SocketDevAlertSchema
 from cartography.util import timeit
 
@@ -24,31 +24,29 @@ def get(api_token: str, org_slug: str) -> list[dict[str, Any]]:
     all_alerts: list[dict[str, Any]] = []
     cursor: str | None = None
 
-    while True:
-        params: dict[str, Any] = {
-            "per_page": _PAGE_SIZE,
-        }
-        if cursor:
-            params["startAfterCursor"] = cursor
+    with _create_session(api_token) as api_session:
+        while True:
+            params: dict[str, Any] = {
+                "per_page": _PAGE_SIZE,
+            }
+            if cursor:
+                params["startAfterCursor"] = cursor
 
-        response = requests.get(
-            f"{_BASE_URL}/orgs/{org_slug}/alerts",
-            headers={
-                "Authorization": f"Bearer {api_token}",
-                "Accept": "application/json",
-            },
-            params=params,
-            timeout=_TIMEOUT,
-        )
-        response.raise_for_status()
-        data = response.json()
+            response = api_session.get(
+                f"{_BASE_URL}/orgs/{org_slug}/alerts",
+                params=params,
+                timeout=_TIMEOUT,
+            )
+            response.raise_for_status()
+            data = response.json()
 
-        items = data.get("items", [])
-        all_alerts.extend(items)
+            all_alerts.extend(data.get("items", []))
 
-        cursor = data.get("endCursor")
-        if not cursor or not items:
-            break
+            # Socket may return an empty page before the last one, so only a null
+            # endCursor ends the listing.
+            cursor = data.get("endCursor")
+            if not cursor:
+                break
 
     logger.debug("Fetched %d Socket.dev alerts", len(all_alerts))
     return all_alerts
