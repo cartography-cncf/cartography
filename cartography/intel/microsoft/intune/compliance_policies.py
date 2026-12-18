@@ -7,9 +7,7 @@ from msgraph.generated.models.device_compliance_policy import DeviceCompliancePo
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
-from cartography.intel.microsoft.entra.utils import (
-    iter_paginated_values_with_expired_page_retry,
-)
+from cartography.intel.microsoft.entra.utils import iter_paginated_items_once
 from cartography.models.microsoft.intune.compliance_policy import (
     IntuneCompliancePolicySchema,
 )
@@ -41,7 +39,7 @@ async def get_compliance_policies(
         ),
     )
 
-    async for policies in iter_paginated_values_with_expired_page_retry(
+    async for policy in iter_paginated_items_once(
         lambda: client.device_management.device_compliance_policies.get(
             request_configuration=request_config,
         ),
@@ -50,8 +48,7 @@ async def get_compliance_policies(
         ).get(),
         "Intune compliance policies",
     ):
-        for policy in policies:
-            yield policy
+        yield policy
 
 
 def transform_compliance_policies(

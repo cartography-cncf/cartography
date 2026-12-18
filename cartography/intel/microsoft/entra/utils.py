@@ -131,6 +131,30 @@ async def iter_paginated_values_with_expired_page_retry(
             raise
 
 
+async def iter_paginated_items_once(
+    first_page_getter: Callable[[], Awaitable[Any]],
+    next_page_getter: Callable[[str], Awaitable[Any]],
+    resource_description: str,
+) -> AsyncGenerator[Any, None]:
+    """
+    Yield each item of a paginated Graph collection once, keyed by its id.
+
+    An expired page token replays pages from the first one; skipping ids already
+    yielded keeps callers from redoing per-item work for that replay.
+    """
+    seen_ids: set[str] = set()
+    async for values in iter_paginated_values_with_expired_page_retry(
+        first_page_getter,
+        next_page_getter,
+        resource_description,
+    ):
+        for item in values:
+            if item.id in seen_ids:
+                continue
+            seen_ids.add(item.id)
+            yield item
+
+
 async def get_paginated_values_with_expired_page_retry(
     first_page_getter: Callable[[], Awaitable[Any]],
     next_page_getter: Callable[[str], Awaitable[Any]],

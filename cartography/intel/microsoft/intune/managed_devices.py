@@ -15,9 +15,7 @@ from msgraph.generated.models.management_agent_type import ManagementAgentType
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
-from cartography.intel.microsoft.entra.utils import (
-    iter_paginated_values_with_expired_page_retry,
-)
+from cartography.intel.microsoft.entra.utils import iter_paginated_items_once
 from cartography.intel.microsoft.util import normalize_azure_ad_device_id
 from cartography.models.microsoft.intune.managed_device import IntuneManagedDeviceSchema
 from cartography.util import timeit
@@ -32,15 +30,14 @@ async def get_managed_devices(
     https://learn.microsoft.com/en-us/graph/api/intune-devices-manageddevice-list
     Permissions: DeviceManagementManagedDevices.Read.All
     """
-    async for devices in iter_paginated_values_with_expired_page_retry(
+    async for device in iter_paginated_items_once(
         client.device_management.managed_devices.get,
         lambda next_link: client.device_management.managed_devices.with_url(
             next_link,
         ).get(),
         "Intune managed devices",
     ):
-        for device in devices:
-            yield device
+        yield device
 
 
 @timeit

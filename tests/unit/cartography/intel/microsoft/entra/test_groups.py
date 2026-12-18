@@ -4,6 +4,10 @@ from unittest.mock import AsyncMock
 from unittest.mock import MagicMock
 
 import httpx
+from msgraph.generated.models.group import Group
+from msgraph.generated.models.group_collection_response import GroupCollectionResponse
+from msgraph.generated.models.o_data_errors.main_error import MainError
+from msgraph.generated.models.o_data_errors.o_data_error import ODataError
 
 from cartography.intel.microsoft import credentials
 from cartography.intel.microsoft.entra import groups
@@ -157,19 +161,59 @@ def test_group_details_are_fetched_concurrently_up_to_the_limit(monkeypatch) -> 
     }
 
 
+def _graph_client_serving(*responses: Any) -> MagicMock:
+    """A Graph client whose group list calls return, or raise, ``responses`` in order."""
+    queue = list(responses)
+
+    async def next_response() -> GroupCollectionResponse:
+        response = queue.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    client = MagicMock()
+    client.groups.get.side_effect = lambda **_: next_response()
+    client.groups.with_url.return_value.get.side_effect = next_response
+    return client
+
+
+def _page(*group_ids: str, next_link: str | None = None) -> GroupCollectionResponse:
+    return GroupCollectionResponse(
+        value=[Group(id=group_id) for group_id in group_ids],
+        odata_next_link=next_link,
+    )
+
+
+def _list_group_ids(client: MagicMock) -> list[str]:
+    async def collect() -> list[str]:
+        return [group.id async for group in groups.get_entra_groups(client)]
+
+    return asyncio.run(collect())
+
+
 def test_group_listing_survives_a_dropped_connection_between_pages(
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
-    first_page = MagicMock(value=[MagicMock(id="g1")], odata_next_link="next")
-    second_page = MagicMock(value=[MagicMock(id="g2")], odata_next_link=None)
-    client = MagicMock()
-    client.groups.get = AsyncMock(return_value=first_page)
-    client.groups.with_url.return_value.get = AsyncMock(
-        side_effect=[httpx.RemoteProtocolError("ConnectionTerminated"), second_page]
+    client = _graph_client_serving(
+        _page("g1", next_link="page-2"),
+        httpx.RemoteProtocolError("ConnectionTerminated"),
+        _page("g2"),
     )
 
-    async def list_groups() -> list[str]:
-        return [group.id async for group in groups.get_entra_groups(client)]
+    assert _list_group_ids(client) == ["g1", "g2"]
 
-    assert asyncio.run(list_groups()) == ["g1", "g2"]
+
+def test_group_listing_yields_each_group_once_when_a_page_token_expires() -> None:
+    expired_page_token = ODataError(
+        error=MainError(code="Directory_ExpiredPageToken"),
+    )
+    expired_page_token.response_status_code = 400
+    client = _graph_client_serving(
+        _page("g1", next_link="page-2"),
+        expired_page_token,
+        _page("g1", next_link="page-2"),
+        _page("g2"),
+    )
+
+    assert _list_group_ids(client) == ["g1", "g2"]
