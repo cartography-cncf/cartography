@@ -5,10 +5,10 @@ container image and source filesystem scan reports. Findings and packages attach
 to canonical ontology `Image` or `FilesystemSnapshot` nodes.
 
 Cartography currently supports matching Trivy reports to images ingested from
-AWS ECR, Google Artifact Registry, GitLab Container Registry, and OCI
-Distribution registries synced by the `oci_registry` module. Load the
-registry's Cartography module before Trivy so the corresponding canonical image
-nodes exist.
+AWS ECR, Google Artifact Registry, GitLab Container Registry, Azure Container
+Registry, and OCI Distribution registries synced by the `oci_registry` module.
+Load the registry's Cartography module before Trivy so the corresponding
+canonical image nodes exist.
 
 Git repository scans match `FilesystemSnapshot` nodes by the repository URL and
 exact commit recorded in Trivy metadata. The corresponding provider module must

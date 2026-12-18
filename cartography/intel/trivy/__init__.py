@@ -8,6 +8,9 @@ from neo4j import Session
 
 from cartography.client.aws import list_accounts
 from cartography.client.aws.ecr import get_ecr_images
+from cartography.client.azure.container_registry import (
+    get_azure_container_registry_images,
+)
 from cartography.client.gcp.artifact_registry import get_gcp_container_images
 from cartography.client.gitlab.container_images import get_gitlab_container_images
 from cartography.client.gitlab.container_images import get_gitlab_container_tags
@@ -155,13 +158,28 @@ def _get_oci_registry_scan_targets_and_aliases(
     return image_uris, digest_aliases
 
 
+def _get_azure_container_registry_scan_targets_and_aliases(
+    neo4j_session: Session,
+) -> tuple[set[str], dict[str, str]]:
+    """
+    Return Azure Container Registry repository URIs and a mapping of
+    digest-qualified URIs to them, so a report for `repo@digest` finds its image.
+    """
+    image_uris: set[str] = set()
+    digest_aliases: dict[str, str] = {}
+    for uri, digest in get_azure_container_registry_images(neo4j_session):
+        image_uris.add(uri)
+        digest_aliases[f"{uri}@{digest}"] = uri
+    return image_uris, digest_aliases
+
+
 def _get_scan_targets_and_aliases(
     neo4j_session: Session,
     account_ids: list[str] | None = None,
 ) -> tuple[set[str], dict[str, str]]:
     """
-    Return image URIs and digest aliases for ECR, GCP, GitLab, and OCI registry
-    container images.
+    Return image URIs and digest aliases for ECR, GCP, GitLab, Azure Container
+    Registry, and OCI registry container images.
     """
     # Get ECR targets
     ecr_uris, ecr_aliases = _get_ecr_scan_targets_and_aliases(
@@ -174,11 +192,21 @@ def _get_scan_targets_and_aliases(
     # Get GitLab targets
     gitlab_uris, gitlab_aliases = _get_gitlab_scan_targets_and_aliases(neo4j_session)
 
+    acr_uris, acr_aliases = _get_azure_container_registry_scan_targets_and_aliases(
+        neo4j_session,
+    )
+
     oci_uris, oci_aliases = _get_oci_registry_scan_targets_and_aliases(neo4j_session)
 
     # Merge results
-    image_uris = ecr_uris | gcp_uris | gitlab_uris | oci_uris
-    digest_aliases = {**ecr_aliases, **gcp_aliases, **gitlab_aliases, **oci_aliases}
+    image_uris = ecr_uris | gcp_uris | gitlab_uris | acr_uris | oci_uris
+    digest_aliases = {
+        **ecr_aliases,
+        **gcp_aliases,
+        **gitlab_aliases,
+        **acr_aliases,
+        **oci_aliases,
+    }
 
     return image_uris, digest_aliases
 
