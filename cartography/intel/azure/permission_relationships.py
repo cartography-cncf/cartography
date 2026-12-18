@@ -117,59 +117,64 @@ def evaluate_notdataaction_for_permission(permissions: dict, permission: str) ->
     return False
 
 
-def evaluate_role_assignment_for_permissions(
+def matched_permissions_for_role_assignment(
     assignment_data: dict[str, Any],
     permissions: list[str],
     resource_id: str,
     data_permissions: list[str] | None = None,
-) -> bool:
+) -> list[str]:
     permissions_dict = assignment_data["permissions"]
     scope = assignment_data["scope"]
 
-    # Check scope matching
     if not evaluate_scope_for_resource({"scope": scope}, resource_id):
-        return False
+        return []
 
+    matched: list[str] = []
     for permission in permissions:
-        # Check actions
-        if not evaluate_notaction_for_permission(permissions_dict, permission):
-            if evaluate_action_for_permission(permissions_dict, permission):
-                return True
-
-        # Check data actions
-        if not evaluate_notdataaction_for_permission(permissions_dict, permission):
-            if evaluate_dataaction_for_permission(permissions_dict, permission):
-                return True
+        if not evaluate_notaction_for_permission(
+            permissions_dict, permission
+        ) and evaluate_action_for_permission(permissions_dict, permission):
+            matched.append(permission)
+        elif not evaluate_notdataaction_for_permission(
+            permissions_dict, permission
+        ) and evaluate_dataaction_for_permission(permissions_dict, permission):
+            matched.append(permission)
 
     # Azure never lets a role's actions grant a data action, so data-plane
     # permissions are only matched against dataActions. Otherwise a wildcard
     # like Reader's "*/read" would match ".../blobs/read".
     for permission in data_permissions or []:
-        if not evaluate_notdataaction_for_permission(permissions_dict, permission):
-            if evaluate_dataaction_for_permission(permissions_dict, permission):
-                return True
+        if not evaluate_notdataaction_for_permission(
+            permissions_dict, permission
+        ) and evaluate_dataaction_for_permission(permissions_dict, permission):
+            matched.append(permission)
 
-    return False
+    return matched
 
 
-def principal_allowed_on_resource(
+def role_assignment_grants_on_resource(
     role_assignments: dict[str, Any],
     resource_id: str,
     permissions: list[str],
     data_permissions: list[str] | None = None,
-) -> bool:
+) -> dict[str, list[str]]:
+    """
+    Map each of a principal's role assignment ids to the RPR permissions it grants
+    on the resource. Every granting assignment is kept, not just the first, so the
+    edge records all of the access that produced it.
+    """
     if not isinstance(permissions, list):
         raise ValueError("permissions is not a list")
     if data_permissions is not None and not isinstance(data_permissions, list):
         raise ValueError("data_permissions is not a list")
-    # This will be divided into two sections to furhter incorporate the deny assignments logic, so that the functions building on top really shouldnt change
-    for _, assignment_data in role_assignments.items():
-        if evaluate_role_assignment_for_permissions(
+    grants: dict[str, list[str]] = {}
+    for assignment_id, assignment_data in role_assignments.items():
+        matched = matched_permissions_for_role_assignment(
             assignment_data, permissions, resource_id, data_permissions
-        ):
-            return True
-
-    return False
+        )
+        if matched:
+            grants[assignment_id] = matched
+    return grants
 
 
 def calculate_permission_relationships(
@@ -181,18 +186,28 @@ def calculate_permission_relationships(
     allowed_mappings: list[dict[str, Any]] = []
     for resource_id in resource_ids:
         for principal_id, role_assignments in principals.items():
-            if principal_allowed_on_resource(
+            grants = role_assignment_grants_on_resource(
                 role_assignments, resource_id, permissions, data_permissions
-            ):
-                # Get the principal type from the first role assignment
-                principal_type = next(iter(role_assignments.values()))["principal_type"]
-                allowed_mappings.append(
-                    {
-                        "principal_id": principal_id,
-                        "resource_id": resource_id,
-                        "principal_type": principal_type,
-                    }
-                )
+            )
+            if not grants:
+                continue
+            # Get the principal type from the first role assignment
+            principal_type = next(iter(role_assignments.values()))["principal_type"]
+            allowed_mappings.append(
+                {
+                    "principal_id": principal_id,
+                    "resource_id": resource_id,
+                    "principal_type": principal_type,
+                    "role_assignment_ids": sorted(grants),
+                    "matched_permissions": sorted(
+                        {
+                            permission
+                            for matched in grants.values()
+                            for permission in matched
+                        }
+                    ),
+                }
+            )
     return allowed_mappings
 
 

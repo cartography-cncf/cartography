@@ -47,15 +47,13 @@ def _assignment(
     ],
 )
 def test_data_permissions_only_match_data_actions(role, assignment, expected):
-    assert (
-        permission_relationships.principal_allowed_on_resource(
-            assignment,
-            STORAGE_ACCOUNT_ID,
-            [],
-            data_permissions=[BLOB_READ],
-        )
-        is expected
-    ), role
+    grants = permission_relationships.role_assignment_grants_on_resource(
+        assignment,
+        STORAGE_ACCOUNT_ID,
+        [],
+        data_permissions=[BLOB_READ],
+    )
+    assert bool(grants) is expected, role
 
 
 @pytest.mark.parametrize(
@@ -141,8 +139,38 @@ def test_management_group_assignment_reaches_resources_in_subscription():
         },
     }
 
-    assert permission_relationships.principal_allowed_on_resource(
+    assert permission_relationships.role_assignment_grants_on_resource(
         assignment,
         STORAGE_ACCOUNT_ID,
         ["Microsoft.Storage/storageAccounts/listKeys/action"],
+    ) == {"assignment": ["Microsoft.Storage/storageAccounts/listKeys/action"]}
+
+
+def test_edge_records_every_granting_assignment_and_matched_permission():
+    list_keys = "Microsoft.Storage/storageAccounts/listKeys/action"
+    write = "Microsoft.Storage/storageAccounts/write"
+    principals = {
+        "user-1": {
+            "reader": _assignment(["*/read"], [])["assignment"],
+            "contributor": _assignment(["*"], [])["assignment"],
+            "key-operator": _assignment([list_keys], [])["assignment"],
+            "blob-reader": _assignment([], [BLOB_READ])["assignment"],
+        },
+    }
+
+    mappings = permission_relationships.calculate_permission_relationships(
+        principals,
+        [STORAGE_ACCOUNT_ID],
+        [list_keys, write],
+        data_permissions=[BLOB_READ],
     )
+
+    assert mappings == [
+        {
+            "principal_id": "user-1",
+            "resource_id": STORAGE_ACCOUNT_ID,
+            "principal_type": "User",
+            "role_assignment_ids": ["blob-reader", "contributor", "key-operator"],
+            "matched_permissions": [BLOB_READ, list_keys, write],
+        },
+    ]

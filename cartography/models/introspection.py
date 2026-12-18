@@ -1544,7 +1544,12 @@ def _add_permission_relationships(
             "condition_title",
             "condition_expression",
         ),
-        "azure": ("firstseen", "lastupdated"),
+        "azure": (
+            "firstseen",
+            "lastupdated",
+            "role_assignment_ids",
+            "matched_permissions",
+        ),
     }
     property_descriptions = {
         "has_condition": "Whether an IAM condition restricts this permission.",
@@ -1553,6 +1558,14 @@ def _add_permission_relationships(
         "condition_title": "Title of the IAM condition that restricts this permission.",
         "condition_expression": (
             "CEL expression that must be satisfied for this permission."
+        ),
+        "role_assignment_ids": (
+            "Ids of the `AzureRoleAssignment` nodes whose role and scope grant "
+            "this permission."
+        ),
+        "matched_permissions": (
+            "Permissions from the permission relationship file that the role "
+            "assignments grant on the target."
         ),
     }
     for definition in definitions:
