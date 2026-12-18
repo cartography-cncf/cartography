@@ -50,14 +50,13 @@ async def get_entra_groups(client: GraphServiceClient) -> AsyncGenerator[Group, 
     request_configuration = client.groups.GroupsRequestBuilderGetRequestConfiguration(
         query_parameters=client.groups.GroupsRequestBuilderGetQueryParameters(top=999)
     )
-    page = await client.groups.get(request_configuration=request_configuration)
-    while page:
-        if page.value:
-            for group in page.value:
-                yield group
-        if not page.odata_next_link:
-            break
-        page = await client.groups.with_url(page.odata_next_link).get()
+    async for groups in iter_paginated_values_with_expired_page_retry(
+        lambda: client.groups.get(request_configuration=request_configuration),
+        lambda next_link: client.groups.with_url(next_link).get(),
+        "Entra groups",
+    ):
+        for group in groups:
+            yield group
 
 
 @timeit

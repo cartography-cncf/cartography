@@ -3,6 +3,8 @@ from typing import Any
 from unittest.mock import AsyncMock
 from unittest.mock import MagicMock
 
+import httpx
+
 from cartography.intel.microsoft import credentials
 from cartography.intel.microsoft.entra import groups
 
@@ -153,3 +155,21 @@ def test_group_details_are_fetched_concurrently_up_to_the_limit(monkeypatch) -> 
     assert {row["id"] for rows in load_calls[1:] for row in rows} == {
         group.id for group in group_list
     }
+
+
+def test_group_listing_survives_a_dropped_connection_between_pages(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    first_page = MagicMock(value=[MagicMock(id="g1")], odata_next_link="next")
+    second_page = MagicMock(value=[MagicMock(id="g2")], odata_next_link=None)
+    client = MagicMock()
+    client.groups.get = AsyncMock(return_value=first_page)
+    client.groups.with_url.return_value.get = AsyncMock(
+        side_effect=[httpx.RemoteProtocolError("ConnectionTerminated"), second_page]
+    )
+
+    async def list_groups() -> list[str]:
+        return [group.id async for group in groups.get_entra_groups(client)]
+
+    assert asyncio.run(list_groups()) == ["g1", "g2"]
