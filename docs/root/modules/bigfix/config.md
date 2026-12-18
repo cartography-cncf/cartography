@@ -13,9 +13,10 @@ name with `--bigfix-password-env-var`, and the BigFix API URL with
 
 ## Verify the server certificate
 
-Cartography checks BigFix's server certificate and hostname on every request,
-against the CA bundle Requests uses by default: the `certifi` bundle, or the
-file named by the `REQUESTS_CA_BUNDLE` environment variable. A CA installed only
+For an `https://` root URL, Cartography checks BigFix's server certificate and
+hostname on every request, against the CA bundle Requests uses by default: the
+`certifi` bundle, or the file named by the `REQUESTS_CA_BUNDLE` environment
+variable. A CA installed only
 in the operating system's trust store is not used. If your BigFix root uses a
 certificate from a private CA, pass a PEM file of that CA's certificates with
 `--bigfix-ca-bundle`. The certificate must name the host in
