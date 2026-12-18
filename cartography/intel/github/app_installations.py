@@ -1,5 +1,6 @@
 import json
 import logging
+from collections.abc import Iterable
 from typing import Any
 from urllib.parse import quote
 
@@ -50,11 +51,15 @@ def get(
 
 
 def transform(
-    installations: list[dict[str, Any]],
+    installations: Iterable[dict[str, Any] | None],
     org_url: str,
 ) -> list[dict[str, Any]]:
     result = []
     for installation in installations:
+        # GitHub can return null entries in this list, with nothing to load.
+        if installation is None:
+            logger.warning("Skipping a null GitHub App installation for %s", org_url)
+            continue
         installation_id = installation["id"]
         permissions = installation.get("permissions") or {}
         suspended_by = installation.get("suspended_by") or {}
