@@ -12,9 +12,20 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+from cartography.intel.bigfix.computers import _get_computer_details_raw_xml
 from cartography.intel.bigfix.computers import _get_computer_list_raw_xml
 
 COMPUTER_LIST = b'<BESAPI><Computer Resource="r"><ID>1</ID></Computer></BESAPI>'
+REQUESTS = [
+    pytest.param(
+        lambda url, ca_bundle: _get_computer_list_raw_xml(url, {}, ca_bundle),
+        id="list",
+    ),
+    pytest.param(
+        lambda url, ca_bundle: _get_computer_details_raw_xml(url, {}, "1", ca_bundle),
+        id="details",
+    ),
+]
 NOW = datetime.datetime.now(datetime.timezone.utc)
 
 
@@ -123,12 +134,14 @@ def bigfix(tmp_path):
         server.server_close()
 
 
-def test_private_ca_bundle_is_trusted(bigfix):
+@pytest.mark.parametrize("fetch", REQUESTS)
+def test_private_ca_bundle_is_trusted(bigfix, fetch):
     serve, ca_bundle = bigfix
 
-    assert _get_computer_list_raw_xml(serve(), {}, ca_bundle) == COMPUTER_LIST.decode()
+    assert fetch(serve(), ca_bundle) == COMPUTER_LIST.decode()
 
 
+@pytest.mark.parametrize("fetch", REQUESTS)
 @pytest.mark.parametrize(
     ("server", "use_ca_bundle"),
     [
@@ -141,12 +154,8 @@ def test_private_ca_bundle_is_trusted(bigfix):
         ),
     ],
 )
-def test_unverifiable_certificate_is_refused(bigfix, server, use_ca_bundle):
+def test_unverifiable_certificate_is_refused(bigfix, fetch, server, use_ca_bundle):
     serve, ca_bundle = bigfix
 
     with pytest.raises(requests.exceptions.SSLError):
-        _get_computer_list_raw_xml(
-            serve(**server),
-            {},
-            ca_bundle if use_ca_bundle else None,
-        )
+        fetch(serve(**server), ca_bundle if use_ca_bundle else None)

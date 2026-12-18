@@ -1869,7 +1869,7 @@ class CLI:
                     "--bigfix-ca-bundle",
                     help=(
                         "Path to a PEM file of CA certificates for BigFix's server certificate, "
-                        "for a private CA. Defaults to the system's trusted CAs."
+                        "for a private CA. Defaults to Requests' CA bundle."
                     ),
                     rich_help_panel=PANEL_BIGFIX,
                     hidden=PANEL_BIGFIX not in visible_panels,

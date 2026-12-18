@@ -332,7 +332,7 @@ class Config:
     :param bigfix_root_url: The API URL to use for BigFix, e.g. "https://example.com:52311". Optional.
     :type bigfix_ca_bundle: str
     :param bigfix_ca_bundle: Path to a PEM file of CA certificates that BigFix's server certificate
-        must chain to, for a private CA. Defaults to the system's trusted CAs. Optional.
+        must chain to, for a private CA. Defaults to Requests' CA bundle. Optional.
     :type duo_api_key: str
     :param duo_api_key: The Duo api key. Optional.
     :type duo_api_key: str
