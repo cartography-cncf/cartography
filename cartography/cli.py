@@ -1863,6 +1863,18 @@ class CLI:
                     hidden=PANEL_BIGFIX not in visible_panels,
                 ),
             ] = None,
+            bigfix_ca_bundle: Annotated[
+                str | None,
+                typer.Option(
+                    "--bigfix-ca-bundle",
+                    help=(
+                        "Path to a PEM file of CA certificates for BigFix's server certificate, "
+                        "for a private CA. Defaults to Requests' CA bundle."
+                    ),
+                    rich_help_panel=PANEL_BIGFIX,
+                    hidden=PANEL_BIGFIX not in visible_panels,
+                ),
+            ] = None,
             # =================================================================
             # Duo Options
             # =================================================================
@@ -4944,6 +4956,7 @@ class CLI:
                 bigfix_username=bigfix_username,
                 bigfix_password=bigfix_password,
                 bigfix_root_url=bigfix_root_url,
+                bigfix_ca_bundle=bigfix_ca_bundle,
                 duo_api_key=duo_api_key,
                 duo_api_secret=duo_api_secret,
                 duo_api_hostname=duo_api_hostname,

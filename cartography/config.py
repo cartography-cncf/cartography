@@ -330,6 +330,9 @@ class Config:
     :param bigfix_password: The password to authenticate to BigFix. Optional.
     :type bigfix_root_url: str
     :param bigfix_root_url: The API URL to use for BigFix, e.g. "https://example.com:52311". Optional.
+    :type bigfix_ca_bundle: str
+    :param bigfix_ca_bundle: Path to a PEM file of CA certificates that BigFix's server certificate
+        must chain to, for a private CA. Defaults to Requests' CA bundle. Optional.
     :type duo_api_key: str
     :param duo_api_key: The Duo api key. Optional.
     :type duo_api_key: str
@@ -1054,6 +1057,7 @@ class Config:
         devin_api_key: str | None = None,
         devin_enterprise_id: str | None = None,
         devin_api_url: str | None = None,
+        bigfix_ca_bundle: str | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1209,6 +1213,7 @@ class Config:
         self.bigfix_username = bigfix_username
         self.bigfix_password = bigfix_password
         self.bigfix_root_url = bigfix_root_url
+        self.bigfix_ca_bundle = bigfix_ca_bundle
         self.duo_api_key = duo_api_key
         self.duo_api_secret = duo_api_secret
         self.duo_api_hostname = duo_api_hostname
