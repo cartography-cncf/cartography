@@ -42,3 +42,17 @@ It can also be used to abstract many different permissions into one. This exampl
   relationship_name: CAN_MANAGE
 ```
 If a principal has any of the permissions it will be mapped
+
+#### Why a relationship exists
+Each relationship records what granted it:
+
+- `role_assignment_ids` (list(string)) - The ids of the `AzureRoleAssignment` nodes whose role and scope grant the permission. A principal can hold several such assignments, and every one is listed.
+- `matched_permissions` (list(string)) - The permissions from the RPR that those role assignments grant on the target.
+
+To see the role behind a relationship, follow its role assignment ids:
+```cypher
+MATCH (p:EntraPrincipal)-[r:CAN_EXEC]->(app:AzureContainerApp)
+MATCH (ra:AzureRoleAssignment)-[:ROLE_ASSIGNED]->(role:AzureRoleDefinition)
+WHERE ra.id IN r.role_assignment_ids
+RETURN p.id, app.id, r.matched_permissions, ra.scope, role.role_name
+```

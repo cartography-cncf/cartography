@@ -642,3 +642,27 @@ async def test_sync_azure_permission_relationships(
             "/subscriptions/12345678-1234-1234-1234-123456789012/resourceGroups/TestRG/providers/Microsoft.DocumentDB/databaseAccounts/testcosmos1",
         ),
     }
+
+    # Each edge records the role assignments that grant it and the permissions they
+    # grant, so a reader can tell why the edge exists.
+    reader_edge = neo4j_session.run(
+        """
+        MATCH (:EntraUser {id: 'user-456'})-[r:CAN_READ]->(:AzureSQLServer {id: $server_id})
+        RETURN r.role_assignment_ids AS role_assignment_ids,
+               r.matched_permissions AS matched_permissions
+        """,
+        server_id="/subscriptions/12345678-1234-1234-1234-123456789012/resourceGroups/TestRG/providers/Microsoft.Sql/servers/testSQL1",
+    ).single()
+    assert reader_edge["role_assignment_ids"] == [
+        "/subscriptions/12345678-1234-1234-1234-123456789012/providers/Microsoft.Authorization/roleAssignments/assignment-3",
+    ]
+    assert reader_edge["matched_permissions"] == [
+        "Microsoft.Sql/servers/administrators/read",
+        "Microsoft.Sql/servers/auditingSettings/read",
+        "Microsoft.Sql/servers/databases/read",
+        "Microsoft.Sql/servers/encryptionProtector/read",
+        "Microsoft.Sql/servers/read",
+        "Microsoft.Sql/servers/securityAlertPolicies/read",
+        "Microsoft.Sql/servers/transparentDataEncryption/read",
+        "Microsoft.Sql/servers/vulnerabilityAssessments/read",
+    ]
