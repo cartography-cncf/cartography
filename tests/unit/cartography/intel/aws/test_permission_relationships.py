@@ -346,46 +346,100 @@ def test_object_level_match_scoped_to_s3():
     )
 
 
-def test_object_level_notresource_does_not_exclude_bucket():
-    # A notresource scoped to objects (arn:aws:s3:::my-bucket/*) excludes the
-    # bucket *objects*, not the bucket ARN itself, so bucket-level permissions
-    # on the bucket node are still allowed by AWS and the edge must remain.
+@pytest.mark.parametrize(
+    "notresource, bucket_arn, expected",
+    [
+        # Every object in only-bucket is excluded, so s3:GetObject reaches none of it.
+        (["arn:aws:s3:::only-bucket/*"], "arn:aws:s3:::only-bucket", (False, False)),
+        (["arn:aws:s3:::only-bucket/*"], "arn:aws:s3:::other-bucket", (True, False)),
+        # Objects outside logs/ are still readable.
+        (
+            ["arn:aws:s3:::only-bucket/logs/*"],
+            "arn:aws:s3:::only-bucket",
+            (True, False),
+        ),
+        (["arn:aws:s3:::nottest"], "arn:aws:s3:::testbucket", (True, False)),
+    ],
+)
+def test_allow_with_notresource_only(notresource, bucket_arn, expected):
+    # AWS rejects a statement with both Resource and NotResource, so NotResource
+    # statements never carry a resource key.
     statements = [
         {
-            "action": [
-                "s3:Get*",
-            ],
-            "resource": ["*"],
-            "notresource": [
-                "arn:aws:s3:::my-bucket/*",
-            ],
+            "action": ["s3:GetObject"],
+            "notresource": notresource,
             "effect": "Allow",
         },
     ]
-    assert (True, False) == permission_relationships.evaluate_policy_for_permissions(
+    assert expected == permission_relationships.evaluate_policy_for_permissions(
         statements,
         ["S3:GetObject"],
-        "arn:aws:s3:::my-bucket",
+        bucket_arn,
     )
 
 
-def test_non_matching_notresource():
+@pytest.mark.parametrize(
+    "deny, permission, resource_arn, expected",
+    [
+        (
+            {
+                "action": ["s3:*"],
+                "notresource": [
+                    "arn:aws:s3:::only-bucket",
+                    "arn:aws:s3:::only-bucket/*",
+                ],
+            },
+            "S3:GetObject",
+            "arn:aws:s3:::only-bucket",
+            (True, False),
+        ),
+        (
+            {
+                "action": ["s3:*"],
+                "notresource": [
+                    "arn:aws:s3:::only-bucket",
+                    "arn:aws:s3:::only-bucket/*",
+                ],
+            },
+            "S3:GetObject",
+            "arn:aws:s3:::other-bucket",
+            (False, True),
+        ),
+        # Denying s3:GetObject outside only-bucket/* leaves every object in only-bucket readable.
+        (
+            {"action": ["s3:GetObject"], "notresource": ["arn:aws:s3:::only-bucket/*"]},
+            "S3:GetObject",
+            "arn:aws:s3:::only-bucket",
+            (True, False),
+        ),
+        (
+            {"action": ["s3:GetObject"], "notresource": ["arn:aws:s3:::only-bucket/*"]},
+            "S3:GetObject",
+            "arn:aws:s3:::other-bucket",
+            (False, True),
+        ),
+        (
+            {
+                "action": ["dynamodb:*"],
+                "notresource": [
+                    "arn:aws:dynamodb:us-east-1:000000000000:table/only-table"
+                ],
+            },
+            "dynamodb:GetItem",
+            "arn:aws:dynamodb:us-east-1:000000000000:table/other-table",
+            (False, True),
+        ),
+    ],
+)
+def test_deny_with_notresource_only(deny, permission, resource_arn, expected):
     statements = [
-        {
-            "action": [
-                "s3:Get*",
-            ],
-            "resource": ["*"],
-            "notresource": [
-                "arn:aws:s3:::nottest",
-            ],
-            "effect": "Allow",
-        },
+        {"action": ["*"], "resource": ["*"], "effect": "Allow"},
+        {**deny, "effect": "Deny"},
     ]
-    assert (True, False) == permission_relationships.evaluate_policy_for_permissions(
+    assert expected == permission_relationships.evaluate_policy_for_permissions(
         statements,
-        ["S3:GetObject"],
-        "arn:aws:s3:::testbucket",
+        [permission],
+        resource_arn,
     )
 
 

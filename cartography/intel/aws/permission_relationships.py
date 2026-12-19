@@ -111,7 +111,10 @@ def evaluate_resource_clause(clause: str, resource_arn: str) -> bool:
 def evaluate_resource_for_permission(statement: Dict, resource_arn: str) -> bool:
     """Return whether the given IAM 'resource' statement applies to the resource_arn"""
     if "resource" not in statement:
-        return False
+        # AWS rejects a statement with both Resource and NotResource, so a statement
+        # without Resource uses NotResource: it applies to every resource except the
+        # ones evaluate_notresource_for_permission excludes.
+        return "notresource" in statement
     for clause in statement["resource"]:
         if evaluate_resource_clause(clause, resource_arn):
             return True
@@ -119,18 +122,23 @@ def evaluate_resource_for_permission(statement: Dict, resource_arn: str) -> bool
 
 
 def evaluate_notresource_for_permission(statement: Dict, resource_arn: str) -> bool:
-    """Return whether an IAM 'notresource' clause in the given statement applies to the resource_arn
+    """Return whether an IAM 'notresource' clause in the given statement excludes the resource_arn
 
-    Unlike 'resource', this does NOT widen object-level grants to the bucket
-    node. A "NotResource" such as "arn:aws:s3:::my-bucket/*" excludes the bucket
-    *objects*, not the bucket ARN itself, so bucket-level permissions on
-    "arn:aws:s3:::my-bucket" are still allowed by AWS and the corresponding edge
-    must not be dropped.
+    An S3 bucket node stands for the bucket and its objects, and the S3 permissions
+    mapped to it (s3:GetObject, s3:PutObject) act on objects. A clause that covers
+    every object in the bucket ("arn:aws:s3:::my-bucket/*") therefore excludes the
+    bucket node. A clause that covers only some objects ("arn:aws:s3:::my-bucket/logs/*")
+    does not, because the statement still reaches the other objects.
     """
     if "notresource" not in statement:
         return False
+    is_s3_bucket = _S3_BUCKET_ARN_PREFIX.match(resource_arn) is not None
     for clause in statement["notresource"]:
         if evaluate_clause(clause, resource_arn):
+            return True
+        # A literal "*" key matches a clause only when the clause's key part is a
+        # bare wildcard, so this asks whether the clause covers every object key.
+        if is_s3_bucket and evaluate_clause(clause, f"{resource_arn}/*"):
             return True
     return False
 
