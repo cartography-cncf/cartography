@@ -1,3 +1,4 @@
+import json
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
@@ -16,6 +17,7 @@ from cartography.intel.aws.s3 import get_policy
 from cartography.intel.aws.s3 import get_public_access_block
 from cartography.intel.aws.s3 import get_s3_bucket_list
 from cartography.intel.aws.s3 import get_versioning
+from cartography.intel.aws.s3 import parse_policy
 
 
 def _make_client_error(status_code, headers=None):
@@ -217,3 +219,31 @@ def test_s3_detail_fetchers_connect_timeout_returns_fetch_failed(
     )
 
     assert getter(bucket, client) is FETCH_FAILED
+
+
+def test_parse_policy_sorts_accessible_actions():
+    """
+    policyuniverse returns a set. The stored action list must not change order
+    between syncs.
+    """
+    policy = {
+        "Policy": json.dumps(
+            {
+                "Version": "2012-10-17",
+                "Statement": [
+                    {
+                        "Effect": "Allow",
+                        "Principal": "*",
+                        "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+                        "Resource": "arn:aws:s3:::test-bucket/*",
+                    },
+                ],
+            },
+        ),
+    }
+
+    assert parse_policy("test-bucket", policy) == {
+        "bucket": "test-bucket",
+        "internet_accessible": True,
+        "accessible_actions": ["s3:DeleteObject", "s3:GetObject", "s3:PutObject"],
+    }

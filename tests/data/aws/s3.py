@@ -249,3 +249,96 @@ GET_S3_BUCKET_DETAILS = [
         None,
     ),
 ]
+
+
+# A bucket that is public only through its bucket policy: no public ACL grant.
+PUBLIC_POLICY_ONLY = {
+    "Policy": json.dumps(
+        {
+            "Version": "2012-10-17",
+            "Statement": [
+                {
+                    "Effect": "Allow",
+                    "Principal": "*",
+                    "Action": "s3:GetObject",
+                    "Resource": "arn:aws:s3:::policy-public-bucket/*",
+                },
+            ],
+        },
+    ),
+}
+
+PRIVATE_ACL = {
+    "Owner": {"DisplayName": "owner", "ID": "owner-id"},
+    "Grants": [
+        {
+            "Grantee": {
+                "DisplayName": "owner",
+                "ID": "owner-id",
+                "Type": "CanonicalUser",
+            },
+            "Permission": "FULL_CONTROL",
+        },
+    ],
+}
+
+PUBLIC_READ_ACL = {
+    "Owner": {"DisplayName": "owner", "ID": "owner-id"},
+    "Grants": [
+        {
+            "Grantee": {
+                "Type": "Group",
+                "URI": "http://acs.amazonaws.com/groups/global/AllUsers",
+            },
+            "Permission": "READ",
+        },
+    ],
+}
+
+EXPOSURE_BUCKETS = {
+    "Buckets": [
+        {
+            "Name": name,
+            "CreationDate": datetime.datetime(2026, 1, 1),
+            "Region": "us-east-1",
+        }
+        for name in (
+            "policy-public-bucket",
+            "acl-public-bucket",
+            "policy-and-acl-public-bucket",
+            "private-bucket",
+        )
+    ],
+    "Owner": {"DisplayName": "owner", "ID": "owner-id"},
+}
+
+# (name, acl, policy, encryption, versioning, public access block, ownership, logging)
+EXPOSURE_BUCKET_DETAILS = [
+    (
+        "policy-public-bucket",
+        PRIVATE_ACL,
+        PUBLIC_POLICY_ONLY,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ),
+    ("acl-public-bucket", PUBLIC_READ_ACL, None, None, None, None, None, None),
+    (
+        "policy-and-acl-public-bucket",
+        PUBLIC_READ_ACL,
+        {
+            "Policy": PUBLIC_POLICY_ONLY["Policy"].replace(
+                "policy-public-bucket",
+                "policy-and-acl-public-bucket",
+            ),
+        },
+        None,
+        None,
+        None,
+        None,
+        None,
+    ),
+    ("private-bucket", PRIVATE_ACL, None, None, None, None, None, None),
+]
