@@ -3,6 +3,7 @@ Unit tests for GitHub Workflow YAML parser.
 """
 
 import pytest
+import yaml
 
 from cartography.intel.github.actions import enrich_workflow_with_parsed_content
 from cartography.intel.github.workflow_parser import deduplicate_actions
@@ -439,3 +440,59 @@ jobs:
         f"{org_url}/repo/actions/secrets/BACKUP",
         f"{org_url}/actions/secrets/BACKUP",
     }
+
+
+def _permissions_workflow(job_order: list[tuple[str, dict]]) -> str:
+    jobs = {
+        name: {
+            "runs-on": "ubuntu-latest",
+            "permissions": perms,
+            "steps": [{"run": "true"}],
+        }
+        for name, perms in job_order
+    }
+    return yaml.safe_dump(
+        {"name": "repro", "on": "workflow_dispatch", "jobs": jobs},
+        sort_keys=False,
+    )
+
+
+def test_parse_workflow_yaml_permissions_do_not_depend_on_job_order():
+    """Reordering jobs must not change the declared permission inventory."""
+    check = ("check", {"contents": "read"})
+    release = ("release", {"contents": "write", "id-token": "write"})
+    expected = {"contents": "write", "id_token": "write"}
+
+    forward = parse_workflow_yaml(_permissions_workflow([check, release])).permissions
+    reverse = parse_workflow_yaml(_permissions_workflow([release, check])).permissions
+
+    assert forward == expected
+    assert reverse == expected
+
+
+def test_parse_workflow_yaml_job_permissions_override_workflow_default():
+    """A workflow default must not hide a job that declares write access."""
+    content = yaml.safe_dump(
+        {
+            "name": "repro",
+            "on": "workflow_dispatch",
+            "permissions": {"contents": "read"},
+            "jobs": {
+                "build": {
+                    "runs-on": "ubuntu-latest",
+                    "permissions": {"contents": "read"},
+                    "steps": [{"run": "true"}],
+                },
+                "deploy": {
+                    "runs-on": "ubuntu-latest",
+                    "permissions": {"contents": "write"},
+                    "steps": [{"run": "true"}],
+                },
+            },
+        },
+        sort_keys=False,
+    )
+
+    permissions = parse_workflow_yaml(content).permissions
+
+    assert permissions["contents"] == "write"
