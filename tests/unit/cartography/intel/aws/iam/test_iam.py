@@ -1,6 +1,7 @@
 import datetime
 from unittest.mock import MagicMock
 
+import pytest
 from botocore.exceptions import ClientError
 
 from cartography.intel.aws import iam
@@ -602,3 +603,169 @@ def test_get_account_authorization_details_resumes_page_after_throttle(mocker):
         c.kwargs.get("Marker")
         for c in client.get_account_authorization_details.call_args_list
     ] == [None, "page-2", "page-2"]
+
+
+BOUNDARY_POLICY_ARN = "arn:aws:iam::000000000000:policy/developer-boundary"
+
+
+def test_get_account_authorization_details_collects_permissions_boundaries(mocker):
+    user = {
+        **GAAD_PAGE_1["UserDetailList"][0],
+        "PermissionsBoundary": {
+            "PermissionsBoundaryType": "Policy",
+            "PermissionsBoundaryArn": BOUNDARY_POLICY_ARN,
+        },
+    }
+    role = {
+        **GAAD_PAGE_2["RoleDetailList"][0],
+        "PermissionsBoundary": {
+            "PermissionsBoundaryType": "Policy",
+            "PermissionsBoundaryArn": BOUNDARY_POLICY_ARN,
+        },
+    }
+    page_1 = {**GAAD_PAGE_1, "UserDetailList": [user]}
+    page_2 = {
+        **GAAD_PAGE_2,
+        "RoleDetailList": [role],
+        "Policies": [
+            *GAAD_PAGE_2["Policies"],
+            _gaad_policy(BOUNDARY_POLICY_ARN, ["boundary"]),
+        ],
+    }
+    session, _, resource_client = _gaad_session(mocker, [page_1, page_2])
+
+    details = iam.get_account_authorization_details(session)
+
+    assert details.user_permissions_boundaries == {
+        USER_ARN: user["PermissionsBoundary"]
+    }
+    assert details.role_permissions_boundaries == {
+        ROLE_ARN: role["PermissionsBoundary"]
+    }
+    # The boundary document comes from the same snapshot, with no extra call.
+    assert details.permissions_boundary_policies == {BOUNDARY_POLICY_ARN: ["boundary"]}
+    resource_client.Policy.assert_not_called()
+
+
+def test_get_account_authorization_details_skips_unreadable_boundary(mocker):
+    role = {
+        **GAAD_PAGE_2["RoleDetailList"][0],
+        "PermissionsBoundary": {
+            "PermissionsBoundaryType": "Policy",
+            "PermissionsBoundaryArn": BOUNDARY_POLICY_ARN,
+        },
+    }
+    page_2 = {**GAAD_PAGE_2, "RoleDetailList": [role]}
+    session, _, resource_client = _gaad_session(mocker, [GAAD_PAGE_1, page_2])
+    resource_client.Policy.side_effect = ClientError(
+        {"Error": {"Code": "AccessDenied", "Message": "denied"}},
+        "GetPolicy",
+    )
+
+    details = iam.get_account_authorization_details(session)
+
+    # The boundary is kept, with no statements, and the sync does not fail.
+    assert details.role_permissions_boundaries == {
+        ROLE_ARN: role["PermissionsBoundary"]
+    }
+    assert details.permissions_boundary_policies == {BOUNDARY_POLICY_ARN: None}
+
+
+def test_get_account_authorization_details_reads_shared_boundary_once(mocker):
+    boundary = {
+        "PermissionsBoundaryType": "Policy",
+        "PermissionsBoundaryArn": BOUNDARY_POLICY_ARN,
+    }
+    role = {**GAAD_PAGE_2["RoleDetailList"][0], "PermissionsBoundary": boundary}
+    other_role = {**role, "RoleName": "other", "Arn": f"{ROLE_ARN}-other"}
+    page_2 = {**GAAD_PAGE_2, "RoleDetailList": [role, other_role]}
+    session, _, resource_client = _gaad_session(mocker, [GAAD_PAGE_1, page_2])
+    resource_client.Policy.side_effect = ClientError(
+        {"Error": {"Code": "AccessDenied", "Message": "denied"}},
+        "GetPolicy",
+    )
+
+    details = iam.get_account_authorization_details(session)
+
+    # Two roles share the boundary. The failed read is not repeated for each role.
+    assert set(details.role_permissions_boundaries) == {ROLE_ARN, f"{ROLE_ARN}-other"}
+    assert resource_client.Policy.call_count == 1
+
+
+def test_get_account_authorization_details_raises_other_boundary_errors(mocker):
+    role = {
+        **GAAD_PAGE_2["RoleDetailList"][0],
+        "PermissionsBoundary": {
+            "PermissionsBoundaryType": "Policy",
+            "PermissionsBoundaryArn": BOUNDARY_POLICY_ARN,
+        },
+    }
+    page_2 = {**GAAD_PAGE_2, "RoleDetailList": [role]}
+    session, _, resource_client = _gaad_session(mocker, [GAAD_PAGE_1, page_2])
+    resource_client.Policy.side_effect = ClientError(
+        {"Error": {"Code": "ServiceFailure", "Message": "boom"}},
+        "GetPolicy",
+    )
+
+    with pytest.raises(ClientError) as raised:
+        iam.get_account_authorization_details(session)
+
+    assert raised.value.response["Error"]["Code"] == "ServiceFailure"
+
+
+def test_transform_users_sets_permissions_boundary():
+    users = [
+        {
+            "Arn": USER_ARN,
+            "UserId": "AIDA00000000000000001",
+            "UserName": "alice",
+            "Path": "/",
+            "CreateDate": datetime.datetime(2024, 1, 1),
+            "PermissionsBoundary": {
+                "PermissionsBoundaryType": "Policy",
+                "PermissionsBoundaryArn": BOUNDARY_POLICY_ARN,
+            },
+        },
+        {
+            "Arn": "arn:aws:iam::000000000000:user/bob",
+            "UserId": "AIDA00000000000000002",
+            "UserName": "bob",
+            "Path": "/",
+            "CreateDate": datetime.datetime(2024, 1, 1),
+        },
+    ]
+
+    records = iam.transform_users(users)
+
+    assert records[0]["permissions_boundary_arn"] == BOUNDARY_POLICY_ARN
+    assert records[0]["permissions_boundary_type"] == "Policy"
+    assert records[1]["permissions_boundary_arn"] is None
+    assert records[1]["permissions_boundary_type"] is None
+
+
+def test_transform_role_trust_policies_sets_permissions_boundary():
+    role = {
+        "Arn": ROLE_ARN,
+        "RoleId": "AROA00000000000000001",
+        "RoleName": "app",
+        "Path": "/",
+        "CreateDate": datetime.datetime(2024, 1, 1),
+        "AssumeRolePolicyDocument": {
+            "Statement": [
+                {
+                    "Effect": "Allow",
+                    "Principal": {"Service": "lambda.amazonaws.com"},
+                    "Action": "sts:AssumeRole",
+                }
+            ]
+        },
+        "PermissionsBoundary": {
+            "PermissionsBoundaryType": "Policy",
+            "PermissionsBoundaryArn": BOUNDARY_POLICY_ARN,
+        },
+    }
+
+    transformed = iam.transform_role_trust_policies([role], "000000000000")
+
+    assert transformed.role_data[0]["permissions_boundary_arn"] == BOUNDARY_POLICY_ARN
+    assert transformed.role_data[0]["permissions_boundary_type"] == "Policy"
