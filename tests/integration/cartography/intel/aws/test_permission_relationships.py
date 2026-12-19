@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 import cartography.intel.aws.iam
 import cartography.intel.aws.permission_relationships
+import cartography.intel.aws.s3
 from tests.integration.cartography.intel.aws.common import create_test_account
 from tests.integration.util import check_rels
 
@@ -399,3 +400,92 @@ def test_permission_relationships_skips_resources_without_arn(neo4j_session):
     )
 
     assert actual_rels == set()
+
+
+def test_deny_with_notresource_limits_role_to_the_listed_bucket(neo4j_session):
+    # The Deny statement has NotResource and no Resource, so it is stored without
+    # a resource property. This checks that it survives the IAM sync and the read
+    # back from the graph. Its own account keeps roles and buckets from other
+    # tests out of the evaluation.
+    account_id = "000000038702"
+    role_arn = f"arn:aws:iam::{account_id}:role/OnlyOneBucket"
+    create_test_account(neo4j_session, account_id, TEST_UPDATE_TAG)
+    cartography.intel.aws.s3.load_s3_buckets(
+        neo4j_session,
+        {
+            "Buckets": [
+                {"Name": name, "Region": TEST_REGION, "CreationDate": "2023-01-01"}
+                for name in ("only-bucket", "other-bucket")
+            ],
+        },
+        account_id,
+        TEST_UPDATE_TAG,
+    )
+    with (
+        patch(
+            "cartography.intel.aws.iam.get_role_list_data",
+            return_value={
+                "Roles": [
+                    {
+                        "Path": "/",
+                        "RoleName": "OnlyOneBucket",
+                        "RoleId": "AROAONLYONEBUCKET000",
+                        "Arn": role_arn,
+                        "CreateDate": "2023-01-01T00:00:00+00:00",
+                        "AssumeRolePolicyDocument": {
+                            "Version": "2012-10-17",
+                            "Statement": [],
+                        },
+                    },
+                ],
+            },
+        ),
+        patch(
+            "cartography.intel.aws.iam.get_role_policy_data",
+            return_value={
+                role_arn: {
+                    "OnlyOneBucket": [
+                        {"Effect": "Allow", "Action": "s3:*", "Resource": "*"},
+                        {
+                            "Effect": "Deny",
+                            "Action": "s3:*",
+                            "NotResource": [
+                                "arn:aws:s3:::only-bucket",
+                                "arn:aws:s3:::only-bucket/*",
+                            ],
+                        },
+                    ],
+                },
+            },
+        ),
+        patch(
+            "cartography.intel.aws.iam.get_role_managed_policy_data", return_value={}
+        ),
+    ):
+        cartography.intel.aws.iam.sync_roles(
+            neo4j_session,
+            MagicMock(),
+            account_id,
+            TEST_UPDATE_TAG,
+            {"AWS_ID": account_id},
+        )
+
+    cartography.intel.aws.permission_relationships.sync(
+        neo4j_session,
+        None,
+        [TEST_REGION],
+        account_id,
+        TEST_UPDATE_TAG,
+        {
+            "permission_relationships_file": "cartography/data/permission_relationships.yaml",
+        },
+    )
+
+    for rel_name in ("CAN_READ", "CAN_WRITE"):
+        assert {
+            bucket
+            for role, bucket in check_rels(
+                neo4j_session, "AWSRole", "arn", "AWSS3Bucket", "arn", rel_name
+            )
+            if role == role_arn
+        } == {"arn:aws:s3:::only-bucket"}, rel_name

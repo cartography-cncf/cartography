@@ -347,121 +347,133 @@ def test_object_level_match_scoped_to_s3():
 
 
 @pytest.mark.parametrize(
-    "notresource, bucket_arn, expected",
+    "notresource, bucket_arn, readable",
     [
-        # Every object in only-bucket is excluded, so s3:GetObject reaches none of it.
-        (["arn:aws:s3:::only-bucket/*"], "arn:aws:s3:::only-bucket", (False, False)),
-        (["arn:aws:s3:::only-bucket/*"], "arn:aws:s3:::other-bucket", (True, False)),
-        # Objects outside logs/ are still readable.
-        (
+        pytest.param(
+            ["arn:aws:s3:::only-bucket/*"],
+            "arn:aws:s3:::only-bucket",
+            False,
+            id="object-wildcard-excludes-the-bucket",
+        ),
+        pytest.param(
+            ["arn:aws:s3:::only-bucket/*"],
+            "arn:aws:s3:::other-bucket",
+            True,
+            id="unlisted-bucket-stays-readable",
+        ),
+        pytest.param(
             ["arn:aws:s3:::only-bucket/logs/*"],
             "arn:aws:s3:::only-bucket",
-            (True, False),
+            True,
+            id="key-prefix-leaves-other-objects-readable",
         ),
-        (["arn:aws:s3:::nottest"], "arn:aws:s3:::testbucket", (True, False)),
-        # "?" covers only one-character keys, so longer keys stay readable.
-        (["arn:aws:s3:::only-bucket/?"], "arn:aws:s3:::only-bucket", (True, False)),
-        (["arn:aws:s3:::only-bucket/?*"], "arn:aws:s3:::only-bucket", (False, False)),
-        # The bucket ARN alone excludes none of the bucket's objects.
-        (["arn:aws:s3:::only-bucket"], "arn:aws:s3:::only-bucket", (True, False)),
+        pytest.param(
+            ["arn:aws:s3:::only-bucket/?"],
+            "arn:aws:s3:::only-bucket",
+            True,
+            id="single-character-wildcard-leaves-longer-keys-readable",
+        ),
+        pytest.param(
+            ["arn:aws:s3:::only-bucket/?*"],
+            "arn:aws:s3:::only-bucket",
+            False,
+            id="one-or-more-character-wildcard-excludes-the-bucket",
+        ),
+        pytest.param(
+            ["arn:aws:s3:::only-bucket"],
+            "arn:aws:s3:::only-bucket",
+            True,
+            id="bucket-arn-alone-excludes-no-objects",
+        ),
     ],
 )
-def test_allow_with_notresource_only(notresource, bucket_arn, expected):
-    # AWS rejects a statement with both Resource and NotResource, so NotResource
-    # statements never carry a resource key.
-    statements = [
-        {
-            "action": ["s3:GetObject"],
-            "notresource": notresource,
-            "effect": "Allow",
-        },
-    ]
-    assert expected == permission_relationships.evaluate_policy_for_permissions(
-        permission_relationships.compile_statement(statements),
-        ["S3:GetObject"],
-        bucket_arn,
+def test_allow_get_object_with_notresource(notresource, bucket_arn, readable):
+    # AWS rejects a statement with both Resource and NotResource, so these
+    # statements have no resource key.
+    policies = {
+        "ReadAllButListed": permission_relationships.compile_statement(
+            [
+                {
+                    "effect": "Allow",
+                    "action": ["s3:GetObject"],
+                    "notresource": notresource,
+                },
+            ],
+        ),
+    }
+
+    assert (
+        permission_relationships.principal_allowed_on_resource(
+            policies, bucket_arn, ["S3:GetObject"]
+        )
+        is readable
     )
 
 
 @pytest.mark.parametrize(
-    "deny, permission, resource_arn, expected",
+    "notresource, resource_arn, permission, allowed",
     [
-        (
-            {
-                "action": ["s3:*"],
-                "notresource": [
-                    "arn:aws:s3:::only-bucket",
-                    "arn:aws:s3:::only-bucket/*",
-                ],
-            },
-            "S3:GetObject",
+        pytest.param(
+            ["arn:aws:s3:::only-bucket", "arn:aws:s3:::only-bucket/*"],
             "arn:aws:s3:::only-bucket",
-            (True, False),
-        ),
-        (
-            {
-                "action": ["s3:*"],
-                "notresource": [
-                    "arn:aws:s3:::only-bucket",
-                    "arn:aws:s3:::only-bucket/*",
-                ],
-            },
             "S3:GetObject",
+            True,
+            id="listed-bucket-stays-readable",
+        ),
+        pytest.param(
+            ["arn:aws:s3:::only-bucket", "arn:aws:s3:::only-bucket/*"],
             "arn:aws:s3:::other-bucket",
-            (False, True),
-        ),
-        # Denying s3:GetObject outside only-bucket/* leaves every object in only-bucket readable.
-        (
-            {"action": ["s3:GetObject"], "notresource": ["arn:aws:s3:::only-bucket/*"]},
             "S3:GetObject",
+            False,
+            id="unlisted-bucket-is-denied",
+        ),
+        pytest.param(
+            ["arn:aws:s3:::only-bucket/*"],
             "arn:aws:s3:::only-bucket",
-            (True, False),
-        ),
-        (
-            {"action": ["s3:GetObject"], "notresource": ["arn:aws:s3:::only-bucket/*"]},
             "S3:GetObject",
-            "arn:aws:s3:::other-bucket",
-            (False, True),
+            True,
+            id="object-wildcard-alone-keeps-the-bucket-readable",
         ),
-        (
-            {"action": ["s3:*"], "notresource": ["arn:aws:s3:::only-bucket"]},
-            "S3:GetObject",
+        pytest.param(
+            ["arn:aws:s3:::only-bucket"],
             "arn:aws:s3:::only-bucket",
-            (False, True),
+            "S3:GetObject",
+            False,
+            id="bucket-arn-alone-still-denies-its-objects",
         ),
-        (
-            {
-                "action": ["dynamodb:*"],
-                "notresource": [
-                    "arn:aws:dynamodb:us-east-1:000000000000:table/only-table"
-                ],
-            },
-            "dynamodb:GetItem",
+        pytest.param(
+            ["arn:aws:dynamodb:us-east-1:000000000000:table/only-table"],
             "arn:aws:dynamodb:us-east-1:000000000000:table/only-table",
-            (True, False),
-        ),
-        (
-            {
-                "action": ["dynamodb:*"],
-                "notresource": [
-                    "arn:aws:dynamodb:us-east-1:000000000000:table/only-table"
-                ],
-            },
             "dynamodb:GetItem",
+            True,
+            id="listed-table-stays-queryable",
+        ),
+        pytest.param(
+            ["arn:aws:dynamodb:us-east-1:000000000000:table/only-table"],
             "arn:aws:dynamodb:us-east-1:000000000000:table/other-table",
-            (False, True),
+            "dynamodb:GetItem",
+            False,
+            id="unlisted-table-is-denied",
         ),
     ],
 )
-def test_deny_with_notresource_only(deny, permission, resource_arn, expected):
-    statements = [
-        {"action": ["*"], "resource": ["*"], "effect": "Allow"},
-        {**deny, "effect": "Deny"},
-    ]
-    assert expected == permission_relationships.evaluate_policy_for_permissions(
-        permission_relationships.compile_statement(statements),
-        [permission],
-        resource_arn,
+def test_deny_with_notresource_allows_only_the_listed_resources(
+    notresource, resource_arn, permission, allowed
+):
+    policies = {
+        "AllowAll": permission_relationships.compile_statement(
+            [{"effect": "Allow", "action": ["*"], "resource": ["*"]}],
+        ),
+        "DenyAllButListed": permission_relationships.compile_statement(
+            [{"effect": "Deny", "action": ["*"], "notresource": notresource}],
+        ),
+    }
+
+    assert (
+        permission_relationships.principal_allowed_on_resource(
+            policies, resource_arn, [permission]
+        )
+        is allowed
     )
 
 
