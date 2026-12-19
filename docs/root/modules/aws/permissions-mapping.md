@@ -32,6 +32,16 @@ It can also be used to absract many different permissions into one. This example
 ```
 If a principal has any of the permission it will be mapped
 
+#### Statement evaluation
+
+Cartography evaluates each mapped permission on its own, as AWS does for each request. The following rules apply:
+
+- An explicit `Deny` removes only the permissions that it matches. If a `Deny` covers `dynamodb:BatchGetItem` and an `Allow` grants `dynamodb:GetItem`, Cartography still creates the `CAN_QUERY` edge.
+- A statement with `NotResource` and no `Resource` applies to every resource except the ones that it lists. For example, `Deny s3:*` with `NotResource: ["arn:aws:s3:::my-bucket", "arn:aws:s3:::my-bucket/*"]` limits the principal to `my-bucket`.
+- An `AWSS3Bucket` node represents a bucket and its objects, and the default S3 mappings (`S3:GetObject` and `S3:PutObject`) are actions on objects. A `NotResource` clause excludes a bucket only when it covers every object key, such as `arn:aws:s3:::my-bucket/*`.
+- A `NotResource` clause that covers only some keys, such as `arn:aws:s3:::my-bucket/logs/*` or `arn:aws:s3:::my-bucket/?`, leaves the edge in place. The bare bucket ARN `arn:aws:s3:::my-bucket` also leaves the edge in place, because it names the bucket and not its objects.
+- Cartography applies the same object rule to custom mappings for bucket actions, such as `s3:ListBucket`.
+
 #### Target preconditions
 
 An RPR may declare a `target_precondition` so the edge is only drawn when the target resource also satisfies a graph condition, in addition to the IAM permission. This is useful when a permission is only meaningful if the resource is in a particular state.
@@ -58,7 +68,7 @@ A `target_precondition` accepts:
 
 IAM policy statements can carry a `Condition` block (for example, restricting access to a corporate IP range or requiring MFA). AWS evaluates conditions at request time, so Cartography cannot statically decide whether a conditional grant resolves to allow or deny. Instead, every permission edge is annotated so you can reason about conditional access yourself:
 
-- `has_condition` (bool) - `true` when *every* matching Allow statement that grants the edge is gated by a `Condition`. If any matching Allow grants the access unconditionally, this is `false`.
+- `has_condition` (bool) - `true` when *every* matching Allow statement that grants the edge is gated by a `Condition`. Only the permissions that survive any `Deny` count toward the edge's conditions. If any matching Allow grants the access unconditionally, this is `false`.
 - `condition_keys` (list of string) - the IAM condition context keys referenced by those conditions, e.g. `["aws:SourceIp", "aws:MultiFactorAuthPresent"]`.
 - `conditions` (string) - the raw condition operator maps as a JSON string, for full-fidelity inspection.
 

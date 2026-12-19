@@ -24,6 +24,12 @@ statement grants that principal an assume-role action it can call, and no
 `Condition` is evaluated at request time, so it does not remove the
 relationship.
 
+`STS_ASSUMEROLE_ALLOW` connects a principal to a role that trusts it only when
+the principal's own policies also allow `sts:AssumeRole` on that role.
+Cartography evaluates those policies, including statements that use
+`NotResource`, as described in
+"Statement evaluation" in [Permissions Mapping](permissions-mapping.md).
+
 AWS evaluates the `Condition` blocks of a trust policy at request time, so
 Cartography records them instead of resolving them. `has_condition` is `false`
 when at least one statement grants the trust without a `Condition`. Otherwise,
