@@ -30,9 +30,9 @@ def test_get_settings_unexpected_error_propagates(mock_rest):
 
 @pytest.mark.parametrize(
     "error_type, level",
-    [("FORBIDDEN", logging.INFO), ("INTERNAL", logging.WARNING)],
+    [("FORBIDDEN", logging.DEBUG), ("INTERNAL", logging.WARNING)],
 )
-def test_get_domains_logs_owner_only_refusal_at_info(caplog, error_type, level):
+def test_get_domains_logs_owner_only_refusal_at_debug(caplog, error_type, level):
     # Arrange
     response = {
         **ORG_FORBIDDEN,
@@ -45,7 +45,7 @@ def test_get_domains_logs_owner_only_refusal_at_info(caplog, error_type, level):
         "call_github_api",
         return_value=response,
     ):
-        with caplog.at_level(logging.INFO):
+        with caplog.at_level(logging.DEBUG):
             domains = get_domains(
                 "token", "https://api.github.com/graphql", "simpsoncorp"
             )

@@ -144,7 +144,7 @@ def _query_organization(
         # a FORBIDDEN error is expected on every App-synced org, every run.
         forbidden = all(error.get("type") == "FORBIDDEN" for error in errors)
         logger.log(
-            logging.INFO if forbidden else logging.WARNING,
+            logging.DEBUG if forbidden else logging.WARNING,
             "GitHub did not return organization settings for org %s. "
             "This usually means the credential is not an organization owner. %s",
             organization,
@@ -355,7 +355,7 @@ def sync(
     )
     domains = settings["domains"]
     if domains is None:
-        logger.info(
+        logger.debug(
             "Skipping GitHub domain cleanup for org %s because the domain list "
             "was unavailable.",
             organization,
