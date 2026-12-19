@@ -280,12 +280,13 @@ def test_get_api_tokens_reraises_other_errors():
             )
 
 
+@pytest.mark.parametrize("message", ["Project not found", "Not Authorized"])
 @patch.object(
     cartography.intel.railway.iam.tokens,
     "get_api_tokens",
     return_value=([], True),
 )
-def test_project_deleted_mid_sync_is_skipped(mock_api_tokens, neo4j_session):
+def test_project_deleted_mid_sync_is_skipped(mock_api_tokens, message, neo4j_session):
     # Arrange: a first sync ingests the project's token.
     neo4j_session.run("MATCH (t:RailwayProjectToken) DETACH DELETE t")
     _arrange(neo4j_session)
@@ -310,7 +311,7 @@ def test_project_deleted_mid_sync_is_skipped(mock_api_tokens, neo4j_session):
     # Act: the project was listed but is gone by the time its tokens are read.
     def project_tokens(_session, _url, project_id):
         if project_id == TEST_PROJECT_ID:
-            raise RailwayGraphQLError([{"message": "Project not found"}])
+            raise RailwayGraphQLError([{"message": message}])
         return []
 
     with patch.object(

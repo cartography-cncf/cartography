@@ -137,9 +137,11 @@ def _get_project_bundles(
 
     A project deleted after the listing is left out. Every downstream cleanup is scoped to
     the ids in this dict, so that project's resources stay until its own removal cleans
-    them up rather than being deleted on a transient miss.
+    them up rather than being deleted on a transient miss. When every project is refused,
+    the token cannot read bundles at all, so that raises instead of syncing nothing.
     """
     bundles: dict[str, dict[str, Any]] = {}
+    last_refusal: RailwayGraphQLError | None = None
     for project in projects:
         try:
             bundles[project["id"]] = (
@@ -150,13 +152,17 @@ def _get_project_bundles(
                 )
             )
         except RailwayGraphQLError as err:
-            if not err.is_project_not_found:
+            if not err.is_project_gone:
                 raise
+            last_refusal = err
             logger.warning(
-                "Skipping Railway project %s: it was not found, most likely deleted "
-                "during the sync.",
+                "Skipping Railway project %s: %s. It was most likely deleted during the "
+                "sync.",
                 project["id"],
+                err,
             )
+    if last_refusal is not None and not bundles:
+        raise last_refusal
     return bundles
 
 
