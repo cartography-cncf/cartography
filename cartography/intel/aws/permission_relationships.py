@@ -133,12 +133,16 @@ def evaluate_notresource_for_permission(statement: Dict, resource_arn: str) -> b
     """
     if "notresource" not in statement:
         return False
-    # A literal "*" key matches a clause only when the clause's key part is a bare
-    # wildcard, so matching it asks whether the clause covers every object key.
     if _S3_BUCKET_ARN_PREFIX.match(resource_arn):
-        resource_arn = f"{resource_arn}/*"
+        # Probe keys made of "*" can only be matched by wildcards. A clause that
+        # matches both the one- and two-character probes is built from "*" and at
+        # most one "?", so it covers every non-empty object key; "?" alone covers
+        # only one-character keys and matches just the first probe.
+        probes = [f"{resource_arn}/*", f"{resource_arn}/**"]
+    else:
+        probes = [resource_arn]
     for clause in statement["notresource"]:
-        if evaluate_clause(clause, resource_arn):
+        if all(evaluate_clause(clause, probe) for probe in probes):
             return True
     return False
 

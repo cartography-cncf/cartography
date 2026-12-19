@@ -359,6 +359,9 @@ def test_object_level_match_scoped_to_s3():
             (True, False),
         ),
         (["arn:aws:s3:::nottest"], "arn:aws:s3:::testbucket", (True, False)),
+        # "?" covers only one-character keys, so longer keys stay readable.
+        (["arn:aws:s3:::only-bucket/?"], "arn:aws:s3:::only-bucket", (True, False)),
+        (["arn:aws:s3:::only-bucket/?*"], "arn:aws:s3:::only-bucket", (False, False)),
         # The bucket ARN alone excludes none of the bucket's objects.
         (["arn:aws:s3:::only-bucket"], "arn:aws:s3:::only-bucket", (True, False)),
     ],
