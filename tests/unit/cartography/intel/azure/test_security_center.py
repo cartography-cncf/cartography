@@ -8,6 +8,7 @@ from azure.core.pipeline.transport import RequestsTransportResponse
 from azure.mgmt.security import SecurityCenter
 
 from cartography.intel.azure.security_center import get_assessments
+from cartography.intel.azure.security_center import transform_assessment
 
 TEST_SUBSCRIPTION_ID = "00000000-0000-0000-0000-000000000000"
 ASSESSMENT_ID = (
@@ -45,7 +46,7 @@ class _OnePageTransport(HttpTransport):
         return RequestsTransportResponse(request, response)
 
 
-def test_get_assessments_does_not_warn_per_assessment_without_resource_source(
+def test_get_assessments_reads_assessments_without_warning_per_assessment(
     caplog,
 ):
     # Arrange
@@ -58,10 +59,18 @@ def test_get_assessments_does_not_warn_per_assessment_without_resource_source(
                     {
                         "id": ASSESSMENT_ID,
                         "name": "00000000-0000-0000-0000-000000000001",
+                        "tags": {"env": "prod"},
                         "properties": {
                             "displayName": "Example assessment",
                             "resourceDetails": {"Id": ASSESSMENT_ID},
                             "status": {"code": "Healthy"},
+                            "metadata": {
+                                "displayName": "Example assessment",
+                                "description": "Why it matters.",
+                                "remediationDescription": "How to fix it.",
+                                "severity": "Low",
+                                "assessmentType": "BuiltIn",
+                            },
                         },
                     },
                 ],
@@ -70,8 +79,19 @@ def test_get_assessments_does_not_warn_per_assessment_without_resource_source(
     )
 
     # Act
-    assessments = get_assessments(client, TEST_SUBSCRIPTION_ID)
+    assessments = [
+        transform_assessment(a) for a in get_assessments(client, TEST_SUBSCRIPTION_ID)
+    ]
 
     # Assert
-    assert [assessment["id"] for assessment in assessments] == [ASSESSMENT_ID]
+    assert assessments == [
+        {
+            "id": ASSESSMENT_ID,
+            "name": "00000000-0000-0000-0000-000000000001",
+            "display_name": "Example assessment",
+            "description": "Why it matters.",
+            "remediation_description": "How to fix it.",
+            "tags": {"env": "prod"},
+        },
+    ]
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []

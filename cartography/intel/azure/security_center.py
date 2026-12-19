@@ -1,12 +1,15 @@
 import logging
+from collections.abc import Iterable
 from typing import Any
 
 import neo4j
 from azure.core.exceptions import HttpResponseError
 from azure.mgmt.security import SecurityCenter
+from azure.mgmt.security.models import SecurityAssessmentResponse
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.helpers import batch
 from cartography.intel.azure.util.tag import transform_tags
 from cartography.models.azure.security_center import AzureSecurityAssessmentSchema
 from cartography.models.azure.tags.security_assessment_tag import (
@@ -18,6 +21,11 @@ from .util.credentials import Credentials
 
 logger = logging.getLogger(__name__)
 _sdk_serializer_logger = logging.getLogger("azure.mgmt.security._serialization")
+
+# A subscription with Defender for Containers can hold hundreds of thousands of
+# assessments, one per vulnerable package per image, so they are loaded a page
+# at a time instead of held in memory.
+ASSESSMENT_BATCH_SIZE = 10000
 
 
 def _drop_missing_resource_details_source(record: logging.LogRecord) -> bool:
@@ -32,44 +40,41 @@ def _drop_missing_resource_details_source(record: logging.LogRecord) -> bool:
     )
 
 
-@timeit
-def get_assessments(client: SecurityCenter, subscription_id: str) -> list[dict]:
+def get_assessments(
+    client: SecurityCenter,
+    subscription_id: str,
+) -> Iterable[SecurityAssessmentResponse]:
     """
-    Get a list of Security Assessments from the given Azure subscription.
+    Page through the Security Assessments of the given Azure subscription.
+
+    The pages are fetched lazily, so a failed request raises HttpResponseError
+    while iterating, not here.
     """
     # Adding the same filter again is a no-op.
     _sdk_serializer_logger.addFilter(_drop_missing_resource_details_source)
-    try:
-        scope = f"subscriptions/{subscription_id}"
-        return [a.as_dict() for a in client.assessments.list(scope)]
-    except HttpResponseError:
-        logger.warning(
-            f"Failed to get Security Assessments for subscription {subscription_id} due to a transient error.",
-            exc_info=True,
-        )
-        return []
+    return client.assessments.list(f"subscriptions/{subscription_id}")
 
 
-def transform_assessments(assessments: list[dict]) -> list[dict]:
+def transform_assessment(assessment: SecurityAssessmentResponse) -> dict[str, Any]:
     """
-    Transform the raw API response to the dictionary structure that the model expects.
+    Read the fields the model expects from one SDK assessment.
+
+    Reading the SDK object directly avoids building the full as_dict() of every
+    assessment, most of which Cartography does not store. The API returns tags
+    outside the SDK schema, so they are in additional_properties.
     """
-    transformed_assessments: list[dict[str, Any]] = []
-    for assessment in assessments:
-        transformed_assessment = {
-            "id": assessment.get("id"),
-            "name": assessment.get("name"),
-            "display_name": assessment.get("display_name"),
-            "description": assessment.get("properties", {})
-            .get("metadata", {})
-            .get("description"),
-            "remediation_description": assessment.get("properties", {})
-            .get("metadata", {})
-            .get("remediation_description"),
-            "tags": assessment.get("tags"),
-        }
-        transformed_assessments.append(transformed_assessment)
-    return transformed_assessments
+    metadata = assessment.metadata
+    extra = assessment.additional_properties or {}
+    return {
+        "id": assessment.id,
+        "name": assessment.name,
+        "display_name": assessment.display_name,
+        "description": metadata.description if metadata else None,
+        "remediation_description": (
+            metadata.remediation_description if metadata else None
+        ),
+        "tags": extra.get("tags"),
+    }
 
 
 @timeit
@@ -150,13 +155,26 @@ def sync(
         f"Syncing Azure Security Center Assessments for subscription {subscription_id}."
     )
     client = SecurityCenter(credentials.credential, subscription_id)
-    raw_assessments = get_assessments(client, subscription_id)
-    transformed_assessments = transform_assessments(raw_assessments)
-    load_assessments(
-        neo4j_session, transformed_assessments, subscription_id, update_tag
-    )
-    load_assessment_tags(
-        neo4j_session, subscription_id, transformed_assessments, update_tag
-    )
+    try:
+        for page in batch(
+            get_assessments(client, subscription_id),
+            size=ASSESSMENT_BATCH_SIZE,
+        ):
+            transformed_assessments = [transform_assessment(a) for a in page]
+            load_assessments(
+                neo4j_session, transformed_assessments, subscription_id, update_tag
+            )
+            load_assessment_tags(
+                neo4j_session, subscription_id, transformed_assessments, update_tag
+            )
+    except HttpResponseError:
+        # Cleaning up after a partial read would delete every assessment the
+        # failed pages still hold, so the previous sync's nodes stay instead.
+        logger.warning(
+            "Failed to get Security Assessments for subscription %s; skipping cleanup.",
+            subscription_id,
+            exc_info=True,
+        )
+        return
     cleanup_assessments(neo4j_session, common_job_parameters)
     cleanup_assessment_tags(neo4j_session, common_job_parameters)
