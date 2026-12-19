@@ -48,16 +48,18 @@ class RailwayGraphQLError(Exception):
         )
 
     @property
-    def is_project_not_found(self) -> bool:
+    def is_project_gone(self) -> bool:
         """
-        True when every reported error says the queried project does not exist.
+        True when every reported error says the queried project is missing or refused.
 
-        A project deleted after the workspace listing returned it answers every later
-        per-project query with `Project not found`. Callers skip that project rather than
-        abort the workspace sync.
+        A project deleted after the workspace listing returned it answers later
+        per-project queries with either `Project not found` or `Not Authorized`, depending
+        on how far Railway's deletion has got. Callers skip that project rather than abort
+        the workspace sync.
         """
         return bool(self.errors) and all(
-            error.get("message", "").strip().lower() == "project not found"
+            error.get("message", "").strip().lower()
+            in ("project not found", "not authorized")
             for error in self.errors
         )
 
