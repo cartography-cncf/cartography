@@ -94,3 +94,13 @@ def test_create_aioboto3_client_preserves_explicit_config_override():
     client = create_aioboto3_client(FakeSession(), "ecr", config=custom_config)
 
     assert client[3]["config"] is custom_config
+
+
+def test_get_lambda_botocore_config_honors_the_max_attempts_override(monkeypatch):
+    """CARTOGRAPHY_AWS_MAX_ATTEMPTS has to reach the Lambda client too."""
+    monkeypatch.setenv("CARTOGRAPHY_AWS_MAX_ATTEMPTS", "8")
+
+    config = get_lambda_botocore_config()
+
+    assert config.retries["max_attempts"] == 8
+    assert config.read_timeout == 30
