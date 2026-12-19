@@ -50,31 +50,3 @@ RAILWAY_PROJECTS = [
         "members": [],
     },
 ]
-
-# What Railway answers, with HTTP 200, when a query names a project it has begun deleting.
-# Hand-written in the live error format (Railway labels authorization failures
-# INTERNAL_SERVER_ERROR), not captured from a deleted project.
-RAILWAY_PROJECT_REFUSED = {
-    "data": {"project": None},
-    "errors": [
-        {
-            "message": "Not Authorized",
-            "locations": [{"line": 2, "column": 3}],
-            "path": ["project"],
-            "extensions": {"code": "INTERNAL_SERVER_ERROR"},
-        },
-    ],
-}
-
-# What Railway answers once the project is fully gone. Same caveat as above.
-RAILWAY_PROJECT_NOT_FOUND = {
-    "data": None,
-    "errors": [
-        {
-            "message": "Project not found",
-            "locations": [{"line": 2, "column": 3}],
-            "path": ["projectTokens"],
-            "extensions": {"code": "INTERNAL_SERVER_ERROR"},
-        },
-    ],
-}

@@ -326,8 +326,8 @@ def _connection(field, nodes):
 @pytest.mark.parametrize(
     "gone",
     [
-        tests.data.railway.projects.RAILWAY_PROJECT_NOT_FOUND,
-        tests.data.railway.projects.RAILWAY_PROJECT_REFUSED,
+        tests.data.railway.tokens.RAILWAY_PROJECT_TOKENS_NOT_FOUND,
+        tests.data.railway.tokens.RAILWAY_PROJECT_TOKENS_REFUSED,
     ],
     ids=["not_found", "refused"],
 )
@@ -390,13 +390,13 @@ def test_every_project_refused_raises(neo4j_session):
         railway.post(
             **_project_tokens(
                 TEST_PROJECT_ID,
-                tests.data.railway.projects.RAILWAY_PROJECT_REFUSED,
+                tests.data.railway.tokens.RAILWAY_PROJECT_TOKENS_REFUSED,
             ),
         )
         railway.post(
             **_project_tokens(
                 OTHER_PROJECT_ID,
-                tests.data.railway.projects.RAILWAY_PROJECT_REFUSED,
+                tests.data.railway.tokens.RAILWAY_PROJECT_TOKENS_REFUSED,
             ),
         )
         with pytest.raises(RailwayGraphQLError, match="Not Authorized"):

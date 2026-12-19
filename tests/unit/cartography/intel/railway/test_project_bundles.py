@@ -6,7 +6,7 @@ from responses import matchers
 import cartography.intel.railway
 from cartography.intel.railway.utils import RailwayGraphQLError
 from tests.data.railway.bundles import RAILWAY_PROJECT_BUNDLE
-from tests.data.railway.projects import RAILWAY_PROJECT_REFUSED
+from tests.data.railway.bundles import RAILWAY_PROJECT_BUNDLE_REFUSED
 
 BASE_URL = "https://backboard.railway.com/graphql/v2"
 LIVE_PROJECT_ID = "33333333-3333-3333-3333-333333333333"
@@ -31,7 +31,7 @@ def test_project_refused_mid_sync_is_left_out():
     )
     responses.post(
         BASE_URL,
-        json=RAILWAY_PROJECT_REFUSED,
+        json=RAILWAY_PROJECT_BUNDLE_REFUSED,
         match=_for_project(DELETED_PROJECT_ID),
     )
 
@@ -49,7 +49,7 @@ def test_every_project_refused_raises():
     # A token that cannot read any bundle is a permission gap, not a sync-time deletion.
     responses.post(
         BASE_URL,
-        json=RAILWAY_PROJECT_REFUSED,
+        json=RAILWAY_PROJECT_BUNDLE_REFUSED,
         match=_for_project(DELETED_PROJECT_ID),
     )
 
