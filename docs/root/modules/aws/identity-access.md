@@ -28,7 +28,7 @@ relationship.
 the principal's own policies also allow `sts:AssumeRole` on that role.
 Cartography evaluates those policies, including statements that use
 `NotResource`, as described in
-[Statement evaluation](permissions-mapping.md#statement-evaluation).
+"Statement evaluation" in [Permissions Mapping](permissions-mapping.md).
 
 AWS evaluates the `Condition` blocks of a trust policy at request time, so
 Cartography records them instead of resolving them. `has_condition` is `false`
