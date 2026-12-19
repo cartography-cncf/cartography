@@ -111,7 +111,10 @@ def evaluate_resource_clause(clause: str, resource_arn: str) -> bool:
 def evaluate_resource_for_permission(statement: Dict, resource_arn: str) -> bool:
     """Return whether the given IAM 'resource' statement applies to the resource_arn"""
     if "resource" not in statement:
-        return False
+        # AWS forbids Resource and NotResource in one statement. A statement
+        # with NotResource applies to every resource it doesn't exclude, which
+        # evaluate_notresource_for_permission handles.
+        return "notresource" in statement
     for clause in statement["resource"]:
         if evaluate_resource_clause(clause, resource_arn):
             return True

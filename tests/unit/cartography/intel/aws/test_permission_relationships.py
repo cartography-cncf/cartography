@@ -976,3 +976,51 @@ def test_load_principal_mappings_writes_in_batches():
     calls = neo4j_session.execute_write.call_args_list
     assert [len(call.kwargs["DictList"]) for call in calls] == [10000, 10000, 5001]
     assert all(call.kwargs["aws_update_tag"] == 123 for call in calls)
+
+
+def test_allow_with_notresource_only_applies_to_other_resources():
+    statements = [
+        {
+            "action": ["s3:GetObject"],
+            "notresource": ["arn:aws:s3:::only-bucket/*"],
+            "effect": "Allow",
+        },
+    ]
+    assert (True, False) == permission_relationships.evaluate_policy_for_permissions(
+        statements,
+        ["s3:GetObject"],
+        "arn:aws:s3:::other-bucket",
+    )
+    assert (False, False) == permission_relationships.evaluate_policy_for_permissions(
+        statements,
+        ["s3:GetObject"],
+        "arn:aws:s3:::only-bucket/*",
+    )
+
+
+def test_deny_with_notresource_only_denies_other_resources():
+    statements = [
+        {
+            "action": ["s3:*"],
+            "resource": ["*"],
+            "effect": "Allow",
+        },
+        {
+            "action": ["s3:*"],
+            "notresource": [
+                "arn:aws:s3:::only-bucket",
+                "arn:aws:s3:::only-bucket/*",
+            ],
+            "effect": "Deny",
+        },
+    ]
+    assert (False, True) == permission_relationships.evaluate_policy_for_permissions(
+        statements,
+        ["s3:GetObject"],
+        "arn:aws:s3:::other-bucket",
+    )
+    assert (True, False) == permission_relationships.evaluate_policy_for_permissions(
+        statements,
+        ["s3:GetObject"],
+        "arn:aws:s3:::only-bucket",
+    )
