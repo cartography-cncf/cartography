@@ -19,14 +19,16 @@ MOCK_ASSESSMENTS = [
         },
     },
     {
-        # Defender for Containers returns one of these per vulnerable package per
-        # image, with no metadata, no tags, and no resourceDetails.source.
+        # What a live list call returns: no metadata and no tags.
         "id": "/subscriptions/00-00-00-00/resourceGroups/rg/providers/Microsoft.ContainerRegistry/registries/acr/securityentitydata/repositories-app-images-sha256:abc/providers/Microsoft.Security/assessments/00000000-0000-0000-0000-000000000003",
         "name": "00000000-0000-0000-0000-000000000003",
         "type": "Microsoft.Security/assessments",
         "properties": {
             "displayName": "Update libc6",
-            "resourceDetails": {"Id": "/subscriptions/00-00-00-00/resourceGroups/rg"},
+            "resourceDetails": {
+                "Source": "Azure",
+                "Id": "/subscriptions/00-00-00-00/resourceGroups/rg",
+            },
             "status": {"code": "Unhealthy"},
         },
     },
