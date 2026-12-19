@@ -1022,6 +1022,50 @@ def test_calculate_permission_relationships_flags_conditional_edge():
     assert by_principal["arn:aws:iam::000000000000:role/Open"]["has_condition"] is False
 
 
+def test_deny_on_one_permission_keeps_other_allowed_permissions():
+    # AWS evaluates a deny against the requested action only. Denying
+    # dynamodb:BatchGetItem leaves dynamodb:GetItem allowed, so CAN_QUERY stays, and
+    # the edge's condition comes from the GetItem grant, not the denied one.
+    table = "arn:aws:dynamodb:us-east-1:000000000000:table/Orders"
+    condition = json.dumps([{"Bool": {"aws:MultiFactorAuthPresent": "true"}}])
+    principals = {
+        "arn:aws:iam::000000000000:role/Reader": {
+            "Batch": [
+                {
+                    "action": ["dynamodb:BatchGetItem"],
+                    "resource": ["*"],
+                    "effect": "Allow",
+                },
+            ],
+            "GetWithMFA": [
+                {
+                    "action": ["dynamodb:GetItem"],
+                    "resource": ["*"],
+                    "effect": "Allow",
+                    "condition": condition,
+                },
+            ],
+            "NoBatch": [
+                {
+                    "action": ["dynamodb:BatchGetItem"],
+                    "resource": ["*"],
+                    "effect": "Deny",
+                },
+            ],
+        },
+    }
+
+    mappings = permission_relationships.calculate_permission_relationships(
+        principals,
+        [table],
+        ["dynamodb:BatchGetItem", "dynamodb:GetItem"],
+    )
+
+    assert len(mappings) == 1
+    assert mappings[0]["has_condition"] is True
+    assert mappings[0]["condition_keys"] == ["aws:MultiFactorAuthPresent"]
+
+
 def test_load_principal_mappings_writes_in_batches():
     # Arrange
     neo4j_session = MagicMock(spec=neo4j.Session)

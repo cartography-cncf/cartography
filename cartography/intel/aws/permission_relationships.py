@@ -227,38 +227,55 @@ def evaluate_policy_for_permissions(
     return False, False
 
 
+def _permission_allowed_on_resource(
+    policies: Dict,
+    resource_arn: str,
+    permission: str,
+) -> bool:
+    granted = False
+    for statements in policies.values():
+        allowed, explicit_deny = evaluate_policy_for_permissions(
+            statements,
+            [permission],
+            resource_arn,
+        )
+        if explicit_deny:
+            return False
+        granted = granted or allowed
+    return granted
+
+
+def allowed_permissions_on_resource(
+    policies: Dict,
+    resource_arn: str,
+    permissions: List[str],
+) -> List[str]:
+    """Return the permissions that the policies allow on the resource.
+
+    AWS evaluates an explicit deny against the requested action only, so each
+    permission is evaluated on its own: denying one leaves the others allowed.
+    """
+    if not isinstance(permissions, list):
+        raise ValueError("permissions is not a list")
+    return [
+        permission
+        for permission in permissions
+        if _permission_allowed_on_resource(policies, resource_arn, permission)
+    ]
+
+
 def principal_allowed_on_resource(
     policies: Dict,
     resource_arn: str,
     permissions: List[str],
 ) -> bool:
-    """Evaluates an enture set of policies for a specific resource for a specific permission.
-
-
-    Arguments:
-        policies {[dict]} -- The policys to evaluate
-        resource_arn {str} -- The resource to test the permission against
-        permissions {[str]} -- The permissions to evaluate
-
-    Returns:
-        [bool] -- True if the policies allow the permission against the resource
-    """
+    """Return whether the policies allow any of the permissions on the resource."""
     if not isinstance(permissions, list):
         raise ValueError("permissions is not a list")
-    granted = False
-    for _, statements in policies.items():
-        allowed, explicit_deny = evaluate_policy_for_permissions(
-            statements,
-            permissions,
-            resource_arn,
-        )
-
-        if explicit_deny:
-            return False
-        if not granted and allowed:
-            granted = True
-
-    return granted
+    return any(
+        _permission_allowed_on_resource(policies, resource_arn, permission)
+        for permission in permissions
+    )
 
 
 def parse_condition_blob(condition_blob: Any) -> List[Any]:
@@ -385,12 +402,13 @@ def calculate_permission_relationships(
     allowed_mappings: List[Dict] = []
     for resource_arn in resource_arns:
         for principal_arn, policies in principals.items():
-            if principal_allowed_on_resource(policies, resource_arn, permissions):
-                conditions = collect_edge_conditions(
-                    policies,
-                    resource_arn,
-                    permissions,
-                )
+            allowed = allowed_permissions_on_resource(
+                policies,
+                resource_arn,
+                permissions,
+            )
+            if allowed:
+                conditions = collect_edge_conditions(policies, resource_arn, allowed)
                 allowed_mappings.append(
                     {
                         "principal_arn": principal_arn,
