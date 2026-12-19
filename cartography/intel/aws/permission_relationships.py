@@ -124,21 +124,21 @@ def evaluate_resource_for_permission(statement: Dict, resource_arn: str) -> bool
 def evaluate_notresource_for_permission(statement: Dict, resource_arn: str) -> bool:
     """Return whether an IAM 'notresource' clause in the given statement excludes the resource_arn
 
-    An S3 bucket node stands for the bucket and its objects, and the S3 permissions
-    mapped to it (s3:GetObject, s3:PutObject) act on objects. A clause that covers
-    every object in the bucket ("arn:aws:s3:::my-bucket/*") therefore excludes the
-    bucket node. A clause that covers only some objects ("arn:aws:s3:::my-bucket/logs/*")
-    does not, because the statement still reaches the other objects.
+    The S3 permissions mapped to the bucket node (s3:GetObject, s3:PutObject) act on
+    objects, so a bucket is excluded only when a clause covers every object in it
+    ("arn:aws:s3:::my-bucket/*"). The bare bucket ARN excludes no objects, and a clause
+    that covers some objects ("arn:aws:s3:::my-bucket/logs/*") leaves the others
+    reachable. This assumes object-level permissions: a custom mapping of a
+    bucket-level action such as s3:ListBucket to the bucket node is not modeled.
     """
     if "notresource" not in statement:
         return False
-    is_s3_bucket = _S3_BUCKET_ARN_PREFIX.match(resource_arn) is not None
+    # A literal "*" key matches a clause only when the clause's key part is a bare
+    # wildcard, so matching it asks whether the clause covers every object key.
+    if _S3_BUCKET_ARN_PREFIX.match(resource_arn):
+        resource_arn = f"{resource_arn}/*"
     for clause in statement["notresource"]:
         if evaluate_clause(clause, resource_arn):
-            return True
-        # A literal "*" key matches a clause only when the clause's key part is a
-        # bare wildcard, so this asks whether the clause covers every object key.
-        if is_s3_bucket and evaluate_clause(clause, f"{resource_arn}/*"):
             return True
     return False
 

@@ -359,6 +359,8 @@ def test_object_level_match_scoped_to_s3():
             (True, False),
         ),
         (["arn:aws:s3:::nottest"], "arn:aws:s3:::testbucket", (True, False)),
+        # The bucket ARN alone excludes none of the bucket's objects.
+        (["arn:aws:s3:::only-bucket"], "arn:aws:s3:::only-bucket", (True, False)),
     ],
 )
 def test_allow_with_notresource_only(notresource, bucket_arn, expected):
@@ -372,7 +374,7 @@ def test_allow_with_notresource_only(notresource, bucket_arn, expected):
         },
     ]
     assert expected == permission_relationships.evaluate_policy_for_permissions(
-        statements,
+        permission_relationships.compile_statement(statements),
         ["S3:GetObject"],
         bucket_arn,
     )
@@ -419,6 +421,23 @@ def test_allow_with_notresource_only(notresource, bucket_arn, expected):
             (False, True),
         ),
         (
+            {"action": ["s3:*"], "notresource": ["arn:aws:s3:::only-bucket"]},
+            "S3:GetObject",
+            "arn:aws:s3:::only-bucket",
+            (False, True),
+        ),
+        (
+            {
+                "action": ["dynamodb:*"],
+                "notresource": [
+                    "arn:aws:dynamodb:us-east-1:000000000000:table/only-table"
+                ],
+            },
+            "dynamodb:GetItem",
+            "arn:aws:dynamodb:us-east-1:000000000000:table/only-table",
+            (True, False),
+        ),
+        (
             {
                 "action": ["dynamodb:*"],
                 "notresource": [
@@ -437,7 +456,7 @@ def test_deny_with_notresource_only(deny, permission, resource_arn, expected):
         {**deny, "effect": "Deny"},
     ]
     assert expected == permission_relationships.evaluate_policy_for_permissions(
-        statements,
+        permission_relationships.compile_statement(statements),
         [permission],
         resource_arn,
     )
