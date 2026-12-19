@@ -1,47 +1,61 @@
-from unittest.mock import Mock
-from unittest.mock import patch
-
 import pytest
+import requests
+import responses
+from responses import matchers
 
 import cartography.intel.railway
-import cartography.intel.railway.projects
 from cartography.intel.railway.utils import RailwayGraphQLError
+from tests.data.railway.bundles import RAILWAY_PROJECT_BUNDLE
+from tests.data.railway.projects import RAILWAY_PROJECT_REFUSED
 
 BASE_URL = "https://backboard.railway.com/graphql/v2"
-LIVE_PROJECT = {"id": "live-project"}
-DELETED_PROJECT = {"id": "deleted-project"}
+LIVE_PROJECT_ID = "33333333-3333-3333-3333-333333333333"
+DELETED_PROJECT_ID = "34343434-3434-3434-3434-343434343434"
 
 
-def _bundles(_session, _url, project_id):
-    if project_id == DELETED_PROJECT["id"]:
-        raise RailwayGraphQLError([{"message": "Not Authorized"}])
-    return {"id": project_id}
+def _for_project(project_id):
+    return [
+        matchers.json_params_matcher(
+            {"variables": {"projectId": project_id}},
+            strict_match=False,
+        ),
+    ]
 
 
-@patch.object(
-    cartography.intel.railway.projects,
-    "get_project_bundle",
-    side_effect=_bundles,
-)
-def test_project_refused_mid_sync_is_left_out(mock_bundle):
-    bundles = cartography.intel.railway._get_project_bundles(
-        Mock(),
+@responses.activate
+def test_project_refused_mid_sync_is_left_out():
+    responses.post(
         BASE_URL,
-        [LIVE_PROJECT, DELETED_PROJECT],
+        json={"data": {"project": RAILWAY_PROJECT_BUNDLE}},
+        match=_for_project(LIVE_PROJECT_ID),
+    )
+    responses.post(
+        BASE_URL,
+        json=RAILWAY_PROJECT_REFUSED,
+        match=_for_project(DELETED_PROJECT_ID),
     )
 
-    assert bundles == {"live-project": {"id": "live-project"}}
+    bundles = cartography.intel.railway._get_project_bundles(
+        requests.Session(),
+        BASE_URL,
+        [{"id": LIVE_PROJECT_ID}, {"id": DELETED_PROJECT_ID}],
+    )
+
+    assert list(bundles) == [LIVE_PROJECT_ID]
 
 
-@patch.object(
-    cartography.intel.railway.projects,
-    "get_project_bundle",
-    side_effect=_bundles,
-)
-def test_every_project_refused_raises(mock_bundle):
+@responses.activate
+def test_every_project_refused_raises():
+    # A token that cannot read any bundle is a permission gap, not a sync-time deletion.
+    responses.post(
+        BASE_URL,
+        json=RAILWAY_PROJECT_REFUSED,
+        match=_for_project(DELETED_PROJECT_ID),
+    )
+
     with pytest.raises(RailwayGraphQLError, match="Not Authorized"):
         cartography.intel.railway._get_project_bundles(
-            Mock(),
+            requests.Session(),
             BASE_URL,
-            [DELETED_PROJECT],
+            [{"id": DELETED_PROJECT_ID}],
         )
