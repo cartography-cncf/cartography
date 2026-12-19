@@ -3,7 +3,6 @@ from collections.abc import Iterable
 from typing import Any
 
 import neo4j
-from azure.core.exceptions import HttpResponseError
 from azure.mgmt.security import SecurityCenter
 from azure.mgmt.security.models import SecurityAssessmentResponse
 
@@ -47,8 +46,8 @@ def get_assessments(
     """
     Page through the Security Assessments of the given Azure subscription.
 
-    The pages are fetched lazily, so a failed request raises HttpResponseError
-    while iterating, not here.
+    The pages are fetched lazily, so a failed request raises
+    azure.core.exceptions.HttpResponseError while iterating, not here.
     """
     # Adding the same filter again is a no-op.
     _sdk_serializer_logger.addFilter(_drop_missing_resource_details_source)
@@ -155,26 +154,17 @@ def sync(
         f"Syncing Azure Security Center Assessments for subscription {subscription_id}."
     )
     client = SecurityCenter(credentials.credential, subscription_id)
-    try:
-        for page in batch(
-            get_assessments(client, subscription_id),
-            size=ASSESSMENT_BATCH_SIZE,
-        ):
-            transformed_assessments = [transform_assessment(a) for a in page]
-            load_assessments(
-                neo4j_session, transformed_assessments, subscription_id, update_tag
-            )
-            load_assessment_tags(
-                neo4j_session, subscription_id, transformed_assessments, update_tag
-            )
-    except HttpResponseError:
-        # Cleaning up after a partial read would delete every assessment the
-        # failed pages still hold, so the previous sync's nodes stay instead.
-        logger.warning(
-            "Failed to get Security Assessments for subscription %s; skipping cleanup.",
-            subscription_id,
-            exc_info=True,
+    # A failed page raises out of the loop, so cleanup only runs after a full read.
+    for page in batch(
+        get_assessments(client, subscription_id),
+        size=ASSESSMENT_BATCH_SIZE,
+    ):
+        transformed_assessments = [transform_assessment(a) for a in page]
+        load_assessments(
+            neo4j_session, transformed_assessments, subscription_id, update_tag
         )
-        return
+        load_assessment_tags(
+            neo4j_session, subscription_id, transformed_assessments, update_tag
+        )
     cleanup_assessments(neo4j_session, common_job_parameters)
     cleanup_assessment_tags(neo4j_session, common_job_parameters)
