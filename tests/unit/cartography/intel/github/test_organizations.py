@@ -1,10 +1,14 @@
+import logging
 from unittest.mock import patch
 
 import pytest
 import requests
 
+import cartography.intel.github.organizations
 import cartography.intel.github.util
 from cartography.intel.github.organizations import get
+from cartography.intel.github.organizations import get_domains
+from tests.data.github.organizations import ORG_FORBIDDEN
 
 
 def _http_error(status):
@@ -22,3 +26,30 @@ def test_get_settings_unexpected_error_propagates(mock_rest):
     # Act and assert
     with pytest.raises(requests.exceptions.HTTPError):
         get("token", "https://api.github.com/graphql", "simpsoncorp")
+
+
+@pytest.mark.parametrize(
+    "error_type, level",
+    [("FORBIDDEN", logging.INFO), ("INTERNAL", logging.WARNING)],
+)
+def test_get_domains_logs_owner_only_refusal_at_info(caplog, error_type, level):
+    # Arrange
+    response = {
+        **ORG_FORBIDDEN,
+        "errors": [{**ORG_FORBIDDEN["errors"][0], "type": error_type}],
+    }
+
+    # Act
+    with patch.object(
+        cartography.intel.github.organizations,
+        "call_github_api",
+        return_value=response,
+    ):
+        with caplog.at_level(logging.INFO):
+            domains = get_domains(
+                "token", "https://api.github.com/graphql", "simpsoncorp"
+            )
+
+    # Assert
+    assert domains is None
+    assert [r.levelno for r in caplog.records] == [level]

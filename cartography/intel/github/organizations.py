@@ -140,7 +140,11 @@ def _query_organization(
     response = call_github_api(query, json.dumps(variables), token, api_url)
     errors = response.get("errors") or []
     if errors:
-        logger.warning(
+        # GitHub never shows owner-only settings to App installation tokens, so
+        # a FORBIDDEN error is expected on every App-synced org, every run.
+        forbidden = all(error.get("type") == "FORBIDDEN" for error in errors)
+        logger.log(
+            logging.INFO if forbidden else logging.WARNING,
             "GitHub did not return organization settings for org %s. "
             "This usually means the credential is not an organization owner. %s",
             organization,
@@ -351,7 +355,7 @@ def sync(
     )
     domains = settings["domains"]
     if domains is None:
-        logger.warning(
+        logger.info(
             "Skipping GitHub domain cleanup for org %s because the domain list "
             "was unavailable.",
             organization,

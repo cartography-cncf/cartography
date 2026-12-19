@@ -69,7 +69,7 @@ def get_fine_grained_personal_access_tokens(
     except requests.exceptions.HTTPError as err:
         status = err.response.status_code if err.response is not None else None
         if status in (403, 404):
-            logger.warning(
+            logger.info(
                 "Skipping fine-grained personal access token inventory for "
                 "GitHub org %s due to HTTP %s. This endpoint requires GitHub "
                 "App authentication with Personal access tokens organization "
