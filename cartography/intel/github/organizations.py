@@ -20,6 +20,7 @@ from cartography.graph.job import GraphJob
 from cartography.intel.github.util import call_github_api
 from cartography.intel.github.util import call_github_rest_api_or_none
 from cartography.intel.github.util import handle_rate_limit_sleep
+from cartography.intel.github.util import is_app_installation_token
 from cartography.intel.github.util import parse_github_timestamp
 from cartography.models.github.domains import GitHubOrganizationDomainSchema
 from cartography.models.github.orgs import GitHubOrganizationSchema
@@ -140,16 +141,30 @@ def _query_organization(
     response = call_github_api(query, json.dumps(variables), token, api_url)
     errors = response.get("errors") or []
     if errors:
-        # GitHub never shows owner-only settings to App installation tokens, so
-        # a FORBIDDEN error is expected on every App-synced org, every run.
+        messages = "; ".join(str(error.get("message", "")) for error in errors)
         forbidden = all(error.get("type") == "FORBIDDEN" for error in errors)
-        logger.log(
-            logging.DEBUG if forbidden else logging.WARNING,
-            "GitHub did not return organization settings for org %s. "
-            "This usually means the credential is not an organization owner. %s",
-            organization,
-            "; ".join(str(error.get("message", "")) for error in errors),
-        )
+        if forbidden and is_app_installation_token(token):
+            # GitHub never shows owner-only settings to App installation tokens,
+            # so this refusal is expected on every App-synced org, every run.
+            logger.debug(
+                "GitHub does not show owner-only settings for org %s to App "
+                "installation tokens. %s",
+                organization,
+                messages,
+            )
+        elif forbidden:
+            logger.warning(
+                "GitHub did not return owner-only settings for org %s. Use a "
+                "token from an organization owner with the admin:org scope. %s",
+                organization,
+                messages,
+            )
+        else:
+            logger.warning(
+                "GitHub did not return organization settings for org %s. %s",
+                organization,
+                messages,
+            )
         return None
     return (response.get("data") or {}).get("organization")
 
