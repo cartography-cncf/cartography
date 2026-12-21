@@ -153,14 +153,18 @@ _DISABLED_SERVICE_CLEANUPS: dict[str, _ServiceCleanup] = {
                 "GCPForwardingRule",
                 "GCPInstance",
                 "GCPInstanceGroup",
+                "GCPIpRange",
+                "GCPIpRule",
                 "GCPNetworkEndpointGroup",
                 "GCPNetworkInterface",
                 "GCPNetworkTag",
+                "GCPNicAccessConfig",
                 "GCPSslPolicy",
                 "GCPSubnet",
                 "GCPTargetHttpsProxy",
                 "GCPTargetSslProxy",
                 "GCPVpc",
+                "GCPVpcPeering",
                 "GCPVpnGateway",
                 "GCPVpnTunnel",
             }
@@ -168,7 +172,7 @@ _DISABLED_SERVICE_CLEANUPS: dict[str, _ServiceCleanup] = {
         (compute.cleanup_gcp_compute,),
     ),
     service_names.storage: _ServiceCleanup(
-        frozenset({"GCPBucket"}),
+        frozenset({"GCPBucket", "GCPBucketLabel"}),
         (_label_cleanup("gcp_bucket"), storage.cleanup_gcp_buckets),
     ),
     service_names.gke: _ServiceCleanup(
@@ -227,6 +231,7 @@ _DISABLED_SERVICE_CLEANUPS: dict[str, _ServiceCleanup] = {
     service_names.cloud_sql: _ServiceCleanup(
         frozenset(
             {
+                "GCPCloudSQLAuthorizedNetwork",
                 "GCPCloudSQLBackupConfiguration",
                 "GCPCloudSQLDatabase",
                 "GCPCloudSQLInstance",

@@ -1,3 +1,6 @@
+import importlib
+import inspect
+import pkgutil
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
@@ -15,6 +18,7 @@ from cartography.intel.gcp.artifact_registry.artifact import (
 from cartography.intel.gcp.artifact_registry.repository import (
     ArtifactRegistryRepositorySyncResult,
 )
+from cartography.models.core.nodes import CartographyNodeSchema
 
 
 def _make_serviceusage_client(enabled_services: list[str]) -> MagicMock:
@@ -189,3 +193,55 @@ def test_artifact_registry_layer_graph_follows_requested_syncs(
         )
 
     assert sync_supply_chain.call_args.kwargs["sync_layer_graph"] is layer_graph
+
+
+def _project_scoped_labels(package_name: str) -> set[str]:
+    package = importlib.import_module(package_name)
+    modules = [package]
+    if hasattr(package, "__path__"):
+        modules += [
+            importlib.import_module(info.name)
+            for info in pkgutil.walk_packages(package.__path__, f"{package_name}.")
+        ]
+    labels = set()
+    for module in modules:
+        for _, schema_class in inspect.getmembers(module, inspect.isclass):
+            if (
+                issubclass(schema_class, CartographyNodeSchema)
+                and schema_class.__module__ == module.__name__
+            ):
+                sub_resource = schema_class().sub_resource_relationship
+                if sub_resource and sub_resource.target_node_label == "GCPProject":
+                    labels.add(schema_class().label)
+    return labels
+
+
+@pytest.mark.parametrize(
+    ("package_name", "services"),
+    [
+        ("cartography.models.gcp.compute", ["compute"]),
+        ("cartography.models.gcp.storage", ["storage"]),
+        ("cartography.models.gcp.gke", ["gke"]),
+        ("cartography.models.gcp.dns", ["dns"]),
+        ("cartography.models.gcp.kms", ["kms"]),
+        ("cartography.models.gcp.bigtable", ["bigtable"]),
+        ("cartography.models.gcp.vertex", ["aiplatform"]),
+        ("cartography.models.gcp.cloudsql", ["cloud_sql"]),
+        ("cartography.models.gcp.gcf", ["gcf"]),
+        ("cartography.models.gcp.secretsmanager", ["secretsmanager"]),
+        ("cartography.models.gcp.cloudrun", ["cloud_run"]),
+        ("cartography.models.gcp.bigquery", ["bigquery", "bigquery_connection"]),
+        ("cartography.models.gcp.apikeys", ["apikeys"]),
+    ],
+)
+def test_disabled_service_cleanup_gate_covers_every_project_scoped_label(
+    package_name,
+    services,
+):
+    gated = set()
+    for service in services:
+        gated |= cartography.intel.gcp._DISABLED_SERVICE_CLEANUPS[
+            getattr(cartography.intel.gcp.service_names, service)
+        ].labels
+
+    assert gated == _project_scoped_labels(package_name)
