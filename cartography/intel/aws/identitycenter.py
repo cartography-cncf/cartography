@@ -136,15 +136,19 @@ def transform_permission_sets(
 
     AWS SSO roles in us-east-1 don't include region in the ARN path,
     but roles in other regions do: /aws-reserved/sso.amazonaws.com/{region}/AWSReservedSSO_*
+
+    The hint ends with the "_" that separates the permission set name from the role's
+    random suffix. The role match is a substring match, so without it a permission set
+    named "AdministratorAccess" would also match the roles of "AdministratorAccessLimited".
     """
     for permission_set in permission_sets:
         if region == "us-east-1":
             permission_set["RoleHint"] = (
-                f":role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_{permission_set.get('Name')}"
+                f":role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_{permission_set.get('Name')}_"
             )
         else:
             permission_set["RoleHint"] = (
-                f":role/aws-reserved/sso.amazonaws.com/{region}/AWSReservedSSO_{permission_set.get('Name')}"
+                f":role/aws-reserved/sso.amazonaws.com/{region}/AWSReservedSSO_{permission_set.get('Name')}_"
             )
     return permission_sets
 

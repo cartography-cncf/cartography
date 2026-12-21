@@ -423,13 +423,17 @@ def test_permission_set_to_role_us_east_1(neo4j_session):
     mock_role = tests.data.aws.identitycenter.MOCK_AWS_ROLE_US_EAST_1
     role_data = [
         {
-            "arn": mock_role["Arn"],
-            "name": mock_role["RoleName"],
-            "roleid": mock_role["RoleId"],
-            "path": mock_role["Path"],
-            "createdate": str(mock_role["CreateDate"]),
+            "arn": role["Arn"],
+            "name": role["RoleName"],
+            "roleid": role["RoleId"],
+            "path": role["Path"],
+            "createdate": str(role["CreateDate"]),
             "trusted_aws_principals": [],
         }
+        for role in (
+            mock_role,
+            tests.data.aws.identitycenter.MOCK_AWS_ROLE_PREFIX_COLLISION_US_EAST_1,
+        )
     ]
     load(
         neo4j_session,
@@ -472,7 +476,7 @@ def test_permission_set_to_role_us_east_1(neo4j_session):
     assert len(permission_sets) == 1
     assert (
         permission_sets[0]["RoleHint"]
-        == ":role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess"
+        == ":role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_"
     )
 
     # Load permission sets - should create ASSIGNED_TO_ROLE relationship
@@ -485,7 +489,7 @@ def test_permission_set_to_role_us_east_1(neo4j_session):
         "test_tag",
     )
 
-    # Verify ASSIGNED_TO_ROLE relationship exists
+    # Only the permission set's own role is linked, not the prefix-collision role
     assert check_rels(
         neo4j_session,
         "AWSPermissionSet",
@@ -511,13 +515,17 @@ def test_permission_set_to_role_us_west_2(neo4j_session):
     mock_role = tests.data.aws.identitycenter.MOCK_AWS_ROLE_US_WEST_2
     role_data = [
         {
-            "arn": mock_role["Arn"],
-            "name": mock_role["RoleName"],
-            "roleid": mock_role["RoleId"],
-            "path": mock_role["Path"],
-            "createdate": str(mock_role["CreateDate"]),
+            "arn": role["Arn"],
+            "name": role["RoleName"],
+            "roleid": role["RoleId"],
+            "path": role["Path"],
+            "createdate": str(role["CreateDate"]),
             "trusted_aws_principals": [],
         }
+        for role in (
+            mock_role,
+            tests.data.aws.identitycenter.MOCK_AWS_ROLE_PREFIX_COLLISION_US_WEST_2,
+        )
     ]
     load(
         neo4j_session,
@@ -560,7 +568,7 @@ def test_permission_set_to_role_us_west_2(neo4j_session):
     assert len(permission_sets) == 1
     assert (
         permission_sets[0]["RoleHint"]
-        == ":role/aws-reserved/sso.amazonaws.com/us-west-2/AWSReservedSSO_AdministratorAccess"
+        == ":role/aws-reserved/sso.amazonaws.com/us-west-2/AWSReservedSSO_AdministratorAccess_"
     )
 
     # Load permission sets - should create ASSIGNED_TO_ROLE relationship
@@ -573,7 +581,7 @@ def test_permission_set_to_role_us_west_2(neo4j_session):
         "test_tag",
     )
 
-    # Verify ASSIGNED_TO_ROLE relationship exists
+    # Only the permission set's own role is linked, not the prefix-collision role
     assert check_rels(
         neo4j_session,
         "AWSPermissionSet",

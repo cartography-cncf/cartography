@@ -87,6 +87,24 @@ MOCK_AWS_ROLE_US_WEST_2 = {
     "Path": "/aws-reserved/sso.amazonaws.com/us-west-2/",
 }
 
+# Roles of a second permission set whose name starts with "AdministratorAccess".
+# The AdministratorAccess permission set must not link to them.
+MOCK_AWS_ROLE_PREFIX_COLLISION_US_EAST_1 = {
+    "Arn": "arn:aws:iam::123456789012:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccessLimited_p1q2r3s4t5u6v7w8",
+    "RoleName": "AWSReservedSSO_AdministratorAccessLimited_p1q2r3s4t5u6v7w8",
+    "RoleId": "AIDACKCEVSQ6C3EXAMPLE",
+    "CreateDate": "2023-01-01T00:00:00Z",
+    "Path": "/aws-reserved/sso.amazonaws.com/",
+}
+
+MOCK_AWS_ROLE_PREFIX_COLLISION_US_WEST_2 = {
+    "Arn": "arn:aws:iam::123456789012:role/aws-reserved/sso.amazonaws.com/us-west-2/AWSReservedSSO_AdministratorAccessLimited_x9y8z7w6v5u4t3s2",
+    "RoleName": "AWSReservedSSO_AdministratorAccessLimited_x9y8z7w6v5u4t3s2",
+    "RoleId": "AIDACKCEVSQ6C4EXAMPLE",
+    "CreateDate": "2023-01-01T00:00:00Z",
+    "Path": "/aws-reserved/sso.amazonaws.com/us-west-2/",
+}
+
 # Mock data for multi-account permission set assignment test
 # This tests that a user assigned to a permission set on 2 out of 3 accounts
 # only gets ALLOWED_BY relationships to those 2 accounts, not all 3
