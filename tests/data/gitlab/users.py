@@ -12,7 +12,6 @@ GET_GITLAB_ORG_MEMBERS = [
         "state": "active",
         "email": "alice@example.com",  # Email available - will match by email
         "web_url": "https://gitlab.example.com/alice",
-        "is_admin": False,
         "access_level": 50,  # Owner at org level
     },
     {
@@ -22,7 +21,6 @@ GET_GITLAB_ORG_MEMBERS = [
         "state": "active",
         "email": "bob@example.com",
         "web_url": "https://gitlab.example.com/bob",
-        "is_admin": False,
         "access_level": 10,  # Guest at org level
     },
 ]
@@ -36,7 +34,6 @@ GET_GITLAB_GROUP_MEMBERS = [
         "state": "active",
         "email": "alice@example.com",  # Email available - will match by email
         "web_url": "https://gitlab.example.com/alice",
-        "is_admin": False,
         "access_level": 40,  # Maintainer in Platform group
     },
 ]

@@ -57,3 +57,21 @@ def normalize_architecture(raw: str | None) -> str:
     if _ARMV7_PATTERN.fullmatch(lowered):
         return "arm"
     return "unknown"
+
+
+def normalize_os(raw: str | None) -> str | None:
+    """
+    Return `linux` or `windows`, or `None` when the value names neither.
+
+    `None`, not `unknown`, because `RESOLVED_IMAGE` treats a missing OS as
+    "match on architecture alone". Windows values carry a release suffix, such as
+    ECS's `WINDOWS_SERVER_2022_CORE`.
+    """
+    if raw is None:
+        return None
+    lowered = raw.strip().lower()
+    if lowered == "linux":
+        return "linux"
+    if lowered.startswith("windows"):
+        return "windows"
+    return None

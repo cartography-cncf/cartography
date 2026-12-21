@@ -24,6 +24,7 @@ from cartography.intel.github.repos import DependencyGraphForbiddenError
 from cartography.intel.github.repos import enrich_dependencies_with_lockfile_versions
 from cartography.intel.github.repos import reconcile_dependency_version_conflicts
 from cartography.intel.github.repos import transform
+from cartography.intel.github.repos import UserAffiliationAndRepoPermission
 from tests.data.github.repos import DEP_MANIFESTS_BY_URL
 from tests.data.github.repos import DEPENDENCY_GRAPH_WITH_MULTIPLE_ECOSYSTEMS
 from tests.data.github.repos import GET_REPOS
@@ -56,6 +57,7 @@ def _make_dep(
         "ecosystem": ecosystem,
         "repo_url": repo_url,
         "manifest_path": manifest_path,
+        "manifest_repo_relative_path": manifest_path.lstrip("/"),
         "version": version,
         "type": pkg_type,
         "purl": purl,
@@ -193,13 +195,14 @@ def test_transform_dependency_manifests_converts_to_expected_format():
     assert pom_manifest["blob_path"] == "/pom.xml"
 
 
-def test_transform_dependency_manifests_uses_default_branch_for_blob_paths():
+def test_transform_dependency_manifests_uses_filename_for_repo_relative_path():
     # Arrange
     repo_url = "https://github.com/test-org/test-repo"
     dependency_manifests = {
         "nodes": [
             {
                 "blobPath": "/test-org/test-repo/blob/release/2026/services/api/go.mod",
+                "filename": "services/api/go.mod",
                 "dependencies": {"nodes": []},
             },
         ],
@@ -207,12 +210,7 @@ def test_transform_dependency_manifests_uses_default_branch_for_blob_paths():
     output_list = []
 
     # Act
-    _transform_dependency_manifests(
-        dependency_manifests,
-        repo_url,
-        output_list,
-        default_branch="release/2026",
-    )
+    _transform_dependency_manifests(dependency_manifests, repo_url, output_list)
 
     # Assert
     assert output_list == [
@@ -298,6 +296,7 @@ def test_transform_dependency_version_confidence_range():
         "nodes": [
             {
                 "blobPath": "/package.json",
+                "filename": "package.json",
                 "dependencies": {
                     "nodes": [
                         {
@@ -853,6 +852,167 @@ def test_get_dep_manifests_for_repos_stops_the_org_on_ip_allow_list_forbidden(ca
     assert "Skipped dependency manifests" not in caplog.text
 
 
+@patch("cartography.intel.github.util.handle_rate_limit_sleep")
+@patch("cartography.intel.github.util.fetch_page")
+def test_collaborator_sync_skips_a_repo_github_no_longer_returns(
+    mock_fetch_page,
+    mock_handle_rate_limit_sleep,
+    caplog,
+):
+    """
+    A repo deleted after it is listed comes back as a null repository. The other
+    repos keep their collaborators, and no repo is requested a second time.
+    """
+    # Arrange
+    repos = [
+        {
+            "name": "repo-a",
+            "url": "https://github.com/test-org/repo-a",
+            "directCollaborators": {"totalCount": 1},
+        },
+        {
+            "name": "repo-deleted",
+            "url": "https://github.com/test-org/repo-deleted",
+            "directCollaborators": {"totalCount": 1},
+        },
+        {
+            "name": "repo-c",
+            "url": "https://github.com/test-org/repo-c",
+            "directCollaborators": {"totalCount": 1},
+        },
+    ]
+    pages_by_repo = {
+        "repo-a": {
+            "data": {
+                "organization": {
+                    "url": "https://github.com/test-org",
+                    "login": "test-org",
+                    "repository": {
+                        "name": "repo-a",
+                        "collaborators": {
+                            "edges": [{"permission": "ADMIN"}],
+                            "nodes": [{"url": "https://github.com/alice"}],
+                            "pageInfo": {"endCursor": None, "hasNextPage": False},
+                        },
+                    },
+                },
+            },
+        },
+        "repo-deleted": {
+            "data": {
+                "organization": {
+                    "url": "https://github.com/test-org",
+                    "login": "test-org",
+                    "repository": None,
+                },
+            },
+            "errors": [
+                {
+                    "type": "NOT_FOUND",
+                    "path": ["organization", "repository"],
+                    "message": "Could not resolve to a Repository with the name "
+                    "'test-org/repo-deleted'.",
+                },
+            ],
+        },
+        "repo-c": {
+            "data": {
+                "organization": {
+                    "url": "https://github.com/test-org",
+                    "login": "test-org",
+                    "repository": {
+                        "name": "repo-c",
+                        "collaborators": {
+                            "edges": [{"permission": "WRITE"}],
+                            "nodes": [{"url": "https://github.com/carol"}],
+                            "pageInfo": {"endCursor": None, "hasNextPage": False},
+                        },
+                    },
+                },
+            },
+        },
+    }
+    mock_fetch_page.side_effect = (
+        lambda _token, _api_url, _org, _query, _cursor, **variables: pages_by_repo[
+            variables["repo"]
+        ]
+    )
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger="cartography.intel.github.repos"):
+        collaborators = (
+            cartography.intel.github.repos._get_repo_collaborators_for_multiple_repos(
+                repos,
+                "DIRECT",
+                "test-org",
+                "https://api.github.com/graphql",
+                "token",
+            )
+        )
+
+    # Assert
+    assert collaborators == {
+        "https://github.com/test-org/repo-a": [
+            UserAffiliationAndRepoPermission(
+                {"url": "https://github.com/alice"},
+                "ADMIN",
+                "DIRECT",
+            ),
+        ],
+        "https://github.com/test-org/repo-c": [
+            UserAffiliationAndRepoPermission(
+                {"url": "https://github.com/carol"},
+                "WRITE",
+                "DIRECT",
+            ),
+        ],
+    }
+    assert mock_fetch_page.call_count == 3
+    assert (
+        "Could not resolve to a Repository with the name 'test-org/repo-deleted'."
+        in caplog.text
+    )
+
+
+@patch("cartography.intel.github.util.handle_rate_limit_sleep")
+@patch("cartography.intel.github.util.fetch_page")
+def test_collaborator_sync_stops_at_an_error_that_is_not_a_missing_repo(
+    mock_fetch_page,
+    mock_handle_rate_limit_sleep,
+):
+    """
+    Only a repo GitHub no longer returns is skipped. Any other failure could hit
+    every repo, so the sync stops instead of sending a request for each of them.
+    """
+    # Arrange
+    repos = [
+        {
+            "name": "repo-a",
+            "url": "https://github.com/test-org/repo-a",
+            "directCollaborators": {"totalCount": 1},
+        },
+        {
+            "name": "repo-b",
+            "url": "https://github.com/test-org/repo-b",
+            "directCollaborators": {"totalCount": 1},
+        },
+    ]
+    mock_fetch_page.side_effect = TypeError("unexpected response shape")
+
+    # Act
+    with pytest.raises(TypeError, match="unexpected response shape"):
+        cartography.intel.github.repos._get_repo_collaborators_for_multiple_repos(
+            repos,
+            "DIRECT",
+            "test-org",
+            "https://api.github.com/graphql",
+            "token",
+        )
+
+    # Assert
+    assert mock_fetch_page.call_count == 1
+
+
 def test_enrich_dependencies_with_lockfile_versions():
     """
     Range-only deps present in the repo lockfile are upgraded to exact versions
@@ -923,25 +1083,54 @@ def test_enrich_dependencies_with_lockfile_versions():
     assert by_name["lodash"]["source"] == "lockfile"
 
 
-def test_enrich_dependencies_uses_colocated_lockfile():
+@pytest.mark.parametrize(
+    "default_branch, blob_prefix",
+    [
+        ("release/v1", "/test-org/monorepo/blob/release/v1"),
+        ("main", "/Test-Org/MonoRepo/blob/main"),
+        ("main", "/test-org/monorepo/blob/release/v1"),
+    ],
+    ids=["slashed-default-branch", "owner-repo-casing", "slashed-other-ref"],
+)
+def test_enrich_dependencies_uses_colocated_lockfile(default_branch, blob_prefix):
     """
     In a monorepo each dependency is enriched only from the lockfile co-located
     with its own manifest. The root lockfile must not leak its version into a
-    dependency declared under a subdirectory manifest.
+    dependency declared under a subdirectory manifest. GitHub reports each
+    manifest's `blobPath` as a web path whose owner, repo, and ref need not
+    match the repo URL or default branch, so the lockfile is fetched next to
+    the manifest's repo-relative `filename`.
     """
-    repo_url = "https://github.com/test-org/monorepo"
-    dependencies = [
-        # Root project: lodash@^4.0.0 locked to 4.17.21 in /package-lock.json.
-        _make_dep("lodash|^4.0.0", "lodash", repo_url=repo_url),
-        # Sub-project: lodash@^3.0.0 (distinct id, distinct node) locked to 3.10.1
-        # in /services/api/package-lock.json.
-        _make_dep(
-            "lodash|^3.0.0",
-            "lodash",
-            repo_url=repo_url,
-            manifest_path="/services/api/package.json",
-        ),
-    ]
+    repo = deepcopy(GET_REPOS[0])
+    repo["url"] = "https://github.com/test-org/monorepo"
+    repo["defaultBranchRef"] = {"name": default_branch, "id": "branch_ref_id=="}
+    lodash = {"packageName": "lodash", "packageUrl": "pkg:npm/lodash"}
+    repo["dependencyGraphManifests"] = {
+        "nodes": [
+            # Root project: lodash@^4.0.0 locked to 4.17.21 in package-lock.json.
+            {
+                "blobPath": f"{blob_prefix}/package.json",
+                "filename": "package.json",
+                "dependencies": {
+                    "nodes": [
+                        {**lodash, "requirements": "^4.0.0", "packageManager": "NPM"}
+                    ]
+                },
+            },
+            # Sub-project: lodash@^3.0.0 (distinct id, distinct node) locked to
+            # 3.10.1 in services/api/package-lock.json.
+            {
+                "blobPath": f"{blob_prefix}/services/api/package.json",
+                "filename": "services/api/package.json",
+                "dependencies": {
+                    "nodes": [
+                        {**lodash, "requirements": "^3.0.0", "packageManager": "NPM"}
+                    ]
+                },
+            },
+        ]
+    }
+    dependencies = transform([repo], {}, {})["dependencies"]
 
     lockfiles = {
         "package-lock.json": '{"packages": {"node_modules/lodash": {"version": "4.17.21"}}}',
@@ -970,13 +1159,12 @@ def test_enrich_dependencies_uses_colocated_lockfile():
     }
 
     by_manifest = {dep["manifest_path"]: dep for dep in dependencies}
-    assert by_manifest["/package.json"]["version"] == "4.17.21"
-    assert by_manifest["/package.json"]["normalized_id"] == "npm|lodash|4.17.21"
-    assert by_manifest["/services/api/package.json"]["version"] == "3.10.1"
-    assert (
-        by_manifest["/services/api/package.json"]["normalized_id"]
-        == "npm|lodash|3.10.1"
-    )
+    root = by_manifest[f"{blob_prefix}/package.json"]
+    assert root["version"] == "4.17.21"
+    assert root["normalized_id"] == "npm|lodash|4.17.21"
+    api = by_manifest[f"{blob_prefix}/services/api/package.json"]
+    assert api["version"] == "3.10.1"
+    assert api["normalized_id"] == "npm|lodash|3.10.1"
 
 
 def test_enrich_declines_conflicting_versions_for_shared_id():

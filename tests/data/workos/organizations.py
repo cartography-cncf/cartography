@@ -31,3 +31,23 @@ WORKOS_ORGANIZATIONS = [
         }
     ),
 ]
+
+
+# 4-byte UTF-8 characters are the worst case for the index's byte limit.
+OVERSIZED_ORGANIZATION_NAMES = {
+    "org_03HXYZOVERSIZEDASCII00000": "A" * 20_000,
+    "org_04HXYZOVERSIZEDEMOJI00000": "\U0001f600" * 20_000,
+}
+
+WORKOS_ORGANIZATIONS_WITH_OVERSIZED_NAMES = [
+    MockOrganization(
+        {
+            "id": org_id,
+            "name": name,
+            "created_at": "2024-11-03T10:00:00.000000Z",
+            "updated_at": "2024-11-03T10:00:00.000000Z",
+            "allow_profiles_outside_organization": False,
+        }
+    )
+    for org_id, name in OVERSIZED_ORGANIZATION_NAMES.items()
+]

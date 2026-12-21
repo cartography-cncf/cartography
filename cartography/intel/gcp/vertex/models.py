@@ -78,7 +78,13 @@ def get_vertex_ai_locations(
 
     except HttpError as e:
         category = classify_gcp_http_error(e)
-        if category in ("api_disabled", "forbidden"):
+        if category == "billing_disabled":
+            logger.warning(
+                "Billing is disabled for project %s; skipping Vertex AI location discovery. %s",
+                project_id,
+                summarize_gcp_http_error(e),
+            )
+        elif category in ("api_disabled", "forbidden"):
             logger.warning(
                 "Access forbidden when trying to get Vertex AI locations for project %s. "
                 "Ensure the Vertex AI API is enabled and you have the necessary permissions.",

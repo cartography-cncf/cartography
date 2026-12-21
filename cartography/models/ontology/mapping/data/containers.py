@@ -128,6 +128,29 @@ azure_mapping = OntologyMapping(
                 # health_status: Not exposed as a direct field in AzureContainerInstance node
             ],
         ),
+        # Container Apps containers are template entries, not runtime replicas, so
+        # like Cloud Run containers their state is encoded statically.
+        OntologyNodeMapping(
+            node_label="AzureContainerAppContainer",
+            fields=[
+                OntologyFieldMapping(ontology_field="name", node_field="name"),
+                OntologyFieldMapping(ontology_field="image", node_field="image"),
+                OntologyFieldMapping(
+                    ontology_field="image_digest", node_field="image_digest"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="state",
+                    node_field="",
+                    special_handling="static_value",
+                    extra={"value": "running"},
+                ),
+                # cpu: Node exposes fractional cores; skipped to avoid ambiguity, as for AzureContainerInstance
+                # memory: Node exposes a quantity string such as 0.5Gi, which does not match the ontology MB unit
+                # region: Not per-container; location lives on the parent AzureContainerApp
+                # namespace: Not applicable for Azure Container Apps
+                # health_status: Not exposed by the Container Apps template
+            ],
+        ),
     ],
 )
 

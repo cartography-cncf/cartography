@@ -27,6 +27,8 @@ class AzurePermissionRelProperties(CartographyRelProperties):
         "_sub_resource_label", set_in_kwargs=True
     )
     _sub_resource_id: PropertyRef = PropertyRef("_sub_resource_id", set_in_kwargs=True)
+    role_assignment_ids: PropertyRef = PropertyRef("role_assignment_ids")
+    matched_permissions: PropertyRef = PropertyRef("matched_permissions")
 
 
 @dataclass(frozen=True)

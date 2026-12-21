@@ -214,7 +214,11 @@ class GraphJob:
         for s in self.statements:
             s.merge_parameters(parameters)
 
-    def run(self, neo4j_session: neo4j.Session) -> None:
+    def run(
+        self,
+        neo4j_session: neo4j.Session,
+        deadline: Optional[float] = None,
+    ) -> bool:
         """
         Execute the job by running all statements sequentially.
 
@@ -224,6 +228,12 @@ class GraphJob:
 
         Args:
             neo4j_session (neo4j.Session): The Neo4j session to use for execution.
+            deadline (Optional[float], optional): A `time.monotonic()` value after which
+                no further statement run starts, so a large cleanup can be spread over
+                several syncs. Defaults to None (no deadline).
+
+        Returns:
+            bool: False if the deadline stopped the job before it finished.
 
         Raises:
             Exception: Any exception raised by a statement execution is re-raised
@@ -238,7 +248,9 @@ class GraphJob:
         logger.debug("Starting job '%s'.", self.name)
         for stm in self.statements:
             try:
-                stm.run(neo4j_session)
+                if not stm.run(neo4j_session, deadline):
+                    logger.info("Deadline stopped job '%s'.", self.name)
+                    return False
             except Exception as e:
                 logger.error(
                     "Unhandled error while executing statement in job '%s': %s",
@@ -252,6 +264,7 @@ class GraphJob:
             else f"Finished job {self.name}"
         )
         logger.debug(log_msg)
+        return True
 
     def as_dict(self) -> Dict:
         """

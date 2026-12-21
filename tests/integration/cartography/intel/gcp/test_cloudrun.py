@@ -127,6 +127,15 @@ def _create_image_registry_nodes(neo4j_session):
             digest=digest,
             tag=TEST_UPDATE_TAG,
         )
+        neo4j_session.run(
+            """
+            MERGE (img:OCIRegistryImage {id: 'registry.example.com@' + $digest})
+            SET img.digest = $digest,
+                img.lastupdated = $tag
+            """,
+            digest=digest,
+            tag=TEST_UPDATE_TAG,
+        )
 
     for digest in (
         TEST_REVISION_PRIMARY_DIGEST,
@@ -485,6 +494,19 @@ def test_cloud_run_image_prerequisites(
         "Container",
         "id",
         "GitLabContainerImage",
+        "digest",
+        "HAS_IMAGE",
+    ) == {
+        (service_primary_container_id, TEST_REVISION_PRIMARY_DIGEST),
+        (service_sidecar_container_id, TEST_REVISION_SIDECAR_DIGEST),
+        (job_primary_container_id, TEST_JOB_PRIMARY_DIGEST),
+        (job_sidecar_container_id, TEST_JOB_SIDECAR_DIGEST),
+    }
+    assert check_rels(
+        neo4j_session,
+        "Container",
+        "id",
+        "OCIRegistryImage",
         "digest",
         "HAS_IMAGE",
     ) == {

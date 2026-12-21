@@ -38,6 +38,10 @@ class ECSContainerNodeProperties(CartographyNodeProperties):
         "architecture_normalized",
         description="Canonicalized architecture value (for example, `amd64`, `arm64`, `arm`, `386`, `unknown`).",
     )
+    os_normalized: PropertyRef = PropertyRef(
+        "os_normalized",
+        description="Operating system of the task (`linux` or `windows`). Read from the task's Fargate platform family, then the container instance's `ecs.os-type` attribute, then the task definition's runtime platform. `null` when none of them reports it. `RESOLVED_IMAGE` uses it with `architecture_normalized` to pick the platform image from a manifest list.",
+    )
     architecture_source: PropertyRef = PropertyRef(
         "architecture_source",
         description="Source for architecture inference (`runtime_api_exact` or `task_definition_hint`).",
@@ -80,7 +84,7 @@ class ECSContainerNodeProperties(CartographyNodeProperties):
         "exposed_internet",
         set_by_analysis=True,
         extra_index=True,
-        description="`True` when the container is reachable from the internet: through an exposed load balancer that reaches its task's network interface, or that routes to its container instance and has a target group registered on its service, or through an awsvpc network interface with a public IP and an open security group. Unset otherwise: it is never written as `false`, so its absence does not mean the container is private. `no_modeled_internet_path`, set on a container the analysis checked, is `true` when no internet path the graph models reaches it and `false` when the analysis declined.",
+        description="`True` when the container is reachable from the internet: through an exposed load balancer that reaches its task's network interface, or that routes to its container instance and has a target group registered on its service, or through an awsvpc network interface that has a public IP and a security group open to `0.0.0.0/0`, or an IPv6 address and a security group open to `::/0`. Unset otherwise: it is never written as `false`, so its absence does not mean the container is private. `no_modeled_internet_path`, set on a container the analysis checked, is `true` when no internet path the graph models reaches it and `false` when the analysis declined.",
     )  # Populated by the AWS_ECS_ASSET_EXPOSURE analysis job.
     exposed_internet_type: PropertyRef = PropertyRef(
         "exposed_internet_type",
@@ -187,6 +191,29 @@ class ECSContainerToGitLabContainerImageRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class ECSContainerToOCIRegistryImageRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class ECSContainerToOCIRegistryImageRel(CartographyRelSchema):
+    """
+    Relationship from AWSECSContainer to OCIRegistryImage.
+    Matches containers to OCI Distribution registry images by runtime digest (imageDigest).
+    """
+
+    target_node_label: str = "OCIRegistryImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"digest": PropertyRef("imageDigest")}
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "HAS_IMAGE"
+    properties: ECSContainerToOCIRegistryImageRelProperties = (
+        ECSContainerToOCIRegistryImageRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class ECSContainerToGCPArtifactRegistryImageRelProperties(CartographyRelProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
@@ -249,6 +276,7 @@ class ECSContainerSchema(CartographyNodeSchema):
             ECSContainerToECSTaskWorkloadParentRel(),
             ECSContainerToECRImageRel(),
             ECSContainerToGitLabContainerImageRel(),
+            ECSContainerToOCIRegistryImageRel(),
             ECSContainerToGCPArtifactRegistryImageRel(),
             ECSContainerToGitHubContainerImageRel(),
         ]

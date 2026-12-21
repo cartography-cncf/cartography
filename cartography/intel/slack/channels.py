@@ -12,6 +12,10 @@ from cartography.models.slack.channels import SlackChannelSchema
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
+# conversations.list is rate-limited per call (Tier 2, about 20 a minute) and
+# defaults to 100 channels a page, so a large workspace would spend that budget
+# on pagination alone.
+CONVERSATIONS_PAGE_LIMIT = 1000
 
 
 @timeit
@@ -39,6 +43,7 @@ def get(
             "channels",
             team_id=team_id,
             exclude_archived=True,
+            limit=CONVERSATIONS_PAGE_LIMIT,
             types="public_channel,private_channel",
         )
     except SlackApiError as error:
@@ -55,6 +60,7 @@ def get(
             "channels",
             team_id=team_id,
             exclude_archived=True,
+            limit=CONVERSATIONS_PAGE_LIMIT,
             types="public_channel",
         )
 

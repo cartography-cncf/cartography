@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from cartography.models.aws.ec2.auto_scaling_groups import EC2SubnetToAWSAccountRel
+from cartography.models.aws.ec2.subnet_instance import EC2SubnetToAWSAccountRel
 from cartography.models.aws.extra_labels import LEGACY_EC2_SUBNET
 from cartography.models.core.common import PropertyRef
 from cartography.models.core.nodes import CartographyNodeProperties

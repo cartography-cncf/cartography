@@ -86,6 +86,24 @@ Grant the authenticated identity the built-in Azure
 [Reader role](https://docs.microsoft.com/en-us/azure/role-based-access-control/built-in-roles#reader)
 on every subscription that Cartography should sync.
 
+Reader also covers the repositories, tags and image manifests in Azure
+Container Registry, as long as the registry uses the default `RBAC Registry
+Permissions` mode. A registry in `RBAC Registry + ABAC Repository Permissions`
+mode (`role_assignment_mode` is `AbacRepositoryPermissions`) grants Reader,
+Contributor, Owner and `AcrPull` no access to its contents. For those registries,
+grant
+[Container Registry Repository Catalog Lister](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-rbac-built-in-roles-directory-reference)
+to list the repositories and
+[Container Registry Repository Reader](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-rbac-built-in-roles-directory-reference)
+to read them.
+
+A registry whose contents Cartography can't read, because a role is missing or a
+network rule blocks Cartography, still syncs as an `AzureContainerRegistry` node.
+Repositories, images and tags already in the graph stay until a sync reads every
+registry in the subscription. The same applies to a registry that refuses Azure
+Resource Manager tokens when Cartography runs with a pre-issued access token;
+see the Azure Container Registry section of the modeling notes.
+
 To ingest the management group hierarchy and subscription placement, also
 grant a management-group-scoped read role such as `Management Group Reader`.
 Assign it at the tenant root management group or another scope broad enough to
@@ -95,7 +113,9 @@ cover the management groups that Cartography should sync.
 
 - Omit `--azure-sp-auth` to use the active Azure CLI session.
 - Set `--azure-sp-auth` to use the tenant ID, client ID, and client secret
-  options.
+  options. The tenant ID can be a GUID or a domain such as
+  `contoso.onmicrosoft.com`. Cartography keys the tenant on its lowercase GUID
+  with every authentication method, the same ID the `microsoft` module uses.
 - Set `--azure-access-token-env-var` to the name of an environment variable
   holding an ARM access token. It cannot be combined with `--azure-sp-auth`.
 - Set `--azure-subscription-id` to sync one specific subscription.
@@ -107,6 +127,29 @@ authentication select the first subscription returned by the Azure
 subscription API, which may not be the CLI's current subscription. Service principal authentication has no
 default subscription ID and cannot sync a single subscription without
 `--azure-subscription-id`.
+
+````{warning}
+Earlier Cartography versions keyed the tenant on the tenant ID as typed for
+service principal authentication and for the `microsoft` module. If that ID was
+a domain or a GUID with uppercase letters, the graph keeps that old
+`AzureTenant` node next to the lowercase-GUID node, still linked to the nodes it
+held, and cleanup never removes it.
+
+After the `azure` and `microsoft` modules have each synced the tenant once with
+the lowercase GUID, delete the old tenant and the nodes that only it holds:
+
+```cypher
+MATCH (old:AzureTenant {id: "contoso.onmicrosoft.com"})
+OPTIONAL MATCH (old)-[:RESOURCE]->(n)
+WHERE NOT EXISTS {
+    MATCH (n)<-[:RESOURCE]-(owner:AzureTenant)
+    WHERE owner <> old
+}
+DETACH DELETE n, old
+```
+
+Replace `contoso.onmicrosoft.com` with the old tenant ID.
+````
 
 ## Run Cartography
 
@@ -158,12 +201,12 @@ cartography \
 them. Add `management_groups` to also sync management groups and the role
 assignments scoped to them.
 
-Valid values are `management_groups`, `compute`, `cosmosdb`, `app_service`,
-`functions`, `event_grid`, `logic_apps`, `rbac`, `workload_identity`, `sql`,
-`storage`, `resource_groups`, `key_vaults`, `aks`, `event_hub`, `data_factory`,
-`data_lake`, `network`, `container_instances`, `firewall`, `load_balancers`,
-`application_gateways`, `synapse`, `monitor`, `security_center`, and
-`permission_relationships`. The tenant and its subscriptions always sync because
+Valid values are `management_groups`, `compute`, `container_registry`,
+`cosmosdb`, `app_service`, `functions`, `container_apps`, `event_grid`, `logic_apps`, `rbac`,
+`workload_identity`, `sql`, `storage`, `resource_groups`, `key_vaults`, `aks`,
+`event_hub`, `data_factory`, `data_lake`, `network`, `container_instances`,
+`firewall`, `load_balancers`, `application_gateways`, `synapse`, `monitor`,
+`security_center`, and `permission_relationships`. The tenant and its subscriptions always sync because
 every other Azure node relates to them.
 
 A resource that isn't requested is neither synced nor cleaned up, so its

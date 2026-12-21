@@ -38,7 +38,7 @@ class GitLabContainerImageNodeProperties(CartographyNodeProperties):
     uri: PropertyRef = PropertyRef(
         "uri",
         extra_index=True,
-        description="Container registry repository URI without a tag or digest.",
+        description="URI, without a tag or digest, of one container registry repository that holds the image. An image is keyed by its digest, so when several repositories hold it, this is the one synced last. The tags that point to a tagged image record each repository that holds it.",
     )
     media_type: PropertyRef = PropertyRef(
         "media_type",

@@ -22,8 +22,6 @@ from packaging.utils import canonicalize_name
 
 from cartography.client.core.tx import load as load_data
 from cartography.graph.job import GraphJob
-from cartography.helpers import backoff_handler
-from cartography.intel.github.codeowners import normalize_repo_relative_path
 from cartography.intel.github.label_migrations import (
     migrate_dependency_graph_manifest_label,
 )
@@ -36,6 +34,7 @@ from cartography.intel.github.util import fetch_all_rest_api_pages_or_none
 from cartography.intel.github.util import fetch_page
 from cartography.intel.github.util import get_file_content
 from cartography.intel.github.util import github_org_url
+from cartography.intel.github.util import GitHubNullResourceError
 from cartography.intel.github.util import handle_rate_limit_sleep
 from cartography.intel.github.util import PaginatedGraphqlData
 from cartography.intel.github.util import rest_api_base_url
@@ -48,6 +47,7 @@ from cartography.models.github.branch_protection_rules import (
 )
 from cartography.models.github.dependencies import GitHubDependencySchema
 from cartography.models.github.manifests import DependencyGraphManifestSchema
+from cartography.models.github.repos import GITHUB_COLLABORATOR_PERMISSIONS
 from cartography.models.github.repos import GITHUB_COLLABORATOR_REL_LABELS
 from cartography.models.github.repos import GitHubBranchSchema
 from cartography.models.github.repos import GitHubOwnerOrganizationSchema
@@ -58,7 +58,6 @@ from cartography.models.github.repos import make_github_collaborator_schema
 from cartography.models.github.repos import ProgrammingLanguageSchema
 from cartography.models.github.ruleset_rules import GitHubRulesetRuleSchema
 from cartography.models.github.rulesets import GitHubRulesetSchema
-from cartography.util import retries_with_backoff
 from cartography.util import run_analysis_job
 from cartography.util import timeit
 
@@ -252,6 +251,7 @@ GITHUB_REPO_DEP_MANIFESTS_PAGINATED_GRAPHQL = """
                     }
                     nodes {
                         blobPath
+                        filename
                         dependencies(first: 50, after: $depCursor) {
                             pageInfo {
                                 endCursor
@@ -689,6 +689,8 @@ def _get_repo_collaborators_inner_func(
     affiliation: str,
 ) -> dict[str, list[UserAffiliationAndRepoPermission]]:
     result: dict[str, list[UserAffiliationAndRepoPermission]] = {}
+    missing_repo_count = 0
+    first_missing_repo_error: GitHubNullResourceError | None = None
 
     for repo in repo_raw_data:
         # GitHub can return null repo entries. See issues #1334 and #1404.
@@ -719,13 +721,26 @@ def _get_repo_collaborators_inner_func(
                 continue
 
         logger.info(f"Loading {affiliation} collaborators for repo {repo_name}.")
-        collaborators = _get_repo_collaborators(
-            token,
-            api_url,
-            org,
-            repo_name,
-            affiliation,
-        )
+        try:
+            collaborators = _get_repo_collaborators(
+                token,
+                api_url,
+                org,
+                repo_name,
+                affiliation,
+            )
+        except GitHubNullResourceError as err:
+            # Retrying cannot bring the repo back, and the other repos in the org
+            # still have collaborators to sync.
+            logger.info(
+                "Skipping %s collaborators for repo %s: %s",
+                affiliation,
+                repo_name,
+                err,
+            )
+            missing_repo_count += 1
+            first_missing_repo_error = first_missing_repo_error or err
+            continue
 
         collab_users: List[dict[str, Any]] = []
         collab_permission: List[str] = []
@@ -743,6 +758,16 @@ def _get_repo_collaborators_inner_func(
             UserAffiliationAndRepoPermission(user, permission, affiliation)
             for user, permission in zip(collab_users, collab_permission)
         ]
+    if first_missing_repo_error is not None:
+        logger.warning(
+            "Did not sync %s collaborators for %d repo(s) in org %s because GitHub no "
+            "longer returns them, as happens when a repo is deleted or renamed after "
+            "it is listed. First error: %s",
+            affiliation,
+            missing_repo_count,
+            org,
+            first_missing_repo_error,
+        )
     return result
 
 
@@ -767,19 +792,13 @@ def _get_repo_collaborators_for_multiple_repos(
         f'Retrieving repo collaborators for affiliation "{affiliation}" on org "{org}".',
     )
 
-    result: dict[str, list[UserAffiliationAndRepoPermission]] = retries_with_backoff(
-        _get_repo_collaborators_inner_func,
-        TypeError,
-        5,
-        backoff_handler,
-    )(
+    return _get_repo_collaborators_inner_func(
         org=org,
         api_url=api_url,
         token=token,
         repo_raw_data=repo_raw_data,
         affiliation=affiliation,
     )
-    return result
 
 
 def _get_repo_collaborators(
@@ -1262,18 +1281,10 @@ def transform(
     transformed_repo_owners: List[Dict] = []
     # See https://docs.github.com/en/graphql/reference/enums#repositorypermission
     transformed_outside_collaborators: Dict[str, List[Any]] = {
-        "ADMIN": [],
-        "MAINTAIN": [],
-        "READ": [],
-        "TRIAGE": [],
-        "WRITE": [],
+        permission: [] for permission in GITHUB_COLLABORATOR_PERMISSIONS
     }
     transformed_direct_collaborators: Dict[str, List[Any]] = {
-        "ADMIN": [],
-        "MAINTAIN": [],
-        "READ": [],
-        "TRIAGE": [],
-        "WRITE": [],
+        permission: [] for permission in GITHUB_COLLABORATOR_PERMISSIONS
     }
     transformed_requirements_files: List[Dict] = []
     transformed_dependencies: List[Dict] = []
@@ -1334,11 +1345,6 @@ def transform(
             dependency_manifests,
             repo_url,
             transformed_manifests,
-            (
-                repo_object["defaultBranchRef"]["name"]
-                if repo_object["defaultBranchRef"]
-                else None
-            ),
         )
         _transform_dependency_graph(
             dependency_manifests,
@@ -1531,6 +1537,10 @@ def _transform_repo_languages(
             )
 
 
+# GitHub returns the deprecated name until it removes it on 2027-04-01.
+_RENAMED_REPOSITORY_PERMISSIONS = {"TRIAGE_PLUS": "MODERATE"}
+
+
 def _transform_collaborators(
     repo_url: str,
     collaborators: List[UserAffiliationAndRepoPermission],
@@ -1544,7 +1554,7 @@ def _transform_collaborators(
         cartography.tests.data.github.repos.OUTSIDE_COLLABORATORS
     :param repo_url: The URL of the GitHub repo.
     :param transformed_collaborators: Output dict. Data shape =
-    {'ADMIN': [{ user }, ...], 'MAINTAIN': [{ user }, ...], 'READ': [ ... ], 'TRIAGE': [ ... ], 'WRITE': [ ... ]}
+    {'ADMIN': [{ user }, ...], 'MAINTAIN': [{ user }, ...], 'MODERATE': [ ... ], 'READ': [ ... ], 'TRIAGE': [ ... ], 'WRITE': [ ... ]}
     :return: Nothing.
     """
     # `collaborators` is sometimes None
@@ -1553,7 +1563,20 @@ def _transform_collaborators(
             user = collaborator.user
             user["repo_url"] = repo_url
             user["affiliation"] = collaborator.affiliation
-            transformed_collaborators[collaborator.permission].append(user)
+            permission = _RENAMED_REPOSITORY_PERMISSIONS.get(
+                collaborator.permission, collaborator.permission
+            )
+            if permission not in transformed_collaborators:
+                # GitHub adds values to RepositoryPermission over time. One
+                # unmodeled value must not fail the whole organization.
+                logger.warning(
+                    "Skipping collaborator %s on %s: unknown repository permission %s",
+                    user.get("login"),
+                    repo_url,
+                    collaborator.permission,
+                )
+                continue
+            transformed_collaborators[permission].append(user)
 
 
 def _transform_requirements_txt(
@@ -1610,7 +1633,6 @@ def _transform_dependency_manifests(
     dependency_manifests: Optional[Dict],
     repo_url: str,
     out_manifests_list: List[Dict],
-    default_branch: Optional[str] = None,
 ) -> None:
     """
     Transform GitHub dependency graph manifests into cartography manifest format.
@@ -1643,11 +1665,9 @@ def _transform_dependency_manifests(
             {
                 "id": manifest_id,
                 "blob_path": blob_path,
-                "repo_relative_path": normalize_repo_relative_path(
-                    blob_path,
-                    repo_url,
-                    default_branch,
-                ),
+                # `blobPath` is the web path (`/OWNER/REPO/blob/REF/...`);
+                # `filename` is the manifest's path within the repo.
+                "repo_relative_path": manifest["filename"],
                 "filename": filename,
                 "dependencies_count": dependencies_count,
                 "repo_url": repo_url,
@@ -1686,6 +1706,9 @@ def _transform_dependency_graph(
             continue
 
         manifest_path = manifest.get("blobPath", "")
+        # The lockfile fallback fetches next to this path, so it must be the
+        # manifest's path within the repo, not the `blobPath` web path.
+        manifest_repo_relative_path = manifest["filename"]
 
         for dep in dependencies["nodes"]:
             package_name = dep.get("packageName")
@@ -1745,6 +1768,7 @@ def _transform_dependency_graph(
                     "ecosystem": ecosystem,
                     "package_manager": package_manager,
                     "manifest_path": manifest_path,
+                    "manifest_repo_relative_path": manifest_repo_relative_path,
                     "manifest_id": manifest_id,
                     "repo_url": repo_url,
                     "manifest_file": (
@@ -1872,7 +1896,9 @@ def enrich_dependencies_with_lockfile_versions(
         repo_url = dep.get("repo_url")
         if ecosystem not in _LOCKFILE_BY_ECOSYSTEM or not repo_url:
             continue
-        manifest_path = dep.get("manifest_path") or ""
+        manifest_path = dep.get("manifest_repo_relative_path")
+        if not manifest_path:
+            continue
         manifest_dir = manifest_path.rsplit("/", 1)[0] if "/" in manifest_path else ""
         targets[(repo_url, ecosystem, manifest_dir)].append(dep)
 

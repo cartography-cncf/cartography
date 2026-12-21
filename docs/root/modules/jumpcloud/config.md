@@ -10,7 +10,11 @@
 ## Configure Cartography
 
 In the Admin Console, open **Settings**, select **General**, and copy the
-**Organization ID** value.
+**Organization ID** value. Cartography sends it in the `x-org-id` header, which
+JumpCloud uses to pick the organization when an API key reaches several, such
+as a multi-tenant admin key. If you leave `--jumpcloud-org-id` out, Cartography
+syncs the one organization that the API key reaches, and fails if the key
+reaches more than one.
 
 Set the API key environment variable before running Cartography:
 
@@ -33,7 +37,7 @@ cartography \
 | Flag | Description |
 |------|-------------|
 | `--jumpcloud-api-key-env-var` | Name of the environment variable containing the JumpCloud API key used for `x-api-key` authentication |
-| `--jumpcloud-org-id` | JumpCloud organization ID used as the required tenant identifier |
+| `--jumpcloud-org-id` | JumpCloud organization ID to sync. Required when the API key reaches several organizations |
 
 ## References
 

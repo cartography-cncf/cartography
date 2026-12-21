@@ -29,7 +29,7 @@ from cartography.intel.trivy.scanner import transform_scan_results
     ],
 )
 def test_prepare_trivy_vm_requires_existing_rootfs_target(metadata, matches, caplog):
-    # Arrange: even an image alias collision must not route a VM to an image.
+    # Arrange
     trivy_data = {
         "ArtifactType": "vm",
         "ArtifactName": "ebs:snap-temporary",
@@ -39,8 +39,7 @@ def test_prepare_trivy_vm_requires_existing_rootfs_target(metadata, matches, cap
     # Act
     prepared = _prepare_trivy_data(
         trivy_data,
-        image_uris={"ebs:snap-temporary"},
-        digest_aliases={},
+        image_digests=set(),
         filesystem_targets={},
         rootfs_targets={"aws:ec2:i-01:rootfs"},
         source="vm.json",
@@ -68,8 +67,7 @@ def test_prepare_trivy_data_rejects_non_exact_filesystem_revision():
     # Act
     prepared = _prepare_trivy_data(
         trivy_data,
-        image_uris=set(),
-        digest_aliases={},
+        image_digests=set(),
         filesystem_targets={("acme/api", revision, None): ["snapshot-1"]},
         rootfs_targets=set(),
         source="repository.json",
@@ -92,8 +90,7 @@ def test_prepare_trivy_data_matches_filesystem_root_directory():
 
     prepared = _prepare_trivy_data(
         trivy_data,
-        image_uris=set(),
-        digest_aliases={},
+        image_digests=set(),
         filesystem_targets={
             ("acme/api", revision, "services/api"): ["snapshot-api"],
             ("acme/api", revision, "services/web"): ["snapshot-web"],
@@ -103,6 +100,35 @@ def test_prepare_trivy_data_matches_filesystem_root_directory():
     )
 
     assert prepared == (trivy_data, None, ["snapshot-api"])
+
+
+@pytest.mark.parametrize(
+    "repo_digests, expected",
+    [
+        # Any registry module's image matches by digest, whatever host scanned it.
+        (["ghcr.io/acme/api@sha256:known"], "ghcr.io/acme/api@sha256:known"),
+        (["rg.fr-par.scw.cloud/ns/api@sha256:known"], "ghcr.io/acme/api@sha256:known"),
+        (["docker.io/library/api@sha256:known"], "ghcr.io/acme/api@sha256:known"),
+        (["ghcr.io/acme/api@sha256:unknown"], None),
+        ([], None),
+    ],
+)
+def test_prepare_trivy_data_matches_image_by_digest(repo_digests, expected):
+    trivy_data = {
+        "ArtifactType": "container_image",
+        "ArtifactName": "ghcr.io/acme/api@sha256:known",
+        "Metadata": {"RepoDigests": repo_digests},
+    }
+
+    prepared = _prepare_trivy_data(
+        trivy_data,
+        image_digests={"sha256:known"},
+        filesystem_targets={},
+        rootfs_targets=set(),
+        source="image.json",
+    )
+
+    assert prepared == ((trivy_data, expected, []) if expected else None)
 
 
 @patch("boto3.Session")
@@ -518,17 +544,14 @@ def test_sync_single_image_from_s3_load_error(
     mock_sync_single_image.assert_called_once()
 
 
-@patch("cartography.intel.trivy._get_scan_targets_and_aliases")
+@patch("cartography.intel.trivy._get_image_digests")
 @patch("cartography.intel.trivy.S3BucketReader.list_reports")
 def test_sync_trivy_from_s3_no_matches(
     mock_list_objects,
-    mock_get_targets_and_aliases,
+    mock_get_image_digests,
 ):
     """Test that sync_trivy_from_s3 raises when no JSON files are present."""
-    mock_get_targets_and_aliases.return_value = (
-        {"987654321098.dkr.ecr.us-east-1.amazonaws.com/my-repo:4e380d"},
-        {},
-    )
+    mock_get_image_digests.return_value = {"sha256:4e380d"}
     mock_list_objects.return_value = []  # No scan results available
 
     with pytest.raises(ValueError, match="No json scan results found in report source"):
@@ -544,26 +567,22 @@ def test_sync_trivy_from_s3_no_matches(
 
 @patch("cartography.intel.trivy.cleanup")
 @patch("cartography.intel.trivy.sync_single_image")
-@patch("cartography.intel.trivy._get_scan_targets_and_aliases")
+@patch("cartography.intel.trivy._get_image_digests")
 @patch("cartography.intel.trivy.S3BucketReader.list_reports")
 @patch("boto3.Session")
 def test_sync_trivy_from_s3_digest_files(
     mock_boto_session,
     mock_list_objects,
-    mock_get_targets_and_aliases,
+    mock_get_image_digests,
     mock_sync_single_image,
     mock_cleanup,
 ):
-    """Ensure digest-named files are processed and mapped to the tag URI."""
-    display_uri = "123456789012.dkr.ecr.us-west-2.amazonaws.com/app:1.2.3"
+    """Ensure digest-named files are processed and matched by their digest."""
     digest_uri = (
         "123456789012.dkr.ecr.us-west-2.amazonaws.com/app@sha256:abcdefabcdefabcdef"
     )
 
-    mock_get_targets_and_aliases.return_value = (
-        {display_uri},
-        {digest_uri: display_uri},
-    )
+    mock_get_image_digests.return_value = {"sha256:abcdefabcdefabcdef"}
     mock_list_objects.return_value = [
         ReportRef(
             uri="s3://test-bucket/trivy-scans/app@sha256abcdef.json",
@@ -602,15 +621,12 @@ def test_sync_trivy_from_s3_digest_files(
 
 
 @patch("cartography.intel.trivy.cleanup")
-@patch("cartography.intel.trivy._get_scan_targets_and_aliases")
+@patch("cartography.intel.trivy._get_image_digests")
 def test_sync_trivy_from_report_reader_skips_cleanup_after_parse_failure(
-    mock_get_targets_and_aliases,
+    mock_get_image_digests,
     mock_cleanup,
 ):
-    mock_get_targets_and_aliases.return_value = (
-        {"123456789012.dkr.ecr.us-west-2.amazonaws.com/app:latest"},
-        {},
-    )
+    mock_get_image_digests.return_value = {"sha256:aaaa"}
     reader = MagicMock()
     reader.source_uri = "s3://example-bucket/reports/trivy/"
     reader.list_reports.return_value = [
@@ -633,15 +649,15 @@ def test_sync_trivy_from_report_reader_skips_cleanup_after_parse_failure(
 
 @patch("cartography.intel.trivy.sync_single_image")
 @patch("cartography.intel.trivy.cleanup")
-@patch("cartography.intel.trivy._get_scan_targets_and_aliases")
+@patch("cartography.intel.trivy._get_image_digests")
 def test_sync_trivy_skips_cleanup_when_some_reports_succeed_and_some_fail(
-    mock_get_targets_and_aliases,
+    mock_get_image_digests,
     mock_cleanup,
     mock_sync_single_image,
 ):
     """If 1 report ingests cleanly but another fails to read, cleanup is skipped to preserve data."""
     image_uri = "123456789012.dkr.ecr.us-west-2.amazonaws.com/app:latest"
-    mock_get_targets_and_aliases.return_value = ({image_uri}, {})
+    mock_get_image_digests.return_value = {"sha256:aaaa"}
 
     good_ref = ReportRef(
         uri="s3://example-bucket/reports/trivy/good.json", name="good.json"
@@ -652,7 +668,12 @@ def test_sync_trivy_skips_cleanup_when_some_reports_succeed_and_some_fail(
     good_payload = json.dumps(
         {
             "ArtifactName": image_uri,
-            "Metadata": {"RepoTags": [image_uri]},
+            "Metadata": {
+                "RepoTags": [image_uri],
+                "RepoDigests": [
+                    "123456789012.dkr.ecr.us-west-2.amazonaws.com/app@sha256:aaaa"
+                ],
+            },
             "Results": [],
         }
     ).encode()
@@ -677,17 +698,14 @@ def test_sync_trivy_skips_cleanup_when_some_reports_succeed_and_some_fail(
 
 @patch("cartography.intel.trivy.sync_single_image")
 @patch("cartography.intel.trivy.cleanup")
-@patch("cartography.intel.trivy._get_scan_targets_and_aliases")
+@patch("cartography.intel.trivy._get_image_digests")
 def test_sync_trivy_skips_cleanup_when_no_reports_match_graph(
-    mock_get_targets_and_aliases,
+    mock_get_image_digests,
     mock_cleanup,
     mock_sync_single_image,
 ):
     """If reads succeed but no reports match an image in the graph, cleanup is skipped."""
-    mock_get_targets_and_aliases.return_value = (
-        {"some-other-image:tag"},
-        {},
-    )
+    mock_get_image_digests.return_value = {"sha256:other"}
 
     reader = MagicMock()
     reader.source_uri = "s3://example-bucket/reports/trivy/"
@@ -700,7 +718,10 @@ def test_sync_trivy_skips_cleanup_when_no_reports_match_graph(
     reader.read_bytes.return_value = json.dumps(
         {
             "ArtifactName": "unknown-image:tag",
-            "Metadata": {"RepoTags": ["unknown-image:tag"]},
+            "Metadata": {
+                "RepoTags": ["unknown-image:tag"],
+                "RepoDigests": ["unknown-image@sha256:unknown"],
+            },
             "Results": [],
         }
     ).encode()
@@ -719,13 +740,13 @@ def test_sync_trivy_skips_cleanup_when_no_reports_match_graph(
 @patch("cartography.intel.trivy.sync_single_filesystem_snapshot")
 @patch("cartography.intel.trivy.cleanup")
 @patch("cartography.intel.trivy._get_filesystem_scan_targets")
-@patch("cartography.intel.trivy._get_scan_targets_and_aliases")
+@patch("cartography.intel.trivy._get_image_digests")
 @pytest.mark.parametrize(
     "artifact_type,cleaned_snapshot_ids",
     [("repository", ["snapshot-1"]), ("vm", ["aws:ec2:i-01:rootfs"])],
 )
 def test_filesystem_only_reports_preserve_existing_image_scan_data(
-    mock_get_targets_and_aliases,
+    mock_get_image_digests,
     mock_get_filesystem_targets,
     mock_cleanup,
     mock_sync_filesystem,
@@ -734,7 +755,7 @@ def test_filesystem_only_reports_preserve_existing_image_scan_data(
 ):
     # Arrange
     revision = "a" * 40
-    mock_get_targets_and_aliases.return_value = ({"registry.example/app:latest"}, {})
+    mock_get_image_digests.return_value = {"sha256:aaaa"}
     mock_get_filesystem_targets.return_value = {
         ("owner/repo", revision, None): ["snapshot-1"]
     }
@@ -785,13 +806,13 @@ def test_filesystem_only_reports_preserve_existing_image_scan_data(
 @patch("cartography.intel.trivy.sync_single_image")
 @patch("cartography.intel.trivy.cleanup")
 @patch("cartography.intel.trivy._get_filesystem_scan_targets")
-@patch("cartography.intel.trivy._get_scan_targets_and_aliases")
+@patch("cartography.intel.trivy._get_image_digests")
 @pytest.mark.parametrize(
     "has_source_targets,has_rootfs_targets",
     [(True, False), (True, True), (False, True)],
 )
 def test_image_only_report_cleanup_depends_on_source_targets(
-    mock_get_targets_and_aliases,
+    mock_get_image_digests,
     mock_get_filesystem_targets,
     mock_cleanup,
     mock_sync_image,
@@ -800,7 +821,7 @@ def test_image_only_report_cleanup_depends_on_source_targets(
 ):
     # Arrange
     image_uri = "registry.example/app:latest"
-    mock_get_targets_and_aliases.return_value = ({image_uri}, {})
+    mock_get_image_digests.return_value = {"sha256:aaaa"}
     mock_get_filesystem_targets.return_value = (
         {("owner/repo", "a" * 40, None): ["snapshot-1"]} if has_source_targets else {}
     )
@@ -812,7 +833,10 @@ def test_image_only_report_cleanup_depends_on_source_targets(
     reader.read_bytes.return_value = json.dumps(
         {
             "ArtifactName": image_uri,
-            "Metadata": {"RepoTags": [image_uri]},
+            "Metadata": {
+                "RepoTags": [image_uri],
+                "RepoDigests": ["registry.example/app@sha256:aaaa"],
+            },
             "Results": [],
         }
     ).encode()

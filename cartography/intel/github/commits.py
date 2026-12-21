@@ -146,6 +146,8 @@ def process_repo_commits_batch(
     update_tag: int,
     lookback_days: int = 30,
     batch_size: int = 10,
+    *,
+    org_url: str | None = None,
 ) -> bool:
     """
     Process repository commits in batches to save memory and API quota.
@@ -160,7 +162,7 @@ def process_repo_commits_batch(
     :param batch_size: Number of repositories to process in each batch.
     :return: False when any repository's commits could not be fetched.
     """
-    org_url = github_org_url(api_url, organization)
+    org_url = org_url or github_org_url(api_url, organization)
     complete = True
     # Calculate lookback date based on configured days
     lookback_date = datetime.now(timezone.utc) - timedelta(days=lookback_days)
@@ -397,6 +399,8 @@ def sync_github_commits(
     repo_names: list[str],
     update_tag: int,
     lookback_days: int = 30,
+    *,
+    org_url: str | None = None,
 ) -> None:
     """
     Sync GitHub commit relationships for the specified lookback period.
@@ -423,13 +427,16 @@ def sync_github_commits(
         update_tag,
         lookback_days=lookback_days,
         batch_size=10,  # Process 10 repos at a time
+        org_url=org_url,
     )
 
     # A failed repository loaded nothing, so cleanup would delete its
     # still-current relationships.
     if complete:
         cleanup_github_commit_relationships(
-            neo4j_session, github_org_url(api_url, organization), update_tag
+            neo4j_session,
+            org_url or github_org_url(api_url, organization),
+            update_tag,
         )
     else:
         logger.warning(

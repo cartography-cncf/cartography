@@ -157,7 +157,8 @@ def test_sync_recreates_session_after_credential_refresh_failure(
         ("InvalidClientTokenId", True, 2, True),
         ("InvalidClientTokenId", False, 1, True),
         ("AccessDeniedException", True, 1, False),
-        ("RepositoryNotFoundException", True, 1, True),
+        ("RepositoryNotFoundException", True, 1, False),
+        ("InvalidParameterException", True, 1, True),
     ],
 )
 def test_sync_bounds_credential_retry_and_preserves_other_errors(

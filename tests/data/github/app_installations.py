@@ -46,4 +46,6 @@ APP_INSTALLATIONS = [
         "suspended_by": {"login": "mbsimpson"},
         "suspended_at": "2025-01-02T03:04:05.000Z",
     },
+    # GitHub can return a null entry in an organization's installation list.
+    None,
 ]

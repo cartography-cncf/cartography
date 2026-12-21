@@ -88,6 +88,10 @@ class IpRangeNodeProperties(CartographyNodeProperties):
         "RangeId",
         description="Stable identifier derived from the security-group rule IP range.",
     )
+    family: PropertyRef = PropertyRef(
+        "Family",
+        description="Address family of the CIDR block: `ipv4` for `IpRanges` entries and `ipv6` for `Ipv6Ranges` entries.",
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
 
@@ -139,10 +143,59 @@ class IpPermissionInboundSchema(CartographyNodeSchema):
 
 @dataclass(frozen=True)
 class IpRangeSchema(CartographyNodeSchema):
-    """Represents an IP address range (CIDR block) associated with an EC2 Security Group rule. IpRange nodes define the source or destination IP addresses that a security group rule applies to."""
+    """Represents an IP address range (CIDR block) associated with an EC2 Security Group rule. IpRange nodes define the source or destination IP addresses that a security group rule applies to. Both the IPv4 `IpRanges` and the IPv6 `Ipv6Ranges` of a rule become `AWSIpRange` nodes, so `0.0.0.0/0` and `::/0` each have one node."""
 
     label: str = "AWSIpRange"
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([IP_RANGE])
     properties: IpRangeNodeProperties = IpRangeNodeProperties()
     sub_resource_relationship: IpRuleToAWSAccountRel = IpRuleToAWSAccountRel()
     other_relationships: OtherRelationships = OtherRelationships([IpRangeToIpRuleRel()])
+
+
+@dataclass(frozen=True)
+class EC2PrefixListNodeProperties(CartographyNodeProperties):
+    id: PropertyRef = PropertyRef(
+        "PrefixListId",
+        description="The ID of the prefix list, such as `pl-0123456789abcdef0`.",
+    )
+    prefix_list_id: PropertyRef = PropertyRef(
+        "PrefixListId",
+        extra_index=True,
+        description="The ID of the prefix list.",
+    )
+    region: PropertyRef = PropertyRef(
+        "Region",
+        set_in_kwargs=True,
+        description="AWS Region of the security group rule that references this prefix list.",
+    )
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class EC2PrefixListToIpRuleRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class EC2PrefixListToIpRuleRel(CartographyRelSchema):
+    target_node_label: str = "AWSIpRule"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"ruleid": PropertyRef("RuleId")}
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "MEMBER_OF_IP_RULE"
+    properties: EC2PrefixListToIpRuleRelProperties = (
+        EC2PrefixListToIpRuleRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class EC2PrefixListSchema(CartographyNodeSchema):
+    """A managed prefix list that an EC2 security group rule names as a source or destination in `PrefixListIds`. Cartography creates the node from the rule reference and does not read the prefix list entries."""
+
+    label: str = "AWSEC2PrefixList"
+    properties: EC2PrefixListNodeProperties = EC2PrefixListNodeProperties()
+    sub_resource_relationship: IpRuleToAWSAccountRel = IpRuleToAWSAccountRel()
+    other_relationships: OtherRelationships = OtherRelationships(
+        [EC2PrefixListToIpRuleRel()]
+    )

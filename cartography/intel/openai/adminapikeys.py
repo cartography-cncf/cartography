@@ -10,12 +10,11 @@ from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.openai.util import org_scoped_user_id
 from cartography.intel.openai.util import paginated_get
+from cartography.intel.openai.util import REQUEST_TIMEOUT
 from cartography.models.openai.adminapikey import OpenAIAdminApiKeySchema
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
-# Connect and read timeouts of 60 seconds each; see https://requests.readthedocs.io/en/master/user/advanced/#timeouts
-_TIMEOUT = (60, 60)
 
 
 @timeit
@@ -49,7 +48,9 @@ def get(
 ) -> List[Dict[str, Any]]:
     return list(
         paginated_get(
-            api_session, f"{base_url}/organization/admin_api_keys", timeout=_TIMEOUT
+            api_session,
+            f"{base_url}/organization/admin_api_keys",
+            timeout=REQUEST_TIMEOUT,
         )
     )
 

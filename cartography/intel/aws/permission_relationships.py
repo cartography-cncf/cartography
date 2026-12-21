@@ -111,7 +111,10 @@ def evaluate_resource_clause(clause: str, resource_arn: str) -> bool:
 def evaluate_resource_for_permission(statement: Dict, resource_arn: str) -> bool:
     """Return whether the given IAM 'resource' statement applies to the resource_arn"""
     if "resource" not in statement:
-        return False
+        # AWS rejects a statement with both Resource and NotResource, so a statement
+        # without Resource uses NotResource: it applies to every resource except the
+        # ones evaluate_notresource_for_permission excludes.
+        return "notresource" in statement
     for clause in statement["resource"]:
         if evaluate_resource_clause(clause, resource_arn):
             return True
@@ -119,18 +122,27 @@ def evaluate_resource_for_permission(statement: Dict, resource_arn: str) -> bool
 
 
 def evaluate_notresource_for_permission(statement: Dict, resource_arn: str) -> bool:
-    """Return whether an IAM 'notresource' clause in the given statement applies to the resource_arn
+    """Return whether an IAM 'notresource' clause in the given statement excludes the resource_arn
 
-    Unlike 'resource', this does NOT widen object-level grants to the bucket
-    node. A "NotResource" such as "arn:aws:s3:::my-bucket/*" excludes the bucket
-    *objects*, not the bucket ARN itself, so bucket-level permissions on
-    "arn:aws:s3:::my-bucket" are still allowed by AWS and the corresponding edge
-    must not be dropped.
+    The S3 permissions mapped to the bucket node (s3:GetObject, s3:PutObject) act on
+    objects, so a bucket is excluded only when a clause covers every object in it
+    ("arn:aws:s3:::my-bucket/*"). The bare bucket ARN excludes no objects, and a clause
+    that covers some objects ("arn:aws:s3:::my-bucket/logs/*") leaves the others
+    reachable. This assumes object-level permissions: a custom mapping of a
+    bucket-level action such as s3:ListBucket to the bucket node is not modeled.
     """
     if "notresource" not in statement:
         return False
+    if _S3_BUCKET_ARN_PREFIX.match(resource_arn):
+        # Probe keys made of "*" can only be matched by wildcards. A clause that
+        # matches both the one- and two-character probes is built from "*" and at
+        # most one "?", so it covers every non-empty object key; "?" alone covers
+        # only one-character keys and matches just the first probe.
+        probes = [f"{resource_arn}/*", f"{resource_arn}/**"]
+    else:
+        probes = [resource_arn]
     for clause in statement["notresource"]:
-        if evaluate_clause(clause, resource_arn):
+        if all(evaluate_clause(clause, probe) for probe in probes):
             return True
     return False
 
@@ -219,38 +231,55 @@ def evaluate_policy_for_permissions(
     return False, False
 
 
+def _permission_allowed_on_resource(
+    policies: Dict,
+    resource_arn: str,
+    permission: str,
+) -> bool:
+    granted = False
+    for statements in policies.values():
+        allowed, explicit_deny = evaluate_policy_for_permissions(
+            statements,
+            [permission],
+            resource_arn,
+        )
+        if explicit_deny:
+            return False
+        granted = granted or allowed
+    return granted
+
+
+def allowed_permissions_on_resource(
+    policies: Dict,
+    resource_arn: str,
+    permissions: List[str],
+) -> List[str]:
+    """Return the permissions that the policies allow on the resource.
+
+    AWS evaluates an explicit deny against the requested action only, so each
+    permission is evaluated on its own: denying one leaves the others allowed.
+    """
+    if not isinstance(permissions, list):
+        raise ValueError("permissions is not a list")
+    return [
+        permission
+        for permission in permissions
+        if _permission_allowed_on_resource(policies, resource_arn, permission)
+    ]
+
+
 def principal_allowed_on_resource(
     policies: Dict,
     resource_arn: str,
     permissions: List[str],
 ) -> bool:
-    """Evaluates an enture set of policies for a specific resource for a specific permission.
-
-
-    Arguments:
-        policies {[dict]} -- The policys to evaluate
-        resource_arn {str} -- The resource to test the permission against
-        permissions {[str]} -- The permissions to evaluate
-
-    Returns:
-        [bool] -- True if the policies allow the permission against the resource
-    """
+    """Return whether the policies allow any of the permissions on the resource."""
     if not isinstance(permissions, list):
         raise ValueError("permissions is not a list")
-    granted = False
-    for _, statements in policies.items():
-        allowed, explicit_deny = evaluate_policy_for_permissions(
-            statements,
-            permissions,
-            resource_arn,
-        )
-
-        if explicit_deny:
-            return False
-        if not granted and allowed:
-            granted = True
-
-    return granted
+    return any(
+        _permission_allowed_on_resource(policies, resource_arn, permission)
+        for permission in permissions
+    )
 
 
 def parse_condition_blob(condition_blob: Any) -> List[Any]:
@@ -377,12 +406,13 @@ def calculate_permission_relationships(
     allowed_mappings: List[Dict] = []
     for resource_arn in resource_arns:
         for principal_arn, policies in principals.items():
-            if principal_allowed_on_resource(policies, resource_arn, permissions):
-                conditions = collect_edge_conditions(
-                    policies,
-                    resource_arn,
-                    permissions,
-                )
+            allowed = allowed_permissions_on_resource(
+                policies,
+                resource_arn,
+                permissions,
+            )
+            if allowed:
+                conditions = collect_edge_conditions(policies, resource_arn, allowed)
                 allowed_mappings.append(
                     {
                         "principal_arn": principal_arn,
@@ -394,31 +424,27 @@ def calculate_permission_relationships(
 
 
 def compile_regex(item: str) -> Pattern:
-    r"""Compile a clause into a regex. Clause checking in AWS is case insensitive
-    The following regex symbols will be replaced to make AWS * and ? matching a regex
-    * -> .* (wildcard)
-    ? -> .? (single character wildcard)
-    . -> \\. (make period a literal period)
+    r"""Compile a clause into a regex. Clause checking in AWS is case insensitive.
+    AWS wildcards become their regex equivalents and every other character
+    matches literally:
+    * -> .* (zero or more characters)
+    ? -> . (exactly one character)
+
+    A "?" must not become ".?": a run of optional characters backtracks
+    exponentially on an ARN that shares the clause's prefix but not its shape,
+    which stalls the whole sync.
 
     Arguments:
         item {str} -- the item to create the regex for
 
     Returns:
         [re.Pattern] -- The precompiled regex pattern.
-        If the pattern does not compile it will return an re.Pattern of empty string
     """
 
     if isinstance(item, str):
-        item = item.replace(".", "\\.").replace("*", ".*").replace("?", ".?")
-        try:
-            return re.compile(item, flags=re.IGNORECASE)
-        except re.error:
-            logger.warning(f"Regex did not compile for {item}")
-            # in this case it must still return a regex.
-            # So it will return an re.Pattern of empry stringm
-            return re.compile("", flags=re.IGNORECASE)
-    else:
-        return item
+        pattern = re.escape(item).replace(r"\*", ".*").replace(r"\?", ".")
+        return re.compile(pattern, flags=re.IGNORECASE)
+    return item
 
 
 def compile_statement(statements: List[Any]) -> List[Any]:

@@ -1,5 +1,6 @@
 import json
 import logging
+from collections.abc import Iterable
 from typing import Any
 from urllib.parse import quote
 
@@ -50,11 +51,15 @@ def get(
 
 
 def transform(
-    installations: list[dict[str, Any]],
+    installations: Iterable[dict[str, Any] | None],
     org_url: str,
 ) -> list[dict[str, Any]]:
     result = []
     for installation in installations:
+        # GitHub can return null entries in this list, with nothing to load.
+        if installation is None:
+            logger.warning("Skipping a null GitHub App installation for %s", org_url)
+            continue
         installation_id = installation["id"]
         permissions = installation.get("permissions") or {}
         suspended_by = installation.get("suspended_by") or {}
@@ -122,11 +127,13 @@ def sync(
     token: Any,
     api_url: str,
     organization: str,
+    *,
+    org_url: str | None = None,
 ) -> None:
     raw_installations = get(token, api_url, organization)
     if raw_installations is None:
         return
-    org_url = github_org_url(api_url, organization)
+    org_url = org_url or github_org_url(api_url, organization)
     update_tag = common_job_parameters["UPDATE_TAG"]
     load_installations(
         neo4j_session,

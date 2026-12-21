@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 
 # =============================================================================
@@ -374,6 +375,7 @@ BASIC_ASSUME_ROLE_CLOUDTRAIL_EVENTS = [
 AGGREGATION_ASSUME_ROLE_CLOUDTRAIL_EVENTS = [
     {
         "EventName": "AssumeRole",
+        "EventId": "assume-role-at-09",
         "EventTime": "2024-01-15T09:00:00.000000",
         "UserIdentity": {"arn": "arn:aws:iam::111111111111:user/test-user"},
         "Resources": [
@@ -387,7 +389,8 @@ AGGREGATION_ASSUME_ROLE_CLOUDTRAIL_EVENTS = [
     },
     {
         "EventName": "AssumeRole",
-        "EventTime": "2024-01-15T13:00:00.000000",
+        "EventId": "assume-role-at-17",
+        "EventTime": "2024-01-15T17:00:00.000000",
         "UserIdentity": {"arn": "arn:aws:iam::111111111111:user/test-user"},
         "Resources": [
             {
@@ -400,7 +403,8 @@ AGGREGATION_ASSUME_ROLE_CLOUDTRAIL_EVENTS = [
     },
     {
         "EventName": "AssumeRole",
-        "EventTime": "2024-01-15T17:00:00.000000",
+        "EventId": "assume-role-at-13",
+        "EventTime": "2024-01-15T13:00:00.000000",
         "UserIdentity": {"arn": "arn:aws:iam::111111111111:user/test-user"},
         "Resources": [
             {
@@ -536,3 +540,126 @@ ACCESS_DENIED_WEB_IDENTITY_ASSUME_ROLE_CLOUDTRAIL_EVENTS = [
         "CloudTrailEvent": '{"eventVersion": "1.08", "userIdentity": {"type": "WebIdentityUser", "principalId": "repo:unauthorizedorg/forbidden-repo:ref:refs/heads/main", "identityProvider": "token.actions.githubusercontent.com", "userName": "repo:unauthorizedorg/forbidden-repo:ref:refs/heads/main"}, "eventTime": "2024-01-15T18:45:22Z", "eventSource": "sts.amazonaws.com", "eventName": "AssumeRoleWithWebIdentity", "awsRegion": "us-west-2", "sourceIPAddress": "140.82.112.3", "userAgent": "GitHub-Actions", "errorCode": "AccessDenied", "errorMessage": "Not authorized to perform sts:AssumeRoleWithWebIdentity", "requestParameters": null, "responseElements": {"assumedRoleUser": {"arn": "arn:aws:sts::123456789012:assumed-role/GitHubActionsRole/forbidden-repo"}}, "requestID": "github12-3456-789a-bcde-f0123456789a", "eventID": "github98-7654-321a-bcde-f0987654321a", "readOnly": false, "eventType": "AwsApiCall", "apiVersion": "2011-06-15", "managementEvent": true, "recipientAccountId": "123456789012", "eventCategory": "Management"}',
     },
 ]
+
+
+def _creation_event(event_name, time, user_identity, **cloudtrail_fields):
+    return {
+        "EventId": f"{event_name}-{time.isoformat()}",
+        "EventName": event_name,
+        "EventTime": time,
+        "CloudTrailEvent": json.dumps(
+            {"userIdentity": user_identity, **cloudtrail_fields}
+        ),
+    }
+
+
+_DEPLOY_SESSION = {
+    "type": "AssumedRole",
+    "arn": "arn:aws:sts::123456789012:assumed-role/ApplicationRole/alice@example.com",
+    "sessionContext": {
+        "sessionIssuer": {
+            "type": "Role",
+            "arn": "arn:aws:iam::123456789012:role/ApplicationRole",
+        }
+    },
+}
+_JOHN = {"type": "IAMUser", "arn": "arn:aws:iam::123456789012:user/john.doe"}
+
+RESOURCE_CREATION_CLOUDTRAIL_EVENTS = {
+    "CreateBucket": [
+        _creation_event(
+            "CreateBucket",
+            datetime(2024, 1, 15, 10, 30, 15),
+            _DEPLOY_SESSION,
+            requestParameters={"bucketName": "example-artifacts"},
+        ),
+        # A denied call and a call by an AWS service create no relationship.
+        _creation_event(
+            "CreateBucket",
+            datetime(2024, 1, 16, 10, 30, 15),
+            _JOHN,
+            errorCode="AccessDenied",
+            requestParameters={"bucketName": "example-artifacts"},
+        ),
+        _creation_event(
+            "CreateBucket",
+            datetime(2024, 1, 17, 10, 30, 15),
+            {"type": "AWSService", "invokedBy": "cloudtrail.amazonaws.com"},
+            requestParameters={"bucketName": "example-artifacts"},
+        ),
+        # The bucket name was first created by another principal. The later
+        # creator wins.
+        _creation_event(
+            "CreateBucket",
+            datetime(2024, 1, 10, 10, 30, 15),
+            _JOHN,
+            requestParameters={"bucketName": "example-artifacts"},
+        ),
+        # Another account holds this bucket name now.
+        _creation_event(
+            "CreateBucket",
+            datetime(2024, 1, 11, 10, 30, 15),
+            _JOHN,
+            requestParameters={"bucketName": "name-now-held-by-another-account"},
+        ),
+    ],
+    "CreateRole": [
+        _creation_event(
+            "CreateRole",
+            datetime(2024, 1, 14, 9, 0, 0),
+            _JOHN,
+            responseElements={
+                "role": {"arn": "arn:aws:iam::123456789012:role/ApplicationRole"}
+            },
+        ),
+    ],
+    "RunInstances": [
+        _creation_event(
+            "RunInstances",
+            datetime(2024, 1, 14, 9, 0, 0),
+            _JOHN,
+            responseElements={
+                "instancesSet": {
+                    "items": [{"instanceId": "i-01"}, {"instanceId": "i-02"}]
+                }
+            },
+        ),
+        # Auto Scaling launches instances through its service-linked role.
+        _creation_event(
+            "RunInstances",
+            datetime(2024, 1, 18, 9, 0, 0),
+            {**_DEPLOY_SESSION, "invokedBy": "autoscaling.amazonaws.com"},
+            responseElements={"instancesSet": {"items": [{"instanceId": "i-01"}]}},
+        ),
+    ],
+    "CreateFunction20150331": [
+        _creation_event(
+            "CreateFunction20150331",
+            datetime(2024, 1, 14, 9, 0, 0),
+            _JOHN,
+            responseElements={
+                "functionArn": "arn:aws:lambda:us-east-1:123456789012:function:resize"
+            },
+        ),
+    ],
+    "CreateDBInstance": [
+        _creation_event(
+            "CreateDBInstance",
+            datetime(2024, 1, 14, 9, 0, 0),
+            _JOHN,
+            responseElements={
+                "dBInstanceArn": "arn:aws:rds:us-east-1:123456789012:db:orders"
+            },
+        ),
+    ],
+    "CreateSecret": [
+        _creation_event(
+            "CreateSecret",
+            datetime(2024, 1, 14, 9, 0, 0),
+            _JOHN,
+            responseElements={
+                "arn": "arn:aws:secretsmanager:us-east-1:123456789012:secret:api-key"
+            },
+        ),
+    ],
+}

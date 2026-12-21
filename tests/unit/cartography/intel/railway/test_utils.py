@@ -67,6 +67,22 @@ def test_railway_graphql_error_detects_authorization_failures():
     assert mixed.is_not_authorized is False
 
 
+@pytest.mark.parametrize(
+    ("messages", "expected"),
+    [
+        (["Project not found"], True),
+        (["Not Authorized"], True),
+        (["Project not found", "Not Authorized"], True),
+        (["Service not found"], False),
+        (["Project not found", "Problem processing request"], False),
+    ],
+)
+def test_railway_graphql_error_detects_gone_project(messages, expected):
+    err = RailwayGraphQLError([{"message": message} for message in messages])
+
+    assert err.is_project_gone is expected
+
+
 @patch("cartography.intel.railway.utils.time.sleep")
 def test_call_railway_api_retries_after_429(mock_sleep):
     session = _session(

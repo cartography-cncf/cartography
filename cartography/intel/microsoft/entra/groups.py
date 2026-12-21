@@ -23,6 +23,7 @@ from cartography.intel.microsoft.entra.utils import call_with_retries
 from cartography.intel.microsoft.entra.utils import (
     get_paginated_values_with_expired_page_retry,
 )
+from cartography.intel.microsoft.entra.utils import iter_paginated_items_once
 from cartography.intel.microsoft.entra.utils import (
     iter_paginated_values_with_expired_page_retry,
 )
@@ -50,14 +51,12 @@ async def get_entra_groups(client: GraphServiceClient) -> AsyncGenerator[Group, 
     request_configuration = client.groups.GroupsRequestBuilderGetRequestConfiguration(
         query_parameters=client.groups.GroupsRequestBuilderGetQueryParameters(top=999)
     )
-    page = await client.groups.get(request_configuration=request_configuration)
-    while page:
-        if page.value:
-            for group in page.value:
-                yield group
-        if not page.odata_next_link:
-            break
-        page = await client.groups.with_url(page.odata_next_link).get()
+    async for group in iter_paginated_items_once(
+        lambda: client.groups.get(request_configuration=request_configuration),
+        lambda next_link: client.groups.with_url(next_link).get(),
+        "Entra groups",
+    ):
+        yield group
 
 
 @timeit

@@ -397,9 +397,15 @@ def test_load_ecs_tasks_with_live_redacted_payload(neo4j_session):
         assert check_nodes(
             neo4j_session,
             "AWSECSContainer",
-            ["name", "architecture", "architecture_normalized", "architecture_source"],
+            [
+                "name",
+                "architecture",
+                "architecture_normalized",
+                "architecture_source",
+                "os_normalized",
+            ],
         ) == {
-            ("sublime", "x86_64", "amd64", "runtime_api_exact"),
+            ("sublime", "x86_64", "amd64", "runtime_api_exact", "linux"),
         }
     finally:
         neo4j_session.run("MATCH (n) DETACH DELETE n;")
@@ -466,6 +472,7 @@ def test_ecs_container_architecture_fallback_from_task_definition(neo4j_session)
             "architecture",
             "architecture_normalized",
             "architecture_source",
+            "os_normalized",
         ],
     ) == {
         (
@@ -473,6 +480,7 @@ def test_ecs_container_architecture_fallback_from_task_definition(neo4j_session)
             "X86_64",
             "amd64",
             "task_definition_hint",
+            "linux",
         ),
     }
 
@@ -669,6 +677,19 @@ def test_sync_ecs_comprehensive(
         SET img.lastupdated = $aws_update_tag, img.digest = $ImageDigest
         """,
         ImageDigest="sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        aws_update_tag=TEST_UPDATE_TAG,
+    )
+    # The same image in an OCI registry, and an unrelated one that no container runs.
+    neo4j_session.run(
+        """
+        UNWIND $digests AS digest
+        MERGE (img:OCIRegistryImage {id: 'registry.example.com@' + digest})
+        SET img.digest = digest, img.lastupdated = $aws_update_tag
+        """,
+        digests=[
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        ],
         aws_update_tag=TEST_UPDATE_TAG,
     )
 
@@ -985,6 +1006,21 @@ def test_sync_ecs_comprehensive(
         ),
     }, "ECSContainers to AWSECRImage (HAS_IMAGE)"
 
+    assert check_rels(
+        neo4j_session,
+        "AWSECSContainer",
+        "id",
+        "OCIRegistryImage",
+        "id",
+        "HAS_IMAGE",
+        rel_direction_right=True,
+    ) == {
+        (
+            "arn:aws:ecs:us-east-1:000000000000:container/test_instance/00000000000000000000000000000000/00000000-0000-0000-0000-000000000000",
+            "registry.example.com@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        ),
+    }, "ECSContainers to OCIRegistryImage (HAS_IMAGE)"
+
     # AWSECSService to ECSTasks
     assert check_rels(
         neo4j_session,
@@ -1142,6 +1178,52 @@ def test_ecs_direct_internet_exposure(neo4j_session):
     result = _get_container_exposure(neo4j_session, container_id)
     assert result["exposed"] is True
     assert "direct" in result["types"]
+
+
+def test_ecs_direct_internet_exposure_over_ipv6(neo4j_session):
+    """
+    An ECS task ENI with an IPv6 address and a security group open to ::/0 is directly exposed.
+    An ENI in the same security group with no IPv6 address is not.
+    """
+    container_ids = {}
+    for suffix, ipv6 in (("ipv6", ["2001:db8::20"]), ("ipv6-none", None)):
+        container_id = (
+            f"arn:aws:ecs:us-east-1:000000000000:container/cluster/task-{suffix}/web"
+        )
+        container_ids[suffix] = container_id
+        neo4j_session.run(
+            """
+            MERGE (r:AWSIpRange{id: '::/0'}) SET r.lastupdated = $tag
+            MERGE (perm:AWSIpPermissionInbound{id: 'perm-ipv6'}) SET perm.lastupdated = $tag
+            MERGE (sg:AWSEC2SecurityGroup{id: 'sg-ipv6', groupid: 'sg-ipv6'}) SET sg.lastupdated = $tag
+            MERGE (ni:AWSNetworkInterface{id: 'eni-' + $suffix})
+                SET ni.lastupdated = $tag, ni.ipv6_addresses = $ipv6
+            MERGE (task:AWSECSTask{id: 'arn:aws:ecs:us-east-1:000000000000:task/cluster/task-' + $suffix})
+                SET task.lastupdated = $tag
+            MERGE (c:AWSECSContainer{id: $container_id}) SET c.lastupdated = $tag, c.name = 'web'
+            MERGE (r)-[:MEMBER_OF_IP_RULE]->(perm)
+            MERGE (perm)-[:MEMBER_OF_EC2_SECURITY_GROUP]->(sg)
+            MERGE (ni)-[:MEMBER_OF_EC2_SECURITY_GROUP]->(sg)
+            MERGE (task)-[:NETWORK_INTERFACE]->(ni)
+            MERGE (task)-[:HAS_CONTAINER]->(c)
+            """,
+            tag=TEST_UPDATE_TAG,
+            suffix=suffix,
+            ipv6=ipv6,
+            container_id=container_id,
+        )
+
+    run_typed_analysis_job(
+        AWS_ECS_ASSET_EXPOSURE,
+        neo4j_session,
+        {"UPDATE_TAG": TEST_UPDATE_TAG},
+    )
+
+    exposed = _get_container_exposure(neo4j_session, container_ids["ipv6"])
+    assert exposed["exposed"] is True
+    assert "direct" in exposed["types"]
+    unexposed = _get_container_exposure(neo4j_session, container_ids["ipv6-none"])
+    assert unexposed["exposed"] is None
 
 
 def test_ecs_direct_exposure_skipped_when_security_group_not_synced(neo4j_session):

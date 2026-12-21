@@ -100,6 +100,7 @@ def test_sync_cves(mock_get_paginated_results, neo4j_session):
             "2023-12-15T14:30:00Z",
             "vulnerable",
             "active",
+            "Risk acknowledged",
         ),
         (
             CVE_ID_2,
@@ -109,6 +110,7 @@ def test_sync_cves(mock_get_paginated_results, neo4j_session):
             "2023-12-15T16:20:00Z",
             "vulnerable",
             "active",
+            "Not applicable",
         ),
         (
             CVE_ID_3,
@@ -118,6 +120,7 @@ def test_sync_cves(mock_get_paginated_results, neo4j_session):
             "2023-12-15T09:15:00Z",
             "patched",
             "resolved",
+            None,
         ),
     }
 
@@ -132,6 +135,7 @@ def test_sync_cves(mock_get_paginated_results, neo4j_session):
             "last_scan_date",
             "last_scan_result",
             "status",
+            "mark_type_description",
         ],
     )
 

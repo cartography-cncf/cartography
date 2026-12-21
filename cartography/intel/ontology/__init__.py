@@ -10,6 +10,7 @@ import cartography.intel.ontology.users
 from cartography.analysis.aibom.analysis import AIBOM_RUNS_ON_CONTAINER
 from cartography.analysis.ontology.analysis import BBOT_IP_MATCHES_PUBLIC_IP
 from cartography.analysis.ontology.analysis import CODEBUILD_IMAGE_PACKAGED_FROM
+from cartography.analysis.ontology.analysis import CVE_AFFECTS_LINKING_JOBS
 from cartography.analysis.ontology.analysis import RESOLVED_IMAGE_JOBS
 from cartography.analysis.ontology.analysis import TAILSCALE_DEVICE_INSTANCE_LINKING
 from cartography.analysis.ontology.analysis import WORKLOAD_HAS_RUNTIME_IMAGE
@@ -83,6 +84,10 @@ def run(neo4j_session: neo4j.Session, config: Config) -> None:
         config.update_tag,
         common_job_parameters,
     )
+    # Runs after the devices and packages syncs, because these jobs read the :Device
+    # and :PackageVersion edges that those syncs derive for findings.
+    for job in CVE_AFFECTS_LINKING_JOBS:
+        run_typed_analysis_job(job, neo4j_session, common_job_parameters)
     run_typed_analysis_job(
         BBOT_IP_MATCHES_PUBLIC_IP,
         neo4j_session,

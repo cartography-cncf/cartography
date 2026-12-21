@@ -12,11 +12,13 @@ from typing import Any
 from urllib.parse import quote
 
 import neo4j
+import requests
 
 from cartography.client.core.tx import load
 from cartography.client.core.tx import read_list_of_values_tx
 from cartography.graph.job import GraphJob
 from cartography.intel.github.util import _get_rest_api_base_url
+from cartography.intel.github.util import call_github_rest_api
 from cartography.intel.github.util import fetch_all_rest_api_pages
 from cartography.intel.github.util import fetch_all_rest_api_pages_or_none
 from cartography.intel.github.util import get_file_content
@@ -44,6 +46,40 @@ logger = logging.getLogger(__name__)
 # =============================================================================
 # Fetch Functions
 # =============================================================================
+
+
+@timeit
+def is_actions_available(
+    token: str,
+    api_url: str,
+    organization: str,
+) -> bool:
+    """
+    Report whether the server offers GitHub Actions to the organization.
+    GET /orgs/{org}/actions/permissions
+    """
+    base_url = _get_rest_api_base_url(api_url)
+    endpoint = f"/orgs/{quote(organization, safe='')}/actions/permissions"
+    try:
+        call_github_rest_api(endpoint, token, base_url)
+    except requests.exceptions.HTTPError as err:
+        status = err.response.status_code if err.response is not None else None
+        # A GHES appliance without Actions enabled answers 404 here. A credential
+        # without the permission gets 403 on github.com and GHES alike, so a 403
+        # says nothing about Actions and the sync carries on.
+        if status == 404:
+            logger.warning(
+                "GitHub Actions is not available for organization %s on %s: "
+                "GET %s returned 404. Skipping the Actions sync and removing "
+                "Actions data from earlier syncs.",
+                organization,
+                base_url,
+                endpoint,
+            )
+            return False
+        if status != 403:
+            raise
+    return True
 
 
 @timeit
@@ -745,11 +781,14 @@ def sync(
     github_api_key: str,
     github_url: str,
     organization: str,
+    *,
+    org_url: str | None = None,
 ) -> list[dict[str, Any]]:
     """
     Sync GitHub Actions data (workflows, secrets, variables, environments) for an organization.
 
     Sync order:
+    0. When the server has no Actions for the organization, only clean up
     1. Organization-level secrets and variables
     2. For each repo: workflows, environments, repo secrets/variables
     3. For each environment: env secrets/variables
@@ -757,9 +796,15 @@ def sync(
 
     :return: List of all transformed workflows (with repo_url and path) for supply chain sync.
     """
-    org_url = github_org_url(github_url, organization)
+    org_url = org_url or github_org_url(github_url, organization)
     update_tag = common_job_parameters["UPDATE_TAG"]
     all_workflows: list[dict[str, Any]] = []
+
+    if not is_actions_available(github_api_key, github_url, organization):
+        # No Actions data can exist on this server, so every Actions node an
+        # earlier sync loaded for the organization is stale.
+        _cleanup(neo4j_session, common_job_parameters, org_url)
+        return all_workflows
 
     # 1. Sync organization-level secrets and variables
     logger.info(f"Syncing GitHub Actions for organization: {organization}")
@@ -910,6 +955,17 @@ def sync(
     # 4. Cleanup all stale nodes scoped to the organization. Repo-level secrets
     # and variables are now scoped to the org as well, so cleanup_org_level
     # picks them up here.
+    _cleanup(neo4j_session, common_job_parameters, org_url, secrets_complete)
+
+    return all_workflows
+
+
+def _cleanup(
+    neo4j_session: neo4j.Session,
+    common_job_parameters: dict[str, Any],
+    org_url: str,
+    secrets_complete: bool = True,
+) -> None:
     org_cleanup_params = {**common_job_parameters, "org_url": org_url}
     # DEPRECATED: compatibility migration to backfill the RESOURCE edge from
     # GitHubOrganization to repo-level GitHubActionsSecret and
@@ -920,5 +976,3 @@ def sync(
         org_cleanup_params,
     )
     cleanup_org_level(neo4j_session, org_cleanup_params, secrets_complete)
-
-    return all_workflows

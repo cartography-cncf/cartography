@@ -8,6 +8,7 @@ import requests
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.anthropic.util import is_unavailable_to_organization
+from cartography.intel.anthropic.util import org_scoped_user_id
 from cartography.intel.anthropic.util import paginated_get
 from cartography.intel.anthropic.util import TIMEOUT
 from cartography.models.anthropic.apikey import AnthropicApiKeySchema
@@ -37,7 +38,7 @@ def sync(
     common_job_parameters["ORG_ID"] = org_id
     load_apikeys(
         neo4j_session,
-        apikeys,
+        transform(apikeys, org_id),
         org_id,
         common_job_parameters["UPDATE_TAG"],
     )
@@ -52,6 +53,19 @@ def get(
     return paginated_get(
         api_session, f"{base_url}/organizations/api_keys", timeout=TIMEOUT
     )
+
+
+def transform(apikeys: list[dict[str, Any]], org_id: str) -> list[dict[str, Any]]:
+    result = []
+    for apikey in apikeys:
+        creator_id = (apikey.get("created_by") or {}).get("id")
+        if creator_id:
+            apikey = {
+                **apikey,
+                "created_by_user_id": org_scoped_user_id(org_id, creator_id),
+            }
+        result.append(apikey)
+    return result
 
 
 @timeit

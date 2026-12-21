@@ -21,7 +21,11 @@ class AnthropicSeed(Seed):
     @patch.object(
         cartography.intel.anthropic.workspaces,
         "get",
-        return_value=(ORG_ID, tests.data.anthropic.workspaces.ANTHROPIC_WORKSPACES),
+        return_value=(
+            ORG_ID,
+            tests.data.anthropic.workspaces.ANTHROPIC_WORKSPACES,
+            True,
+        ),
     )
     @patch.object(
         cartography.intel.anthropic.users,

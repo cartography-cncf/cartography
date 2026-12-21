@@ -1,8 +1,11 @@
 import json
 import logging
+from dataclasses import dataclass
 from datetime import datetime
 from datetime import timedelta
+from datetime import timezone
 from typing import Any
+from typing import Callable
 from typing import Dict
 from typing import List
 
@@ -27,6 +30,25 @@ from cartography.models.aws.cloudtrail.management_events import (
 from cartography.models.aws.cloudtrail.management_events import (
     GitHubRepoAssumeRoleWithWebIdentityMatchLink,
 )
+from cartography.models.aws.cloudtrail.management_events import (
+    PrincipalCreatedEC2InstanceMatchLink,
+)
+from cartography.models.aws.cloudtrail.management_events import (
+    PrincipalCreatedLambdaMatchLink,
+)
+from cartography.models.aws.cloudtrail.management_events import (
+    PrincipalCreatedRDSInstanceMatchLink,
+)
+from cartography.models.aws.cloudtrail.management_events import (
+    PrincipalCreatedRoleMatchLink,
+)
+from cartography.models.aws.cloudtrail.management_events import (
+    PrincipalCreatedS3BucketMatchLink,
+)
+from cartography.models.aws.cloudtrail.management_events import (
+    PrincipalCreatedSecretMatchLink,
+)
+from cartography.models.core.relationships import CartographyRelSchema
 from cartography.util import aws_handle_regions
 from cartography.util import timeit
 
@@ -56,6 +78,86 @@ def _collect_lookup_events(page_iterator: Any) -> List[Dict[str, Any]]:
         ) from error
 
     return all_events
+
+
+_MAX_LOOKUP_EVENTS = 10000
+
+
+@dataclass(frozen=True)
+class ResourceCreationEvent:
+    event_name: str
+    matchlink: CartographyRelSchema
+    # Returns the ids, as stored on the target nodes, of the resources the event created.
+    resource_ids: Callable[[Dict[str, Any]], List[str | None]]
+
+
+def _response(event: Dict[str, Any]) -> Dict[str, Any]:
+    return event.get("responseElements") or {}
+
+
+RESOURCE_CREATION_EVENTS: tuple[ResourceCreationEvent, ...] = (
+    ResourceCreationEvent(
+        "RunInstances",
+        PrincipalCreatedEC2InstanceMatchLink(),
+        lambda event: [
+            item.get("instanceId")
+            for item in (_response(event).get("instancesSet") or {}).get("items") or []
+        ],
+    ),
+    ResourceCreationEvent(
+        "CreateBucket",
+        PrincipalCreatedS3BucketMatchLink(),
+        lambda event: [(event.get("requestParameters") or {}).get("bucketName")],
+    ),
+    ResourceCreationEvent(
+        "CreateFunction20150331",
+        PrincipalCreatedLambdaMatchLink(),
+        lambda event: [_response(event).get("functionArn")],
+    ),
+    ResourceCreationEvent(
+        "CreateDBInstance",
+        PrincipalCreatedRDSInstanceMatchLink(),
+        lambda event: [_response(event).get("dBInstanceArn")],
+    ),
+    ResourceCreationEvent(
+        "CreateSecret",
+        PrincipalCreatedSecretMatchLink(),
+        lambda event: [_response(event).get("arn")],
+    ),
+    ResourceCreationEvent(
+        "CreateRole",
+        PrincipalCreatedRoleMatchLink(),
+        lambda event: [(_response(event).get("role") or {}).get("arn")],
+    ),
+)
+
+
+@timeit
+@aws_handle_regions
+def get_resource_creation_events(
+    boto3_session: boto3.Session,
+    region: str,
+    lookback_hours: int,
+    event_name: str,
+) -> List[Dict[str, Any]]:
+    client = create_boto3_client(boto3_session, "cloudtrail", region_name=region)
+    end_time = datetime.now(timezone.utc)
+    page_iterator = client.get_paginator("lookup_events").paginate(
+        LookupAttributes=[{"AttributeKey": "EventName", "AttributeValue": event_name}],
+        StartTime=end_time - timedelta(hours=lookback_hours),
+        EndTime=end_time,
+        PaginationConfig={"MaxItems": _MAX_LOOKUP_EVENTS, "PageSize": 50},
+    )
+    events = _collect_lookup_events(page_iterator)
+    if len(events) >= _MAX_LOOKUP_EVENTS:
+        logger.warning(
+            "CloudTrail returned the maximum of %s %s events in region %s; "
+            "older creations in the lookback window are not linked to a creator",
+            _MAX_LOOKUP_EVENTS,
+            event_name,
+            region,
+        )
+    return events
 
 
 @timeit
@@ -298,6 +400,7 @@ def transform_assume_role_events_to_role_assumptions(
                     aggregated[key]["first_seen_in_time_window"] = event_time
                 if existing_last is None or event_time > existing_last:
                     aggregated[key]["last_used"] = event_time
+                    aggregated[key]["last_event_id"] = event.get("EventId")
         else:
             aggregated[key] = {
                 "source_principal_arn": normalized_source_principal,
@@ -305,6 +408,7 @@ def transform_assume_role_events_to_role_assumptions(
                 "times_used": 1,
                 "first_seen_in_time_window": event_time,
                 "last_used": event_time,
+                "last_event_id": event.get("EventId"),
             }
 
     return list(aggregated.values())
@@ -378,6 +482,7 @@ def transform_saml_role_events_to_role_assumptions(
                     aggregated[key]["first_seen_in_time_window"] = event_time
                 if existing_last is None or event_time > existing_last:
                     aggregated[key]["last_used"] = event_time
+                    aggregated[key]["last_event_id"] = event.get("EventId")
         else:
             aggregated[key] = {
                 "source_principal_arn": source_principal,
@@ -385,6 +490,7 @@ def transform_saml_role_events_to_role_assumptions(
                 "times_used": 1,
                 "first_seen_in_time_window": event_time,
                 "last_used": event_time,
+                "last_event_id": event.get("EventId"),
             }
 
     return list(aggregated.values())
@@ -466,6 +572,9 @@ def transform_web_identity_role_events_to_role_assumptions(
                             ] = event_time
                         if existing_last is None or event_time > existing_last:
                             github_aggregated[key]["last_used"] = event_time
+                            github_aggregated[key]["last_event_id"] = event.get(
+                                "EventId"
+                            )
                 else:
                     github_aggregated[key] = {
                         "source_repo_fullname": github_repo,
@@ -473,6 +582,7 @@ def transform_web_identity_role_events_to_role_assumptions(
                         "times_used": 1,
                         "first_seen_in_time_window": event_time,
                         "last_used": event_time,
+                        "last_event_id": event.get("EventId"),
                     }
             else:
                 # Skip non-GitHub events for now
@@ -481,6 +591,62 @@ def transform_web_identity_role_events_to_role_assumptions(
             continue
     # Return aggregated relationships directly
     return list(github_aggregated.values())
+
+
+def _creating_principal(user_identity: Dict[str, Any]) -> tuple[str, str | None] | None:
+    """
+    Return the ARN of the IAM principal that made the call, and the role session
+    name when that principal is a role. AWS services and federated callers return
+    None: nobody chose to create the resource, or no IAM principal node exists.
+    """
+    # A service acting through a service-linked role, such as Auto Scaling
+    # launching an instance, records an AssumedRole identity with invokedBy set.
+    if user_identity.get("invokedBy"):
+        return None
+    identity_type = user_identity.get("type")
+    arn = user_identity.get("arn")
+    if identity_type == "AssumedRole" and arn:
+        issuer_arn = (
+            (user_identity.get("sessionContext") or {})
+            .get("sessionIssuer", {})
+            .get("arn")
+        )
+        return (
+            issuer_arn or _convert_assumed_role_arn_to_role_arn(arn),
+            arn.rsplit("/", 1)[-1],
+        )
+    if identity_type in ("IAMUser", "Root") and arn:
+        return arn, None
+    return None
+
+
+def transform_resource_creation_events(
+    events: List[Dict[str, Any]],
+    creation_event: ResourceCreationEvent,
+) -> List[Dict[str, Any]]:
+    # An id can be deleted and created again, such as a bucket name. LookupEvents
+    # returns newest first, so walking oldest first leaves the latest creator.
+    created: Dict[str, Dict[str, Any]] = {}
+    for event in sorted(events, key=lambda e: e["EventTime"]):
+        cloudtrail_event = json.loads(event["CloudTrailEvent"])
+        if cloudtrail_event.get("errorCode"):
+            continue
+        principal = _creating_principal(cloudtrail_event.get("userIdentity") or {})
+        if not principal:
+            continue
+        principal_arn, session_name = principal
+        for resource_id in creation_event.resource_ids(cloudtrail_event):
+            if not resource_id:
+                continue
+            created[resource_id] = {
+                "principal_arn": principal_arn,
+                "resource_id": resource_id,
+                "created_at": event["EventTime"],
+                "event_id": event.get("EventId"),
+                "event_name": creation_event.event_name,
+                "session_name": session_name,
+            }
+    return list(created.values())
 
 
 @timeit
@@ -494,7 +660,7 @@ def load_role_assumptions(
     Load aggregated role assumption relationships into Neo4j using MatchLink pattern.
 
     Creates direct ASSUMED_ROLE relationships with aggregated properties:
-    (AWSUser|AWSRole|AWSPrincipal)-[:ASSUMED_ROLE {lastupdated, times_used, first_seen_in_time_window, last_used}]->(AWSRole)
+    (AWSUser|AWSRole|AWSPrincipal)-[:ASSUMED_ROLE {lastupdated, times_used, first_seen_in_time_window, last_used, last_event_id}]->(AWSRole)
 
     Assumes that both source principals and destination roles already exist in the graph.
 
@@ -532,7 +698,7 @@ def load_saml_role_assumptions(
     Load aggregated SAML role assumption relationships into Neo4j using MatchLink pattern.
 
     Creates direct ASSUMED_ROLE_WITH_SAML relationships with aggregated properties:
-    (AWSRole)-[:ASSUMED_ROLE_WITH_SAML {lastupdated, times_used, first_seen_in_time_window, last_used}]->(AWSRole)
+    (AWSRole)-[:ASSUMED_ROLE_WITH_SAML {lastupdated, times_used, first_seen_in_time_window, last_used, last_event_id}]->(AWSRole)
 
     Assumes that both source principals and destination roles already exist in the graph.
 
@@ -570,7 +736,7 @@ def load_web_identity_role_assumptions(
     Load aggregated WebIdentity role assumption relationships into Neo4j using MatchLink pattern.
 
     Creates direct ASSUMED_ROLE_WITH_WEB_IDENTITY relationships with aggregated properties:
-    (GitHubRepository)-[:ASSUMED_ROLE_WITH_WEB_IDENTITY {lastupdated, times_used, first_seen_in_time_window, last_used}]->(AWSRole)
+    (GitHubRepository)-[:ASSUMED_ROLE_WITH_WEB_IDENTITY {lastupdated, times_used, first_seen_in_time_window, last_used, last_event_id}]->(AWSRole)
 
     Assumes that both source principals and destination roles already exist in the graph.
 
@@ -699,7 +865,7 @@ def sync_assume_role_events(
     4. Run cleanup after processing all regions
 
     The resulting graph contains direct relationships like:
-    (AWSUser|AWSRole|AWSPrincipal)-[:ASSUMED_ROLE {times_used, first_seen_in_time_window, last_used, lastupdated}]->(AWSRole)
+    (AWSUser|AWSRole|AWSPrincipal)-[:ASSUMED_ROLE {times_used, first_seen_in_time_window, last_used, last_event_id, lastupdated}]->(AWSRole)
 
     :type neo4j_session: neo4j.Session
     :param neo4j_session: The Neo4j session
@@ -803,7 +969,7 @@ def sync_saml_role_events(
     3. Load role assumption relationships into Neo4j for each region
 
     The resulting graph contains direct relationships like:
-    (AWSRole)-[:ASSUMED_ROLE_WITH_SAML {times_used, first_seen_in_time_window, last_used, lastupdated}]->(AWSRole)
+    (AWSRole)-[:ASSUMED_ROLE_WITH_SAML {times_used, first_seen_in_time_window, last_used, last_event_id, lastupdated}]->(AWSRole)
 
     :type neo4j_session: neo4j.Session
     :param neo4j_session: The Neo4j session
@@ -899,7 +1065,7 @@ def sync_web_identity_role_events(
     3. Load role assumption relationships into Neo4j for each region
 
     The resulting graph contains direct relationships like:
-    (GitHubRepository)-[:ASSUMED_ROLE_WITH_WEB_IDENTITY {times_used, first_seen_in_time_window, last_used, lastupdated}]->(AWSRole)
+    (GitHubRepository)-[:ASSUMED_ROLE_WITH_WEB_IDENTITY {times_used, first_seen_in_time_window, last_used, last_event_id, lastupdated}]->(AWSRole)
 
     :type neo4j_session: neo4j.Session
     :param neo4j_session: The Neo4j session
@@ -980,6 +1146,71 @@ def sync_web_identity_role_events(
     )
 
 
+@timeit
+def sync_resource_creation_events(
+    neo4j_session: neo4j.Session,
+    boto3_session: boto3.Session,
+    regions: List[str],
+    current_aws_account_id: str,
+    update_tag: int,
+    common_job_parameters: Dict[str, Any],
+) -> None:
+    """
+    Link each principal to the resources it created during the lookback window:
+    (AWSPrincipal)-[:CREATED {created_at, event_id, event_name, session_name}]->(resource)
+
+    These relationships are not cleaned up when the event leaves the lookback
+    window, because who created a resource stays true for as long as the resource
+    exists. Neo4j removes them with the resource node.
+    """
+    lookback_hours = common_job_parameters.get(
+        "aws_cloudtrail_management_events_lookback_hours"
+    )
+    if not lookback_hours:
+        logger.info(
+            "CloudTrail resource creation events sync skipped - no lookback period specified"
+        )
+        return
+
+    total = 0
+    for creation_event in RESOURCE_CREATION_EVENTS:
+        # Bucket and role names are global, so the latest creator is chosen
+        # across every region before anything is written.
+        events: List[Dict[str, Any]] = []
+        for region in regions:
+            try:
+                events.extend(
+                    get_resource_creation_events(
+                        boto3_session=boto3_session,
+                        region=region,
+                        lookback_hours=lookback_hours,
+                        event_name=creation_event.event_name,
+                    )
+                )
+            except CloudTrailTransientRegionFailure:
+                logger.warning(
+                    "Skipping CloudTrail %s events for account %s in region %s after transient failure",
+                    creation_event.event_name,
+                    current_aws_account_id,
+                    region,
+                )
+        created = transform_resource_creation_events(events, creation_event)
+        load_matchlinks(
+            neo4j_session,
+            creation_event.matchlink,
+            created,
+            lastupdated=update_tag,
+            _sub_resource_label="AWSAccount",
+            _sub_resource_id=current_aws_account_id,
+        )
+        total += len(created)
+    logger.info(
+        "Loaded %s CloudTrail resource creation relationships for account %s",
+        total,
+        current_aws_account_id,
+    )
+
+
 # Main sync function for when we decide to add more event types
 @timeit
 def sync(
@@ -994,7 +1225,8 @@ def sync(
     Main sync function for CloudTrail management events.
 
     Syncs AssumeRole, AssumeRoleWithSAML, and AssumeRoleWithWebIdentity events to create separate
-    relationship types in the graph for security analysis.
+    relationship types in the graph for security analysis, and resource creation events to record
+    which principal created a resource.
     """
     # Sync regular AssumeRole events
     sync_assume_role_events(
@@ -1018,6 +1250,15 @@ def sync(
 
     # Sync WebIdentity AssumeRoleWithWebIdentity events
     sync_web_identity_role_events(
+        neo4j_session=neo4j_session,
+        boto3_session=boto3_session,
+        regions=regions,
+        current_aws_account_id=current_aws_account_id,
+        update_tag=update_tag,
+        common_job_parameters=common_job_parameters,
+    )
+
+    sync_resource_creation_events(
         neo4j_session=neo4j_session,
         boto3_session=boto3_session,
         regions=regions,

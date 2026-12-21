@@ -4,6 +4,7 @@ import re
 from collections.abc import Iterable
 from collections.abc import Iterator
 from typing import Any
+from typing import NamedTuple
 
 import neo4j
 from kubernetes.client.exceptions import ApiException
@@ -12,6 +13,7 @@ from kubernetes.client.models import V1Node
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.container_arch import normalize_architecture
+from cartography.intel.container_arch import normalize_os
 from cartography.intel.gcp.gke_utils import instance_id_from_provider_id
 from cartography.intel.kubernetes.util import format_resource_quantities
 from cartography.intel.kubernetes.util import get_gke_cluster_ref
@@ -22,6 +24,11 @@ from cartography.models.kubernetes.nodes import KubernetesNodeSchema
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
+
+
+class NodePlatform(NamedTuple):
+    architecture_normalized: str
+    os_normalized: str | None
 
 
 def get_nodes(client: K8sClient) -> Iterator[V1Node]:
@@ -142,7 +149,7 @@ def sync_nodes(
     client: K8sClient,
     update_tag: int,
     common_job_parameters: dict[str, Any],
-) -> dict[str, str]:
+) -> dict[str, NodePlatform]:
     gke_ref = get_gke_cluster_ref(client)
     try:
         transformed = transform_nodes(
@@ -168,10 +175,10 @@ def sync_nodes(
         client.name,
     )
     cleanup(session, common_job_parameters)
-    # Return a node-name → architecture_normalized lookup so callers can stamp
-    # the runtime arch onto pods and containers without a graph traversal.
+    # Return a node-name → platform lookup so callers can stamp the runtime
+    # architecture and OS onto pods and containers without a graph traversal.
     return {
-        n["name"]: n["architecture_normalized"]
+        n["name"]: NodePlatform(n["architecture_normalized"], normalize_os(n["os"]))
         for n in transformed
         if n.get("architecture_normalized")
     }

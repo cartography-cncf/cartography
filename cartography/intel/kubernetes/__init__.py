@@ -103,7 +103,7 @@ def start_k8s_ingestion(session: Session, config: Config) -> None:
             )
 
             sync_namespaces(session, client, config.update_tag, common_job_parameters)
-            node_arch_map = sync_nodes(
+            node_platforms = sync_nodes(
                 session, client, config.update_tag, common_job_parameters
             )
             sync_kubernetes_rbac(
@@ -142,7 +142,7 @@ def start_k8s_ingestion(session: Session, config: Config) -> None:
                 config.update_tag,
                 common_job_parameters,
                 region=region,
-                node_arch_map=node_arch_map,
+                node_platforms=node_platforms,
                 replicaset_owner_map=replicaset_owner_map,
             )
             sync_secrets(session, client, config.update_tag, common_job_parameters)

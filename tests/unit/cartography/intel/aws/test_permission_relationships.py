@@ -346,46 +346,134 @@ def test_object_level_match_scoped_to_s3():
     )
 
 
-def test_object_level_notresource_does_not_exclude_bucket():
-    # A notresource scoped to objects (arn:aws:s3:::my-bucket/*) excludes the
-    # bucket *objects*, not the bucket ARN itself, so bucket-level permissions
-    # on the bucket node are still allowed by AWS and the edge must remain.
-    statements = [
-        {
-            "action": [
-                "s3:Get*",
+@pytest.mark.parametrize(
+    "notresource, bucket_arn, readable",
+    [
+        pytest.param(
+            ["arn:aws:s3:::only-bucket/*"],
+            "arn:aws:s3:::only-bucket",
+            False,
+            id="object-wildcard-excludes-the-bucket",
+        ),
+        pytest.param(
+            ["arn:aws:s3:::only-bucket/*"],
+            "arn:aws:s3:::other-bucket",
+            True,
+            id="unlisted-bucket-stays-readable",
+        ),
+        pytest.param(
+            ["arn:aws:s3:::only-bucket/logs/*"],
+            "arn:aws:s3:::only-bucket",
+            True,
+            id="key-prefix-leaves-other-objects-readable",
+        ),
+        pytest.param(
+            ["arn:aws:s3:::only-bucket/?"],
+            "arn:aws:s3:::only-bucket",
+            True,
+            id="single-character-wildcard-leaves-longer-keys-readable",
+        ),
+        pytest.param(
+            ["arn:aws:s3:::only-bucket/?*"],
+            "arn:aws:s3:::only-bucket",
+            False,
+            id="one-or-more-character-wildcard-excludes-the-bucket",
+        ),
+        pytest.param(
+            ["arn:aws:s3:::only-bucket"],
+            "arn:aws:s3:::only-bucket",
+            True,
+            id="bucket-arn-alone-excludes-no-objects",
+        ),
+    ],
+)
+def test_allow_get_object_with_notresource(notresource, bucket_arn, readable):
+    # AWS rejects a statement with both Resource and NotResource, so these
+    # statements have no resource key.
+    policies = {
+        "ReadAllButListed": permission_relationships.compile_statement(
+            [
+                {
+                    "effect": "Allow",
+                    "action": ["s3:GetObject"],
+                    "notresource": notresource,
+                },
             ],
-            "resource": ["*"],
-            "notresource": [
-                "arn:aws:s3:::my-bucket/*",
-            ],
-            "effect": "Allow",
-        },
-    ]
-    assert (True, False) == permission_relationships.evaluate_policy_for_permissions(
-        statements,
-        ["S3:GetObject"],
-        "arn:aws:s3:::my-bucket",
+        ),
+    }
+
+    assert (
+        permission_relationships.principal_allowed_on_resource(
+            policies, bucket_arn, ["S3:GetObject"]
+        )
+        is readable
     )
 
 
-def test_non_matching_notresource():
-    statements = [
-        {
-            "action": [
-                "s3:Get*",
-            ],
-            "resource": ["*"],
-            "notresource": [
-                "arn:aws:s3:::nottest",
-            ],
-            "effect": "Allow",
-        },
-    ]
-    assert (True, False) == permission_relationships.evaluate_policy_for_permissions(
-        statements,
-        ["S3:GetObject"],
-        "arn:aws:s3:::testbucket",
+@pytest.mark.parametrize(
+    "notresource, resource_arn, permission, allowed",
+    [
+        pytest.param(
+            ["arn:aws:s3:::only-bucket", "arn:aws:s3:::only-bucket/*"],
+            "arn:aws:s3:::only-bucket",
+            "S3:GetObject",
+            True,
+            id="listed-bucket-stays-readable",
+        ),
+        pytest.param(
+            ["arn:aws:s3:::only-bucket", "arn:aws:s3:::only-bucket/*"],
+            "arn:aws:s3:::other-bucket",
+            "S3:GetObject",
+            False,
+            id="unlisted-bucket-is-denied",
+        ),
+        pytest.param(
+            ["arn:aws:s3:::only-bucket/*"],
+            "arn:aws:s3:::only-bucket",
+            "S3:GetObject",
+            True,
+            id="object-wildcard-alone-keeps-the-bucket-readable",
+        ),
+        pytest.param(
+            ["arn:aws:s3:::only-bucket"],
+            "arn:aws:s3:::only-bucket",
+            "S3:GetObject",
+            False,
+            id="bucket-arn-alone-still-denies-its-objects",
+        ),
+        pytest.param(
+            ["arn:aws:dynamodb:us-east-1:000000000000:table/only-table"],
+            "arn:aws:dynamodb:us-east-1:000000000000:table/only-table",
+            "dynamodb:GetItem",
+            True,
+            id="listed-table-stays-queryable",
+        ),
+        pytest.param(
+            ["arn:aws:dynamodb:us-east-1:000000000000:table/only-table"],
+            "arn:aws:dynamodb:us-east-1:000000000000:table/other-table",
+            "dynamodb:GetItem",
+            False,
+            id="unlisted-table-is-denied",
+        ),
+    ],
+)
+def test_deny_with_notresource_allows_only_the_listed_resources(
+    notresource, resource_arn, permission, allowed
+):
+    policies = {
+        "AllowAll": permission_relationships.compile_statement(
+            [{"effect": "Allow", "action": ["*"], "resource": ["*"]}],
+        ),
+        "DenyAllButListed": permission_relationships.compile_statement(
+            [{"effect": "Deny", "action": ["*"], "notresource": notresource}],
+        ),
+    }
+
+    assert (
+        permission_relationships.principal_allowed_on_resource(
+            policies, resource_arn, [permission]
+        )
+        is allowed
     )
 
 
@@ -653,6 +741,27 @@ def test_multiple_comma():
         ["S3:GetObject"],
         "arn:aws:s3:::testbucket",
     )
+
+
+@pytest.mark.parametrize(
+    ("clause", "match", "expected"),
+    [
+        pytest.param(
+            "s3:GetObject???",
+            "s3:GetObject",
+            False,
+            id="question-mark-is-exactly-one-character",
+        ),
+        pytest.param(
+            "arn:aws:secretsmanager:us-east-1:123456789012:secret:db+ro-??????",
+            "arn:aws:secretsmanager:us-east-1:123456789012:secret:db+ro-AbCdEf",
+            True,
+            id="regex-metacharacter-is-literal",
+        ),
+    ],
+)
+def test_evaluate_clause_follows_aws_wildcards(clause, match, expected):
+    assert permission_relationships.evaluate_clause(clause, match) is expected
 
 
 def test_evaluate_clause_with_none_match():
@@ -926,6 +1035,50 @@ def test_calculate_permission_relationships_flags_conditional_edge():
         "condition_keys"
     ] == ["aws:MultiFactorAuthPresent"]
     assert by_principal["arn:aws:iam::000000000000:role/Open"]["has_condition"] is False
+
+
+def test_deny_on_one_permission_keeps_other_allowed_permissions():
+    # AWS evaluates a deny against the requested action only. Denying
+    # dynamodb:BatchGetItem leaves dynamodb:GetItem allowed, so CAN_QUERY stays, and
+    # the edge's condition comes from the GetItem grant, not the denied one.
+    table = "arn:aws:dynamodb:us-east-1:000000000000:table/Orders"
+    condition = json.dumps([{"Bool": {"aws:MultiFactorAuthPresent": "true"}}])
+    principals = {
+        "arn:aws:iam::000000000000:role/Reader": {
+            "Batch": [
+                {
+                    "action": ["dynamodb:BatchGetItem"],
+                    "resource": ["*"],
+                    "effect": "Allow",
+                },
+            ],
+            "GetWithMFA": [
+                {
+                    "action": ["dynamodb:GetItem"],
+                    "resource": ["*"],
+                    "effect": "Allow",
+                    "condition": condition,
+                },
+            ],
+            "NoBatch": [
+                {
+                    "action": ["dynamodb:BatchGetItem"],
+                    "resource": ["*"],
+                    "effect": "Deny",
+                },
+            ],
+        },
+    }
+
+    mappings = permission_relationships.calculate_permission_relationships(
+        principals,
+        [table],
+        ["dynamodb:BatchGetItem", "dynamodb:GetItem"],
+    )
+
+    assert len(mappings) == 1
+    assert mappings[0]["has_condition"] is True
+    assert mappings[0]["condition_keys"] == ["aws:MultiFactorAuthPresent"]
 
 
 def test_load_principal_mappings_writes_in_batches():

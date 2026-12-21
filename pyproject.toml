@@ -60,8 +60,12 @@ dependencies = [
     "statsd>=4.0.0",
     "packaging>=26.0.0",
     "packageurl-python>=0.17.0",
+    "azure-mgmt-appcontainers>=5.0.0",
     "azure-mgmt-compute>=38.1.0",
     "azure-mgmt-containerinstance>=10.0.0",
+    # 15.0.0 returns the REST shape from as_dict(), with settings nested under "properties".
+    "azure-mgmt-containerregistry>=15.0.0",
+    "azure-containerregistry>=1.2.0",
     "azure-mgmt-keyvault>=10.0.0",
     "azure-mgmt-resource>=26.0.0,<27",
     # Split out of azure-mgmt-resource in 25.0.0; provides azure.mgmt.resource.subscriptions.

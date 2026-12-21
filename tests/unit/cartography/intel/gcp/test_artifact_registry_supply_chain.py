@@ -107,6 +107,11 @@ from tests.data.gcp.artifact_registry import MOCK_SUPPLY_CHAIN_SBOM_URI
             "https://github.com/foo/bar",
             "https://github.com/foo/bar/tree/main",
         ),
+        (
+            "https://github.com/foo/bar.git#0db70ae354ee747109ce0b9a0cfbcd3c907bc822:aarch64",
+            "https://github.com/foo/bar",
+            None,
+        ),
     ],
     ids=[
         "dot-git",
@@ -119,6 +124,7 @@ from tests.data.gcp.artifact_registry import MOCK_SUPPLY_CHAIN_SBOM_URI
         "dot-git-folder",
         "ssh-folder",
         "branch-root",
+        "docker-git-context",
     ],
 )
 def test_extract_provenance_from_oci_config_reads_labels(
@@ -138,6 +144,37 @@ def test_extract_provenance_from_oci_config_reads_labels(
     assert provenance["source_uri"] == expected_source_uri
     assert provenance.get("source_path_uri") == expected_source_path_uri
     assert provenance["source_revision"] == "deadbeef"
+
+
+@pytest.mark.parametrize(
+    ("labels", "annotations", "expected_source_uri"),
+    [
+        (
+            {"vcs.source": "https://github.com/foo/from-label"},
+            {
+                "org.opencontainers.image.source": "https://github.com/foo/from-annotation"
+            },
+            "https://github.com/foo/from-label",
+        ),
+        (
+            {"org.opencontainers.image.source": ""},
+            {
+                "org.opencontainers.image.source": "https://github.com/foo/from-annotation"
+            },
+            "https://github.com/foo/from-annotation",
+        ),
+    ],
+    ids=["label-of-other-name-beats-annotation", "empty-label-falls-back"],
+)
+def test_extract_provenance_prefers_config_labels_over_manifest_annotations(
+    labels, annotations, expected_source_uri
+):
+    provenance = extract_provenance_from_oci_config(
+        {"config": {"Labels": labels}},
+        annotations,
+    )
+
+    assert provenance["source_uri"] == expected_source_uri
 
 
 @pytest.mark.parametrize(
