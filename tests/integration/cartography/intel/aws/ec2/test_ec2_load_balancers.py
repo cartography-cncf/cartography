@@ -378,7 +378,7 @@ def test_sync_load_balancers(mock_get_instances, mock_get_loadbalancers, neo4j_s
     neo4j_session.run(
         """
         MATCH (sg:AWSEC2SecurityGroup{id: "SOME_GROUP_ID_2"})
-        SET sg.name = "default"
+        SET sg.name = "default", sg.vpcid = "vpc-0aaaaaaaaaaaaaaa1"
         """,
     )
 
@@ -535,16 +535,7 @@ def test_sync_load_balancers(mock_get_instances, mock_get_loadbalancers, neo4j_s
     }
 
 
-def test_classic_load_balancer_exposure_follows_attached_security_groups(
-    neo4j_session,
-):
-    """
-    A Classic Load Balancer is exposed when a security group attached to it opens a
-    listener port to 0.0.0.0/0, whatever group AWS names as SourceSecurityGroup.
-    """
-    # Arrange
-    neo4j_session.run("MATCH (n) DETACH DELETE n")
-    create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
+def _sync_classic_load_balancer_fixtures(neo4j_session, common_job_parameters):
     clients = {
         service: boto3.client(
             service,
@@ -564,9 +555,6 @@ def test_classic_load_balancer_exposure_follows_attached_security_groups(
     )
     boto3_session = MagicMock()
     boto3_session.client.side_effect = lambda service, **kwargs: clients[service]
-    common_job_parameters = {"UPDATE_TAG": TEST_UPDATE_TAG, "AWS_ID": TEST_ACCOUNT_ID}
-
-    # Act
     with ec2_stubber, elb_stubber:
         sync_ec2_security_groupinfo(
             neo4j_session,
@@ -584,6 +572,22 @@ def test_classic_load_balancer_exposure_follows_attached_security_groups(
             TEST_UPDATE_TAG,
             common_job_parameters,
         )
+
+
+def test_classic_load_balancer_exposure_follows_attached_security_groups(
+    neo4j_session,
+):
+    """
+    A Classic Load Balancer is exposed when a security group attached to it opens a
+    listener port to 0.0.0.0/0, whatever group AWS names as SourceSecurityGroup.
+    """
+    # Arrange
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
+    common_job_parameters = {"UPDATE_TAG": TEST_UPDATE_TAG, "AWS_ID": TEST_ACCOUNT_ID}
+    _sync_classic_load_balancer_fixtures(neo4j_session, common_job_parameters)
+
+    # Act
     run_typed_analysis_job(
         AWS_EC2_ASSET_EXPOSURE_LOAD_BALANCER, neo4j_session, common_job_parameters
     )
@@ -595,6 +599,44 @@ def test_classic_load_balancer_exposure_follows_attached_security_groups(
     ) == {
         ("namesake-clb", None),
         ("second-group-clb", True),
+    }
+
+
+def test_classic_load_balancer_source_security_group_is_in_its_vpc(neo4j_session):
+    """
+    SOURCE_SECURITY_GROUP links a Classic Load Balancer only to the group with the
+    reported name in its own VPC, and a sync removes a link to a same-named group in
+    another VPC that an older version wrote.
+    """
+    # Arrange
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    neo4j_session.run(
+        """
+        MERGE (lb:AWSLoadBalancer{id: "namesake-clb-1234567890.us-east-1.elb.amazonaws.com"})
+        MERGE (sg:AWSEC2SecurityGroup{id: "sg-0aaaaaaaaaaaaaaa2"})
+        MERGE (lb)-[r:SOURCE_SECURITY_GROUP]->(sg)
+        SET r.lastupdated = $old_tag
+        """,
+        old_tag=TEST_UPDATE_TAG - 1,
+    )
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
+    common_job_parameters = {"UPDATE_TAG": TEST_UPDATE_TAG, "AWS_ID": TEST_ACCOUNT_ID}
+
+    # Act
+    _sync_classic_load_balancer_fixtures(neo4j_session, common_job_parameters)
+
+    # Assert
+    assert check_rels(
+        neo4j_session,
+        "AWSLoadBalancer",
+        "name",
+        "AWSEC2SecurityGroup",
+        "id",
+        "SOURCE_SECURITY_GROUP",
+        rel_direction_right=True,
+    ) == {
+        ("namesake-clb", "sg-0aaaaaaaaaaaaaaa1"),
+        ("second-group-clb", "sg-0aaaaaaaaaaaaaaa3"),
     }
 
 

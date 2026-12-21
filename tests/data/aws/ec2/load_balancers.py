@@ -238,6 +238,7 @@ DESCRIBE_LOAD_BALANCERS = {
             "CanonicalHostedZoneNameID": "Z35SXDOTRQ7X7K",
             "Scheme": "internet-facing",
             "CreatedTime": "2024-01-01T00:00:00.000Z",
+            "VPCId": "vpc-0aaaaaaaaaaaaaaa1",
             "SecurityGroups": ["SOME_GROUP_ID_2", "THIS_IS_A_SG_ID"],
             "Instances": [
                 {"InstanceId": "i-01"},

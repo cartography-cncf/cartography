@@ -78,8 +78,11 @@ class LoadBalancerToSecurityGroupRelProperties(CartographyRelProperties):
 @dataclass(frozen=True)
 class LoadBalancerToSourceSecurityGroupRel(CartographyRelSchema):
     target_node_label: str = "AWSEC2SecurityGroup"
+    # AWS reports the source security group by name only. Group names are unique
+    # only within a VPC, and the source group is always one of the load balancer's
+    # own groups, so the match is scoped to the load balancer's VPC.
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"name": PropertyRef("GROUP_NAME")},
+        {"name": PropertyRef("GROUP_NAME"), "vpcid": PropertyRef("VPC_ID")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "SOURCE_SECURITY_GROUP"
