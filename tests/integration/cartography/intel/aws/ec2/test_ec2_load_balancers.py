@@ -1,15 +1,23 @@
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+import boto3
+from botocore.stub import Stubber
+
 import cartography.intel.aws.ec2
 import tests.data.aws.ec2.load_balancers
+from cartography.analysis.aws.analysis import AWS_EC2_ASSET_EXPOSURE_LOAD_BALANCER
 from cartography.intel.aws.ec2.instances import sync_ec2_instances
 from cartography.intel.aws.ec2.load_balancer_v2s import load_load_balancer_v2s
 from cartography.intel.aws.ec2.load_balancers import _migrate_legacy_loadbalancer_labels
 from cartography.intel.aws.ec2.load_balancers import sync_load_balancers
+from cartography.intel.aws.ec2.security_groups import sync_ec2_security_groupinfo
+from cartography.util import run_typed_analysis_job
 from tests.data.aws.ec2.instances import DESCRIBE_INSTANCES
 from tests.data.aws.ec2.load_balancer_v2s import MIXED_CASE_LB_DNS_NAME
 from tests.data.aws.ec2.load_balancer_v2s import MIXED_CASE_LOAD_BALANCER_V2_DATA
+from tests.data.aws.ec2.load_balancers import CLB_EXPOSURE_DESCRIBE_LOAD_BALANCERS
+from tests.data.aws.ec2.load_balancers import CLB_EXPOSURE_DESCRIBE_SECURITY_GROUPS
 from tests.data.aws.ec2.load_balancers import DESCRIBE_LOAD_BALANCERS
 from tests.integration.cartography.intel.aws.common import create_test_account
 from tests.integration.util import check_nodes
@@ -524,6 +532,69 @@ def test_sync_load_balancers(mock_get_instances, mock_get_loadbalancers, neo4j_s
         ("test-lb-1-1234567890.us-east-1.elb.amazonaws.com80HTTP", "000000000000"),
         ("test-lb-1-1234567890.us-east-1.elb.amazonaws.com443HTTPS", "000000000000"),
         ("test-lb-2-1234567890.us-east-1.elb.amazonaws.com8080TCP", "000000000000"),
+    }
+
+
+def test_classic_load_balancer_exposure_follows_attached_security_groups(
+    neo4j_session,
+):
+    """
+    A Classic Load Balancer is exposed when a security group attached to it opens a
+    listener port to 0.0.0.0/0, whatever group AWS names as SourceSecurityGroup.
+    """
+    # Arrange
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
+    clients = {
+        service: boto3.client(
+            service,
+            region_name=TEST_REGION,
+            aws_access_key_id="testing",
+            aws_secret_access_key="testing",
+        )
+        for service in ("ec2", "elb")
+    }
+    ec2_stubber = Stubber(clients["ec2"])
+    ec2_stubber.add_response(
+        "describe_security_groups", CLB_EXPOSURE_DESCRIBE_SECURITY_GROUPS
+    )
+    elb_stubber = Stubber(clients["elb"])
+    elb_stubber.add_response(
+        "describe_load_balancers", CLB_EXPOSURE_DESCRIBE_LOAD_BALANCERS
+    )
+    boto3_session = MagicMock()
+    boto3_session.client.side_effect = lambda service, **kwargs: clients[service]
+    common_job_parameters = {"UPDATE_TAG": TEST_UPDATE_TAG, "AWS_ID": TEST_ACCOUNT_ID}
+
+    # Act
+    with ec2_stubber, elb_stubber:
+        sync_ec2_security_groupinfo(
+            neo4j_session,
+            boto3_session,
+            [TEST_REGION],
+            TEST_ACCOUNT_ID,
+            TEST_UPDATE_TAG,
+            common_job_parameters,
+        )
+        sync_load_balancers(
+            neo4j_session,
+            boto3_session,
+            [TEST_REGION],
+            TEST_ACCOUNT_ID,
+            TEST_UPDATE_TAG,
+            common_job_parameters,
+        )
+    run_typed_analysis_job(
+        AWS_EC2_ASSET_EXPOSURE_LOAD_BALANCER, neo4j_session, common_job_parameters
+    )
+
+    # Assert - the open web-lb in the other VPC does not expose namesake-clb, and
+    # public-lb exposes second-group-clb although AWS names api-lb as its source
+    assert check_nodes(
+        neo4j_session, "AWSLoadBalancer", ["name", "exposed_internet"]
+    ) == {
+        ("namesake-clb", None),
+        ("second-group-clb", True),
     }
 
 

@@ -47,7 +47,7 @@ class LoadBalancerNodeProperties(CartographyNodeProperties):
         "exposed_internet",
         set_by_analysis=True,
         extra_index=True,
-        description="`True` when the scheme is `internet-facing` and a source security group opens a listener port to `0.0.0.0/0`. `False` otherwise.",
+        description="`True` when the scheme is `internet-facing` and a security group attached to the load balancer opens a listener port to `0.0.0.0/0`. Unset otherwise.",
     )  # Populated by the AWS_EC2_ASSET_EXPOSURE_LOAD_BALANCER analysis job.
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
