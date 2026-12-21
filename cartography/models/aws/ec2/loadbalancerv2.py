@@ -416,40 +416,6 @@ class ELBV2ListenerNodeProperties(CartographyNodeProperties):
         "AdvertiseTrustStoreCaNames",
         description="Whether the listener advertises certificate-authority names from its trust store.",
     )
-    # Lists follow listener priority order, with the default rule last. For
-    # a candidate with no definitive ARN, inspect its complete conditions
-    # and weighted targets before considering lower-priority rules.
-    rule_path_patterns: PropertyRef = PropertyRef(
-        "rule_path_patterns",
-        description="Per-rule path-pattern conditions joined by '|', in priority order (default last). Empty entry means no path condition (matches any path).",
-    )
-    rule_path_regexes: PropertyRef = PropertyRef(
-        "rule_path_regexes",
-        description="Anchored regex translation of each rule_path_patterns entry ('*' any chars incl '/', '?' exactly one), aligned by index. Empty entry matches any path.",
-    )
-    rule_host_regexes: PropertyRef = PropertyRef(
-        "rule_host_regexes",
-        description="Anchored case-insensitive regex of each rule's host-header conditions, aligned by index. Empty entry matches any host.",
-    )
-    rule_target_group_arns: PropertyRef = PropertyRef(
-        "rule_target_group_arns",
-        description="Single eligible target for host/path-only rules, aligned by priority. Empty for ambiguous or non-forwarding rules.",
-    )
-    rule_conditions: PropertyRef = PropertyRef(
-        "rule_conditions", description="All conditions per priority as JSON arrays."
-    )
-    rule_forward_targets: PropertyRef = PropertyRef(
-        "rule_forward_targets",
-        description="Forwarding target groups and weights per priority as JSON arrays.",
-    )
-    rule_priorities: PropertyRef = PropertyRef(
-        "rule_priorities",
-        description="Rule priority per entry, aligned by index; 'default' for the default rule.",
-    )
-    rule_is_default: PropertyRef = PropertyRef(
-        "rule_is_default",
-        description="Whether each rule is the listener default rule, aligned by index.",
-    )
 
 
 @dataclass(frozen=True)
@@ -503,4 +469,154 @@ class ELBV2ListenerSchema(CartographyNodeSchema):
     )
     other_relationships: OtherRelationships = OtherRelationships(
         [ELBV2ListenerToLoadBalancerV2Rel()],
+    )
+
+
+# AWSELBV2ListenerRule Schema
+
+
+@dataclass(frozen=True)
+class ELBV2ListenerRuleNodeProperties(CartographyNodeProperties):
+    id: PropertyRef = PropertyRef(
+        "RuleArn",
+        description="Unique identifier for this `AWSELBV2ListenerRule` node.",
+    )
+    arn: PropertyRef = PropertyRef(
+        "RuleArn",
+        extra_index=True,
+        description="Amazon Resource Name (ARN) of this `AWSELBV2ListenerRule` node.",
+    )
+    priority: PropertyRef = PropertyRef(
+        "Priority",
+        description="Evaluation order of the rule on its listener, lowest first. Null for the default rule, which the listener evaluates last.",
+    )
+    is_default: PropertyRef = PropertyRef(
+        "IsDefault",
+        description="Whether this rule is the listener's default rule, which matches every request that no other rule matches.",
+    )
+    host_headers: PropertyRef = PropertyRef(
+        "HostHeaders",
+        description="Host names that the rule matches, case-insensitive. A pattern can use `*` for zero or more characters and `?` for exactly one.",
+    )
+    host_header_regexes: PropertyRef = PropertyRef(
+        "HostHeaderRegexes",
+        description="Regular expressions that the rule matches against the host name.",
+    )
+    path_patterns: PropertyRef = PropertyRef(
+        "PathPatterns",
+        description="URL path patterns that the rule matches, case-sensitive and without the query string. A pattern can use `*` for zero or more characters and `?` for exactly one.",
+    )
+    path_pattern_regexes: PropertyRef = PropertyRef(
+        "PathPatternRegexes",
+        description="Regular expressions that the rule matches against the URL path.",
+    )
+    http_headers: PropertyRef = PropertyRef(
+        "HttpHeaders",
+        description="HTTP header patterns that the rule matches, as `Header-Name: pattern`.",
+    )
+    http_header_regexes: PropertyRef = PropertyRef(
+        "HttpHeaderRegexes",
+        description="Regular expressions that the rule matches against HTTP headers, as `Header-Name: regex`.",
+    )
+    http_request_methods: PropertyRef = PropertyRef(
+        "HttpRequestMethods",
+        description="HTTP request methods that the rule matches.",
+    )
+    query_strings: PropertyRef = PropertyRef(
+        "QueryStrings",
+        description="Query string parameters that the rule matches, as `key=value`, or as `value` for a value without a key.",
+    )
+    source_ips: PropertyRef = PropertyRef(
+        "SourceIps",
+        description="Client source CIDR blocks that the rule matches.",
+    )
+    action_types: PropertyRef = PropertyRef(
+        "ActionTypes",
+        description="Types of the rule's actions in the order the load balancer performs them, such as `authenticate-oidc` followed by `forward`.",
+    )
+    requires_authentication: PropertyRef = PropertyRef(
+        "RequiresAuthentication",
+        description="Whether the rule authenticates users through OIDC or Amazon Cognito before it acts on the request.",
+    )
+    region: PropertyRef = PropertyRef(
+        "Region",
+        set_in_kwargs=True,
+        description="AWS Region containing this `AWSELBV2ListenerRule` node.",
+    )
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class ELBV2ListenerRuleToAWSAccountRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class ELBV2ListenerRuleToAWSAccountRel(CartographyRelSchema):
+    target_node_label: str = "AWSAccount"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("AWS_ID", set_in_kwargs=True)},
+    )
+    direction: LinkDirection = LinkDirection.INWARD
+    rel_label: str = "RESOURCE"
+    properties: ELBV2ListenerRuleToAWSAccountRelProperties = (
+        ELBV2ListenerRuleToAWSAccountRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class ELBV2ListenerRuleToListenerRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class ELBV2ListenerRuleToListenerRel(CartographyRelSchema):
+    target_node_label: str = "AWSELBV2Listener"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("ListenerArn")},
+    )
+    direction: LinkDirection = LinkDirection.INWARD
+    rel_label: str = "HAS_RULE"
+    properties: ELBV2ListenerRuleToListenerRelProperties = (
+        ELBV2ListenerRuleToListenerRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class ELBV2ListenerRuleToTargetGroupRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class ELBV2ListenerRuleToTargetGroupRel(CartographyRelSchema):
+    target_node_label: str = "AWSELBV2TargetGroup"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("ForwardTargetGroupArns", one_to_many=True)},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "FORWARDS_TO"
+    properties: ELBV2ListenerRuleToTargetGroupRelProperties = (
+        ELBV2ListenerRuleToTargetGroupRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class ELBV2ListenerRuleSchema(CartographyNodeSchema):
+    """Representation of an AWS Application Load Balancer listener [rule](https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_Rule.html).
+
+    A rule's conditions decide which requests it handles, and its actions decide what happens to them. The listener evaluates its rules by `priority` and runs the first rule whose conditions all match, so `(AWSELBV2Listener)-[:HAS_RULE]->(AWSELBV2ListenerRule)-[:FORWARDS_TO]->(AWSELBV2TargetGroup)` shows which host, path, and other request attributes reach each target group. A rule has a `FORWARDS_TO` relationship to every target group that its forward action sends traffic to with a weight above zero.
+
+    Only Application Load Balancers have listener rules. Network and Gateway Load Balancer listeners forward all traffic through their default action.
+    """
+
+    label: str = "AWSELBV2ListenerRule"
+    properties: ELBV2ListenerRuleNodeProperties = ELBV2ListenerRuleNodeProperties()
+    sub_resource_relationship: ELBV2ListenerRuleToAWSAccountRel = (
+        ELBV2ListenerRuleToAWSAccountRel()
+    )
+    other_relationships: OtherRelationships = OtherRelationships(
+        [
+            ELBV2ListenerRuleToListenerRel(),
+            ELBV2ListenerRuleToTargetGroupRel(),
+        ],
     )

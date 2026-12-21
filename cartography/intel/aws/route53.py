@@ -22,20 +22,13 @@ from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
 
-# ELB DNS names come in two layouts, because classic ELBs and ALB/NLB place the region
-# differently:
-#   classic:  name.REGION.elb.amazonaws.com   (region BEFORE `elb`)
-#   ALB/NLB:  name.elb.REGION.amazonaws.com   (region AFTER `elb`)
-# The literal suffix `.elb.amazonaws.com` matched the first layout and missed the second,
-# so only names in the `name.elb.REGION...` layout kept their `dualstack.` prefix and
-# failed to match their node. A region is always present between the pieces, so both
-# layouts are recognised by regex rather than a fixed suffix list. GovCloud ELBs use the
-# commercial domain; only China has its own.
+# ELB DNS names live under AWS-owned domains, so a match here cannot collide with a
+# customer zone. Classic and Application Load Balancers put the region before `elb`
+# (`name.REGION.elb.amazonaws.com`), and Network Load Balancers put it after
+# (`name.elb.REGION.amazonaws.com`). GovCloud ELBs use the commercial domain; only China
+# has its own.
 _ELB_DNS_NAME = re.compile(
-    r"\.(?:"
-    r"[a-z0-9-]+\.elb\.amazonaws\.com(\.cn)?"  # classic: region before elb
-    r"|elb\.[a-z0-9-]+\.amazonaws\.com(\.cn)?"  # ALB/NLB: region after elb
-    r")$",
+    r"\.(?:[a-z0-9-]+\.elb|elb\.[a-z0-9-]+)\.amazonaws\.com(?:\.cn)?$",
 )
 
 # Route53 returns every character outside a-z, 0-9, `-`, `_` and `.` as a `\ddd` octal escape,
@@ -73,12 +66,16 @@ def _normalize_dns_address(address: str) -> str:
 
 def _normalize_dns_target(value: str) -> str:
     """
-    Normalize a hostname-valued record target so it can be matched for equality against
-    node properties such as AWSLoadBalancerV2.dnsname or AWSEC2Instance.publicdnsname.
+    Normalize a CNAME or ALIAS target, additionally removing the `dualstack.` prefix from
+    an ELB name: the ELB APIs return the same load balancer's DNSName without it, so
+    leaving it in place means the record never matches. Route53 puts the prefix on alias
+    targets, and an operator can write a CNAME to the same dualstack name.
 
-    Strips the trailing root dot and lowercases: DNS names are case-insensitive, Route53
-    lowercases the names it stores, and the load balancer nodes lowercase their dnsname at
-    ingestion for the same reason.
+    The prefix is only an ELB artifact, hence the match against the AWS-owned ELB domains.
+    An alias may also point at another record in the same hosted zone, and a CNAME can
+    point at any hostname; there a leading `dualstack.` belongs to a genuinely different
+    hostname and stripping it would rewrite the target. A hostname in an arbitrary zone
+    can contain `.elb.` too, so only the suffix is conclusive.
     """
     if value.endswith("."):
         value = value[:-1]
@@ -199,8 +196,7 @@ def _transform_record_set(
                 "id": _create_dns_record_id(zone_id, name, "WEIGHTED_CNAME"),
             }
         else:
-            # This is a normal CNAME record. ELB-suffixed dualstack targets are
-            # normalized the same way as alias targets so they match the LB node.
+            # This is a normal CNAME record
             value = _normalize_record_target(record_set["ResourceRecords"][0]["Value"])
             return {
                 "name": name,

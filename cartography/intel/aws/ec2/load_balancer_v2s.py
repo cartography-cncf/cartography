@@ -1,6 +1,4 @@
-import json
 import logging
-import re
 from typing import Dict
 from typing import Iterator
 from typing import List
@@ -24,6 +22,7 @@ from cartography.graph.job import GraphJob
 from cartography.helpers import batch
 from cartography.intel.aws.util.botocore_config import create_boto3_client
 from cartography.intel.aws.util.botocore_config import get_botocore_config
+from cartography.models.aws.ec2.loadbalancerv2 import ELBV2ListenerRuleSchema
 from cartography.models.aws.ec2.loadbalancerv2 import ELBV2ListenerSchema
 from cartography.models.aws.ec2.loadbalancerv2 import ELBV2TargetGroupSchema
 from cartography.models.aws.ec2.loadbalancerv2 import LoadBalancerV2Schema
@@ -160,12 +159,6 @@ def get_load_balancer_v2_listener_rules(
     client: botocore.client.BaseClient,
     listener_arn: str,
 ) -> List[Dict]:
-    """Fetch an ELBv2 listener's routing rules (describe_rules).
-
-    Rules carry the path-pattern / host-header conditions and the forward target
-    group that decide which backend serves a given host+path. Without them the
-    graph can only link a load balancer to every target group it owns.
-    """
     paginator = client.get_paginator("describe_rules")
     rules: List[Dict] = []
     try:
@@ -179,161 +172,94 @@ def get_load_balancer_v2_listener_rules(
     return rules
 
 
-def _wildcard_to_regex_body(pattern: str) -> str:
-    """Translate an ALB wildcard pattern to a regex body (no anchors).
-
-    '*' matches any sequence of characters (including '/'), '?' exactly one.
-    Mirrors the CloudFront behavior path-pattern translation.
-    """
-    return re.escape(pattern).replace(r"\*", ".*").replace(r"\?", ".")
+_AUTHENTICATE_ACTION_TYPES = frozenset({"authenticate-cognito", "authenticate-oidc"})
 
 
-def _condition_values_to_regex(values: List[str], lowercase: bool = False) -> str:
-    """Combine condition values into one anchored alternation regex.
-
-    Returns '' when there are no values, meaning the condition matches anything.
-    """
-    if not values:
-        return ""
-    bodies = [_wildcard_to_regex_body(v.lower() if lowercase else v) for v in values]
-    return "^(?:" + "|".join(bodies) + ")$"
-
-
-def _regex_values_to_regex(
-    glob_values: List[str],
-    regex_values: List[str],
-    case_insensitive: bool = False,
-) -> str:
-    """Combine glob `Values` and verbatim `RegexValues` into one anchored regex.
-
-    Returns '' only when the rule carries no condition of this type at all, which
-    the consumer reads as "matches anything". Glob values are glob-translated;
-    regex values are already Java regexes and are wrapped as-is.
-
-    Case folding uses an inline `(?i:...)` group rather than calling `.lower()`
-    on the pattern: lowercasing regex source also rewrites character classes such
-    as `\\S` into `\\s`, silently inverting their meaning.
-    """
-    bodies = [_wildcard_to_regex_body(v) for v in glob_values]
-    bodies.extend(regex_values)
-    if not bodies:
-        return ""
-    combined = "^(?:" + "|".join(bodies) + ")$"
-    return f"(?i:{combined})" if case_insensitive else combined
-
-
-def _rule_condition_values(rule: Dict, field: str, config_key: str) -> List[str]:
-    """Collect the Values of every condition of the given field on a rule."""
-    values: List[str] = []
-    for cond in rule.get("Conditions") or []:
-        if cond.get("Field") != field:
-            continue
-        config = cond.get(config_key) or {}
-        values.extend(config.get("Values") or [])
-        # Legacy rule shape stores Values directly on the condition.
-        values.extend(cond.get("Values") or [])
-    return values
-
-
-def _rule_condition_regex_values(rule: Dict, field: str, config_key: str) -> List[str]:
-    """Collect RegexValues of every condition of the given field on a rule.
-
-    ALB listeners evaluate `RegexValues` with Java regex syntax rather than the
-    glob `Values` syntax, so they are kept separate and used verbatim.
-    """
-    values: List[str] = []
-    for cond in rule.get("Conditions") or []:
-        if cond.get("Field") != field:
-            continue
-        config = cond.get(config_key) or {}
-        values.extend(config.get("RegexValues") or [])
-    return values
-
-
-def _rule_forward_targets(rule: Dict) -> list[dict]:
-    for action in rule.get("Actions", []):
-        if action.get("Type") == "forward":
-            targets = action.get("ForwardConfig", {}).get("TargetGroups", [])
-            if targets:
-                return targets
-            if action.get("TargetGroupArn"):
-                return [{"TargetGroupArn": action["TargetGroupArn"], "Weight": 1}]
-    return []
-
-
-def _rule_forward_target_group_arn(rule: Dict) -> str:
-    """A host/path-only lookup is definitive only for a single eligible target."""
-    if any(
-        c.get("Field") not in {"host-header", "path-pattern"}
-        for c in rule.get("Conditions", [])
-    ):
-        return ""
-    eligible = [
-        t["TargetGroupArn"]
-        for t in _rule_forward_targets(rule)
-        if t.get("Weight", 1) > 0
+def _condition_values(
+    rule: Dict,
+    field: str,
+    config_key: str,
+    values_key: str = "Values",
+) -> List:
+    # DescribeRules repeats host-header and path-pattern values in a top-level
+    # `Values` beside the typed config. Read the config, and fall back to the
+    # top-level list only for a condition that has no config.
+    return [
+        value
+        for condition in rule["Conditions"]
+        if condition["Field"] == field
+        for value in condition.get(config_key, condition).get(values_key, [])
     ]
-    return eligible[0] if len(eligible) == 1 else ""
 
 
-def _listener_rule_sort_key(rule: Dict) -> Tuple[int, int]:
-    """Priority order: numeric priorities ascending, default rule last."""
-    if rule.get("IsDefault"):
-        return (1, 0)
-    try:
-        return (0, int(rule.get("Priority", "0")))
-    except (TypeError, ValueError):
-        return (0, 0)
+def _http_header_values(rule: Dict, values_key: str) -> List[str]:
+    return [
+        f"{condition['HttpHeaderConfig']['HttpHeaderName']}: {value}"
+        for condition in rule["Conditions"]
+        if condition["Field"] == "http-header"
+        for value in condition["HttpHeaderConfig"].get(values_key, [])
+    ]
 
 
-def _transform_listener_rules(listener: Dict) -> Dict:
-    """Build index-aligned rule-routing lists for a listener (priority order)."""
-    rules = sorted(listener.get("Rules") or [], key=_listener_rule_sort_key)
-    path_patterns: List[str] = []
-    path_regexes: List[str] = []
-    host_regexes: List[str] = []
-    target_group_arns: List[str] = []
-    priorities: List[str] = []
-    is_default: List[bool] = []
-    for rule in rules:
-        path_values = _rule_condition_values(rule, "path-pattern", "PathPatternConfig")
-        host_values = _rule_condition_values(rule, "host-header", "HostHeaderConfig")
-        path_regex_values = _rule_condition_regex_values(
-            rule, "path-pattern", "PathPatternConfig"
-        )
-        host_regex_values = _rule_condition_regex_values(
-            rule, "host-header", "HostHeaderConfig"
-        )
-        path_patterns.append("|".join(path_values + path_regex_values))
-        # `RegexValues` are already Java regexes, so they are combined verbatim
-        # rather than glob-translated. A condition that supplies only regexes
-        # must not collapse to '' ("match any"), which would route a request to
-        # the wrong target group.
-        path_regexes.append(_regex_values_to_regex(path_values, path_regex_values))
-        host_regexes.append(
-            _regex_values_to_regex(
-                host_values, host_regex_values, case_insensitive=True
+def _forward_target_group_arns(actions: List[Dict]) -> List[str]:
+    arns: List[str] = []
+    for action in actions:
+        if action["Type"] != "forward":
+            continue
+        if "ForwardConfig" in action:
+            # A weight of zero sends the target group no traffic.
+            arns.extend(
+                target_group["TargetGroupArn"]
+                for target_group in action["ForwardConfig"]["TargetGroups"]
+                if target_group.get("Weight", 1) > 0
             )
-        )
-        target_group_arns.append(_rule_forward_target_group_arn(rule))
-        priorities.append(
-            "default" if rule.get("IsDefault") else str(rule.get("Priority", ""))
-        )
-        is_default.append(bool(rule.get("IsDefault")))
+        else:
+            arns.append(action["TargetGroupArn"])
+    return arns
+
+
+def _transform_listener_rule(rule: Dict, listener_arn: str) -> Dict:
+    # DescribeRules does not return actions in the order the load balancer runs them.
+    actions = sorted(rule["Actions"], key=lambda action: action.get("Order", 0))
+    action_types = [action["Type"] for action in actions]
     return {
-        "rule_path_patterns": path_patterns or None,
-        "rule_path_regexes": path_regexes or None,
-        "rule_host_regexes": host_regexes or None,
-        "rule_target_group_arns": target_group_arns or None,
-        "rule_conditions": [json.dumps(rule.get("Conditions", [])) for rule in rules]
-        or None,
-        "rule_forward_targets": [
-            json.dumps(_rule_forward_targets(rule)) for rule in rules
-        ]
-        or None,
-        "rule_priorities": priorities or None,
-        "rule_is_default": is_default or None,
+        "RuleArn": rule["RuleArn"],
+        "ListenerArn": listener_arn,
+        "Priority": None if rule["IsDefault"] else int(rule["Priority"]),
+        "IsDefault": rule["IsDefault"],
+        "HostHeaders": _condition_values(rule, "host-header", "HostHeaderConfig"),
+        "HostHeaderRegexes": _condition_values(
+            rule, "host-header", "HostHeaderConfig", "RegexValues"
+        ),
+        "PathPatterns": _condition_values(rule, "path-pattern", "PathPatternConfig"),
+        "PathPatternRegexes": _condition_values(
+            rule, "path-pattern", "PathPatternConfig", "RegexValues"
+        ),
+        "HttpHeaders": _http_header_values(rule, "Values"),
+        "HttpHeaderRegexes": _http_header_values(rule, "RegexValues"),
+        "HttpRequestMethods": _condition_values(
+            rule, "http-request-method", "HttpRequestMethodConfig"
+        ),
+        "QueryStrings": [
+            f"{pair['Key']}={pair['Value']}" if pair.get("Key") else pair["Value"]
+            for pair in _condition_values(rule, "query-string", "QueryStringConfig")
+        ],
+        "SourceIps": _condition_values(rule, "source-ip", "SourceIpConfig"),
+        "ActionTypes": action_types,
+        "RequiresAuthentication": not _AUTHENTICATE_ACTION_TYPES.isdisjoint(
+            action_types
+        ),
+        "ForwardTargetGroupArns": _forward_target_group_arns(actions),
     }
+
+
+def _transform_listener_rules(data: List[Dict]) -> List[Dict]:
+    return [
+        _transform_listener_rule(rule, listener["ListenerArn"])
+        for lb in data
+        for listener in lb.get("Listeners", [])
+        for rule in listener.get("Rules", [])
+    ]
 
 
 @timeit
@@ -479,14 +405,13 @@ def get_loadbalancer_v2_data(
             client,
             elbv2["LoadBalancerArn"],
         )
-        # Routing rules decide which target group serves a host+path.
-        for listener in elbv2["Listeners"]:
-            if elbv2.get("Type") != "application":
-                continue
-            listener["Rules"] = get_load_balancer_v2_listener_rules(
-                client,
-                listener["ListenerArn"],
-            )
+        # Only Application Load Balancer listeners have rules.
+        if elbv2["Type"] == "application":
+            for listener in elbv2["Listeners"]:
+                listener["Rules"] = get_load_balancer_v2_listener_rules(
+                    client,
+                    listener["ListenerArn"],
+                )
         elbv2["TargetGroups"] = []
 
     if region_target_groups is None:
@@ -527,7 +452,7 @@ def get_unattached_load_balancer_v2_target_groups(
 def _transform_listener(listener: Dict, load_balancer_id: str) -> Dict:
     """Build the listener dict consumed by ELBV2ListenerSchema."""
     mutual_auth = listener.get("MutualAuthentication") or {}
-    transformed = {
+    return {
         "ListenerArn": listener["ListenerArn"],
         "Port": listener.get("Port"),
         "Protocol": listener.get("Protocol"),
@@ -542,8 +467,6 @@ def _transform_listener(listener: Dict, load_balancer_id: str) -> Dict:
         "TrustStoreAssociationStatus": mutual_auth.get("TrustStoreAssociationStatus"),
         "AdvertiseTrustStoreCaNames": mutual_auth.get("AdvertiseTrustStoreCaNames"),
     }
-    transformed.update(_transform_listener_rules(listener))
-    return transformed
 
 
 def _transform_target_group_node(target_group: Dict) -> Dict:
@@ -692,6 +615,17 @@ def load_load_balancer_v2s(
             ELBV2ListenerSchema(),
             listener_data,
             lastupdated=update_tag,
+            AWS_ID=current_aws_account_id,
+        )
+
+    rule_data = _transform_listener_rules(data)
+    if rule_data:
+        load(
+            neo4j_session,
+            ELBV2ListenerRuleSchema(),
+            rule_data,
+            lastupdated=update_tag,
+            Region=region,
             AWS_ID=current_aws_account_id,
         )
 
@@ -899,6 +833,11 @@ def cleanup_load_balancer_v2s(
     # Cleanup LoadBalancerV2 nodes
     GraphJob.from_node_schema(
         LoadBalancerV2Schema(),
+        common_job_parameters,
+    ).run(neo4j_session)
+
+    GraphJob.from_node_schema(
+        ELBV2ListenerRuleSchema(),
         common_job_parameters,
     ).run(neo4j_session)
 

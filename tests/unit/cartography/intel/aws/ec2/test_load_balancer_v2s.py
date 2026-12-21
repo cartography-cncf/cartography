@@ -8,6 +8,7 @@ from botocore.exceptions import SSLError
 from botocore.parsers import ResponseParserError
 
 from cartography.intel.aws.ec2 import load_balancer_v2s
+from tests.data.aws.ec2.load_balancer_v2s import DESCRIBE_RULES
 from tests.data.aws.ec2.load_balancer_v2s import REGION_ATTACHED_TG_ARN
 from tests.data.aws.ec2.load_balancer_v2s import REGION_LB_ARN
 from tests.data.aws.ec2.load_balancer_v2s import REGION_LB_DNS_NAME
@@ -18,6 +19,13 @@ from tests.data.aws.ec2.load_balancer_v2s import REGION_SHARED_TG_ARN
 from tests.data.aws.ec2.load_balancer_v2s import REGION_TARGET_GROUPS
 from tests.data.aws.ec2.load_balancer_v2s import REGION_TARGET_HEALTH
 from tests.data.aws.ec2.load_balancer_v2s import REGION_UNATTACHED_TG_ARN
+from tests.data.aws.ec2.load_balancer_v2s import RULES_ADMIN_RULE_ARN
+from tests.data.aws.ec2.load_balancer_v2s import RULES_API_TG_ARN
+from tests.data.aws.ec2.load_balancer_v2s import RULES_CANARY_RULE_ARN
+from tests.data.aws.ec2.load_balancer_v2s import RULES_DEFAULT_RULE_ARN
+from tests.data.aws.ec2.load_balancer_v2s import RULES_LEGACY_RULE_ARN
+from tests.data.aws.ec2.load_balancer_v2s import RULES_LEGACY_TG_ARN
+from tests.data.aws.ec2.load_balancer_v2s import RULES_LISTENER_ARN
 
 
 def _make_client_error(code: str, status_code: int, operation: str) -> ClientError:
@@ -459,13 +467,17 @@ def test_sync_load_balancer_v2s_keeps_target_groups_when_listing_is_denied(mocke
     assert get_data.call_args.kwargs["region_target_groups"] == []
     load.assert_called_once()
     assert load.call_args.args[5] == []
-    # Cleanup runs for load balancers and listeners only.
+    # Cleanup runs for load balancers, listeners, and listener rules only.
     graph_job.from_matchlink.assert_not_called()
     cleaned = {
         type(call.args[0]).__name__
         for call in graph_job.from_node_schema.call_args_list
     }
-    assert cleaned == {"LoadBalancerV2Schema", "ELBV2ListenerSchema"}
+    assert cleaned == {
+        "LoadBalancerV2Schema",
+        "ELBV2ListenerSchema",
+        "ELBV2ListenerRuleSchema",
+    }
 
 
 def test_sync_load_balancer_v2_expose_skips_cleanup_when_listing_is_denied(mocker):
@@ -491,3 +503,79 @@ def test_sync_load_balancer_v2_expose_skips_cleanup_when_listing_is_denied(mocke
 
     get_data.assert_not_called()
     cleanup.assert_not_called()
+
+
+def test_transform_listener_rules():
+    data = [
+        {
+            "Listeners": [
+                {"ListenerArn": RULES_LISTENER_ARN, "Rules": DESCRIBE_RULES},
+            ],
+        },
+    ]
+    no_conditions = {
+        "HostHeaders": [],
+        "HostHeaderRegexes": [],
+        "PathPatterns": [],
+        "PathPatternRegexes": [],
+        "HttpHeaders": [],
+        "HttpHeaderRegexes": [],
+        "HttpRequestMethods": [],
+        "QueryStrings": [],
+        "SourceIps": [],
+    }
+
+    rules = load_balancer_v2s._transform_listener_rules(data)
+
+    assert rules == [
+        {
+            **no_conditions,
+            "RuleArn": RULES_ADMIN_RULE_ARN,
+            "ListenerArn": RULES_LISTENER_ARN,
+            "Priority": 10,
+            "IsDefault": False,
+            "HostHeaders": ["admin.example.com"],
+            "HostHeaderRegexes": ["^admin-[0-9]+\\.example\\.com$"],
+            "PathPatterns": ["/admin/*", "/console/*"],
+            "ActionTypes": ["authenticate-oidc", "forward"],
+            "RequiresAuthentication": True,
+            "ForwardTargetGroupArns": [RULES_API_TG_ARN],
+        },
+        {
+            **no_conditions,
+            "RuleArn": RULES_CANARY_RULE_ARN,
+            "ListenerArn": RULES_LISTENER_ARN,
+            "Priority": 20,
+            "IsDefault": False,
+            "HttpHeaders": ["X-Release: canary"],
+            "HttpHeaderRegexes": ["X-Release: ^beta-.*$"],
+            "HttpRequestMethods": ["GET", "HEAD"],
+            "QueryStrings": ["version=2", "preview"],
+            "SourceIps": ["10.0.0.0/8"],
+            "ActionTypes": ["forward"],
+            "RequiresAuthentication": False,
+            # The canary target group has a weight of zero.
+            "ForwardTargetGroupArns": [RULES_API_TG_ARN],
+        },
+        {
+            **no_conditions,
+            "RuleArn": RULES_LEGACY_RULE_ARN,
+            "ListenerArn": RULES_LISTENER_ARN,
+            "Priority": 30,
+            "IsDefault": False,
+            "PathPatternRegexes": ["^/v1/.*$"],
+            "ActionTypes": ["forward"],
+            "RequiresAuthentication": False,
+            "ForwardTargetGroupArns": [RULES_LEGACY_TG_ARN],
+        },
+        {
+            **no_conditions,
+            "RuleArn": RULES_DEFAULT_RULE_ARN,
+            "ListenerArn": RULES_LISTENER_ARN,
+            "Priority": None,
+            "IsDefault": True,
+            "ActionTypes": ["redirect"],
+            "RequiresAuthentication": False,
+            "ForwardTargetGroupArns": [],
+        },
+    ]

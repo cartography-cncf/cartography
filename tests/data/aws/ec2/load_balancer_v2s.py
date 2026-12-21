@@ -240,3 +240,140 @@ REGION_TARGET_HEALTH = {
     REGION_SHARED_TG_ARN: [{"Target": {"Id": "i-0000000000000000b", "Port": 8080}}],
     REGION_UNATTACHED_TG_ARN: [{"Target": {"Id": "10.0.0.20", "Port": 443}}],
 }
+
+
+# DescribeRules for one Application Load Balancer listener, in the shape AWS returns:
+# host-header and path-pattern conditions repeat their values in a top-level `Values`,
+# and actions are not sorted by `Order`.
+RULES_LISTENER_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/web/50dc6c495c0c9188/f2f7dc8efc522ab2"
+RULES_API_TG_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/api/73e2d6bc24d8a067"
+RULES_CANARY_TG_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/canary/8e4bd4bf01a1c8a2"
+RULES_LEGACY_TG_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/legacy/09e0f2b9c63b9e9f"
+RULES_ADMIN_RULE_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener-rule/app/web/50dc6c495c0c9188/f2f7dc8efc522ab2/1a2b3c4d5e6f7a8b"
+RULES_CANARY_RULE_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener-rule/app/web/50dc6c495c0c9188/f2f7dc8efc522ab2/2b3c4d5e6f7a8b9c"
+RULES_LEGACY_RULE_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener-rule/app/web/50dc6c495c0c9188/f2f7dc8efc522ab2/3c4d5e6f7a8b9c0d"
+RULES_DEFAULT_RULE_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener-rule/app/web/50dc6c495c0c9188/f2f7dc8efc522ab2/4d5e6f7a8b9c0d1e"
+
+DESCRIBE_RULES = [
+    {
+        "RuleArn": RULES_ADMIN_RULE_ARN,
+        "Priority": "10",
+        "Conditions": [
+            {
+                "Field": "host-header",
+                "Values": ["admin.example.com"],
+                "HostHeaderConfig": {
+                    "Values": ["admin.example.com"],
+                    "RegexValues": ["^admin-[0-9]+\\.example\\.com$"],
+                },
+            },
+            {
+                "Field": "path-pattern",
+                "Values": ["/admin/*", "/console/*"],
+                "PathPatternConfig": {"Values": ["/admin/*", "/console/*"]},
+            },
+        ],
+        "Actions": [
+            {
+                "Type": "forward",
+                "TargetGroupArn": RULES_API_TG_ARN,
+                "Order": 2,
+                "ForwardConfig": {
+                    "TargetGroups": [{"TargetGroupArn": RULES_API_TG_ARN, "Weight": 1}],
+                    "TargetGroupStickinessConfig": {"Enabled": False},
+                },
+            },
+            {
+                "Type": "authenticate-oidc",
+                "AuthenticateOidcConfig": {
+                    "Issuer": "https://idp.example.com",
+                    "AuthorizationEndpoint": "https://idp.example.com/authorize",
+                    "TokenEndpoint": "https://idp.example.com/token",
+                    "UserInfoEndpoint": "https://idp.example.com/userinfo",
+                    "ClientId": "example-client",
+                },
+                "Order": 1,
+            },
+        ],
+        "IsDefault": False,
+        "Transforms": [],
+    },
+    {
+        "RuleArn": RULES_CANARY_RULE_ARN,
+        "Priority": "20",
+        "Conditions": [
+            {
+                "Field": "http-header",
+                "HttpHeaderConfig": {
+                    "HttpHeaderName": "X-Release",
+                    "Values": ["canary"],
+                    "RegexValues": ["^beta-.*$"],
+                },
+            },
+            {
+                "Field": "query-string",
+                "QueryStringConfig": {
+                    "Values": [{"Key": "version", "Value": "2"}, {"Value": "preview"}],
+                },
+            },
+            {
+                "Field": "http-request-method",
+                "HttpRequestMethodConfig": {"Values": ["GET", "HEAD"]},
+            },
+            {
+                "Field": "source-ip",
+                "SourceIpConfig": {"Values": ["10.0.0.0/8"]},
+            },
+        ],
+        "Actions": [
+            {
+                "Type": "forward",
+                "Order": 1,
+                "ForwardConfig": {
+                    "TargetGroups": [
+                        {"TargetGroupArn": RULES_API_TG_ARN, "Weight": 90},
+                        {"TargetGroupArn": RULES_CANARY_TG_ARN, "Weight": 0},
+                    ],
+                },
+            },
+        ],
+        "IsDefault": False,
+        "Transforms": [],
+    },
+    {
+        "RuleArn": RULES_LEGACY_RULE_ARN,
+        "Priority": "30",
+        "Conditions": [
+            {
+                "Field": "path-pattern",
+                "PathPatternConfig": {"RegexValues": ["^/v1/.*$"]},
+            },
+        ],
+        "Actions": [
+            {"Type": "forward", "TargetGroupArn": RULES_LEGACY_TG_ARN, "Order": 1},
+        ],
+        "IsDefault": False,
+        "Transforms": [],
+    },
+    {
+        "RuleArn": RULES_DEFAULT_RULE_ARN,
+        "Priority": "default",
+        "Conditions": [],
+        "Actions": [
+            {
+                "Type": "redirect",
+                "Order": 1,
+                "RedirectConfig": {
+                    "Protocol": "HTTPS",
+                    "Port": "443",
+                    "Host": "#{host}",
+                    "Path": "/#{path}",
+                    "Query": "#{query}",
+                    "StatusCode": "HTTP_301",
+                },
+            },
+        ],
+        "IsDefault": True,
+        "Transforms": [],
+    },
+]
