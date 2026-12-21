@@ -1,5 +1,7 @@
 import logging
 from collections import namedtuple
+from typing import Any
+from typing import Callable
 from typing import Dict
 from typing import List
 from typing import NamedTuple
@@ -19,6 +21,7 @@ from cartography.analysis.gcp.analysis import GCP_COMPUTE_INSTANCE_VPC_ANALYSIS
 from cartography.analysis.gcp.analysis import GCP_GKE_ASSET_EXPOSURE
 from cartography.analysis.gcp.analysis import GCP_GKE_BASIC_AUTH
 from cartography.analysis.gcp.analysis import GCP_LB_EXPOSURE
+from cartography.client.core.tx import read_list_of_values_tx
 from cartography.config import Config
 from cartography.graph.job import GraphJob
 from cartography.intel.gcp import apikeys
@@ -59,16 +62,26 @@ from cartography.intel.gcp.cloudrun.util import discover_cloud_run_locations
 from cartography.intel.gcp.crm.folders import sync_gcp_folders
 from cartography.intel.gcp.crm.orgs import sync_gcp_organizations
 from cartography.intel.gcp.crm.projects import sync_gcp_projects
+from cartography.intel.gcp.labels import cleanup as cleanup_labels
 from cartography.intel.gcp.util import classify_gcp_http_error
 from cartography.intel.gcp.util import parse_and_validate_gcp_requested_syncs
 from cartography.intel.gcp.util import summarize_gcp_http_error
+from cartography.intel.gcp.vertex.datasets import cleanup_vertex_ai_datasets
 from cartography.intel.gcp.vertex.datasets import sync_vertex_ai_datasets
+from cartography.intel.gcp.vertex.deployed_models import (
+    cleanup_vertex_ai_deployed_models,
+)
 from cartography.intel.gcp.vertex.deployed_models import sync_vertex_ai_deployed_models
+from cartography.intel.gcp.vertex.endpoints import cleanup_vertex_ai_endpoints
 from cartography.intel.gcp.vertex.endpoints import sync_vertex_ai_endpoints
+from cartography.intel.gcp.vertex.feature_groups import cleanup_feature_groups
 from cartography.intel.gcp.vertex.feature_groups import sync_feature_groups
+from cartography.intel.gcp.vertex.instances import cleanup_workbench_instances
 from cartography.intel.gcp.vertex.instances import sync_workbench_instances
+from cartography.intel.gcp.vertex.models import cleanup_vertex_ai_models
 from cartography.intel.gcp.vertex.models import get_vertex_ai_locations
 from cartography.intel.gcp.vertex.models import sync_vertex_ai_models
+from cartography.intel.gcp.vertex.training_pipelines import cleanup_training_pipelines
 from cartography.intel.gcp.vertex.training_pipelines import sync_training_pipelines
 from cartography.models.gcp.crm.folders import GCPFolderSchema
 from cartography.models.gcp.crm.organizations import GCPOrganizationSchema
@@ -106,19 +119,197 @@ service_names = Services(
 )
 
 
+CleanupFunction = Callable[[neo4j.Session, dict[str, Any]], None]
+
+
+class _ServiceCleanup(NamedTuple):
+    labels: frozenset[str]
+    cleanups: tuple[CleanupFunction, ...]
+
+
+def _label_cleanup(resource_type: str) -> CleanupFunction:
+    return lambda neo4j_session, params: cleanup_labels(
+        neo4j_session,
+        resource_type,
+        params,
+    )
+
+
+# The cleanup each module runs at the end of its sync, run on its own when the
+# module's API is disabled on a project: the API then lists nothing, so what an
+# earlier sync ingested is gone. It runs only while the project still holds one
+# of the module's labels, so a project that never used the API costs no writes.
+# IAM is not here because a project with the IAM API disabled is read through
+# Cloud Asset Inventory instead. Artifact Registry is not here because its
+# images and layers are shared across projects and are cleaned up within its
+# sync.
+_DISABLED_SERVICE_CLEANUPS: dict[str, _ServiceCleanup] = {
+    service_names.compute: _ServiceCleanup(
+        frozenset(
+            {
+                "GCPBackendService",
+                "GCPCloudArmorPolicy",
+                "GCPFirewall",
+                "GCPForwardingRule",
+                "GCPInstance",
+                "GCPInstanceGroup",
+                "GCPNetworkEndpointGroup",
+                "GCPNetworkInterface",
+                "GCPNetworkTag",
+                "GCPSslPolicy",
+                "GCPSubnet",
+                "GCPTargetHttpsProxy",
+                "GCPTargetSslProxy",
+                "GCPVpc",
+                "GCPVpnGateway",
+                "GCPVpnTunnel",
+            }
+        ),
+        (compute.cleanup_gcp_compute,),
+    ),
+    service_names.storage: _ServiceCleanup(
+        frozenset({"GCPBucket"}),
+        (_label_cleanup("gcp_bucket"), storage.cleanup_gcp_buckets),
+    ),
+    service_names.gke: _ServiceCleanup(
+        frozenset({"GKECluster", "GKENodePool"}),
+        (_label_cleanup("gke_cluster"), gke.cleanup_gke_clusters),
+    ),
+    service_names.dns: _ServiceCleanup(
+        frozenset({"GCPDNSZone", "GCPRecordSet"}),
+        (_label_cleanup("dns_zone"), dns.cleanup_dns_records),
+    ),
+    service_names.kms: _ServiceCleanup(
+        frozenset({"GCPCryptoKey", "GCPKeyRing"}),
+        (kms.cleanup_kms,),
+    ),
+    service_names.bigtable: _ServiceCleanup(
+        frozenset(
+            {
+                "GCPBigtableAppProfile",
+                "GCPBigtableBackup",
+                "GCPBigtableCluster",
+                "GCPBigtableInstance",
+                "GCPBigtableTable",
+            }
+        ),
+        (
+            bigtable_backup.cleanup_bigtable_backups,
+            bigtable_app_profile.cleanup_bigtable_app_profiles,
+            bigtable_table.cleanup_bigtable_tables,
+            bigtable_cluster.cleanup_bigtable_clusters,
+            _label_cleanup("bigtable_instance"),
+            bigtable_instance.cleanup_bigtable_instances,
+        ),
+    ),
+    service_names.aiplatform: _ServiceCleanup(
+        frozenset(
+            {
+                "GCPVertexAIDataset",
+                "GCPVertexAIDeployedModel",
+                "GCPVertexAIEndpoint",
+                "GCPVertexAIFeatureGroup",
+                "GCPVertexAIModel",
+                "GCPVertexAITrainingPipeline",
+                "GCPVertexAIWorkbenchInstance",
+            }
+        ),
+        (
+            cleanup_vertex_ai_deployed_models,
+            cleanup_vertex_ai_endpoints,
+            cleanup_vertex_ai_models,
+            cleanup_workbench_instances,
+            cleanup_training_pipelines,
+            cleanup_feature_groups,
+            cleanup_vertex_ai_datasets,
+        ),
+    ),
+    service_names.cloud_sql: _ServiceCleanup(
+        frozenset(
+            {
+                "GCPCloudSQLBackupConfiguration",
+                "GCPCloudSQLDatabase",
+                "GCPCloudSQLInstance",
+                "GCPCloudSQLUser",
+            }
+        ),
+        (
+            cloud_sql_backup_config.cleanup_sql_backup_configs,
+            cloud_sql_user.cleanup_sql_users,
+            cloud_sql_database.cleanup_sql_databases,
+            _label_cleanup("cloud_sql_instance"),
+            cloud_sql_instance.cleanup_sql_instances,
+        ),
+    ),
+    service_names.gcf: _ServiceCleanup(
+        frozenset({"GCPCloudFunction"}),
+        (_label_cleanup("cloud_function"), gcf.cleanup_gcp_cloud_functions),
+    ),
+    service_names.secretsmanager: _ServiceCleanup(
+        frozenset({"GCPSecretManagerSecret", "GCPSecretManagerSecretVersion"}),
+        (
+            _label_cleanup("secret_manager_secret"),
+            secretsmanager.cleanup_secret_versions,
+            secretsmanager.cleanup_secrets,
+        ),
+    ),
+    service_names.cloud_run: _ServiceCleanup(
+        frozenset(
+            {
+                "GCPCloudRunExecution",
+                "GCPCloudRunJob",
+                "GCPCloudRunJobContainer",
+                "GCPCloudRunRevision",
+                "GCPCloudRunService",
+                "GCPCloudRunServiceContainer",
+            }
+        ),
+        (
+            cloudrun_execution.cleanup_executions,
+            cloudrun_revision.cleanup_revisions,
+            _label_cleanup("cloud_run_job"),
+            cloudrun_job.cleanup_containers,
+            cloudrun_job.cleanup_jobs,
+            _label_cleanup("cloud_run_service"),
+            cloudrun_service.cleanup_containers,
+            cloudrun_service.cleanup_services,
+        ),
+    ),
+    service_names.bigquery: _ServiceCleanup(
+        frozenset({"GCPBigQueryDataset", "GCPBigQueryRoutine", "GCPBigQueryTable"}),
+        (
+            bigquery_routine.cleanup_bigquery_routines,
+            bigquery_table.cleanup_bigquery_tables,
+            bigquery_dataset.cleanup_bigquery_datasets,
+        ),
+    ),
+    service_names.bigquery_connection: _ServiceCleanup(
+        frozenset({"GCPBigQueryConnection"}),
+        (bigquery_connection.cleanup_bigquery_connections,),
+    ),
+    service_names.apikeys: _ServiceCleanup(
+        frozenset({"GCPApiKey"}),
+        (apikeys.cleanup_api_keys,),
+    ),
+}
+
+
 class GCPProjectResourcesSyncResult(NamedTuple):
     policy_bindings_cleanup_safe: bool
     policy_bindings_cleanup_skip_reason: str | None = None
 
 
-def _services_enabled_on_project(serviceusage: Resource, project_id: str) -> Set:
+def _services_enabled_on_project(
+    serviceusage: Resource,
+    project_id: str,
+) -> Set[str] | None:
     """
     Return a list of all Google API services that are enabled on the given project ID.
     See https://cloud.google.com/service-usage/docs/reference/rest/v1/services/list for data shape.
     :param serviceusage: the serviceusage resource provider. See https://cloud.google.com/service-usage/docs/overview.
     :param project_id: The project ID number to sync.  See  the `projectId` field in
     https://cloud.google.com/resource-manager/reference/rest/v1/projects
-    :return: A set of services that are enabled on the project
+    :return: The services enabled on the project, or None when they could not be listed
     """
     try:
         req = serviceusage.services().list(
@@ -146,10 +337,53 @@ def _services_enabled_on_project(serviceusage: Resource, project_id: str) -> Set
             category,
             summarize_gcp_http_error(http_error),
         )
-        # Returning an empty set here is intentional: callers treat the project as
-        # having no visible enabled services, which preserves current-state semantics
-        # without surfacing noisy access errors for Google-managed projects.
-        return set()
+        # None, not an empty set: a project whose services could not be listed
+        # keeps its data, while one that lists none has every API disabled.
+        return None
+
+
+def _cleanup_disabled_services(
+    neo4j_session: neo4j.Session,
+    services: Set[str],
+    project_id: str,
+    common_job_parameters: Dict,
+) -> None:
+    labels_in_graph = set(
+        neo4j_session.execute_read(
+            read_list_of_values_tx,
+            """
+            MATCH (:GCPProject {id: $project_id})-[:RESOURCE]->(n)
+            UNWIND labels(n) AS label
+            WITH DISTINCT label
+            WHERE label IN $labels
+            RETURN label
+            """,
+            project_id=project_id,
+            labels=sorted(
+                set().union(*(_DISABLED_SERVICE_CLEANUPS[s].labels for s in services))
+            ),
+        )
+    )
+    stale = sorted(
+        s for s in services if _DISABLED_SERVICE_CLEANUPS[s].labels & labels_in_graph
+    )
+    if not stale:
+        return
+    logger.info(
+        "APIs disabled on project %s: %s. Removing their resources from the graph.",
+        project_id,
+        ", ".join(stale),
+    )
+    # Modules name the project parameter of their cleanup jobs differently.
+    params = {
+        **common_job_parameters,
+        "PROJECT_ID": project_id,
+        "project_id": project_id,
+        "projectId": project_id,
+    }
+    for service in stale:
+        for cleanup in _DISABLED_SERVICE_CLEANUPS[service].cleanups:
+            cleanup(neo4j_session, params)
 
 
 def _sync_project_resources(
@@ -204,9 +438,15 @@ def _sync_project_resources(
             permission_relationships.GCPPrincipalPermissionContext | None
         ) = None
         role_permissions_by_name = dict(org_role_permissions_by_name or {})
-        enabled_services = _services_enabled_on_project(
+        listed_services = _services_enabled_on_project(
             build_client("serviceusage", "v1", credentials=credentials),
             project_id,
+        )
+        enabled_services = listed_services or set()
+        disabled_services = (
+            set(_DISABLED_SERVICE_CLEANUPS) - listed_services
+            if listed_services is not None
+            else set()
         )
 
         # If the user specified --gcp-requested-syncs, filter enabled_services
@@ -218,6 +458,15 @@ def _sync_project_resources(
                 if hasattr(service_names, r)
             }
             enabled_services = enabled_services & requested_service_apis
+            disabled_services = disabled_services & requested_service_apis
+
+        if disabled_services:
+            _cleanup_disabled_services(
+                neo4j_session,
+                disabled_services,
+                project_id,
+                common_job_parameters,
+            )
 
         # Track whether IAM sync succeeded for this project.
         # Only run IAM cleanup if sync succeeded to avoid deleting valid data

@@ -56,7 +56,7 @@ def _make_cai_client_error(error: HttpError) -> MagicMock:
 
 
 class TestServicesEnabledOnProjectHttpErrors:
-    def test_returns_empty_set_for_http_error(self):
+    def test_returns_none_for_http_error(self):
         serviceusage = _make_serviceusage_client_error(
             _make_http_error(403, reason="forbidden", message="Permission denied"),
         )
@@ -66,7 +66,7 @@ class TestServicesEnabledOnProjectHttpErrors:
                 serviceusage,
                 "test-project",
             )
-            == set()
+            is None
         )
 
 

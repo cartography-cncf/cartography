@@ -316,3 +316,50 @@ def test_cleanup_preserves_current_removes_stale(mock_get_backups, neo4j_session
         "projects/test-project/instances/inst/clusters/cluster1/backups/stale-backup"
         not in backup_ids
     ), "Stale backup should be cleaned up"
+
+
+def _sync_with_listed_services(neo4j_session, listed_services):
+    with (
+        patch(
+            "cartography.intel.gcp._services_enabled_on_project",
+            return_value=listed_services,
+        ),
+        patch("cartography.intel.gcp.build_client", return_value=MagicMock()),
+    ):
+        gcp._sync_project_resources(
+            neo4j_session,
+            [{"projectId": TEST_PROJECT_ID}],
+            TEST_UPDATE_TAG,
+            {"UPDATE_TAG": TEST_UPDATE_TAG},
+            MagicMock(),
+            requested_syncs={"gke", "storage"},
+        )
+
+
+def test_project_resource_sync_removes_resources_of_disabled_apis(neo4j_session):
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    _create_gcp_project(neo4j_session, TEST_PROJECT_ID, TEST_UPDATE_TAG)
+    _create_stale_project_resource(neo4j_session, "GKECluster", "old-cluster")
+    _create_stale_project_resource(neo4j_session, "GCPBucket", "old-bucket")
+    _create_stale_project_resource(neo4j_session, "GCPCloudSQLInstance", "old-sql")
+
+    _sync_with_listed_services(neo4j_session, set())
+
+    assert check_nodes(neo4j_session, "GKECluster", ["id"]) == set()
+    assert check_nodes(neo4j_session, "GCPBucket", ["id"]) == set()
+    # Cloud SQL was not requested, so its data stays.
+    assert check_nodes(neo4j_session, "GCPCloudSQLInstance", ["id"]) == {("old-sql",)}
+
+
+def test_project_resource_sync_keeps_resources_when_services_cannot_be_listed(
+    neo4j_session,
+):
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    _create_gcp_project(neo4j_session, TEST_PROJECT_ID, TEST_UPDATE_TAG)
+    _create_stale_project_resource(neo4j_session, "GKECluster", "old-cluster")
+    _create_stale_project_resource(neo4j_session, "GCPBucket", "old-bucket")
+
+    _sync_with_listed_services(neo4j_session, None)
+
+    assert check_nodes(neo4j_session, "GKECluster", ["id"]) == {("old-cluster",)}
+    assert check_nodes(neo4j_session, "GCPBucket", ["id"]) == {("old-bucket",)}
