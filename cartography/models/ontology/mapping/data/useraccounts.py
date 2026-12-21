@@ -468,7 +468,16 @@ aws_mapping = OntologyMapping(
             node_label="AWSSSOUser",
             eligible_for_source=False,
             fields=[
-                OntologyFieldMapping(ontology_field="username", node_field="user_name")
+                OntologyFieldMapping(ontology_field="username", node_field="user_name"),
+                OntologyFieldMapping(
+                    ontology_field="fullname", node_field="display_name"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="active",
+                    node_field="user_status",
+                    extra={"values": ["ENABLED"]},
+                    special_handling="equal_boolean",
+                ),
             ],
         ),
     ],
