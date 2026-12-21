@@ -50,11 +50,10 @@ class AWSDNSRecordNodeProperties(CartographyNodeProperties):
         description=(
             "If it is an A or AAAA record, this is the IP address the DNSRecord resolves to. "
             "For CNAME or ALIAS records, this is the target hostname or AWS resource name, "
-            "lowercased and with the trailing root dot removed. Alias targets pointing at a "
-            "load balancer additionally have Route53's `dualstack.` prefix removed, since the "
-            "ELB APIs report the same load balancer without it. Everywhere else a leading "
-            "`dualstack.` is kept, because on an ordinary CNAME or an alias to another record "
-            "in the same hosted zone it is part of a genuinely different hostname. If it is an "
+            "lowercased and with the trailing root dot removed. A target that points at a "
+            "load balancer also loses its `dualstack.` prefix, because the ELB APIs report "
+            "the same load balancer without it. Any other target keeps a leading "
+            "`dualstack.`, because there it is part of a different hostname. If it is an "
             "NS record, the `name` is used here. For an Elasticsearch domain endpoint record, "
             "this is the comma-separated list of IP addresses that the endpoint resolved to."
         ),

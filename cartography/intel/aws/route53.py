@@ -22,11 +22,14 @@ from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
 
-# ELB DNS names live under AWS-owned domains, so a suffix match here cannot collide with a
-# customer zone. GovCloud ELBs use the commercial domain; only China has its own.
-_ELB_DNS_SUFFIXES = (
-    ".elb.amazonaws.com",
-    ".elb.amazonaws.com.cn",
+# ELB DNS names live under AWS-owned domains, so a match here cannot collide with a
+# customer zone. Classic and Application Load Balancers put the region before `elb`
+# (`name.REGION.elb.amazonaws.com`), and Network Load Balancers put it after
+# (`name.elb.REGION.amazonaws.com`). GovCloud ELBs use the commercial domain; only China
+# has its own.
+_AWS_REGION = r"[a-z]{2}(?:-[a-z]+)+-[0-9]+"
+_ELB_DNS_NAME = re.compile(
+    rf"[a-z0-9-]+\.(?:{_AWS_REGION}\.elb|elb\.{_AWS_REGION})\.amazonaws\.com(?:\.cn)?",
 )
 
 # Route53 returns every character outside a-z, 0-9, `-`, `_` and `.` as a `\ddd` octal escape,
@@ -76,24 +79,24 @@ def _normalize_dns_target(value: str) -> str:
     return value.lower()
 
 
-def _normalize_alias_target(value: str) -> str:
+def _normalize_record_target(value: str) -> str:
     """
-    Normalize an AliasTarget's DNSName, additionally removing the `dualstack.` prefix that
-    Route53 puts on alias targets pointing at an ELB: the ELB APIs return the same load
-    balancer's DNSName without it, so leaving it in place means the alias never matches.
+    Normalize a CNAME or ALIAS target, additionally removing the `dualstack.` prefix from
+    an ELB name: the ELB APIs return the same load balancer's DNSName without it, so
+    leaving it in place means the record never matches. Route53 puts the prefix on alias
+    targets, and an operator can write a CNAME to the same dualstack name.
 
-    The prefix is only an ELB artifact, hence the suffix check against the AWS-owned ELB
-    domains. An alias may also point at another record in the same hosted zone, and an ordinary
-    CNAME's value is zone data written by the operator; in both of those a leading `dualstack.`
-    belongs to a genuinely different hostname and stripping it would rewrite the target. A
-    hostname in an arbitrary zone can contain `.elb.` too, so only the suffix is conclusive.
+    The prefix is only an ELB artifact, hence the full match against the AWS-owned ELB
+    name layouts. An alias may also point at another record in the same hosted zone, and
+    a CNAME can point at any hostname; there a leading `dualstack.` belongs to a different
+    hostname and stripping it would rewrite the target.
     """
     normalized = _normalize_dns_target(value)
     if not normalized.startswith("dualstack."):
         return normalized
 
     without_dualstack = normalized.removeprefix("dualstack.")
-    if without_dualstack.endswith(_ELB_DNS_SUFFIXES):
+    if _ELB_DNS_NAME.fullmatch(without_dualstack):
         return without_dualstack
     return normalized
 
@@ -177,7 +180,7 @@ def _transform_record_set(
     if record_set["Type"] == "CNAME":
         if "AliasTarget" in record_set:
             # this is a weighted CNAME record
-            value = _normalize_alias_target(record_set["AliasTarget"]["DNSName"])
+            value = _normalize_record_target(record_set["AliasTarget"]["DNSName"])
             return {
                 "name": name,
                 "type": "CNAME",
@@ -187,7 +190,7 @@ def _transform_record_set(
             }
         else:
             # This is a normal CNAME record
-            value = _normalize_dns_target(record_set["ResourceRecords"][0]["Value"])
+            value = _normalize_record_target(record_set["ResourceRecords"][0]["Value"])
             return {
                 "name": name,
                 "type": "CNAME",
@@ -204,7 +207,7 @@ def _transform_record_set(
                 "name": name,
                 "type": "ALIAS",
                 "zoneid": zone_id,
-                "value": _normalize_alias_target(record_set["AliasTarget"]["DNSName"]),
+                "value": _normalize_record_target(record_set["AliasTarget"]["DNSName"]),
                 "id": _create_dns_record_id(zone_id, name, "ALIAS"),
             }
         else:
@@ -226,7 +229,7 @@ def _transform_record_set(
     elif record_set["Type"] == "AAAA":
         if "AliasTarget" in record_set:
             # AAAA alias records follow the same pattern as A aliases but map to IPv6 targets
-            value = _normalize_alias_target(record_set["AliasTarget"]["DNSName"])
+            value = _normalize_record_target(record_set["AliasTarget"]["DNSName"])
             return {
                 "name": name,
                 "type": "ALIAS",

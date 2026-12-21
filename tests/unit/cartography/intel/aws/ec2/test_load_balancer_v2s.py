@@ -8,6 +8,7 @@ from botocore.exceptions import SSLError
 from botocore.parsers import ResponseParserError
 
 from cartography.intel.aws.ec2 import load_balancer_v2s
+from tests.data.aws.ec2.load_balancer_v2s import DESCRIBE_RULES
 from tests.data.aws.ec2.load_balancer_v2s import REGION_ATTACHED_TG_ARN
 from tests.data.aws.ec2.load_balancer_v2s import REGION_LB_ARN
 from tests.data.aws.ec2.load_balancer_v2s import REGION_LB_DNS_NAME
@@ -18,6 +19,14 @@ from tests.data.aws.ec2.load_balancer_v2s import REGION_SHARED_TG_ARN
 from tests.data.aws.ec2.load_balancer_v2s import REGION_TARGET_GROUPS
 from tests.data.aws.ec2.load_balancer_v2s import REGION_TARGET_HEALTH
 from tests.data.aws.ec2.load_balancer_v2s import REGION_UNATTACHED_TG_ARN
+from tests.data.aws.ec2.load_balancer_v2s import RULES_ADMIN_RULE_ARN
+from tests.data.aws.ec2.load_balancer_v2s import RULES_API_TG_ARN
+from tests.data.aws.ec2.load_balancer_v2s import RULES_CANARY_RULE_ARN
+from tests.data.aws.ec2.load_balancer_v2s import RULES_DEFAULT_RULE_ARN
+from tests.data.aws.ec2.load_balancer_v2s import RULES_LEGACY_RULE_ARN
+from tests.data.aws.ec2.load_balancer_v2s import RULES_LEGACY_TG_ARN
+from tests.data.aws.ec2.load_balancer_v2s import RULES_LISTENER_ARN
+from tests.data.aws.ec2.load_balancer_v2s import RULES_PUBLIC_RULE_ARN
 
 
 def _make_client_error(code: str, status_code: int, operation: str) -> ClientError:
@@ -459,13 +468,17 @@ def test_sync_load_balancer_v2s_keeps_target_groups_when_listing_is_denied(mocke
     assert get_data.call_args.kwargs["region_target_groups"] == []
     load.assert_called_once()
     assert load.call_args.args[5] == []
-    # Cleanup runs for load balancers and listeners only.
+    # Cleanup runs for load balancers, listeners, and listener rules only.
     graph_job.from_matchlink.assert_not_called()
     cleaned = {
         type(call.args[0]).__name__
         for call in graph_job.from_node_schema.call_args_list
     }
-    assert cleaned == {"LoadBalancerV2Schema", "ELBV2ListenerSchema"}
+    assert cleaned == {
+        "LoadBalancerV2Schema",
+        "ELBV2ListenerSchema",
+        "ELBV2ListenerRuleSchema",
+    }
 
 
 def test_sync_load_balancer_v2_expose_skips_cleanup_when_listing_is_denied(mocker):
@@ -491,3 +504,158 @@ def test_sync_load_balancer_v2_expose_skips_cleanup_when_listing_is_denied(mocke
 
     get_data.assert_not_called()
     cleanup.assert_not_called()
+
+
+def test_transform_listener_rules():
+    data = [
+        {
+            "DNSName": "web-1234567890.us-east-1.elb.amazonaws.com",
+            "Listeners": [
+                {"ListenerArn": RULES_LISTENER_ARN, "Rules": DESCRIBE_RULES},
+            ],
+        },
+    ]
+    no_conditions = {
+        "HostHeaders": [],
+        "HostHeaderRegexes": [],
+        "PathPatterns": [],
+        "PathPatternRegexes": [],
+        "HttpHeaders": [],
+        "HttpHeaderRegexes": [],
+        "HttpRequestMethods": [],
+        "QueryStrings": [],
+        "SourceIps": [],
+    }
+
+    rules = load_balancer_v2s._transform_listener_rules(data)
+
+    assert rules == [
+        {
+            **no_conditions,
+            "RuleArn": RULES_ADMIN_RULE_ARN,
+            "ListenerArn": RULES_LISTENER_ARN,
+            "Priority": 10,
+            "IsDefault": False,
+            "HostHeaders": ["admin.example.com"],
+            "HostHeaderRegexes": ["^admin-[0-9]+\\.example\\.com$"],
+            "PathPatterns": ["/admin/*", "/console/*"],
+            "ActionTypes": ["authenticate-oidc", "forward"],
+            "RequiresAuthentication": True,
+            "ForwardTargetGroupArns": [RULES_API_TG_ARN],
+        },
+        {
+            **no_conditions,
+            "RuleArn": RULES_CANARY_RULE_ARN,
+            "ListenerArn": RULES_LISTENER_ARN,
+            "Priority": 20,
+            "IsDefault": False,
+            "HttpHeaders": ["X-Release: canary OR beta"],
+            # Two conditions that must both match; the first matches either pair.
+            "QueryStrings": ["version=2 OR preview", "lang=en"],
+            "ActionTypes": ["forward"],
+            "RequiresAuthentication": False,
+            # The canary target group has a weight of zero.
+            "ForwardTargetGroupArns": [RULES_API_TG_ARN, RULES_LEGACY_TG_ARN],
+        },
+        {
+            **no_conditions,
+            "RuleArn": RULES_LEGACY_RULE_ARN,
+            "ListenerArn": RULES_LISTENER_ARN,
+            "Priority": 30,
+            "IsDefault": False,
+            "PathPatternRegexes": ["^/v1/.*$"],
+            "HttpRequestMethods": ["GET", "HEAD"],
+            "SourceIps": ["10.0.0.0/8"],
+            "ActionTypes": ["jwt-validation", "forward"],
+            "RequiresAuthentication": True,
+            "ForwardTargetGroupArns": [RULES_LEGACY_TG_ARN],
+        },
+        {
+            **no_conditions,
+            "RuleArn": RULES_PUBLIC_RULE_ARN,
+            "ListenerArn": RULES_LISTENER_ARN,
+            "Priority": 40,
+            "IsDefault": False,
+            "PathPatterns": ["/public/*"],
+            "HttpHeaderRegexes": ["User-Agent: ^curl/.*$"],
+            "ActionTypes": ["authenticate-cognito", "forward"],
+            # `allow` lets unauthenticated requests through to the forward action.
+            "RequiresAuthentication": False,
+            "ForwardTargetGroupArns": [RULES_API_TG_ARN],
+        },
+        {
+            **no_conditions,
+            "RuleArn": RULES_DEFAULT_RULE_ARN,
+            "ListenerArn": RULES_LISTENER_ARN,
+            "Priority": None,
+            "IsDefault": True,
+            "ActionTypes": ["redirect"],
+            "RequiresAuthentication": False,
+            "ForwardTargetGroupArns": [],
+        },
+    ]
+
+
+@pytest.mark.parametrize(
+    ("error_code", "expected"),
+    [
+        # The listener was deleted after DescribeListeners returned it.
+        ("ListenerNotFound", []),
+        ("AccessDenied", load_balancer_v2s.FETCH_FAILED),
+    ],
+)
+def test_get_load_balancer_v2_listener_rules_handles_errors(error_code, expected):
+    client = MagicMock()
+    client.get_paginator.return_value.paginate.side_effect = _make_client_error(
+        error_code, 400, "DescribeRules"
+    )
+
+    rules = load_balancer_v2s.get_load_balancer_v2_listener_rules(
+        client,
+        "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/web/1/2",
+    )
+
+    assert rules == expected
+
+
+def test_sync_load_balancer_v2s_keeps_listener_rules_when_describe_rules_is_denied(
+    mocker,
+):
+    mocker.patch(
+        "cartography.intel.aws.ec2.load_balancer_v2s._migrate_legacy_loadbalancerv2_labels"
+    )
+    mocker.patch(
+        "cartography.intel.aws.ec2.load_balancer_v2s.get_load_balancer_v2_region_target_groups",
+        return_value=[],
+    )
+    mocker.patch(
+        "cartography.intel.aws.ec2.load_balancer_v2s.get_loadbalancer_v2_data",
+        return_value=[
+            {
+                "Listeners": [
+                    {
+                        "ListenerArn": "listener",
+                        "Rules": load_balancer_v2s.FETCH_FAILED,
+                    },
+                ],
+            },
+        ],
+    )
+    mocker.patch("cartography.intel.aws.ec2.load_balancer_v2s.load_load_balancer_v2s")
+    graph_job = mocker.patch("cartography.intel.aws.ec2.load_balancer_v2s.GraphJob")
+
+    load_balancer_v2s.sync_load_balancer_v2s(
+        MagicMock(),
+        MagicMock(),
+        ["us-east-1"],
+        "123456789012",
+        1,
+        {"AWS_ID": "123456789012", "UPDATE_TAG": 1},
+    )
+
+    cleaned = {
+        type(call.args[0]).__name__
+        for call in graph_job.from_node_schema.call_args_list
+    }
+    assert "ELBV2ListenerRuleSchema" not in cleaned
+    assert "ELBV2ListenerSchema" in cleaned
