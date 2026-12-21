@@ -13,14 +13,14 @@ from collections.abc import Callable
 from typing import Any
 from typing import Optional
 
-import aioboto3
 import httpx
 import neo4j
+from aiobotocore.session import AioSession
 from botocore.exceptions import ClientError
 from types_aiobotocore_ecr import ECRClient
 
 from cartography.client.core.tx import load
-from cartography.intel.aws.util.botocore_config import create_aioboto3_client
+from cartography.intel.aws.util.botocore_config import create_aiobotocore_client
 from cartography.intel.container_arch import normalize_architecture
 from cartography.intel.container_image_layers import build_next_layer_rows
 from cartography.intel.container_image_layers import ContainerImageLayerGraphShape
@@ -1609,13 +1609,13 @@ def cleanup(
 @timeit
 def sync(
     neo4j_session: neo4j.Session,
-    aioboto3_session: aioboto3.Session,
+    aiobotocore_session: AioSession,
     regions: list[str],
     current_aws_account_id: str,
     update_tag: int,
     common_job_parameters: dict,
     *,
-    aioboto3_session_factory: Callable[[], aioboto3.Session] | None = None,
+    aiobotocore_session_factory: Callable[[], AioSession] | None = None,
 ) -> None:
     """
     Sync ECR image layers. This fetches detailed layer information for ECR images
@@ -1625,7 +1625,7 @@ def sync(
     via the 'ecr' module before running this.
 
     Layer fetching can be slow for accounts with many container images.
-    Credential recovery requires aioboto3_session_factory.
+    Credential recovery requires aiobotocore_session_factory.
     """
 
     all_fetches_complete = True
@@ -1789,7 +1789,7 @@ def sync(
             )
 
             async def _fetch_with_async_client(
-                aioboto3_session: aioboto3.Session,
+                aiobotocore_session: AioSession,
             ) -> tuple[
                 dict[str, dict[str, list[str]]],
                 dict[str, str],
@@ -1799,8 +1799,8 @@ def sync(
                 set[str],
                 dict[str, dict[str, str]],
             ]:
-                async with create_aioboto3_client(
-                    aioboto3_session, "ecr", region_name=region
+                async with create_aiobotocore_client(
+                    aiobotocore_session, "ecr", region_name=region
                 ) as ecr_client:
                     layer_results = await fetch_image_layers_async(
                         ecr_client,
@@ -1832,7 +1832,7 @@ def sync(
                         read_digests,
                         label_provenance_by_digest,
                     ) = loop.run_until_complete(
-                        _fetch_with_async_client(aioboto3_session)
+                        _fetch_with_async_client(aiobotocore_session)
                     )
                     all_fetches_complete = (
                         all_fetches_complete and region_fetch_complete
@@ -1843,7 +1843,7 @@ def sync(
                     if (
                         attempt == 1
                         or error_code not in CREDENTIAL_REFRESH_ERROR_CODES
-                        or aioboto3_session_factory is None
+                        or aiobotocore_session_factory is None
                     ):
                         raise
                     logger.warning(
@@ -1851,7 +1851,7 @@ def sync(
                         region,
                         error_code,
                     )
-                    aioboto3_session = aioboto3_session_factory()
+                    aiobotocore_session = aiobotocore_session_factory()
 
             logger.info(
                 f"Successfully fetched layers for {len(image_layers_data)} images"

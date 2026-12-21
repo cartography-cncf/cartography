@@ -168,11 +168,11 @@ class FakeInspector2Client:
         return page
 
 
-class FakeAioboto3Session:
+class FakeAiobotocoreSession:
     def __init__(self, inspector2_client):
         self._inspector2_client = inspector2_client
 
-    def client(self, service_name, **kwargs):
+    def create_client(self, service_name, **kwargs):
         assert service_name == "inspector2"
         return self._inspector2_client
 
@@ -525,7 +525,7 @@ def _sync_package_findings(
         parameters["experimental_aws_inspector_batch"] = batch_size
     sync(
         neo4j_session,
-        FakeAioboto3Session(FakeInspector2Client(findings=findings, **client)),
+        FakeAiobotocoreSession(FakeInspector2Client(findings=findings, **client)),
         [TEST_REGION],
         account_id,
         update_tag,
@@ -632,7 +632,7 @@ def test_sync_inspector_ec2_package_findings_as_finding_sets(neo4j_session):
     # Arrange: account 123456789011 delegates its findings to 123456789012, the
     # account being synced. A package finding from before EC2 findings moved to
     # finding sets is still in the graph.
-    aioboto3_session = FakeAioboto3Session(
+    aiobotocore_session = FakeAiobotocoreSession(
         FakeInspector2Client(
             findings=LIST_FINDINGS_EC2_PACKAGE,
             member_account_ids=[TEST_ACC_ID_1],
@@ -662,7 +662,7 @@ def test_sync_inspector_ec2_package_findings_as_finding_sets(neo4j_session):
     # Act
     sync(
         neo4j_session,
-        aioboto3_session,
+        aiobotocore_session,
         [TEST_REGION],
         TEST_ACC_ID_2,
         TEST_UPDATE_TAG,
@@ -1328,14 +1328,14 @@ def test_sync_inspector_loads_findings_from_every_finding_id_prefix(neo4j_sessio
     }
     findings = [{**LIST_FINDINGS_NETWORK[0], "findingArn": arn} for arn in finding_arns]
     inspector2 = FakeInspector2Client(findings=findings)
-    aioboto3_session = FakeAioboto3Session(inspector2)
+    aiobotocore_session = FakeAiobotocoreSession(inspector2)
     neo4j_session.run("MATCH (n) DETACH DELETE n")
     neo4j_session.run("MERGE (:AWSAccount{id: $acc})", acc=TEST_ACC_ID_1)
 
     # Act
     sync(
         neo4j_session,
-        aioboto3_session,
+        aiobotocore_session,
         [TEST_REGION],
         TEST_ACC_ID_1,
         TEST_UPDATE_TAG,
@@ -1363,14 +1363,14 @@ def test_sync_inspector_resumes_failed_pages(neo4j_session, page_error):
     ]
     findings = [{**LIST_FINDINGS_NETWORK[0], "findingArn": arn} for arn in finding_arns]
     inspector2 = FakeInspector2Client(findings=findings, fail_each_page_once=page_error)
-    aioboto3_session = FakeAioboto3Session(inspector2)
+    aiobotocore_session = FakeAiobotocoreSession(inspector2)
     neo4j_session.run("MATCH (n) DETACH DELETE n")
     _add_stale_instance_findings(neo4j_session, "i-stale")
 
     # Act
     sync(
         neo4j_session,
-        aioboto3_session,
+        aiobotocore_session,
         [TEST_REGION],
         TEST_ACC_ID_1,
         TEST_UPDATE_TAG,
@@ -1413,7 +1413,7 @@ def test_sync_inspector_fetches_pages_while_a_batch_loads(neo4j_session, monkeyp
     # Act
     sync(
         neo4j_session,
-        FakeAioboto3Session(inspector2),
+        FakeAiobotocoreSession(inspector2),
         [TEST_REGION],
         TEST_ACC_ID_1,
         TEST_UPDATE_TAG,
@@ -1433,7 +1433,7 @@ def test_sync_inspector_fetches_pages_while_a_batch_loads(neo4j_session, monkeyp
 def test_sync_inspector_cleans_up_when_inspector_is_not_enabled(neo4j_session):
     # Arrange: a finding from a previous run, and a region where Inspector now
     # rejects the request because it is not enabled.
-    aioboto3_session = FakeAioboto3Session(
+    aiobotocore_session = FakeAiobotocoreSession(
         FakeInspector2Client(
             list_findings_error=botocore.exceptions.ClientError(
                 error_response={
@@ -1449,7 +1449,7 @@ def test_sync_inspector_cleans_up_when_inspector_is_not_enabled(neo4j_session):
     # Act
     sync(
         neo4j_session,
-        aioboto3_session,
+        aiobotocore_session,
         [TEST_REGION],
         TEST_ACC_ID_1,
         TEST_UPDATE_TAG,
@@ -1464,7 +1464,7 @@ def test_sync_inspector_cleans_up_when_inspector_is_not_enabled(neo4j_session):
 def test_sync_inspector_survives_connection_timeout(neo4j_session):
     # Arrange: a finding from a previous (successful) run already lives in the
     # graph, stamped with an older update tag.
-    aioboto3_session = FakeAioboto3Session(
+    aiobotocore_session = FakeAiobotocoreSession(
         FakeInspector2Client(
             list_findings_error=botocore.exceptions.ConnectTimeoutError(
                 endpoint_url="https://inspector2.me-south-1.amazonaws.com/findings/list",
@@ -1477,7 +1477,7 @@ def test_sync_inspector_survives_connection_timeout(neo4j_session):
     # Act: a fresh sync hits a transient connection failure for the region.
     sync(
         neo4j_session,
-        aioboto3_session,
+        aiobotocore_session,
         [TEST_REGION],
         TEST_ACC_ID_1,
         TEST_UPDATE_TAG,
@@ -1495,7 +1495,7 @@ def test_sync_inspector_preserves_data_on_member_listing_timeout(neo4j_session):
     # A transient connection failure while listing members must NOT be swallowed
     # into an empty member list (which would let cleanup run and delete stale
     # member findings).
-    aioboto3_session = FakeAioboto3Session(
+    aiobotocore_session = FakeAiobotocoreSession(
         FakeInspector2Client(
             list_members_error=botocore.exceptions.ConnectTimeoutError(
                 endpoint_url="https://inspector2.me-south-1.amazonaws.com/members/list",
@@ -1509,7 +1509,7 @@ def test_sync_inspector_preserves_data_on_member_listing_timeout(neo4j_session):
     # Act: list_members connect-times-out for the region.
     sync(
         neo4j_session,
-        aioboto3_session,
+        aiobotocore_session,
         [TEST_REGION],
         TEST_ACC_ID_1,
         TEST_UPDATE_TAG,
@@ -1525,7 +1525,7 @@ def test_sync_inspector_preserves_data_on_member_listing_timeout(neo4j_session):
 
 def test_sync_inspector_preserves_data_when_one_shard_times_out(neo4j_session):
     # Arrange: one shard is rejected as "not enabled" while another times out.
-    aioboto3_session = FakeAioboto3Session(
+    aiobotocore_session = FakeAiobotocoreSession(
         FakeInspector2Client(
             list_findings_errors_by_prefix={
                 "0": INSPECTOR_NOT_ENABLED,
@@ -1541,7 +1541,7 @@ def test_sync_inspector_preserves_data_when_one_shard_times_out(neo4j_session):
     # Act
     sync(
         neo4j_session,
-        aioboto3_session,
+        aiobotocore_session,
         [TEST_REGION],
         TEST_ACC_ID_1,
         TEST_UPDATE_TAG,
@@ -1558,7 +1558,7 @@ def test_sync_inspector_preserves_data_when_one_shard_times_out(neo4j_session):
 def test_sync_inspector_raises_when_one_shard_fails_unexpectedly(neo4j_session):
     # Arrange: one shard is rejected as "not enabled" while another hits an
     # unexpected server error.
-    aioboto3_session = FakeAioboto3Session(
+    aiobotocore_session = FakeAiobotocoreSession(
         FakeInspector2Client(
             list_findings_errors_by_prefix={
                 "0": INSPECTOR_NOT_ENABLED,
@@ -1579,7 +1579,7 @@ def test_sync_inspector_raises_when_one_shard_fails_unexpectedly(neo4j_session):
     ):
         sync(
             neo4j_session,
-            aioboto3_session,
+            aiobotocore_session,
             [TEST_REGION],
             TEST_ACC_ID_1,
             TEST_UPDATE_TAG,
@@ -1627,7 +1627,7 @@ def test_sync_inspector_raises_a_load_that_fails_while_a_shard_is_rejected(
     with pytest.raises(RuntimeError, match="Neo4j write failed"):
         sync(
             neo4j_session,
-            FakeAioboto3Session(inspector2),
+            FakeAiobotocoreSession(inspector2),
             [TEST_REGION],
             TEST_ACC_ID_1,
             TEST_UPDATE_TAG,

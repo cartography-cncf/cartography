@@ -181,6 +181,6 @@ RESOURCE_FUNCTIONS: OrderedDict[str, Callable[..., None]] = OrderedDict(
     }
 )
 
-# These syncs call AWS through aioboto3, so they take an aioboto3_session in place
+# These syncs call AWS through aiobotocore, so they take an aiobotocore_session in place
 # of boto3_session.
-AIOBOTO3_RESOURCE_FUNCTIONS = frozenset({"ecr:image_layers", "inspector"})
+AIOBOTOCORE_RESOURCE_FUNCTIONS = frozenset({"ecr:image_layers", "inspector"})

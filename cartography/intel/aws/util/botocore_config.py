@@ -179,17 +179,16 @@ def create_boto3_resource(
     )
 
 
-def create_aioboto3_client(
+def create_aiobotocore_client(
     session: Any,
     service_name: str,
     *args: Any,
     config: botocore.config.Config | None = None,
     **kwargs: Any,
 ) -> Any:
-    return _create_client(
-        session,
+    return session.create_client(
         service_name,
         *args,
-        config=config,
+        config=config or get_botocore_config(),
         **kwargs,
     )
