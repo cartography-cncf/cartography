@@ -36,12 +36,17 @@ def _create_alb_with_rules(boto3_session: boto3.Session) -> dict[str, str]:
         name: elbv2.create_target_group(
             Name=name, Protocol="HTTP", Port=80, VpcId=vpc_id
         )["TargetGroups"][0]["TargetGroupArn"]
-        for name in ("web", "api", "canary")
+        for name in ("web", "api", "canary", "stable")
     }
+    certificate_arn = boto3_session.client("acm").request_certificate(
+        DomainName="example.com",
+    )["CertificateArn"]
+    # Authentication actions require an HTTPS listener.
     listener_arn = elbv2.create_listener(
         LoadBalancerArn=lb_arn,
-        Protocol="HTTP",
-        Port=80,
+        Protocol="HTTPS",
+        Port=443,
+        Certificates=[{"CertificateArn": certificate_arn}],
         DefaultActions=[{"Type": "forward", "TargetGroupArn": tg_arns["web"]}],
     )["Listeners"][0]["ListenerArn"]
     api_rule_arn = elbv2.create_rule(
@@ -77,8 +82,9 @@ def _create_alb_with_rules(boto3_session: boto3.Session) -> dict[str, str]:
                 "Type": "forward",
                 "ForwardConfig": {
                     "TargetGroups": [
-                        {"TargetGroupArn": tg_arns["api"], "Weight": 100},
+                        {"TargetGroupArn": tg_arns["api"], "Weight": 90},
                         {"TargetGroupArn": tg_arns["canary"], "Weight": 0},
+                        {"TargetGroupArn": tg_arns["stable"], "Weight": 10},
                     ],
                 },
             },
@@ -112,6 +118,7 @@ def _sync(neo4j_session, boto3_session: boto3.Session, update_tag: int) -> None:
 @mock_aws
 def test_sync_load_balancer_v2s_links_listener_rules_to_target_groups(neo4j_session):
     # Arrange
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
     boto3_session = boto3.Session(region_name=TEST_REGION)
     arns = _create_alb_with_rules(boto3_session)
     create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
@@ -152,6 +159,7 @@ def test_sync_load_balancer_v2s_links_listener_rules_to_target_groups(neo4j_sess
     ) == {
         (arns["api_rule"], arns["api_tg"]),
         (arns["canary_rule"], arns["api_tg"]),
+        (arns["canary_rule"], arns["stable_tg"]),
         (arns["default_rule"], arns["web_tg"]),
     }
     assert check_rels(
@@ -169,13 +177,29 @@ def test_sync_load_balancer_v2s_links_listener_rules_to_target_groups(neo4j_sess
 
 
 @mock_aws
-def test_sync_load_balancer_v2s_removes_deleted_listener_rules(neo4j_session):
+def test_sync_load_balancer_v2s_removes_stale_listener_rules(neo4j_session):
     # Arrange
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
     boto3_session = boto3.Session(region_name=TEST_REGION)
     arns = _create_alb_with_rules(boto3_session)
     create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
     _sync(neo4j_session, boto3_session, TEST_UPDATE_TAG)
-    boto3_session.client("elbv2").delete_rule(RuleArn=arns["canary_rule"])
+    elbv2 = boto3_session.client("elbv2")
+    elbv2.delete_rule(RuleArn=arns["api_rule"])
+    elbv2.modify_rule(
+        RuleArn=arns["canary_rule"],
+        Actions=[
+            {
+                "Type": "forward",
+                "ForwardConfig": {
+                    "TargetGroups": [
+                        {"TargetGroupArn": arns["api_tg"], "Weight": 0},
+                        {"TargetGroupArn": arns["canary_tg"], "Weight": 100},
+                    ],
+                },
+            },
+        ],
+    )
     create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG + 1)
 
     # Act
@@ -183,8 +207,19 @@ def test_sync_load_balancer_v2s_removes_deleted_listener_rules(neo4j_session):
 
     # Assert
     assert check_nodes(neo4j_session, "AWSELBV2ListenerRule", ["id"]) == {
-        (arns["api_rule"],),
+        (arns["canary_rule"],),
         (arns["default_rule"],),
+    }
+    assert check_rels(
+        neo4j_session,
+        "AWSELBV2Listener",
+        "id",
+        "AWSELBV2ListenerRule",
+        "id",
+        "HAS_RULE",
+    ) == {
+        (arns["listener"], arns["canary_rule"]),
+        (arns["listener"], arns["default_rule"]),
     }
     assert check_rels(
         neo4j_session,
@@ -194,6 +229,6 @@ def test_sync_load_balancer_v2s_removes_deleted_listener_rules(neo4j_session):
         "id",
         "FORWARDS_TO",
     ) == {
-        (arns["api_rule"], arns["api_tg"]),
+        (arns["canary_rule"], arns["canary_tg"]),
         (arns["default_rule"], arns["web_tg"]),
     }

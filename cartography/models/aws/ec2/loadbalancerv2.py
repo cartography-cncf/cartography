@@ -496,7 +496,7 @@ class ELBV2ListenerRuleNodeProperties(CartographyNodeProperties):
     )
     host_headers: PropertyRef = PropertyRef(
         "HostHeaders",
-        description="Host names that the rule matches, case-insensitive. A pattern can use `*` for zero or more characters and `?` for exactly one.",
+        description="Host names that the rule matches, case-insensitive. The rule matches any one of them. A pattern can use `*` for zero or more characters and `?` for exactly one.",
     )
     host_header_regexes: PropertyRef = PropertyRef(
         "HostHeaderRegexes",
@@ -504,7 +504,7 @@ class ELBV2ListenerRuleNodeProperties(CartographyNodeProperties):
     )
     path_patterns: PropertyRef = PropertyRef(
         "PathPatterns",
-        description="URL path patterns that the rule matches, case-sensitive and without the query string. A pattern can use `*` for zero or more characters and `?` for exactly one.",
+        description="URL path patterns that the rule matches, case-sensitive and without the query string. The rule matches any one of them. A pattern can use `*` for zero or more characters and `?` for exactly one.",
     )
     path_pattern_regexes: PropertyRef = PropertyRef(
         "PathPatternRegexes",
@@ -512,23 +512,23 @@ class ELBV2ListenerRuleNodeProperties(CartographyNodeProperties):
     )
     http_headers: PropertyRef = PropertyRef(
         "HttpHeaders",
-        description="HTTP header patterns that the rule matches, as `Header-Name: pattern`.",
+        description="HTTP header conditions, one entry for each condition, as `Header-Name: pattern`. A request must match every entry. Alternative patterns within one entry are separated by ` OR `.",
     )
     http_header_regexes: PropertyRef = PropertyRef(
         "HttpHeaderRegexes",
-        description="Regular expressions that the rule matches against HTTP headers, as `Header-Name: regex`.",
+        description="HTTP header regular expression conditions, one entry for each condition, as `Header-Name: regex`. A request must match every entry. Alternative expressions within one entry are separated by ` OR `.",
     )
     http_request_methods: PropertyRef = PropertyRef(
         "HttpRequestMethods",
-        description="HTTP request methods that the rule matches.",
+        description="HTTP request methods that the rule matches. The rule matches any one of them.",
     )
     query_strings: PropertyRef = PropertyRef(
         "QueryStrings",
-        description="Query string parameters that the rule matches, as `key=value`, or as `value` for a value without a key.",
+        description="Query string conditions, one entry for each condition. A request must match every entry. Each entry lists `key=value` pairs, or `value` for a value without a key, separated by ` OR `.",
     )
     source_ips: PropertyRef = PropertyRef(
         "SourceIps",
-        description="Client source CIDR blocks that the rule matches.",
+        description="Client source CIDR blocks that the rule matches. The rule matches any one of them.",
     )
     action_types: PropertyRef = PropertyRef(
         "ActionTypes",
@@ -536,7 +536,7 @@ class ELBV2ListenerRuleNodeProperties(CartographyNodeProperties):
     )
     requires_authentication: PropertyRef = PropertyRef(
         "RequiresAuthentication",
-        description="Whether the rule authenticates users through OIDC or Amazon Cognito before it acts on the request.",
+        description="Whether the rule rejects or redirects a request that does not authenticate. True when it validates a JWT, or authenticates users through OIDC or Amazon Cognito with `OnUnauthenticatedRequest` set to `deny` or `authenticate`. False when the authentication action is set to `allow`, because an unauthenticated request then reaches the next action.",
     )
     region: PropertyRef = PropertyRef(
         "Region",

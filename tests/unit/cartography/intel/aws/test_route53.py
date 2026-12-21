@@ -15,9 +15,7 @@ LB_DNS_NAME = "myawesomeloadbalancer.us-east-1.elb.amazonaws.com"
         # Route53 usually sends a trailing dot, but not always.
         (LB_DNS_NAME, LB_DNS_NAME),
         ("MyHost.Example.COM.", "myhost.example.com"),
-        # A `dualstack.` prefix is only an alias-target artifact. On an ordinary CNAME the
-        # value is zone data written by the operator, where it belongs to a genuinely
-        # different hostname, so it must survive.
+        # This function never strips `dualstack.`; _normalize_record_target does, for ELBs only.
         ("dualstack.internal.example.com.", "dualstack.internal.example.com"),
     ],
 )
@@ -58,6 +56,11 @@ def test_normalize_dns_target(value, expected):
         (
             "dualstack.app.elb.internal.example.com.",
             "dualstack.app.elb.internal.example.com",
+        ),
+        # A name in another AWS service domain needs a region-shaped label to count as an ELB.
+        (
+            "dualstack.example.elb.s3-website-us-east-1.amazonaws.com.",
+            "dualstack.example.elb.s3-website-us-east-1.amazonaws.com",
         ),
         # Non-ELB alias targets never carry the prefix and must not be rewritten either.
         ("d111111abcdef8.cloudfront.net.", "d111111abcdef8.cloudfront.net"),

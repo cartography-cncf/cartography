@@ -27,8 +27,9 @@ logger = logging.getLogger(__name__)
 # (`name.REGION.elb.amazonaws.com`), and Network Load Balancers put it after
 # (`name.elb.REGION.amazonaws.com`). GovCloud ELBs use the commercial domain; only China
 # has its own.
+_AWS_REGION = r"[a-z]{2}(?:-[a-z]+)+-[0-9]+"
 _ELB_DNS_NAME = re.compile(
-    r"\.(?:[a-z0-9-]+\.elb|elb\.[a-z0-9-]+)\.amazonaws\.com(?:\.cn)?$",
+    rf"[a-z0-9-]+\.(?:{_AWS_REGION}\.elb|elb\.{_AWS_REGION})\.amazonaws\.com(?:\.cn)?",
 )
 
 # Route53 returns every character outside a-z, 0-9, `-`, `_` and `.` as a `\ddd` octal escape,
@@ -66,16 +67,12 @@ def _normalize_dns_address(address: str) -> str:
 
 def _normalize_dns_target(value: str) -> str:
     """
-    Normalize a CNAME or ALIAS target, additionally removing the `dualstack.` prefix from
-    an ELB name: the ELB APIs return the same load balancer's DNSName without it, so
-    leaving it in place means the record never matches. Route53 puts the prefix on alias
-    targets, and an operator can write a CNAME to the same dualstack name.
+    Normalize a hostname-valued record target so it can be matched for equality against
+    node properties such as AWSLoadBalancerV2.dnsname or AWSEC2Instance.publicdnsname.
 
-    The prefix is only an ELB artifact, hence the match against the AWS-owned ELB domains.
-    An alias may also point at another record in the same hosted zone, and a CNAME can
-    point at any hostname; there a leading `dualstack.` belongs to a genuinely different
-    hostname and stripping it would rewrite the target. A hostname in an arbitrary zone
-    can contain `.elb.` too, so only the suffix is conclusive.
+    Strips the trailing root dot and lowercases: DNS names are case-insensitive, Route53
+    lowercases the names it stores, and the load balancer nodes lowercase their dnsname at
+    ingestion for the same reason.
     """
     if value.endswith("."):
         value = value[:-1]
@@ -84,26 +81,22 @@ def _normalize_dns_target(value: str) -> str:
 
 def _normalize_record_target(value: str) -> str:
     """
-    Normalize a hostname-valued record target (ALIAS or CNAME), additionally removing the
-    `dualstack.` prefix when the target is an ELB: the ELB APIs return the same load
-    balancer's DNSName without it, so leaving it in place means the record never matches.
-    Route53 puts the prefix on alias targets pointing at an ELB, and operators can also
-    write an ordinary CNAME to that same dualstack name; both denote the same load
-    balancer, so the stripped form is what resource matchers compare against.
+    Normalize a CNAME or ALIAS target, additionally removing the `dualstack.` prefix from
+    an ELB name: the ELB APIs return the same load balancer's DNSName without it, so
+    leaving it in place means the record never matches. Route53 puts the prefix on alias
+    targets, and an operator can write a CNAME to the same dualstack name.
 
-    The prefix is only an ELB artifact, hence the match against the AWS-owned ELB name
-    patterns. An alias may also point at another record in the same hosted zone, and a
-    CNAME's value is zone data written by the operator; unless the remainder is an ELB
-    DNS name, a leading `dualstack.` belongs to a genuinely different hostname and
-    stripping it would rewrite the target. A hostname in an arbitrary zone can contain
-    `.elb.` too, so only the suffix is conclusive.
+    The prefix is only an ELB artifact, hence the full match against the AWS-owned ELB
+    name layouts. An alias may also point at another record in the same hosted zone, and
+    a CNAME can point at any hostname; there a leading `dualstack.` belongs to a different
+    hostname and stripping it would rewrite the target.
     """
     normalized = _normalize_dns_target(value)
     if not normalized.startswith("dualstack."):
         return normalized
 
     without_dualstack = normalized.removeprefix("dualstack.")
-    if _ELB_DNS_NAME.search(without_dualstack):
+    if _ELB_DNS_NAME.fullmatch(without_dualstack):
         return without_dualstack
     return normalized
 

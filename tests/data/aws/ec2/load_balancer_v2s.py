@@ -244,7 +244,8 @@ REGION_TARGET_HEALTH = {
 
 # DescribeRules for one Application Load Balancer listener, in the shape AWS returns:
 # host-header and path-pattern conditions repeat their values in a top-level `Values`,
-# and actions are not sorted by `Order`.
+# and actions are not sorted by `Order`. Each rule stays within the AWS limit of five
+# condition values.
 RULES_LISTENER_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/web/50dc6c495c0c9188/f2f7dc8efc522ab2"
 RULES_API_TG_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/api/73e2d6bc24d8a067"
 RULES_CANARY_TG_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/canary/8e4bd4bf01a1c8a2"
@@ -252,6 +253,7 @@ RULES_LEGACY_TG_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targe
 RULES_ADMIN_RULE_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener-rule/app/web/50dc6c495c0c9188/f2f7dc8efc522ab2/1a2b3c4d5e6f7a8b"
 RULES_CANARY_RULE_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener-rule/app/web/50dc6c495c0c9188/f2f7dc8efc522ab2/2b3c4d5e6f7a8b9c"
 RULES_LEGACY_RULE_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener-rule/app/web/50dc6c495c0c9188/f2f7dc8efc522ab2/3c4d5e6f7a8b9c0d"
+RULES_PUBLIC_RULE_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener-rule/app/web/50dc6c495c0c9188/f2f7dc8efc522ab2/5e6f7a8b9c0d1e2f"
 RULES_DEFAULT_RULE_ARN = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener-rule/app/web/50dc6c495c0c9188/f2f7dc8efc522ab2/4d5e6f7a8b9c0d1e"
 
 DESCRIBE_RULES = [
@@ -306,8 +308,7 @@ DESCRIBE_RULES = [
                 "Field": "http-header",
                 "HttpHeaderConfig": {
                     "HttpHeaderName": "X-Release",
-                    "Values": ["canary"],
-                    "RegexValues": ["^beta-.*$"],
+                    "Values": ["canary", "beta"],
                 },
             },
             {
@@ -317,12 +318,8 @@ DESCRIBE_RULES = [
                 },
             },
             {
-                "Field": "http-request-method",
-                "HttpRequestMethodConfig": {"Values": ["GET", "HEAD"]},
-            },
-            {
-                "Field": "source-ip",
-                "SourceIpConfig": {"Values": ["10.0.0.0/8"]},
+                "Field": "query-string",
+                "QueryStringConfig": {"Values": [{"Key": "lang", "Value": "en"}]},
             },
         ],
         "Actions": [
@@ -331,8 +328,9 @@ DESCRIBE_RULES = [
                 "Order": 1,
                 "ForwardConfig": {
                     "TargetGroups": [
-                        {"TargetGroupArn": RULES_API_TG_ARN, "Weight": 90},
+                        {"TargetGroupArn": RULES_API_TG_ARN, "Weight": 80},
                         {"TargetGroupArn": RULES_CANARY_TG_ARN, "Weight": 0},
+                        {"TargetGroupArn": RULES_LEGACY_TG_ARN, "Weight": 20},
                     ],
                 },
             },
@@ -348,9 +346,58 @@ DESCRIBE_RULES = [
                 "Field": "path-pattern",
                 "PathPatternConfig": {"RegexValues": ["^/v1/.*$"]},
             },
+            {
+                "Field": "http-request-method",
+                "HttpRequestMethodConfig": {"Values": ["GET", "HEAD"]},
+            },
+            {
+                "Field": "source-ip",
+                "SourceIpConfig": {"Values": ["10.0.0.0/8"]},
+            },
         ],
         "Actions": [
-            {"Type": "forward", "TargetGroupArn": RULES_LEGACY_TG_ARN, "Order": 1},
+            {"Type": "forward", "TargetGroupArn": RULES_LEGACY_TG_ARN, "Order": 2},
+            {"Type": "jwt-validation", "Order": 1},
+        ],
+        "IsDefault": False,
+        "Transforms": [],
+    },
+    {
+        "RuleArn": RULES_PUBLIC_RULE_ARN,
+        "Priority": "40",
+        "Conditions": [
+            {
+                "Field": "path-pattern",
+                "Values": ["/public/*"],
+                "PathPatternConfig": {"Values": ["/public/*"]},
+            },
+            {
+                "Field": "http-header",
+                "HttpHeaderConfig": {
+                    "HttpHeaderName": "User-Agent",
+                    "RegexValues": ["^curl/.*$"],
+                },
+            },
+        ],
+        "Actions": [
+            {
+                "Type": "authenticate-cognito",
+                "AuthenticateCognitoConfig": {
+                    "UserPoolArn": "arn:aws:cognito-idp:us-east-1:123456789012:userpool/us-east-1_example",
+                    "UserPoolClientId": "example-client",
+                    "UserPoolDomain": "example",
+                    "OnUnauthenticatedRequest": "allow",
+                },
+                "Order": 1,
+            },
+            {
+                "Type": "forward",
+                "TargetGroupArn": RULES_API_TG_ARN,
+                "Order": 2,
+                "ForwardConfig": {
+                    "TargetGroups": [{"TargetGroupArn": RULES_API_TG_ARN, "Weight": 1}],
+                },
+            },
         ],
         "IsDefault": False,
         "Transforms": [],
