@@ -68,8 +68,9 @@ Common primitives:
 The built-in `AWS_EC2_ASSET_EXPOSURE_INSTANCE` job lives in [cartography/analysis/aws/analysis.py](https://github.com/cartography-cncf/cartography/blob/master/cartography/analysis/aws/analysis.py). It marks an instance as internet-exposed when one of these conditions is true:
 
 1. The instance has a public IP and is attached, directly or through a network interface, to a security group that permits `0.0.0.0/0`.
-2. An internet-exposed classic load balancer exposes the instance.
-3. An internet-exposed v2 load balancer exposes the instance.
+2. A network interface of the instance has an IPv6 address and is attached to a security group that permits `::/0`.
+3. An internet-exposed classic load balancer exposes the instance.
+4. An internet-exposed v2 load balancer exposes the instance.
 
 The current typed definition is:
 
@@ -87,6 +88,31 @@ AWS_EC2_ASSET_EXPOSURE_INSTANCE = AnalysisJob(
               <-[:MEMBER_OF_EC2_SECURITY_GROUP|NETWORK_INTERFACE*..2]
               -(instance:AWSEC2Instance)
             WHERE instance.publicipaddress IS NOT NULL
+            """,
+            effects=(
+                SetProperty(
+                    "instance",
+                    "exposed_internet",
+                    True,
+                    label="AWSEC2Instance",
+                ),
+                AddToSet(
+                    "instance",
+                    "exposed_internet_type",
+                    "direct",
+                    label="AWSEC2Instance",
+                ),
+            ),
+        ),
+        AnalysisStatement(
+            match="""
+            MATCH (:AWSIpRange{id: '::/0'})
+              -[:MEMBER_OF_IP_RULE]->(:AWSIpPermissionInbound)
+              -[:MEMBER_OF_EC2_SECURITY_GROUP]->(:AWSEC2SecurityGroup)
+              <-[:MEMBER_OF_EC2_SECURITY_GROUP]-(ni:AWSNetworkInterface)
+              <-[:NETWORK_INTERFACE]-(instance:AWSEC2Instance)
+            MATCH (ni)-[:IPV6_ADDRESS]->(:AWSEC2Ipv6Address)
+            WITH DISTINCT instance
             """,
             effects=(
                 SetProperty(
