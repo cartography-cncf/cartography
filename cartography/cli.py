@@ -110,7 +110,7 @@ PANEL_SALESFORCE = "Salesforce Options"
 PANEL_SLACK = "Slack Options"
 PANEL_NOTION = "Notion Options"
 PANEL_SENTRY = "Sentry Options"
-PANEL_SUBIMAGE = "SubImage Options"
+PANEL_SUBIMAGE = "Subimage Options"
 PANEL_SPACELIFT = "Spacelift Options"
 PANEL_WORKOS = "WorkOS Options"
 PANEL_ZITADEL = "ZITADEL Options"
@@ -2335,13 +2335,13 @@ class CLI:
                 ),
             ] = "https://sentry.io",
             # =================================================================
-            # SubImage Options
+            # Subimage Options
             # =================================================================
             subimage_client_id_env_var: Annotated[
                 str | None,
                 typer.Option(
                     "--subimage-client-id-env-var",
-                    help="Environment variable name containing SubImage client ID.",
+                    help="Environment variable name containing Subimage client ID.",
                     rich_help_panel=PANEL_SUBIMAGE,
                     hidden=PANEL_SUBIMAGE not in visible_panels,
                 ),
@@ -2350,7 +2350,7 @@ class CLI:
                 str | None,
                 typer.Option(
                     "--subimage-client-secret-env-var",
-                    help="Environment variable name containing SubImage client secret.",
+                    help="Environment variable name containing Subimage client secret.",
                     rich_help_panel=PANEL_SUBIMAGE,
                     hidden=PANEL_SUBIMAGE not in visible_panels,
                 ),
@@ -2359,7 +2359,7 @@ class CLI:
                 str | None,
                 typer.Option(
                     "--subimage-tenant-url",
-                    help="SubImage tenant URL, e.g. https://tenant.subimage.io.",
+                    help="Subimage tenant URL, e.g. https://tenant.subimage.io.",
                     rich_help_panel=PANEL_SUBIMAGE,
                     hidden=PANEL_SUBIMAGE not in visible_panels,
                 ),
@@ -2368,7 +2368,7 @@ class CLI:
                 str,
                 typer.Option(
                     "--subimage-authkit-url",
-                    help="SubImage AuthKit URL for OAuth2 token exchange.",
+                    help="Subimage AuthKit URL for OAuth2 token exchange.",
                     rich_help_panel=PANEL_SUBIMAGE,
                     hidden=PANEL_SUBIMAGE not in visible_panels,
                 ),
@@ -4441,11 +4441,11 @@ class CLI:
                 )
                 sentry_token = os.environ.get(sentry_token_env_var)
 
-            # Read SubImage credentials
+            # Read Subimage credentials
             subimage_client_id = None
             if subimage_client_id_env_var:
                 logger.debug(
-                    "Reading SubImage client ID from environment variable %s",
+                    "Reading Subimage client ID from environment variable %s",
                     subimage_client_id_env_var,
                 )
                 subimage_client_id = os.environ.get(subimage_client_id_env_var)
@@ -4453,7 +4453,7 @@ class CLI:
             subimage_client_secret = None
             if subimage_client_secret_env_var:
                 logger.debug(
-                    "Reading SubImage client secret from environment variable %s",
+                    "Reading Subimage client secret from environment variable %s",
                     subimage_client_secret_env_var,
                 )
                 subimage_client_secret = os.environ.get(subimage_client_secret_env_var)

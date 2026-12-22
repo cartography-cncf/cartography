@@ -58,7 +58,7 @@ class SubImageTeamMemberToTenantRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class SubImageTeamMemberSchema(CartographyNodeSchema):
-    """A team member in a SubImage tenant."""
+    """A team member in a Subimage tenant."""
 
     label: str = "SubImageTeamMember"
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([USER_ACCOUNT])

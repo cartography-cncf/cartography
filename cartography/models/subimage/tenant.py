@@ -9,10 +9,10 @@ from cartography.models.ontology.labels import TENANT
 
 @dataclass(frozen=True)
 class SubImageTenantNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("id", description="SubImage tenant ID.")
+    id: PropertyRef = PropertyRef("id", description="Subimage tenant ID.")
     account_id: PropertyRef = PropertyRef(
         "account_id",
-        description="SubImage account ID.",
+        description="Subimage account ID.",
     )
     scan_role_name: PropertyRef = PropertyRef(
         "scan_role_name",
@@ -23,7 +23,7 @@ class SubImageTenantNodeProperties(CartographyNodeProperties):
 
 @dataclass(frozen=True)
 class SubImageTenantSchema(CartographyNodeSchema):
-    """A SubImage tenant containing configured resources."""
+    """A Subimage tenant containing configured resources."""
 
     label: str = "SubImageTenant"
     properties: SubImageTenantNodeProperties = SubImageTenantNodeProperties()

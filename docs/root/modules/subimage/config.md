@@ -1,8 +1,8 @@
-# SubImage Configuration
+# Subimage Configuration
 
 ## Authentication
 
-Obtain a WorkOS M2M client ID and client secret from your SubImage tenant.
+Obtain a WorkOS M2M client ID and client secret from your Subimage tenant.
 Populate environment variables with these credentials. Pass the environment
 variable names with `--subimage-client-id-env-var` and
 `--subimage-client-secret-env-var`.
@@ -14,7 +14,7 @@ The M2M application must have **admin** scope to allow syncing API keys from
 
 ## Configure Cartography
 
-Pass your SubImage tenant URL with `--subimage-tenant-url` and your AuthKit URL
+Pass your Subimage tenant URL with `--subimage-tenant-url` and your AuthKit URL
 with `--subimage-authkit-url`.
 
 ## Run Cartography

@@ -26,7 +26,7 @@ def start_subimage_ingestion(neo4j_session: neo4j.Session, config: Config) -> No
         and config.subimage_authkit_url
     ):
         logger.info(
-            "SubImage import is not configured - skipping this module. "
+            "Subimage import is not configured - skipping this module. "
             "See docs to configure.",
         )
         return
