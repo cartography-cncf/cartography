@@ -33,4 +33,4 @@ directly from your graph and identify gaps in your integration setup.
 ## References
 
 - [Subimage website](https://subimage.io)
-- [What's the difference between Cartography and Subimage?](https://subimage.io/#faq)
+- [What's the difference between Cartography and Subimage?](https://subimage.io/pricing)
