@@ -2,9 +2,19 @@ import json
 from copy import deepcopy
 from types import SimpleNamespace
 
+from kubernetes.client import V1Container
+from kubernetes.client import V1ContainerState
+from kubernetes.client import V1ContainerStateRunning
+from kubernetes.client import V1ContainerStateTerminated
+from kubernetes.client import V1ContainerStatus
+from kubernetes.client import V1EphemeralContainer
 from kubernetes.client import V1EphemeralVolumeSource
+from kubernetes.client import V1ObjectMeta
 from kubernetes.client import V1PersistentVolumeClaimSpec
 from kubernetes.client import V1PersistentVolumeClaimTemplate
+from kubernetes.client import V1Pod
+from kubernetes.client import V1PodSpec
+from kubernetes.client import V1PodStatus
 from kubernetes.client import V1Volume
 from kubernetes.client import V1VolumeDevice
 from kubernetes.client import V1VolumeMount
@@ -436,3 +446,60 @@ def test_get_pods_streams_one_page_at_a_time():
     assert calls == [None]
     assert list(pods) == ["pod-c"]
     assert calls == [None, "1"]
+
+
+def _status(name, image_id, state):
+    return V1ContainerStatus(
+        name=name,
+        image=name,
+        image_id=image_id,
+        ready="running" in state,
+        restart_count=0,
+        state=V1ContainerState(**state),
+    )
+
+
+def test_transform_pods_ingests_init_sidecar_and_ephemeral_containers():
+    running = {"running": V1ContainerStateRunning()}
+    terminated = {"terminated": V1ContainerStateTerminated(exit_code=0)}
+    pod = V1Pod(
+        metadata=V1ObjectMeta(uid="pod-9", name="api-pod", namespace="my-namespace"),
+        spec=V1PodSpec(
+            containers=[V1Container(name="api", image="api:1")],
+            init_containers=[
+                V1Container(name="ca-updater", image="ca-updater:2"),
+                V1Container(name="proxy", image="proxy:3", restart_policy="Always"),
+            ],
+            ephemeral_containers=[
+                V1EphemeralContainer(name="debugger", image="busybox:1.36")
+            ],
+        ),
+        status=V1PodStatus(
+            phase="Running",
+            container_statuses=[_status("api", "api@sha256:a", running)],
+            init_container_statuses=[
+                _status("ca-updater", "ca-updater@sha256:c", terminated),
+                _status("proxy", "proxy@sha256:p", running),
+            ],
+            ephemeral_container_statuses=[
+                _status("debugger", "busybox@sha256:d", terminated),
+            ],
+        ),
+    )
+
+    containers = transform_pods([pod], "my-cluster-1")[0]["containers"]
+
+    assert {
+        c["name"]: (
+            c["uid"],
+            c["container_type"],
+            c["status_state"],
+            c["status_image_sha"],
+        )
+        for c in containers
+    } == {
+        "api": ("pod-9-api", "app", "running", "sha256:a"),
+        "ca-updater": ("pod-9-ca-updater", "init", "terminated", "sha256:c"),
+        "proxy": ("pod-9-proxy", "sidecar", "running", "sha256:p"),
+        "debugger": ("pod-9-debugger", "ephemeral", "terminated", "sha256:d"),
+    }

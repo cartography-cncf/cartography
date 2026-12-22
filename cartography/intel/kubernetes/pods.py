@@ -38,13 +38,42 @@ def _get_claim_name_by_volume_name(pod: V1Pod) -> dict[str, str]:
     return claims
 
 
+def _container_type(container: Any, declared_as: str) -> str:
+    # A native sidecar is an init container with restartPolicy Always: it
+    # starts before the app containers and runs for the life of the pod.
+    if declared_as == "init" and container.restart_policy == "Always":
+        return "sidecar"
+    return declared_as
+
+
+def _pod_spec_containers(pod: V1Pod) -> Iterator[tuple[Any, str]]:
+    # Container names are unique across all three lists in a pod, so the
+    # container id stays `<pod uid>-<container name>` for every type.
+    for container in pod.spec.containers or []:
+        yield container, "app"
+    for container in getattr(pod.spec, "init_containers", None) or []:
+        yield container, _container_type(container, "init")
+    for container in getattr(pod.spec, "ephemeral_containers", None) or []:
+        yield container, "ephemeral"
+
+
+def _pod_container_statuses(pod: V1Pod) -> Iterator[Any]:
+    if not pod.status:
+        return
+    for field in (
+        "container_statuses",
+        "init_container_statuses",
+        "ephemeral_container_statuses",
+    ):
+        yield from getattr(pod.status, field, None) or []
+
+
 def _extract_pod_containers(
     pod: V1Pod,
     cluster_name: str,
     claim_by_volume_name: dict[str, str],
     node_platform: NodePlatform | None = None,
 ) -> dict[str, Any]:
-    pod_containers: list[V1Container] = pod.spec.containers
     # A PVC volume marked readOnly at the pod level forces every mount of it to
     # read-only, regardless of the container's own volumeMounts[].readOnly.
     read_only_claim_volumes = {
@@ -53,10 +82,12 @@ def _extract_pod_containers(
         if volume.persistent_volume_claim and volume.persistent_volume_claim.read_only
     }
     containers = dict()
-    for container in pod_containers:
+    container: V1Container
+    for container, container_type in _pod_spec_containers(pod):
         containers[container.name] = {
             "uid": f"{pod.metadata.uid}-{container.name}",
             "name": container.name,
+            "container_type": container_type,
             "image": container.image,
             "namespace": pod.metadata.namespace,
             "pod_id": pod.metadata.uid,
@@ -240,24 +271,24 @@ def _extract_pod_containers(
             containers[container.name]["memory_limit"] = None
             containers[container.name]["cpu_limit"] = None
 
-        if pod.status and pod.status.container_statuses:
-            for status in pod.status.container_statuses:
-                if status.name in containers:
-                    _state = "waiting"
-                    if status.state.running:
-                        _state = "running"
-                    elif status.state.terminated:
-                        _state = "terminated"
-                    try:
-                        image_sha = status.image_id.split("@")[1]
-                    except IndexError:
-                        image_sha = None
+    for status in _pod_container_statuses(pod):
+        if status.name not in containers:
+            continue
+        _state = "waiting"
+        if status.state.running:
+            _state = "running"
+        elif status.state.terminated:
+            _state = "terminated"
+        try:
+            image_sha = status.image_id.split("@")[1]
+        except IndexError:
+            image_sha = None
 
-                    containers[status.name]["status_image_id"] = status.image_id
-                    containers[status.name]["status_image_sha"] = image_sha
-                    containers[status.name]["status_ready"] = status.ready
-                    containers[status.name]["status_started"] = status.started
-                    containers[status.name]["status_state"] = _state
+        containers[status.name]["status_image_id"] = status.image_id
+        containers[status.name]["status_image_sha"] = image_sha
+        containers[status.name]["status_ready"] = status.ready
+        containers[status.name]["status_started"] = status.started
+        containers[status.name]["status_state"] = _state
     return containers
 
 

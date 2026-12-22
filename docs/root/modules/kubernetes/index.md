@@ -23,9 +23,13 @@ For raw block volumes, container `USES_BLOCK_DEVICE` relationships and the
 device path. Pod `REFERENCES` relationships identify claims declared by pod
 volumes, including claims that no container mounts.
 
-Container storage relationships currently cover regular application containers
-in `spec.containers`. Init containers and ephemeral containers aren't modeled as
-`KubernetesContainer` nodes.
+Every container that a pod spec declares is a `KubernetesContainer` node, and
+`container_type` records where it is declared: `app` (`spec.containers`), `init`
+(`spec.initContainers`), `sidecar` (an init container with
+`restartPolicy: Always`), or `ephemeral` (`spec.ephemeralContainers`). Container
+storage relationships cover all four types. An init container that has finished
+stays in the graph with `status_state` set to `terminated`, so filter on
+`container_type` or `status_state` to count only running application containers.
 
 Ingress relationships describe configuration, not the request path.
 `KubernetesIngress -[:TARGETS]-> KubernetesService` records the backends named in

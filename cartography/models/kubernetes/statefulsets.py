@@ -44,6 +44,10 @@ class KubernetesStatefulSetNodeProperties(CartographyNodeProperties):
         "service_name",
         description="Name of the governing Kubernetes Service.",
     )
+    container_images: PropertyRef = PropertyRef(
+        "container_images",
+        description="Images from `spec.template.spec.containers[].image` and `spec.template.spec.initContainers[].image`, sorted and deduplicated. They are known even when no pod is running, and are usually tags rather than digests.",
+    )
     labels: PropertyRef = PropertyRef(
         "labels",
         description="Metadata labels on the StatefulSet, stored as a JSON-encoded string.",
