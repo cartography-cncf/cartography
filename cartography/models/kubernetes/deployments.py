@@ -44,6 +44,10 @@ class KubernetesDeploymentNodeProperties(CartographyNodeProperties):
         "available_replicas",
         description="Number of pod replicas that are available.",
     )
+    container_images: PropertyRef = PropertyRef(
+        "container_images",
+        description="Images that the pod template declares for its containers and init containers, sorted and deduplicated. They are known even when no pod is running, and are usually tags rather than digests.",
+    )
     labels: PropertyRef = PropertyRef(
         "labels",
         description="Metadata labels on the Deployment, stored as a JSON-encoded string.",

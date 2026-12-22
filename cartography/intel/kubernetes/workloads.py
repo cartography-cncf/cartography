@@ -10,6 +10,7 @@ from kubernetes.client.models import V1CronJob
 from kubernetes.client.models import V1DaemonSet
 from kubernetes.client.models import V1Deployment
 from kubernetes.client.models import V1Job
+from kubernetes.client.models import V1PodTemplateSpec
 from kubernetes.client.models import V1ReplicaSet
 from kubernetes.client.models import V1StatefulSet
 
@@ -32,6 +33,19 @@ logger = logging.getLogger(__name__)
 
 def _format_labels(labels: dict[str, str] | None) -> str:
     return json.dumps(labels or {})
+
+
+def _template_images(template: V1PodTemplateSpec | None) -> list[str]:
+    # Images are read from the pod template, not from running pods, so a
+    # workload scaled to zero, a Job that has not run yet, or a rollout that
+    # has not reached every pod still names what it will run.
+    if template is None or template.spec is None:
+        return []
+    containers = [
+        *(template.spec.containers or []),
+        *(template.spec.init_containers or []),
+    ]
+    return sorted({container.image for container in containers if container.image})
 
 
 def get_deployments(client: K8sClient) -> Iterator[V1Deployment]:
@@ -73,6 +87,9 @@ def transform_deployments(deployments: Iterable[V1Deployment]) -> list[dict[str,
                 "ready_replicas": getattr(status, "ready_replicas", None),
                 "available_replicas": getattr(status, "available_replicas", None),
                 "labels": _format_labels(deployment.metadata.labels),
+                "container_images": _template_images(
+                    deployment.spec.template if deployment.spec else None
+                ),
             }
         )
     return out
@@ -100,6 +117,9 @@ def transform_statefulsets(
                 "ready_replicas": getattr(status, "ready_replicas", None),
                 "service_name": getattr(spec, "service_name", None),
                 "labels": _format_labels(statefulset.metadata.labels),
+                "container_images": _template_images(
+                    statefulset.spec.template if statefulset.spec else None
+                ),
             }
         )
     return out
@@ -121,6 +141,9 @@ def transform_daemonsets(daemonsets: Iterable[V1DaemonSet]) -> list[dict[str, An
                 ),
                 "number_ready": getattr(status, "number_ready", None),
                 "labels": _format_labels(daemonset.metadata.labels),
+                "container_images": _template_images(
+                    daemonset.spec.template if daemonset.spec else None
+                ),
             }
         )
     return out
@@ -140,6 +163,9 @@ def transform_cronjobs(cronjobs: Iterable[V1CronJob]) -> list[dict[str, Any]]:
                 "schedule": getattr(spec, "schedule", None),
                 "suspend": getattr(spec, "suspend", None),
                 "labels": _format_labels(cronjob.metadata.labels),
+                "container_images": _template_images(
+                    cronjob.spec.job_template.spec.template if cronjob.spec else None
+                ),
             }
         )
     return out
@@ -172,6 +198,9 @@ def transform_replicasets(
                 "replicas": replicaset.spec.replicas if replicaset.spec else None,
                 "ready_replicas": getattr(status, "ready_replicas", None),
                 "labels": _format_labels(replicaset.metadata.labels),
+                "container_images": _template_images(
+                    replicaset.spec.template if replicaset.spec else None
+                ),
                 "_owner_deployment_id": owner_deployment_id,
             }
         )
@@ -198,6 +227,9 @@ def transform_jobs(jobs: Iterable[V1Job]) -> list[dict[str, Any]]:
                 "succeeded": getattr(status, "succeeded", None),
                 "failed": getattr(status, "failed", None),
                 "labels": _format_labels(job.metadata.labels),
+                "container_images": _template_images(
+                    job.spec.template if job.spec else None
+                ),
                 "_workload_parent_cronjob_id": cronjob_id,
                 # Standalone Jobs (no owning CronJob) anchor to their namespace.
                 "_workload_parent_namespace_name": (

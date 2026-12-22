@@ -436,3 +436,80 @@ def test_get_pods_streams_one_page_at_a_time():
     assert calls == [None]
     assert list(pods) == ["pod-c"]
     assert calls == [None, "1"]
+
+
+def _spec_container(name, image, restart_policy=None):
+    return SimpleNamespace(
+        name=name,
+        image=image,
+        image_pull_policy="IfNotPresent",
+        restart_policy=restart_policy,
+        resources=None,
+        env=None,
+        env_from=None,
+        volume_mounts=None,
+    )
+
+
+def _status(name, image_id, state):
+    return SimpleNamespace(
+        name=name,
+        image_id=image_id,
+        ready=state == "running",
+        started=state == "running",
+        state=SimpleNamespace(
+            running=state == "running", terminated=state == "terminated"
+        ),
+    )
+
+
+def test_transform_pods_ingests_init_sidecar_and_ephemeral_containers():
+    pod = SimpleNamespace(
+        metadata=SimpleNamespace(
+            uid="pod-9",
+            name="api-pod",
+            namespace="my-namespace",
+            creation_timestamp=None,
+            deletion_timestamp=None,
+            labels={},
+        ),
+        spec=SimpleNamespace(
+            containers=[_spec_container("api", "api:1")],
+            init_containers=[
+                _spec_container("ca-updater", "ca-updater:2"),
+                _spec_container("proxy", "proxy:3", restart_policy="Always"),
+            ],
+            ephemeral_containers=[_spec_container("debugger", "busybox:1.36")],
+            volumes=[],
+            node_name="node-a",
+            service_account_name="default",
+        ),
+        status=SimpleNamespace(
+            phase="Running",
+            container_statuses=[_status("api", "api@sha256:a", "running")],
+            init_container_statuses=[
+                _status("ca-updater", "ca-updater@sha256:c", "terminated"),
+                _status("proxy", "proxy@sha256:p", "running"),
+            ],
+            ephemeral_container_statuses=[
+                _status("debugger", "busybox@sha256:d", "terminated"),
+            ],
+        ),
+    )
+
+    containers = transform_pods([pod], "my-cluster-1")[0]["containers"]
+
+    assert {
+        c["name"]: (
+            c["uid"],
+            c["container_type"],
+            c["status_state"],
+            c["status_image_sha"],
+        )
+        for c in containers
+    } == {
+        "api": ("pod-9-api", "app", "running", "sha256:a"),
+        "ca-updater": ("pod-9-ca-updater", "init", "terminated", "sha256:c"),
+        "proxy": ("pod-9-proxy", "sidecar", "running", "sha256:p"),
+        "debugger": ("pod-9-debugger", "ephemeral", "terminated", "sha256:d"),
+    }
