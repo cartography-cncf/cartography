@@ -327,6 +327,7 @@ def test_load_dns_details_creates_ip_nodes_for_a_and_aaaa_records(neo4j_session)
         ("example.com", "1.2.3.4"),
         ("_1f9ee9f5c4304947879ee77d0a995cc9.something.something.aws", "5.6.7.8"),
         ("hello.what.example.com", "9.10.11.12"),
+        ("hello.what.example.com", "192.168.1.1"),
         ("ipv6.example.com", "2001:db8::1"),
         ("ipv6.example.com", "2001:db8::2"),
     }
