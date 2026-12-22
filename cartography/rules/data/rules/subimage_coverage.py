@@ -5,15 +5,15 @@ from cartography.rules.spec.model import Module
 from cartography.rules.spec.model import Rule
 
 # =============================================================================
-# Rule 1: SubImage Module Not Configured
-# Detects SubImage modules that are not configured but have internal usage
+# Rule 1: Subimage Module Not Configured
+# Detects Subimage modules that are not configured but have internal usage
 # =============================================================================
 
 _subimage_module_not_configured_fact = Fact(
     id="subimage-module-not-configured",
-    name="SubImage Module Not Configured",
+    name="Subimage Module Not Configured",
     description=(
-        "Detects SubImage modules that are not configured (is_configured=false) "
+        "Detects Subimage modules that are not configured (is_configured=false) "
         "but have a matching ThirdPartyApp in the graph, indicating internal usage "
         "of that service without coverage."
     ),
@@ -56,9 +56,9 @@ class SubImageModuleNotConfiguredOutput(Finding):
 
 subimage_module_not_configured = Rule(
     id="subimage_module_not_configured",
-    name="SubImage Module Not Configured",
+    name="Subimage Module Not Configured",
     description=(
-        "Detects SubImage modules that are not configured but have matching "
+        "Detects Subimage modules that are not configured but have matching "
         "ThirdPartyApp nodes in the graph, indicating the organization uses "
         "that service without security coverage."
     ),
@@ -73,15 +73,15 @@ subimage_module_not_configured = Rule(
 )
 
 # =============================================================================
-# Rule 2: SubImage Framework Disabled While Module Enabled
+# Rule 2: Subimage Framework Disabled While Module Enabled
 # Detects frameworks that are disabled while their corresponding module is active
 # =============================================================================
 
 _subimage_framework_disabled_module_enabled_fact = Fact(
     id="subimage-framework-disabled-module-enabled",
-    name="SubImage Framework Disabled While Module Enabled",
+    name="Subimage Framework Disabled While Module Enabled",
     description=(
-        "Detects SubImage frameworks that are disabled while their corresponding "
+        "Detects Subimage frameworks that are disabled while their corresponding "
         "module is configured, indicating a compliance gap."
     ),
     cypher_query="""
@@ -123,9 +123,9 @@ class SubImageFrameworkDisabledModuleEnabledOutput(Finding):
 
 subimage_framework_disabled_module_enabled = Rule(
     id="subimage_framework_disabled_module_enabled",
-    name="SubImage Framework Disabled While Module Enabled",
+    name="Subimage Framework Disabled While Module Enabled",
     description=(
-        "Detects SubImage frameworks that are disabled while their corresponding "
+        "Detects Subimage frameworks that are disabled while their corresponding "
         "module is configured and active, indicating a coverage gap."
     ),
     output_model=SubImageFrameworkDisabledModuleEnabledOutput,

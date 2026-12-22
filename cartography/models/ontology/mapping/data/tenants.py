@@ -557,7 +557,7 @@ workos_tenants_mapping = OntologyMapping(
 )
 
 
-# SubImage: SubImageTenant has no mappable Tenant fields; the entry exists
+# Subimage: SubImageTenant has no mappable Tenant fields; the entry exists
 # only so _ont_source is written on the node.
 subimage_mapping = OntologyMapping(
     module_name="subimage",

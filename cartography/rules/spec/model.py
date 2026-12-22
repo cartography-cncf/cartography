@@ -838,8 +838,8 @@ class Module(str, Enum):
     TRIVY = "Trivy"
     """Trivy vulnerability scanner"""
 
-    SUBIMAGE = "SubImage"
-    """SubImage platform"""
+    SUBIMAGE = "Subimage"
+    """Subimage platform"""
 
     ZIZMOR = "Zizmor"
     """zizmor GitHub Actions static analysis"""

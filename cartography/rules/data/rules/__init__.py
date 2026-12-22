@@ -452,7 +452,7 @@ RULES = {
     aws_ipv6_remote_administration_ports_open_to_internet.id: aws_ipv6_remote_administration_ports_open_to_internet,
     aws_default_security_group_restricts_traffic.id: aws_default_security_group_restricts_traffic,
     aws_ec2_instances_use_imdsv2.id: aws_ec2_instances_use_imdsv2,
-    # SubImage Coverage Rules
+    # Subimage Coverage Rules
     subimage_module_not_configured.id: subimage_module_not_configured,
     subimage_framework_disabled_module_enabled.id: subimage_framework_disabled_module_enabled,
     container_image_not_found.id: container_image_not_found,
