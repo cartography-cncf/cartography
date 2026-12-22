@@ -1,6 +1,8 @@
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+from workos import NotFoundError
+
 import cartography.intel.workos.roles
 import cartography.intel.workos.util
 import tests.data.workos.roles
@@ -134,3 +136,33 @@ def test_load_workos_roles_with_oversized_names(mock_api, neo4j_session):
     assert expected <= check_nodes(
         neo4j_session, "WorkOSRole", ["id", "name", "_ont_name"]
     )
+
+
+def test_sync_workos_roles_skips_organization_deleted_during_sync(neo4j_session):
+    """
+    An organization deleted after it was listed answers 404 for its roles. The sync
+    must still load the roles of the organizations that remain.
+    """
+    _ensure_local_neo4j_has_test_environment(neo4j_session)
+    _ensure_local_neo4j_has_test_organizations(neo4j_session)
+    neo4j_session.run("MATCH (r:WorkOSRole) DETACH DELETE r")
+
+    def list_organization_roles(organization_id):
+        if organization_id == "org_deleted":
+            raise NotFoundError("Organization not found: 'org_deleted'.")
+        return tests.data.workos.roles.WORKOS_ROLES
+
+    client = MagicMock()
+    client.authorization.list_organization_roles.side_effect = list_organization_roles
+
+    cartography.intel.workos.roles.sync(
+        neo4j_session,
+        client,
+        ["org_deleted", "org_01HXYZ1234567890ABCDEFGHIJ"],
+        {"UPDATE_TAG": TEST_UPDATE_TAG, "WORKOS_CLIENT_ID": TEST_CLIENT_ID},
+    )
+
+    assert check_nodes(neo4j_session, "WorkOSRole", ["id"]) == {
+        ("role_01HXYZ1234567890ABCDEFGHIJ",),
+        ("role_02HXYZ0987654321ZYXWVUTSRQ",),
+    }

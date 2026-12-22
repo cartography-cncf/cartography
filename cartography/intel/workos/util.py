@@ -3,8 +3,13 @@ from typing import Any
 from typing import Callable
 from typing import Dict
 from typing import List
+from typing import TypeVar
+
+from workos import NotFoundError
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 # WorkOS does not bound free-text names, and self-serve signup lets any user
 # set them. Ontology labels copy `name` into a RANGE-indexed `_ont_name`, and
@@ -53,4 +58,29 @@ def paginated_list(list_func: Callable, **kwargs: Any) -> List[Dict[str, Any]]:
             break
 
     logger.debug("Fetched %d items from WorkOS API", len(results))
+    return results
+
+
+def fetch_per_parent(
+    parent_type: str,
+    parent_ids: list[str],
+    fetch: Callable[[str], T],
+) -> dict[str, T]:
+    """
+    Call fetch for each parent ID and return the results by parent ID.
+
+    Parents are listed at the start of the sync, so on a busy environment one can
+    be deleted before its children are fetched. WorkOS then answers 404. Leave that
+    parent out instead of failing the sync; any other error still raises.
+    """
+    results: dict[str, T] = {}
+    for parent_id in parent_ids:
+        try:
+            results[parent_id] = fetch(parent_id)
+        except NotFoundError:
+            logger.warning(
+                "WorkOS %s %s was deleted during sync; skipping it",
+                parent_type,
+                parent_id,
+            )
     return results

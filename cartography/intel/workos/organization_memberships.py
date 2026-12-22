@@ -8,6 +8,7 @@ from workos import WorkOSClient
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.workos.util import fetch_per_parent
 from cartography.intel.workos.util import paginated_list
 from cartography.models.workos.organization_membership import (
     WorkOSOrganizationMembershipSchema,
@@ -51,16 +52,20 @@ def get(client: WorkOSClient, org_ids: list[str]) -> List[Dict[str, Any]]:
     :param client: WorkOS API client
     :return: List of organization membership dicts
     """
-    result = []
     logger.debug("Fetching WorkOS organization memberships")
-    for org_id in org_ids:
-        result.extend(
-            paginated_list(
-                client.organization_membership.list_organization_memberships,
-                organization_id=org_id,
-            )
-        )
-    return result
+    memberships_by_org = fetch_per_parent(
+        "organization",
+        org_ids,
+        lambda org_id: paginated_list(
+            client.organization_membership.list_organization_memberships,
+            organization_id=org_id,
+        ),
+    )
+    return [
+        membership
+        for org_memberships in memberships_by_org.values()
+        for membership in org_memberships
+    ]
 
 
 def transform(memberships: list[Any]) -> list[dict[str, Any]]:
