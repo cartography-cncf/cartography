@@ -11,10 +11,10 @@ from typing import Iterable
 from typing import List
 from typing import Mapping
 
-import aioboto3
 import boto3
 import botocore.exceptions
 import neo4j
+from aiobotocore.session import AioSession
 
 from cartography.analysis.aws.analysis import AWS_EC2_ASSET_EXPOSURE_AUTO_SCALING_GROUP
 from cartography.analysis.aws.analysis import AWS_EC2_ASSET_EXPOSURE_INSTANCE
@@ -49,7 +49,7 @@ from . import ec2
 from . import organizations
 from . import resourcegroupstaggingapi
 from . import ssm as ssm_intel
-from .resources import AIOBOTO3_RESOURCE_FUNCTIONS
+from .resources import AIOBOTOCORE_RESOURCE_FUNCTIONS
 from .resources import RESOURCE_FUNCTIONS
 
 stat_handler = get_stats_client(__name__)
@@ -120,8 +120,8 @@ def _sync_one_account(
     common_job_parameters: Dict[str, Any],
     regions: list[str] | None = None,
     aws_requested_syncs: Iterable[str] = RESOURCE_FUNCTIONS.keys(),
-    aioboto3_session: aioboto3.Session | None = None,
-    aioboto3_session_factory: Callable[[], aioboto3.Session] | None = None,
+    aiobotocore_session: AioSession | None = None,
+    aiobotocore_session_factory: Callable[[], AioSession] | None = None,
 ) -> None:
     migrate_legacy_aws_labels(neo4j_session, current_aws_account_id)
 
@@ -214,32 +214,32 @@ def _sync_one_account(
     for func_name in RESOURCE_FUNCTIONS:
         if func_name not in requested_syncs_set:
             continue
-        if func_name in AIOBOTO3_RESOURCE_FUNCTIONS and (
-            aioboto3_session_factory is not None or aioboto3_session is None
+        if func_name in AIOBOTOCORE_RESOURCE_FUNCTIONS and (
+            aiobotocore_session_factory is not None or aiobotocore_session is None
         ):
             # Each of these syncs runs its own event loop, and a session's
             # refreshable credentials hold an asyncio.Lock that binds to the first
             # loop whose tasks contend for it. A session reused by a later sync
             # fails its next concurrent credential refresh with "bound to a
             # different event loop".
-            aioboto3_session_factory = aioboto3_session_factory or aioboto3.Session
-            aioboto3_session = aioboto3_session_factory()
+            aiobotocore_session_factory = aiobotocore_session_factory or AioSession
+            aiobotocore_session = aiobotocore_session_factory()
 
         # Skip permission relationships and tags for now because they rely on data already being in the graph
         if func_name == "ecr:image_layers":
             RESOURCE_FUNCTIONS[func_name](
                 neo4j_session,
-                aioboto3_session,
+                aiobotocore_session,
                 regions,
                 current_aws_account_id,
                 update_tag,
                 common_job_parameters,
-                aioboto3_session_factory=aioboto3_session_factory,
+                aiobotocore_session_factory=aiobotocore_session_factory,
             )
         elif func_name == "inspector":
             RESOURCE_FUNCTIONS[func_name](
                 neo4j_session,
-                aioboto3_session,
+                aiobotocore_session,
                 regions,
                 current_aws_account_id,
                 update_tag,
@@ -754,9 +754,9 @@ def _sync_multiple_accounts(
                 common_job_parameters,
                 regions=regions,
                 aws_requested_syncs=aws_requested_syncs,  # Could be replaced later with per-account requested syncs
-                aioboto3_session_factory=partial(
-                    aioboto3.Session,
-                    **session_kwargs,
+                aiobotocore_session_factory=partial(
+                    AioSession,
+                    profile=profile_name if use_explicit_profile else None,
                 ),
             )
         except Exception as e:

@@ -42,9 +42,36 @@ def test_load_sso_users(neo4j_session):
     )
 
     # Use check_nodes to verify that the SSO users are correctly loaded
-    assert check_nodes(neo4j_session, "AWSSSOUser", ["id", "external_id"]) == {
-        ("aaaaaaaa-a0d1-aaac-5af0-59c813ec7671", "00aaaaabbbbb")
+    assert check_nodes(
+        neo4j_session,
+        "AWSSSOUser",
+        ["id", "external_id", "user_status", "_ont_active"],
+    ) == {
+        ("aaaaaaaa-a0d1-aaac-5af0-59c813ec7671", "00aaaaabbbbb", "ENABLED", True),
+        ("bbbbbbbb-a0d1-aaac-5af0-59c813ec7671", "00bbbbbccccc", "DISABLED", False),
     }
+
+
+def test_load_sso_users_without_status_leaves_active_unknown(neo4j_session):
+    neo4j_session.run("MATCH (u:AWSSSOUser) DETACH DELETE u")
+    user = {
+        "UserName": "test.user3@example.com",
+        "UserId": "cccccccc-a0d1-aaac-5af0-59c813ec7671",
+        "IdentityStoreId": "d-1234567890",
+    }
+
+    load_sso_users(
+        neo4j_session,
+        transform_sso_users([user]),
+        "d-1234567890",
+        "us-west-2",
+        TEST_ACCOUNT_ID,
+        "test_tag",
+    )
+
+    assert check_nodes(
+        neo4j_session, "AWSSSOUser", ["id", "user_status", "_ont_active"]
+    ) == {("cccccccc-a0d1-aaac-5af0-59c813ec7671", None, None)}
 
 
 def test_load_sso_groups(neo4j_session):

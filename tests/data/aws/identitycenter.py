@@ -29,6 +29,20 @@ LIST_USERS = [
         ],
         "Title": "Test User",
         "IdentityStoreId": "d-1234567890",
+        "UserStatus": "ENABLED",
+    },
+    {
+        "UserName": "test.user2@example.com",
+        "UserId": "bbbbbbbb-a0d1-aaac-5af0-59c813ec7671",
+        "ExternalIds": [
+            {
+                "Issuer": "https://scim.aws.com/1223122",
+                "Id": "00bbbbbccccc",
+            },
+        ],
+        "DisplayName": "Test User 2",
+        "IdentityStoreId": "d-1234567890",
+        "UserStatus": "DISABLED",
     },
 ]
 
