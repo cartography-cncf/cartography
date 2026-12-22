@@ -84,7 +84,7 @@ def get_raw_deployments() -> list[SimpleNamespace]:
             spec=SimpleNamespace(
                 replicas=3,
                 template=_template(
-                    ["web:1.2", "envoy:1.30"], init_images=["migrations:1.2"]
+                    ["web:1.2", "envoy:1.30"], init_images=["migrations:1.2", "web:1.2"]
                 ),
             ),
             status=SimpleNamespace(ready_replicas=3, available_replicas=3),

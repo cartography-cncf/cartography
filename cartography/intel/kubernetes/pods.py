@@ -41,7 +41,7 @@ def _get_claim_name_by_volume_name(pod: V1Pod) -> dict[str, str]:
 def _container_type(container: Any, declared_as: str) -> str:
     # A native sidecar is an init container with restartPolicy Always: it
     # starts before the app containers and runs for the life of the pod.
-    if declared_as == "init" and getattr(container, "restart_policy", None) == "Always":
+    if declared_as == "init" and container.restart_policy == "Always":
         return "sidecar"
     return declared_as
 

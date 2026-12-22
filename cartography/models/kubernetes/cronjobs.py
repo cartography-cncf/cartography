@@ -40,7 +40,7 @@ class KubernetesCronJobNodeProperties(CartographyNodeProperties):
     )
     container_images: PropertyRef = PropertyRef(
         "container_images",
-        description="Images that the job template's pod template declares for its containers and init containers, sorted and deduplicated. They are known even when no pod is running, and are usually tags rather than digests.",
+        description="Images from `spec.jobTemplate.spec.template.spec.containers[].image` and `spec.jobTemplate.spec.template.spec.initContainers[].image`, sorted and deduplicated. They are known even when no pod is running, and are usually tags rather than digests.",
     )
     labels: PropertyRef = PropertyRef(
         "labels",
