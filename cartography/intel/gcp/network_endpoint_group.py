@@ -42,7 +42,10 @@ def get_gcp_network_endpoint_groups(
     incomplete = False
     response_id = f"projects/{project_id}/aggregated/networkEndpointGroups"
     req = with_return_partial_success(
-        compute.networkEndpointGroups().aggregatedList(project=project_id),
+        # The default listing omits regional groups, including serverless backends.
+        compute.networkEndpointGroups().aggregatedList(
+            project=project_id, includeAllScopes=True
+        ),
     )
     while req is not None:
         try:
