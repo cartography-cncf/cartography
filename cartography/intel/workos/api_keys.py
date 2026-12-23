@@ -7,6 +7,7 @@ from workos import WorkOSClient
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.workos.util import fetch_per_parent
 from cartography.intel.workos.util import paginated_list
 from cartography.intel.workos.util import truncate_indexed_name
 from cartography.models.workos.api_key import WorkOSAPIKeySchema
@@ -52,16 +53,15 @@ def get(client: WorkOSClient, organization_ids: list[str]) -> list[dict[str, Any
     :return: List of API key objects
     """
     logger.debug("Fetching WorkOS API keys")
-    api_keys = []
-
-    for org_id in organization_ids:
-        org_keys = paginated_list(
+    keys_by_org = fetch_per_parent(
+        "organization",
+        organization_ids,
+        lambda org_id: paginated_list(
             client.api_keys.list_organization_api_keys,
             organization_id=org_id,
-        )
-        api_keys.extend(org_keys)
-
-    return api_keys
+        ),
+    )
+    return [key for org_keys in keys_by_org.values() for key in org_keys]
 
 
 def transform(api_keys: list[Any]) -> list[dict[str, Any]]:

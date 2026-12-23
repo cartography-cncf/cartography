@@ -7,6 +7,7 @@ from workos import WorkOSClient
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.workos.util import fetch_per_parent
 from cartography.intel.workos.util import paginated_list
 from cartography.intel.workos.util import truncate_indexed_name
 from cartography.models.workos.directory_group import WorkOSDirectoryGroupSchema
@@ -53,16 +54,19 @@ def get(client: WorkOSClient, directory_ids: list[str]) -> list[Any]:
         "Fetching WorkOS directory groups from %d directories",
         len(directory_ids),
     )
-    all_groups = []
-
-    for directory_id in directory_ids:
-        logger.debug("Fetching groups for directory: %s", directory_id)
-        all_groups.extend(
-            paginated_list(
-                client.directory_sync.list_groups,
-                directory=directory_id,
-            )
-        )
+    groups_by_directory = fetch_per_parent(
+        "directory",
+        directory_ids,
+        lambda directory_id: paginated_list(
+            client.directory_sync.list_groups,
+            directory=directory_id,
+        ),
+    )
+    all_groups = [
+        group
+        for directory_groups in groups_by_directory.values()
+        for group in directory_groups
+    ]
 
     logger.debug("Fetched %d directory groups", len(all_groups))
     return all_groups
