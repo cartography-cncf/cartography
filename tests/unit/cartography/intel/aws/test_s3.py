@@ -217,3 +217,31 @@ def test_s3_detail_fetchers_connect_timeout_returns_fetch_failed(
     )
 
     assert getter(bucket, client) is FETCH_FAILED
+
+
+def test_transport_deny_requires_matching_action_condition_and_resource_scope():
+    import json
+
+    from cartography.intel.aws.s3 import _denies_insecure_transport
+
+    arn = "arn:aws:s3:::example"
+    stmt = {
+        "Effect": "Deny",
+        "Principal": "*",
+        "Condition": {"Bool": {"aws:SecureTransport": "false"}},
+        "Action": "s3:*",
+        "Resource": [arn, arn + "/*"],
+    }
+
+    def covered(**changes):
+        return _denies_insecure_transport(
+            {"Policy": json.dumps({"Statement": [dict(stmt, **changes)]})}, arn
+        )
+
+    assert covered()
+    assert not covered(Action="s3:DeleteBucket")
+    assert not covered(Resource=arn)
+    assert not covered(Principal={"AWS": "arn:aws:iam::123:root"})
+    assert not covered(
+        Condition={"Bool": {"aws:SecureTransport": "true", "other": "false"}}
+    )

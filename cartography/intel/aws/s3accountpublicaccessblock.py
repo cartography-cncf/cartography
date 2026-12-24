@@ -40,7 +40,16 @@ def get_account_public_access_block(
             logger.warning(
                 f"No public access block configuration found for account {account_id} in region {region}"
             )
-            return []
+            return [
+                {
+                    "PublicAccessBlockConfiguration": {
+                        "BlockPublicAcls": False,
+                        "IgnorePublicAcls": False,
+                        "BlockPublicPolicy": False,
+                        "RestrictPublicBuckets": False,
+                    }
+                }
+            ]
         else:
             raise
 
@@ -122,6 +131,7 @@ def sync(
     """
     Sync S3 Account Public Access Block settings for all regions.
     """
+    complete = True
     for region in regions:
         logger.info(
             f"Syncing S3 Account Public Access Block for {region} in account {current_aws_account_id}"
@@ -130,6 +140,9 @@ def sync(
         public_access_blocks = get_account_public_access_block(
             boto3_session, region, current_aws_account_id
         )
+        if not public_access_blocks:
+            complete = False
+            continue
         transformed_data = transform_account_public_access_block(
             public_access_blocks,
             region,
@@ -145,6 +158,8 @@ def sync(
             update_tag,
         )
 
+    if not complete:
+        return
     cleanup_account_public_access_block(neo4j_session, common_job_parameters)
 
     # Record that we've synced this module
