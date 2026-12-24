@@ -18,16 +18,29 @@ from cartography.util import timeit
 logger = logging.getLogger(__name__)
 
 
-def _snapshot_is_public(client: Any, snapshot_id: str) -> bool:
-    response = client.describe_snapshot_attribute(
-        SnapshotId=snapshot_id,
-        Attribute="createVolumePermission",
-    )
+def _get_public_snapshot_ids(paginator: Any) -> set[str] | None:
+    """
+    Return the IDs of self-owned snapshots that anyone can restore, or None if
+    AWS refuses the lookup.
 
-    for permission in response.get("CreateVolumePermissions", []):
-        if permission.get("Group") == "all":
-            return True
-    return False
+    One filtered listing replaces a DescribeSnapshotAttribute call per snapshot,
+    so the number of AWS calls no longer grows with the number of snapshots.
+    """
+    public_ids: set[str] = set()
+    try:
+        for page in paginator.paginate(
+            OwnerIds=["self"],
+            RestorableByUserIds=["all"],
+        ):
+            public_ids.update(s["SnapshotId"] for s in page["Snapshots"])
+    except ClientError as e:
+        logger.warning(
+            "Failed to list public EBS snapshots. "
+            "Continuing without public visibility. Error - %s",
+            e,
+        )
+        return None
+    return public_ids
 
 
 @timeit
@@ -78,23 +91,12 @@ def get_snapshots(
             else:
                 raise
 
+    public_ids = _get_public_snapshot_ids(paginator)
     for snapshot in snapshots:
-        if snapshot.get("OwnerId") == current_aws_account_id:
-            try:
-                snapshot["Public"] = _snapshot_is_public(
-                    client,
-                    snapshot["SnapshotId"],
-                )
-            except ClientError as e:
-                logger.warning(
-                    "Failed to retrieve createVolumePermission for EBS snapshot '%s'. "
-                    "Continuing without public visibility. Error - %s",
-                    snapshot["SnapshotId"],
-                    e,
-                )
-                snapshot["Public"] = None
-        else:
+        if public_ids is None or snapshot.get("OwnerId") != current_aws_account_id:
             snapshot["Public"] = None
+        else:
+            snapshot["Public"] = snapshot["SnapshotId"] in public_ids
 
     return snapshots
 
