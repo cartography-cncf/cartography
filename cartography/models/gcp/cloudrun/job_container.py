@@ -31,7 +31,7 @@ class GCPCloudRunJobContainerProperties(CartographyNodeProperties):
     )
     image_digest: PropertyRef = PropertyRef(
         "image_digest",
-        description="The digest portion of the image reference (e.g., `sha256:abc...`) when the image is pinned by digest; `None` for tag-based references.",
+        description="The image digest (e.g., `sha256:abc...`). For a tag-based reference, the digest that the job's latest execution ran; `None` when the job has not run since it was last updated.",
     )
     architecture: PropertyRef = PropertyRef(
         "architecture",

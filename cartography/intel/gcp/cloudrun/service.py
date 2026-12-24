@@ -18,6 +18,7 @@ from cartography.intel.gcp.clients import build_cloud_run_service_client
 from cartography.intel.gcp.cloudrun.util import build_cloud_run_resource_retry
 from cartography.intel.gcp.cloudrun.util import CLOUD_RUN_LABEL_BATCH_SIZE
 from cartography.intel.gcp.cloudrun.util import CLOUD_RUN_LIST_TIMEOUT
+from cartography.intel.gcp.cloudrun.util import container_image_digest
 from cartography.intel.gcp.cloudrun.util import fetch_cloud_run_resources_for_locations
 from cartography.intel.gcp.cloudrun.util import list_cloud_run_resources_for_location
 from cartography.intel.gcp.labels import sync_labels
@@ -169,27 +170,6 @@ def get_latest_ready_revisions(
     return revisions
 
 
-def _revision_container_by_name_or_index(
-    revision: dict | None,
-    explicit_container_name: str | None,
-    index: int,
-) -> dict | None:
-    if not revision:
-        return None
-
-    containers = revision.get("containers", []) or []
-    if explicit_container_name:
-        for container in containers:
-            if container.get("name") == explicit_container_name:
-                return container
-        return None
-
-    if index < len(containers):
-        return containers[index]
-
-    return None
-
-
 def _resolve_image_digest_from_revision(
     service: dict,
     explicit_container_name: str | None,
@@ -200,16 +180,12 @@ def _resolve_image_digest_from_revision(
     if not isinstance(revision_name, str):
         return None
 
-    revision_container = _revision_container_by_name_or_index(
-        latest_ready_revisions.get(revision_name),
+    revision = latest_ready_revisions.get(revision_name) or {}
+    return container_image_digest(
+        revision.get("containers") or [],
         explicit_container_name,
         index,
     )
-    if not revision_container:
-        return None
-
-    _, revision_image_digest = parse_image_uri(revision_container.get("image"))
-    return revision_image_digest
 
 
 def transform_containers(
