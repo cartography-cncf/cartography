@@ -7,12 +7,14 @@ import boto3
 from neo4j import Session
 
 from cartography.client.core.tx import load
+from cartography.client.core.tx import read_list_of_values_tx
 from cartography.client.core.tx import run_write_query
 from cartography.graph.job import GraphJob
 from cartography.intel.common.object_store import filter_report_refs
 from cartography.intel.common.object_store import read_text_report
 from cartography.intel.common.object_store import ReportRef
 from cartography.intel.common.object_store import S3BucketReader
+from cartography.intel.container_arch import normalize_architecture
 from cartography.intel.trivy.util import canonical_cve_id
 from cartography.intel.trivy.util import make_normalized_package_id
 from cartography.models.trivy.findings import TrivyImageFindingSchema
@@ -402,6 +404,64 @@ def _parse_trivy_data(
     return artifact_name, results, image_digest
 
 
+def _report_platform(trivy_data: dict) -> tuple[str | None, str | None]:
+    """Return the normalized architecture and the OS of the image a report scanned."""
+    config = (trivy_data.get("Metadata") or {}).get("ImageConfig") or {}
+    architecture = normalize_architecture(config.get("architecture"))
+    os_name = config.get("os")
+    return (
+        None if architecture == "unknown" else architecture,
+        os_name.lower() if isinstance(os_name, str) and os_name else None,
+    )
+
+
+def resolve_manifest_list_digest(
+    neo4j_session: Session,
+    trivy_data: dict,
+    image_digest: str,
+) -> str:
+    """
+    Return the digest of the platform image a report scanned.
+
+    For a multi-architecture tag, `trivy image` scans one platform image but writes
+    the index digest in `Metadata.RepoDigests`. The index carries the
+    `ImageManifestList` label, not `Image`, so findings that target the index digest
+    reach no image. When the digest is a manifest list, this picks the one child that
+    `CONTAINS_IMAGE` links to with the architecture (and, when the report has one,
+    the OS) in the report's `ImageConfig`. A child with no OS doesn't match a report
+    that has one, because its platform can't be verified. Otherwise it returns the
+    digest unchanged, and it never guesses between several matching children. It
+    also returns the
+    digest unchanged when an `Image` node already has it, because some registry
+    modules label every digest `Image` and the findings already reach that node.
+    """
+    architecture, os_name = _report_platform(trivy_data)
+    if architecture is None:
+        return image_digest
+    candidates = neo4j_session.execute_read(
+        read_list_of_values_tx,
+        """
+        MATCH (:ImageManifestList {_ont_digest: $digest})-[:CONTAINS_IMAGE]->(child:Image)
+        WHERE NOT EXISTS { MATCH (:Image {_ont_digest: $digest}) }
+          AND child._ont_architecture = $architecture
+          AND ($os IS NULL OR toLower(child._ont_os) = $os)
+        RETURN DISTINCT child._ont_digest
+        """,
+        digest=image_digest,
+        architecture=architecture,
+        os=os_name,
+    )
+    if len(candidates) == 1:
+        logger.debug(
+            "Trivy report digest %s is a manifest list; using its %s child %s.",
+            image_digest,
+            architecture,
+            candidates[0],
+        )
+        return candidates[0]
+    return image_digest
+
+
 @timeit
 def sync_single_image(
     neo4j_session: Session,
@@ -420,6 +480,11 @@ def sync_single_image(
     """
     try:
         _, results, image_digest = _parse_trivy_data(trivy_data, source)
+        image_digest = resolve_manifest_list_digest(
+            neo4j_session,
+            trivy_data,
+            image_digest,
+        )
         num_findings = _sync_scan_results(
             neo4j_session,
             results,
