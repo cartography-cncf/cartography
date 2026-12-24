@@ -2,12 +2,17 @@ from unittest.mock import ANY
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+import pytest
+from google.cloud.run_v2.types import Execution
+
 import cartography.intel.gcp.cloudrun.execution as cloudrun_execution
 import cartography.intel.gcp.cloudrun.job as cloudrun_job
 import cartography.intel.gcp.cloudrun.revision as cloudrun_revision
 import cartography.intel.gcp.cloudrun.service as cloudrun_service
 from tests.data.gcp.cloudrun import MOCK_EXECUTIONS
+from tests.data.gcp.cloudrun import MOCK_JOB_LATEST_EXECUTION
 from tests.data.gcp.cloudrun import MOCK_JOB_WITH_DIGEST
+from tests.data.gcp.cloudrun import MOCK_JOB_WITH_TAGS
 from tests.data.gcp.cloudrun import MOCK_JOBS
 from tests.data.gcp.cloudrun import MOCK_LATEST_READY_REVISION_WITH_DIGESTED_IMAGES
 from tests.data.gcp.cloudrun import MOCK_REVISION_WITH_DIGEST
@@ -646,4 +651,74 @@ def test_cloud_run_service_container_uses_latest_ready_revision_digest(
         (service_primary_container_id, TEST_REVISION_PRIMARY_DIGEST),
         (service_sidecar_container_id, TEST_REVISION_SIDECAR_DIGEST),
         (digest_service_container_id, TEST_REVISION_PRIMARY_DIGEST),
+    }
+
+
+@pytest.mark.parametrize(
+    ("job_updated_at", "worker_digest", "otel_digest"),
+    [
+        pytest.param(
+            MOCK_JOB_WITH_TAGS["updateTime"],
+            TEST_JOB_PRIMARY_DIGEST,
+            TEST_JOB_SIDECAR_DIGEST,
+            id="ran-since-last-update",
+        ),
+        pytest.param("2026-01-01T00:51:09Z", None, None, id="updated-since-last-run"),
+    ],
+)
+@patch("cartography.intel.gcp.cloudrun.job.build_cloud_run_execution_client")
+@patch("cartography.intel.gcp.cloudrun.job.get_jobs")
+def test_cloud_run_job_container_uses_latest_execution_digest(
+    mock_get_jobs,
+    mock_build_cloud_run_execution_client,
+    neo4j_session,
+    job_updated_at,
+    worker_digest,
+    otel_digest,
+):
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    mock_get_jobs.return_value = [{**MOCK_JOB_WITH_TAGS, "updateTime": job_updated_at}]
+    executions = {
+        MOCK_JOB_LATEST_EXECUTION["name"]: Execution(MOCK_JOB_LATEST_EXECUTION),
+    }
+    mock_build_cloud_run_execution_client.return_value.get_execution.side_effect = (
+        lambda name, **_: executions[name]
+    )
+    _create_prerequisite_nodes(neo4j_session)
+    _create_image_registry_nodes(neo4j_session)
+
+    cloudrun_job.sync_jobs(
+        neo4j_session,
+        TEST_PROJECT_ID,
+        TEST_UPDATE_TAG,
+        {"UPDATE_TAG": TEST_UPDATE_TAG, "PROJECT_ID": TEST_PROJECT_ID},
+        TEST_CLOUD_RUN_LOCATIONS,
+        MagicMock(),
+    )
+
+    worker_id = f"{TEST_JOB_ID}/containers/worker"
+    otel_id = f"{TEST_JOB_ID}/containers/otel"
+    registry = "us-west1-docker.pkg.dev/test-project/runtime-repo"
+    assert check_nodes(
+        neo4j_session,
+        "GCPCloudRunJobContainer",
+        ["id", "image", "image_digest"],
+    ) == {
+        (worker_id, f"{registry}/batch-processor:latest", worker_digest),
+        (otel_id, f"{registry}/otel-sidecar:v1", otel_digest),
+    }
+    assert check_rels(
+        neo4j_session,
+        "GCPCloudRunJobContainer",
+        "id",
+        "GCPArtifactRegistryImage",
+        "digest",
+        "HAS_IMAGE",
+    ) == {
+        (container_id, digest)
+        for container_id, digest in (
+            (worker_id, worker_digest),
+            (otel_id, otel_digest),
+        )
+        if digest
     }
