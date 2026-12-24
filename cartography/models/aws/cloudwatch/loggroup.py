@@ -43,6 +43,10 @@ class CloudWatchLogGroupNodeProperties(CartographyNodeProperties):
         "logGroupClass",
         description="This specifies the log group class for this log group",
     )
+    audit_event_matches: PropertyRef = PropertyRef(
+        "audit_event_matches",
+        description="Representative CloudTrail events matched by the filters collected for this log group.",
+    )
     log_group_name: PropertyRef = PropertyRef(
         "logGroupName", description="The name of the log group"
     )

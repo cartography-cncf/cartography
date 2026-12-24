@@ -10,6 +10,7 @@ from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.aws.util.botocore_config import create_boto3_client
 from cartography.intel.aws.util.botocore_config import get_botocore_config
+from cartography.models.aws.cloudwatch.filter_coverage import audit_event_matches
 from cartography.models.aws.cloudwatch.log_metric_filter import (
     CloudWatchLogMetricFilterSchema,
 )
@@ -38,19 +39,23 @@ def get_cloudwatch_log_groups(
 
 @timeit
 @aws_handle_regions
-def get_cloudwatch_log_metric_filters(
+def _get_metric_filter_pages(
     boto3_session: boto3.Session, region: str
 ) -> List[Dict[str, Any]]:
-    logs_client = create_boto3_client(
+    client = create_boto3_client(
         boto3_session, "logs", region_name=region, config=get_botocore_config()
     )
-    paginator = logs_client.get_paginator("describe_metric_filters")
-    metric_filters = []
+    return list(client.get_paginator("describe_metric_filters").paginate())
 
-    for page in paginator.paginate():
-        metric_filters.extend(page.get("metricFilters", []))
 
-    return metric_filters
+def get_cloudwatch_log_metric_filters(
+    boto3_session: boto3.Session, region: str
+) -> list[dict[str, Any]] | None:
+    pages = _get_metric_filter_pages(boto3_session, region)
+    # A successful empty listing has one page. A handled regional failure has none.
+    if not pages:
+        return None
+    return [metric_filter for page in pages for metric_filter in page["metricFilters"]]
 
 
 def transform_metric_filters(
@@ -204,11 +209,33 @@ def sync(
     update_tag: int,
     common_job_parameters: Dict[str, Any],
 ) -> None:
+    filters_complete = True
     for region in regions:
         logger.info(
             f"Syncing CloudWatch for region '{region}' in account '{current_aws_account_id}'.",
         )
         logGroups = get_cloudwatch_log_groups(boto3_session, region)
+        metric_filters = get_cloudwatch_log_metric_filters(boto3_session, region)
+        # Filter names and log group names can repeat across regions and accounts.
+        # Associate observations from this regional response with its log group ARN.
+        matches_by_group: dict[str, set[str]] = {}
+        if metric_filters is None:
+            filters_complete = False
+        for metric_filter in metric_filters or []:
+            matches_by_group.setdefault(metric_filter["logGroupName"], set()).update(
+                audit_event_matches(metric_filter.get("filterPattern"))
+            )
+        logGroups = [
+            dict(
+                group,
+                audit_event_matches=(
+                    sorted(matches_by_group.get(group["logGroupName"], set()))
+                    if metric_filters is not None
+                    else None
+                ),
+            )
+            for group in logGroups
+        ]
 
         load_cloudwatch_log_groups(
             neo4j_session,
@@ -218,8 +245,7 @@ def sync(
             update_tag,
         )
 
-        metric_filters = get_cloudwatch_log_metric_filters(boto3_session, region)
-        transformed_filters = transform_metric_filters(metric_filters, region)
+        transformed_filters = transform_metric_filters(metric_filters or [], region)
         load_cloudwatch_log_metric_filters(
             neo4j_session,
             transformed_filters,
@@ -237,4 +263,5 @@ def sync(
             current_aws_account_id,
             update_tag,
         )
-    cleanup(neo4j_session, common_job_parameters)
+    if filters_complete:
+        cleanup(neo4j_session, common_job_parameters)
