@@ -74,6 +74,25 @@ class APIGatewayIntegrationToAPIGatewayResourceRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class APIGatewayIntegrationToLambdaRelRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+# (:AWSAPIGatewayIntegration)-[:INTEGRATES_WITH]->(:AWSLambda)
+class APIGatewayIntegrationToLambdaRel(CartographyRelSchema):
+    target_node_label: str = "AWSLambda"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"arn": PropertyRef("lambda_function_arn")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "INTEGRATES_WITH"
+    properties: APIGatewayIntegrationToLambdaRelRelProperties = (
+        APIGatewayIntegrationToLambdaRelRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class APIGatewayIntegrationToAWSAccountRelRelProperties(CartographyRelProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
@@ -108,5 +127,8 @@ class APIGatewayIntegrationSchema(CartographyNodeSchema):
         APIGatewayIntegrationToAWSAccountRel()
     )
     other_relationships: OtherRelationships = OtherRelationships(
-        [APIGatewayIntegrationToAPIGatewayResourceRel()],
+        [
+            APIGatewayIntegrationToAPIGatewayResourceRel(),
+            APIGatewayIntegrationToLambdaRel(),
+        ],
     )
