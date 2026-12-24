@@ -7,11 +7,20 @@ from cartography.models.core.nodes import ExtraNodeLabels
 from cartography.models.ontology.labels import TENANT
 
 
+class _ConfiguredAccountName(PropertyRef):
+    """Choose the Organizations name in the same write that updates the account."""
+
+    def __repr__(self) -> str:
+        return f"CASE WHEN i.org_id IS NULL THEN {super().__repr__()} ELSE coalesce(i.name, {super().__repr__()}) END"
+
+
 @dataclass(frozen=True)
 class AWSAccountNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef("id", description="The AWS Account ID number")
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-    name: PropertyRef = PropertyRef("name", description="The name of the account")
+    name: PropertyRef = _ConfiguredAccountName(
+        "name", description="The name of the account"
+    )
     inscope: PropertyRef = PropertyRef(
         "inscope",
         set_in_kwargs=True,
