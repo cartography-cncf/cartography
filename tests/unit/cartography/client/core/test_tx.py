@@ -17,6 +17,7 @@ from cartography.client.core.tx import _run_with_retry
 from cartography.client.core.tx import ensure_indexes_for_matchlinks
 from cartography.client.core.tx import execute_write_with_retry
 from cartography.client.core.tx import load_matchlinks_cartesian_product
+from cartography.client.core.tx import run_autocommit_query_with_retry
 from cartography.models.core.common import PropertyRef
 from cartography.models.core.relationships import CartographyRelProperties
 from cartography.models.core.relationships import CartographyRelSchema
@@ -930,6 +931,82 @@ def test_network_errors_max_retries(mock_sleep):
 
     # Should try MAX_NETWORK_RETRIES (5) times
     assert operation.call_count == 5
+
+
+class _FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+@pytest.fixture
+def clock():
+    fake = _FakeClock()
+    with patch("cartography.client.core.tx.time", fake):
+        yield fake
+
+
+def _no_writer_error():
+    return neo4j.exceptions.SessionExpired(
+        "Failed to obtain connection towards 'WRITE' server."
+    )
+
+
+def test_autocommit_query_waits_out_a_two_minute_writer_outage(clock):
+    summary = MagicMock()
+
+    def run(query, parameters):
+        if clock.now < 120:
+            raise _no_writer_error()
+        return MagicMock(consume=MagicMock(return_value=summary))
+
+    session = MagicMock(run=run)
+
+    assert run_autocommit_query_with_retry(session, "RETURN 1", {}) is summary
+    # The capped wait keeps the query from sitting idle long after the writer is back.
+    assert clock.now <= 150
+
+
+def test_autocommit_query_gives_up_on_a_writer_outage_after_five_minutes(clock):
+    session = MagicMock()
+    session.run.side_effect = _no_writer_error()
+
+    with pytest.raises(neo4j.exceptions.SessionExpired):
+        run_autocommit_query_with_retry(session, "RETURN 1", {})
+
+    assert 300 <= clock.now <= 330
+
+
+def test_autocommit_query_retries_when_connections_drop_after_long_runs(clock):
+    summary = MagicMock()
+    runs = 0
+
+    def run(query, parameters):
+        nonlocal runs
+        runs += 1
+        clock.now += 400
+        if runs < 5:
+            raise neo4j.exceptions.SessionExpired("Connection lost")
+        return MagicMock(consume=MagicMock(return_value=summary))
+
+    session = MagicMock(run=run)
+
+    assert run_autocommit_query_with_retry(session, "RETURN 1", {}) is summary
+
+
+def test_autocommit_query_does_not_keep_retrying_a_server_that_is_up(clock):
+    session = MagicMock()
+    session.run.side_effect = neo4j.exceptions.TransientError("memory pool is full")
+
+    with pytest.raises(neo4j.exceptions.TransientError):
+        run_autocommit_query_with_retry(session, "RETURN 1", {})
+
+    assert session.run.call_count == 5
 
 
 @patch("cartography.client.core.tx.logger")
