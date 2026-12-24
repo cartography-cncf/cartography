@@ -53,6 +53,9 @@ def _nonempty_iterable(items: Iterable[T]) -> Iterator[T] | None:
 _MAX_NETWORK_RETRIES = 5
 _MAX_NETWORK_WAIT_SECONDS = 30
 _AUTOCOMMIT_OUTAGE_RETRY_SECONDS = 300
+# Longer than the driver's default 60 seconds to acquire a connection, so an attempt that
+# fails after this long had reached a server.
+_MAX_CONNECT_SECONDS = 120
 _MAX_DEADLOCK_RETRIES = 10
 _MAX_DEADLOCK_WAIT_SECONDS = 30
 _DEADLOCK_CODE = "Neo.TransientError.Transaction.DeadlockDetected"
@@ -317,13 +320,14 @@ def _run_with_retry(
 
     :param operation: The callable to execute
     :param target: The name of the operation, for logs
-    :param outage_retry_seconds: How long to keep retrying while the database is
-        unavailable, counted from the first network error. The network error budget
-        applies as a minimum, so an attempt that runs for longer than this before its
-        connection drops is still retried.
+    :param outage_retry_seconds: How long to keep retrying each time the database becomes
+        unavailable. The network error budget applies as a minimum, and also limits how
+        many separate failures are retried, so a query that brings the server down every
+        time it runs still fails.
     :return: The return value of the operation
     """
     network_attempts = 0
+    network_failures = 0
     deadlock_attempts = 0
     entity_attempts = 0
     buffer_attempts = 0
@@ -334,6 +338,9 @@ def _run_with_retry(
     buffer_wait = _expo_wait()
 
     while True:
+        attempt_started = time.monotonic()
+        # Any other error means the server is back, so only an outage keeps its deadline.
+        current_deadline, outage_deadline = outage_deadline, None
         try:
             result = _call_raising_server_failure(operation)
             # Log success if we recovered from errors
@@ -379,12 +386,25 @@ def _run_with_retry(
                 continue
             if not _is_retryable_network_error(exc):
                 raise
-            if outage_deadline is None:
-                outage_deadline = time.monotonic() + outage_retry_seconds
-            if network_attempts >= _MAX_NETWORK_RETRIES - 1 and not (
-                _is_outage(exc) and time.monotonic() < outage_deadline
+            now = time.monotonic()
+            is_outage = outage_retry_seconds > 0 and _is_outage(exc)
+            if (
+                is_outage
+                and current_deadline is not None
+                and now - attempt_started < _MAX_CONNECT_SECONDS
             ):
-                raise
+                if (
+                    now >= current_deadline
+                    and network_attempts >= _MAX_NETWORK_RETRIES - 1
+                ):
+                    raise
+                outage_deadline = current_deadline
+            else:
+                if network_failures >= _MAX_NETWORK_RETRIES - 1:
+                    raise
+                network_failures += 1
+                if is_outage:
+                    outage_deadline = now + outage_retry_seconds
             network_attempts += 1
             wait = next(network_wait)
             backoff_handler(
