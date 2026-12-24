@@ -14,6 +14,7 @@ import logging
 from typing import Any
 
 import neo4j
+import requests
 
 from cartography.client.core.tx import load
 from cartography.intel.langsmith.util import cleanup_if_complete
@@ -204,6 +205,20 @@ def get_connections(
                         err,
                     )
                     complete = False
+                continue
+            except requests.HTTPError as err:
+                # LangSmith answers 400 for some agents, such as one a deployment
+                # names by slug. One agent must not fail the sync, but its connections
+                # may still exist, so they must not be cleaned up.
+                if err.response is None or err.response.status_code != 400:
+                    raise
+                logger.warning(
+                    "Skipping LangSmith connections for agent %s in workspace %s: %s",
+                    assistant_id,
+                    workspace_id,
+                    err,
+                )
+                complete = False
                 continue
             for row in payload.get("data") or []:
                 connections.setdefault(row["id"], row)
