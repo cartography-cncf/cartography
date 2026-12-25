@@ -1,5 +1,7 @@
 from unittest.mock import MagicMock
 
+import requests
+
 from cartography.intel.langsmith import agent_auth
 from cartography.intel.langsmith import sso
 from cartography.intel.langsmith.util import LangSmithFetchError
@@ -112,4 +114,26 @@ def test_data_planes_are_incomplete_when_the_summary_view_is_denied_too():
 
     # Assert
     assert planes == []
+    assert complete is False
+
+
+def test_an_agent_langsmith_rejects_does_not_hide_the_other_agents_connections():
+    # Arrange
+    client = MagicMock()
+    client.get.side_effect = [
+        requests.HTTPError("400 Client Error", response=MagicMock(status_code=400)),
+        {"data": [{"id": "conn-1"}]},
+    ]
+    agents = [
+        {"assistant_id": "personal-agent", "deployment_ids": ["dep-1"]},
+        {"assistant_id": "agent-2", "deployment_ids": ["dep-1"]},
+    ]
+
+    # Act
+    connections, complete = agent_auth.get_connections(
+        client, "org", agents, {"dep-1": "ws-a"}
+    )
+
+    # Assert
+    assert connections == [{"id": "conn-1"}]
     assert complete is False
