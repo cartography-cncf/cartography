@@ -20,8 +20,10 @@ import requests
 from cartography.client.core.tx import load
 from cartography.intel.langsmith.util import agent_node_id
 from cartography.intel.langsmith.util import cleanup_if_complete
+from cartography.intel.langsmith.util import group_by_workspace
 from cartography.intel.langsmith.util import LangSmithClient
 from cartography.intel.langsmith.util import LangSmithFetchError
+from cartography.intel.langsmith.util import load_by_workspace
 from cartography.intel.langsmith.util import resolve_ls_user_id
 from cartography.models.langsmith.agent import LangSmithAgentSchema
 from cartography.models.langsmith.agentcredential import LangSmithAgentCredentialSchema
@@ -45,11 +47,11 @@ def sync(
     workspaces: list[dict[str, Any]],
     agents: list[dict[str, Any]],
     user_lookup: dict[str, str],
-    agents_complete: bool,
+    agent_workspace_ids: set[str],
     common_job_parameters: dict[str, Any],
 ) -> None:
     providers, providers_complete = get_providers(client, org_id, workspaces)
-    connections, connections_complete = get_connections(client, org_id, agents)
+    connections, unread_workspace_ids = get_connections(client, org_id, agents)
     # Resolve each credential's provider slug to that provider's UUID within this
     # organization. Slugs are operator-chosen, so matching on one would happily link a
     # credential to another organization's identically named provider.
@@ -62,13 +64,8 @@ def sync(
     # A credential can name an agent that no deployment reported, so top up the inventory.
     extra_agents = transform_missing_agents(credentials, agents)
 
-    load_agent_auth(
-        neo4j_session,
-        agents + extra_agents,
-        providers,
-        credentials,
-        org_id,
-        common_job_parameters["UPDATE_TAG"],
+    load_providers(
+        neo4j_session, providers, org_id, common_job_parameters["UPDATE_TAG"]
     )
     cleanup_if_complete(
         neo4j_session,
@@ -76,22 +73,25 @@ def sync(
         providers_complete,
         common_job_parameters,
     )
-    # Credentials are only fetched for agents we know about, and agents are loaded by
-    # both this module and the deployments sync, so both depend on a complete agent
-    # inventory. A cold deployment must not be mistaken for "these no longer exist".
-    agents_and_connections_complete = agents_complete and connections_complete
-    # A credential's FOR_PROVIDER edge is resolved through the provider listing, so
-    # cleaning credentials after a failed provider fetch would prune those edges.
-    cleanup_if_complete(
-        neo4j_session,
-        LangSmithAgentCredentialSchema(),
-        agents_and_connections_complete and providers_complete,
-        common_job_parameters,
-    )
-    cleanup_if_complete(
+    # Connections are only fetched for agents we know about, and an agent can be known
+    # only through its connections, so both need the workspace's agents and connections
+    # read in full. A cold deployment must not be mistaken for "these no longer exist".
+    complete_workspace_ids = agent_workspace_ids - unread_workspace_ids
+    # Agents must land before credentials so the HAS_CREDENTIAL edges match.
+    load_by_workspace(
         neo4j_session,
         LangSmithAgentSchema(),
-        agents_and_connections_complete,
+        group_by_workspace(agents + extra_agents, workspaces),
+        complete_workspace_ids,
+        common_job_parameters,
+    )
+    # A credential's FOR_PROVIDER edge is resolved through the provider listing, so
+    # cleaning credentials after a failed provider fetch would prune those edges.
+    load_by_workspace(
+        neo4j_session,
+        LangSmithAgentCredentialSchema(),
+        group_by_workspace(credentials, workspaces),
+        complete_workspace_ids if providers_complete else set(),
         common_job_parameters,
     )
 
@@ -168,15 +168,16 @@ def get_connections(
     client: LangSmithClient,
     org_id: str,
     agents: list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], bool]:
+) -> tuple[list[dict[str, Any]], set[str]]:
     """
-    Fetch each agent's OAuth connections in the workspace the agent belongs to.
+    Fetch each agent's OAuth connections in the workspace the agent belongs to, and
+    return the workspaces where an agent's connections could not be read.
 
     This route takes the agent from the path rather than from the caller's identity, so it
     gives the organization-wide view of which agent holds which user's token.
     """
     connections: dict[str, dict[str, Any]] = {}
-    complete = True
+    unread_workspace_ids: set[str] = set()
     for agent_id, workspace_id in sorted(
         {
             (agent["agent_id"], agent["workspace_id"])
@@ -201,7 +202,7 @@ def get_connections(
                     workspace_id,
                     err,
                 )
-                complete = False
+                unread_workspace_ids.add(workspace_id)
             continue
         except requests.HTTPError as err:
             # LangSmith answers 400 for some agents. One agent must not fail the sync,
@@ -214,11 +215,11 @@ def get_connections(
                 workspace_id,
                 err,
             )
-            complete = False
+            unread_workspace_ids.add(workspace_id)
             continue
         for row in payload.get("data") or []:
             connections.setdefault(row["id"], {**row, "workspace_id": workspace_id})
-    return list(connections.values()), complete
+    return list(connections.values()), unread_workspace_ids
 
 
 def transform_provider(
@@ -316,33 +317,16 @@ def transform_missing_agents(
 
 
 @timeit
-def load_agent_auth(
+def load_providers(
     neo4j_session: neo4j.Session,
-    agents: list[dict[str, Any]],
     providers: list[dict[str, Any]],
-    credentials: list[dict[str, Any]],
     org_id: str,
     update_tag: int,
 ) -> None:
-    # Agents and providers must land before credentials so the credential edges match.
-    load(
-        neo4j_session,
-        LangSmithAgentSchema(),
-        agents,
-        lastupdated=update_tag,
-        ORG_ID=org_id,
-    )
     load(
         neo4j_session,
         LangSmithOAuthProviderSchema(),
         providers,
-        lastupdated=update_tag,
-        ORG_ID=org_id,
-    )
-    load(
-        neo4j_session,
-        LangSmithAgentCredentialSchema(),
-        credentials,
         lastupdated=update_tag,
         ORG_ID=org_id,
     )

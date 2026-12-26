@@ -292,6 +292,18 @@ def resolve_ls_user_id(candidate: str | None, lookup: dict[str, str]) -> str | N
     return lookup.get(candidate) or lookup.get(str(candidate).lower())
 
 
+def group_by_workspace(
+    rows: list[dict[str, Any]], workspaces: list[dict[str, Any]]
+) -> dict[str, list[dict[str, Any]]]:
+    """Group rows by their workspace_id, with an empty list for a workspace with none."""
+    grouped: dict[str, list[dict[str, Any]]] = {
+        workspace["id"]: [] for workspace in workspaces
+    }
+    for row in rows:
+        grouped[row["workspace_id"]].append(row)
+    return grouped
+
+
 def cleanup_if_complete(
     neo4j_session: neo4j.Session,
     schema: CartographyNodeSchema,
