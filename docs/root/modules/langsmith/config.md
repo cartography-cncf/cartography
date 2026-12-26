@@ -1,36 +1,54 @@
 # LangSmith Configuration
 
-Cartography needs one LangSmith credential: a personal access token (`lsv2_pt_…`) that
-belongs to a user with organization-level read access.
+Cartography needs one LangSmith credential with organization-level read access: a
+service key (`lsv2_sk_…`) or a personal access token (`lsv2_pt_…`).
 
 ## Prerequisites
 
 - A LangSmith organization. Custom roles and attribute-based access policies are
   Enterprise features. If your plan doesn't include them, those parts of the graph are
   empty.
-- A user who holds the permissions listed in [Required Permissions](#required-permissions).
-  The Organization Admin role holds all of them, and it's the role that the module was
-  validated with. A custom role that grants the same read permissions also works.
+- A role that holds the permissions listed in [Required Permissions](#required-permissions).
+  The Organization Admin role holds all of them. A custom role that grants the same read
+  permissions also works.
 
 ## Authentication
 
+### Service key
+
+A service key belongs to the organization rather than to a person, so it keeps working
+when people leave.
+
+1. In LangSmith, go to **Settings > API Keys** and create an organization-scoped service
+   key.
+1. Give it an organization role that holds the [required permissions](#required-permissions),
+   and an expiry.
+1. Store the key in an environment variable:
+
+   ```bash
+   export LANGSMITH_PAT="lsv2_sk_..."
+   ```
+
+Some listings need a user identity, which a service key doesn't have. Cartography can't
+list tracing keys or vendor MCP gateways with one. It logs what it skips and still
+cleans up everything else.
+
+A workspace-scoped service key doesn't work, because it can't reach the
+organization-scoped routes.
+
 ### Personal access token
 
-1. In LangSmith, go to **Settings > Personal access tokens**.
-1. Create a token.
+1. In LangSmith, go to **Settings > Personal access tokens** and create a token.
 1. Store the token in an environment variable:
 
    ```bash
    export LANGSMITH_PAT="lsv2_pt_..."
    ```
 
-```{note}
-A workspace service key (`lsv2_sk_…`) doesn't work. It can't reach the
-organization-scoped routes or the organization-wide token inventory.
-```
+A personal access token stops working when its owner is deactivated.
 
-If your organization sets a maximum lifetime for personal access tokens, the token
-expires and the sync fails with `401`. Rotate the token before it expires.
+Either credential expires if your organization sets a maximum lifetime for it, and the
+sync then fails with `401`. Rotate it before it expires.
 
 ## Required Permissions
 
@@ -50,6 +68,8 @@ expires and the sync fails with `401`. Rotate the token before it expires.
 | `organization:user-groups:read` | User groups, their members, their roles in each workspace, and the access policies attached to them | Cartography logs a warning and skips user groups. LangSmith also answers this way when the organization doesn't have user groups. |
 | `workspaces:user-groups:read` | Workspace-scoped user groups, which hold workspace-only members and policies | LangSmith omits the workspace-scoped user groups in that workspace from the listing. |
 | `organization:infrastructure:read` | The full data plane listing, including `created_at` | Cartography falls back to the summary listing, which needs only `organization:read`. Data planes have no `created_at`. |
+| `rules:read` | Webhooks that automation rules send runs to | Cartography logs a warning and keeps that workspace's existing webhooks. |
+| `bulk-exports:read` | Bulk export destinations | Cartography logs a warning and keeps that workspace's existing export destinations. LangSmith also answers this way when the organization doesn't have bulk exports. |
 
 LangSmith evaluates permissions per workspace. If the token holds `workspaces:read` in
 only some workspaces, the graph covers only those workspaces, and Cartography logs a
@@ -126,6 +146,12 @@ to `--langsmith-host-api-url`.
 | `401 Unauthorized` on every route | The token expired, or LangSmith deactivated the identity that owns it. LangSmith rejects tokens that belong to a deactivated identity. |
 | No custom `LangSmithRole` nodes | Your plan doesn't include custom roles. |
 | Deleted `LangSmithMcpServer` nodes stay in the graph | LangSmith lists MCP gateways by asking the vendor, such as Arcade, with the syncing user's own connection to it. A service key, or a user who hasn't connected the vendor, can't list them, so Cartography keeps the gateways it already has. |
+
+## Public shares and the public sharing setting
+
+`LangSmithPublicShare` lists every share link and public repo that LangSmith reports, even
+when `public_sharing_disabled` is true on the organization. LangSmith documents that
+setting as stopping new shares. To withdraw existing ones, unshare them in LangSmith.
 
 ## References
 

@@ -6,6 +6,7 @@ import requests
 
 from cartography.intel.langsmith.util import LangSmithClient
 from cartography.intel.langsmith.util import LangSmithFetchError
+from cartography.intel.langsmith.util import without_credentials
 
 
 def _client() -> LangSmithClient:
@@ -61,19 +62,21 @@ def test_cursor_listing_follows_next_cursor_until_it_is_null():
     # Arrange
     client = _client()
     pages = [
-        _response(200, {"items": [{"id": "a"}], "next_cursor": "c1"}),
-        _response(200, {"items": [{"id": "b"}], "next_cursor": None}),
+        _response(200, {"repos": [{"id": "a"}], "next_cursor": "c1"}),
+        _response(200, {"repos": [{"id": "b"}], "next_cursor": None}),
     ]
 
     # Act
     with patch.object(requests.Session, "get", side_effect=pages) as get:
-        rows = client.get_cursor_paginated("/user-groups", org_id="org-1")
+        rows = client.get_cursor_paginated(
+            "/repos", key="repos", params={"is_public": "true"}, org_id="org-1"
+        )
 
     # Assert
     assert rows == [{"id": "a"}, {"id": "b"}]
     assert [call.kwargs["params"] for call in get.call_args_list] == [
-        {"page_size": 100},
-        {"page_size": 100, "cursor": "c1"},
+        {"is_public": "true", "page_size": 100},
+        {"is_public": "true", "page_size": 100, "cursor": "c1"},
     ]
 
 
@@ -132,3 +135,19 @@ def test_a_redirect_is_followed_on_the_same_host_only():
     assert len(refused.sent) == 1
     # Unread rather than empty, so cleanup keeps the existing nodes.
     assert raised.value.not_found is False
+
+
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        ("https://github.com/acme/bot", "https://github.com/acme/bot"),
+        ("https://x:tok@github.com/acme/bot?t=tok#tok", "https://github.com/acme/bot"),
+        ("https://minio.example:9000/traces", "https://minio.example:9000/traces"),
+        ("git@github.com:acme/bot.git", "github.com:acme/bot.git"),
+        ("https://tok@[broken/bot", None),
+        (None, None),
+    ],
+)
+def test_without_credentials_keeps_only_the_location(url, expected):
+    # Act and assert
+    assert without_credentials(url) == expected

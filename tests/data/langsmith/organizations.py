@@ -19,6 +19,7 @@ LANGSMITH_ORG_INFO = {
     "max_api_key_expiry_days": 90,
     "max_pat_expiry_days": 30,
     "max_service_key_expiry_days": 365,
+    "max_tracing_key_expiry_days": 365,
     "ip_allowlist_enabled": False,
     "sso_login_slug": "simpson",
     "security_contact": "security@simpson.corp",
