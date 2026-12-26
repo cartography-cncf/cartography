@@ -23,6 +23,7 @@ SUBIMAGE_COVERAGE_RULES = (
 
 def test_subimage_coverage_rules_registered_without_frameworks():
     expected_versions = {
+        "subimage_module_not_configured": "0.1.1",
         "container_image_not_found": "0.2.1",
         "aws_account_not_synced": "0.2.0",
     }
