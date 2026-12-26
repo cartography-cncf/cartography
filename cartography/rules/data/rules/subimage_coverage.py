@@ -22,8 +22,9 @@ _subimage_module_not_configured_fact = Fact(
     WHERE m.is_configured = false
     MATCH (app:ThirdPartyApp)
     WHERE toLower(app._ont_name) = toLower(m.id)
-    RETURN m.id AS module_id, m.name AS module_name, app._ont_name AS app_name, app._ont_source AS app_source
-    ORDER BY m.name
+    // One vendor can have several ThirdPartyApp nodes, such as one per OAuth client.
+    RETURN DISTINCT m.id AS module_id, m.name AS module_name, app._ont_name AS app_name, app._ont_source AS app_source
+    ORDER BY module_id, app_name, app_source
     """,
     cypher_visual_query="""
     MATCH (m:SubImageModule)
@@ -69,7 +70,7 @@ subimage_module_not_configured = Rule(
         "misconfiguration",
     ),
     facts=(_subimage_module_not_configured_fact,),
-    version="0.1.0",
+    version="0.1.1",
 )
 
 # =============================================================================
