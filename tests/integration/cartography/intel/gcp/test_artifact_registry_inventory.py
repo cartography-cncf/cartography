@@ -291,22 +291,6 @@ def test_changed_tags_are_written_again(
             {(DIGEST_1, AMD64, "amd64", "v3", True)},
             id="platform-reported-differently",
         ),
-        pytest.param(
-            [
-                _image_index(
-                    PROJECT_ID,
-                    REPO_ID,
-                    DIGEST_1,
-                    ["v1"],
-                    [(AMD64, "amd64", None), (ATTESTATION, "unknown", None)],
-                ),
-            ],
-            {
-                (DIGEST_1, AMD64, "amd64", None, True),
-                (DIGEST_1, ATTESTATION, "unknown", None, False),
-            },
-            id="attestation-is-not-an-image",
-        ),
     ],
 )
 def test_changed_platform_images_are_written_again(
@@ -324,6 +308,34 @@ def test_changed_platform_images_are_written_again(
 
     # Assert
     assert _platform_images(neo4j_session, PROJECT_ID) == expected_platform_images
+
+
+def test_platform_image_reported_as_attestation_is_relabeled(
+    neo4j_session, monkeypatch
+):
+    # Arrange
+    _create_project(neo4j_session, PROJECT_ID)
+    for update_tag, architecture in ((1, "arm64"), (2, "unknown")):
+        listing = [
+            _image_index(
+                PROJECT_ID,
+                REPO_ID,
+                DIGEST_1,
+                ["v1"],
+                [(AMD64, "amd64", None), (ATTESTATION, architecture, None)],
+            ),
+        ]
+
+        # Act
+        _sync(neo4j_session, monkeypatch, PROJECT_ID, REPO_ID, listing, update_tag)
+
+    # Assert
+    labels = neo4j_session.run(
+        "MATCH (n:GCPArtifactRegistryImage {digest: $digest}) RETURN labels(n)",
+        digest=ATTESTATION,
+    ).single(strict=True)[0]
+    assert "ImageAttestation" in labels
+    assert "Image" not in labels
 
 
 @pytest.mark.parametrize(

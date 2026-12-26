@@ -5,6 +5,8 @@ from unittest.mock import patch
 
 import cartography.intel.aws.ecr
 import tests.data.aws.ecr
+from cartography.client.core.tx import load
+from cartography.models.aws.ecr.image import ECRImageSchema
 from tests.integration.cartography.intel.aws.common import create_test_account
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
@@ -834,8 +836,34 @@ def test_sync_labels_only_images_as_images(mock_get_repos, neo4j_session):
     # Arrange
     neo4j_session.run("MATCH (n) DETACH DELETE n")
     create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
-    image, no_artifact_type, bundle, cosign, chart, cache, index, indexed_bundle = (
-        f"sha256:{n:064x}" for n in range(1, 9)
+    (
+        image,
+        no_artifact_type,
+        bundle,
+        cosign,
+        chart,
+        cache,
+        index,
+        indexed_bundle,
+        buildkit_attestation,
+    ) = (f"sha256:{n:064x}" for n in range(1, 10))
+    # An earlier version recorded the bundle and the chart as images with layers.
+    load(
+        neo4j_session,
+        ECRImageSchema(),
+        [
+            {
+                "imageDigest": digest,
+                "type": "image",
+                "layer_diff_ids": ["sha256:layer"],
+                "source_uri": "https://github.com/example/app",
+                "source_revision": "abc123",
+            }
+            for digest in (image, bundle, chart)
+        ],
+        lastupdated=TEST_UPDATE_TAG - 1,
+        Region=TEST_REGION,
+        AWS_ID=TEST_ACCOUNT_ID,
     )
     manifest = {"imageManifestMediaType": "application/vnd.oci.image.manifest.v1+json"}
     oci_config = "application/vnd.oci.image.config.v1+json"
@@ -886,6 +914,12 @@ def test_sync_labels_only_images_as_images(mock_get_repos, neo4j_session):
                     "artifactMediaType": sigstore,
                     "subjectManifestDigest": image,
                 },
+                {
+                    **manifest,
+                    "imageDigest": buildkit_attestation,
+                    "artifactMediaType": "application/vnd.docker.attestation.manifest.v1+json",
+                    "subjectManifestDigest": image,
+                },
             ]
         }
     ]
@@ -894,7 +928,18 @@ def test_sync_labels_only_images_as_images(mock_get_repos, neo4j_session):
             {
                 "imageId": {"imageDigest": index},
                 "imageManifest": json.dumps(
-                    {"manifests": [{"digest": indexed_bundle}]}
+                    {
+                        "manifests": [
+                            {"digest": indexed_bundle},
+                            {
+                                "digest": buildkit_attestation,
+                                "platform": {
+                                    "architecture": "unknown",
+                                    "os": "unknown",
+                                },
+                            },
+                        ]
+                    }
                 ),
             }
         ]
@@ -921,6 +966,7 @@ def test_sync_labels_only_images_as_images(mock_get_repos, neo4j_session):
         (bundle,),
         (cosign,),
         (indexed_bundle,),
+        (buildkit_attestation,),
     }
     assert check_nodes(neo4j_session, "AWSECRImage", ["digest", "type"]) >= {
         (chart, "artifact"),
@@ -928,4 +974,21 @@ def test_sync_labels_only_images_as_images(mock_get_repos, neo4j_session):
     }
     assert check_rels(
         neo4j_session, "AWSECRImage", "digest", "AWSECRImage", "digest", "ATTESTS"
-    ) == {(bundle, image), (cosign, image), (indexed_bundle, image)}
+    ) == {
+        (bundle, image),
+        (cosign, image),
+        (indexed_bundle, image),
+        (buildkit_attestation, image),
+    }
+    source = "https://github.com/example/app"
+    assert (
+        neo4j_session.run(
+            """
+        MATCH (n:AWSECRImage)
+        WHERE coalesce(n.layer_diff_ids, n.source_uri, n.source_revision,
+                       n._ont_source_uri, n._ont_source_revision) IS NOT NULL
+        RETURN n.digest, n.layer_diff_ids, n.source_uri, n._ont_source_uri
+        """
+        ).values()
+        == [[image, ["sha256:layer"], source, source]]
+    )

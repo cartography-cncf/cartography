@@ -14,6 +14,7 @@ from cartography.helpers import batch
 from cartography.intel.aws.util.botocore_config import create_boto3_client
 from cartography.intel.container_arch import normalize_architecture
 from cartography.models.aws.ecr.image import ECRImageBaseSchema
+from cartography.models.aws.ecr.image import ECRImageSchema
 from cartography.models.aws.ecr.repository import ECRRepositorySchema
 from cartography.models.aws.ecr.repository_image import ECRRepositoryImageSchema
 from cartography.util import aws_handle_regions
@@ -152,20 +153,26 @@ def _add_artifact_details(
     image: Dict[str, Any], detail: Dict[str, Any] | None
 ) -> Dict[str, Any]:
     """
-    Classify a manifest list entry from its own DescribeImages record, because an
-    index can list a signature without its artifact type.
+    Complete a manifest list entry from its own DescribeImages record, because an
+    index can list a signature without its artifact type or the image it is for.
     """
-    artifact_media_type = (detail or {}).get("artifactMediaType")
-    image_type = _type_from_artifact_media_type(artifact_media_type)
-    if detail is None or image["type"] != "image" or image_type == "image":
+    if detail is None:
         return image
+    image_type = image["type"]
+    if image_type == "image":
+        image_type = _type_from_artifact_media_type(detail.get("artifactMediaType"))
+    if image_type == "image":
+        return image
+    attests_digest = image.get("attests_digest")
+    if image_type == "attestation" and not attests_digest:
+        attests_digest = detail.get("subjectManifestDigest")
     return {
         **image,
         "type": image_type,
-        "attests_digest": (
-            detail.get("subjectManifestDigest") if image_type == "attestation" else None
+        "attests_digest": attests_digest,
+        "artifact_media_type": (
+            image.get("artifact_media_type") or detail.get("artifactMediaType")
         ),
-        "artifact_media_type": artifact_media_type,
     }
 
 
@@ -437,10 +444,27 @@ def load_ecr_repository_images(
         f"Loading {len(ecr_images_list)} ECR images and {len(repo_images_list)} ECR repository images in {region} into graph.",
     )
 
+    images = []
+    other_artifacts = []
+    for image in ecr_images_list:
+        if image["type"] in ("attestation", "artifact"):
+            other_artifacts.append(image)
+        else:
+            images.append(image)
     load(
         neo4j_session,
         ECRImageBaseSchema(),
-        ecr_images_list,
+        images,
+        lastupdated=aws_update_tag,
+        Region=region,
+        AWS_ID=current_aws_account_id,
+    )
+    # The full schema clears the layer and provenance properties that a node keeps
+    # from when it was recorded as an image. The layer sync never sets them again.
+    load(
+        neo4j_session,
+        ECRImageSchema(),
+        other_artifacts,
         lastupdated=aws_update_tag,
         Region=region,
         AWS_ID=current_aws_account_id,
