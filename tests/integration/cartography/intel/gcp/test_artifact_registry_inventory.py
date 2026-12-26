@@ -335,7 +335,11 @@ def test_platform_image_reported_as_attestation_is_relabeled(
         digest=ATTESTATION,
     ).single(strict=True)[0]
     assert "ImageAttestation" in labels
-    assert "Image" not in labels
+    # The attestation keeps its link, or the orphan cleanup would delete it.
+    assert _platform_images(neo4j_session, PROJECT_ID) == {
+        (DIGEST_1, AMD64, "amd64", None, True),
+        (DIGEST_1, ATTESTATION, "unknown", None, False),
+    }
 
 
 @pytest.mark.parametrize(
