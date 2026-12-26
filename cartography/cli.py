@@ -1420,6 +1420,18 @@ class CLI:
                     hidden=PANEL_OCI_REGISTRY not in visible_panels,
                 ),
             ] = None,
+            oci_registry_allow_partial: Annotated[
+                bool,
+                typer.Option(
+                    "--oci-registry-allow-partial",
+                    help=(
+                        "Continue if a repository name is invalid or a repository cannot be accessed. "
+                        "Preserve existing registry inventory by skipping cleanup on a partial sync."
+                    ),
+                    rich_help_panel=PANEL_OCI_REGISTRY,
+                    hidden=PANEL_OCI_REGISTRY not in visible_panels,
+                ),
+            ] = False,
             # =================================================================
             # Kandji Options
             # =================================================================
@@ -4899,6 +4911,7 @@ class CLI:
                     if oci_registry_repositories
                     else None
                 ),
+                oci_registry_allow_partial=oci_registry_allow_partial,
                 kandji_base_uri=kandji_base_uri,
                 kandji_tenant_id=kandji_tenant_id,
                 kandji_token=kandji_token,

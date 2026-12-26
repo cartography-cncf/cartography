@@ -47,6 +47,7 @@ class RegistryBehavior:
     sends_digest_header: bool = True
     catalog_allowed: bool = True
     next_link_origin: str = ""
+    denied_repositories: dict[str, int] = field(default_factory=dict)
 
 
 class FakeRegistry:
@@ -117,6 +118,9 @@ def _handler_for(registry: FakeRegistry) -> type[BaseHTTPRequestHandler]:
                 )
                 return
             name = match["name"]
+            if status := registry.behavior.denied_repositories.get(name):
+                self._send_error(status, "DENIED", "repository access denied")
+                return
             if not self._authorized(f"repository:{name}:pull"):
                 return
             if match["tags"]:

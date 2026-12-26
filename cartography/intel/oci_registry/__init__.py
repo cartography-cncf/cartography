@@ -2,6 +2,7 @@ import logging
 from typing import Any
 
 import neo4j
+from requests import HTTPError
 
 from cartography.client.core.tx import load
 from cartography.config import Config
@@ -44,6 +45,7 @@ def start_oci_registry_ingestion(
         config.oci_registry_repositories,
         config.update_tag,
         common_job_parameters,
+        allow_partial=config.oci_registry_allow_partial,
     )
 
 
@@ -54,6 +56,8 @@ def sync(
     configured_repositories: list[str] | None,
     update_tag: int,
     common_job_parameters: dict[str, Any],
+    *,
+    allow_partial: bool = False,
 ) -> None:
     registry_id = client.registry_id
     load(
@@ -67,27 +71,60 @@ def sync(
         client,
         configured_repositories,
         update_tag,
+        defer_writes=allow_partial,
     )
 
     skip_digests = images.get_complete_digests(neo4j_session, registry_id)
     seen_digests: set[str] = set()
     observed_and_skipped: set[str] = set()
+    skipped_repositories = 0
     for repository_batch in batch(repository_names, size=REPOSITORY_BATCH_SIZE):
         raw_tags: list[dict[str, Any]] = []
         manifests: list[dict[str, Any]] = []
+        readable_repositories = []
         for repository in repository_batch:
-            repository_tags = tags.get(client, repository)
-            manifests.extend(
-                images.get_manifests(
+            if allow_partial and not repositories.is_valid_name(repository):
+                logger.warning(
+                    "Skipping invalid OCI repository name %r in %s.",
+                    repository,
+                    registry_id,
+                )
+                skipped_repositories += 1
+                continue
+            try:
+                repository_tags = tags.get(client, repository)
+                repository_manifests = images.get_manifests(
                     client,
                     repository,
                     (tag["digest"] for tag in repository_tags),
                     skip_digests,
                     seen_digests,
                     observed_and_skipped,
-                ),
-            )
+                )
+            except HTTPError as exc:
+                status = exc.response.status_code if exc.response is not None else None
+                if not allow_partial or status not in (401, 403, 404):
+                    raise
+                logger.warning(
+                    "Skipping unreadable OCI repository %s/%s (HTTP %s).",
+                    registry_id,
+                    repository,
+                    status,
+                )
+                skipped_repositories += 1
+                continue
+            manifests.extend(repository_manifests)
             raw_tags.extend(repository_tags)
+            readable_repositories.append(repository)
+        if not readable_repositories:
+            continue
+        if allow_partial:
+            repositories.load_repositories(
+                neo4j_session,
+                repositories.transform(registry_id, readable_repositories),
+                registry_id,
+                update_tag,
+            )
         images.load_images_and_layers(
             neo4j_session,
             images.transform_images(registry_id, manifests),
@@ -113,12 +150,19 @@ def sync(
         observed_and_skipped,
         update_tag,
     )
-    tags.cleanup(neo4j_session, common_job_parameters)
-    images.cleanup(neo4j_session, common_job_parameters)
-    repositories.cleanup(neo4j_session, common_job_parameters)
+    if skipped_repositories:
+        logger.warning(
+            "OCI registry %s inventory is partial. Skipping cleanup because %d repositories could not be synced.",
+            registry_id,
+            skipped_repositories,
+        )
+    else:
+        tags.cleanup(neo4j_session, common_job_parameters)
+        images.cleanup(neo4j_session, common_job_parameters)
+        repositories.cleanup(neo4j_session, common_job_parameters)
     logger.info(
         "Synced %d images from %d repositories in OCI registry %s",
         len(seen_digests),
-        len(repository_names),
+        len(repository_names) - skipped_repositories,
         registry_id,
     )

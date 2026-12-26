@@ -109,7 +109,7 @@ class OCIRegistryClient:
         challenge = response.headers.get("WWW-Authenticate")
         if response.status_code != 401 or not challenge:
             return response
-        self._authorizations[scope] = self._authorize(challenge, scope)
+        self._authorizations[scope] = self._authorize(challenge, scope, response)
         headers["Authorization"] = self._authorizations[scope]
         return self._session.request(
             method,
@@ -119,12 +119,15 @@ class OCIRegistryClient:
             timeout=_TIMEOUT,
         )
 
-    def _authorize(self, challenge: str, scope: str) -> str:
+    def _authorize(
+        self, challenge: str, scope: str, challenge_response: requests.Response
+    ) -> str:
         scheme, _, rest = challenge.partition(" ")
         if scheme.lower() == "basic":
             if not self._credentials:
                 raise requests.HTTPError(
                     f"OCI registry {self.registry_id} requires a username and password.",
+                    response=challenge_response,
                 )
             token = base64.b64encode(":".join(self._credentials).encode()).decode()
             return f"Basic {token}"

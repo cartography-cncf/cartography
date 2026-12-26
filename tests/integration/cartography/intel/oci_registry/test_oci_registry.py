@@ -1,6 +1,7 @@
 from copy import deepcopy
 
 import pytest
+from requests import HTTPError
 
 import cartography.intel.oci_registry
 from cartography.analysis.ontology.analysis import CONTAINER_RESOLVED_IMAGE
@@ -46,6 +47,8 @@ def _sync(
     registry: FakeRegistry,
     update_tag: int = TEST_UPDATE_TAG,
     configured_repositories: list[str] | None = None,
+    *,
+    allow_partial: bool = False,
 ) -> None:
     client = OCIRegistryClient(registry.url, USERNAME, PASSWORD)
     cartography.intel.oci_registry.sync(
@@ -54,6 +57,7 @@ def _sync(
         configured_repositories,
         update_tag,
         {"UPDATE_TAG": update_tag, "REGISTRY_ID": client.registry_id},
+        allow_partial=allow_partial,
     )
 
 
@@ -236,7 +240,86 @@ def test_kubernetes_container_on_manifest_list_resolves_to_its_platform_image(
     ) == {("my-pod-container", API_ARM64)}
 
 
-def test_each_registry_keeps_its_own_image(neo4j_session):
+@pytest.mark.parametrize("status", [401, 403, 404])
+def test_partial_repository_inventory_preserves_existing_data(
+    neo4j_session, status, caplog
+):
+    # Arrange
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    content = RegistryContent(
+        {
+            "first/alpine": {"3.20": ALPINE},
+            "team/api": REPOSITORIES["team/api"],
+            "last/alpine": {"3.20": ALPINE},
+        },
+        MANIFESTS,
+        BLOBS,
+    )
+    with FakeRegistry(content) as registry:
+        _sync(neo4j_session, registry, configured_repositories=["team/api"])
+        registry.behavior.denied_repositories["team/api"] = status
+
+        # Act
+        _sync(
+            neo4j_session,
+            registry,
+            TEST_UPDATE_TAG + 1,
+            configured_repositories=[
+                "first/alpine",
+                "team/api",
+                "Foo/Bar",
+                "missing/repo",
+                "last/alpine",
+            ],
+            allow_partial=True,
+        )
+
+    # Assert
+    host = registry.registry_id
+    assert check_rels(
+        neo4j_session,
+        "OCIRegistryImageTag",
+        "id",
+        "OCIRegistryImage",
+        "digest",
+        "IMAGE",
+    ) == {
+        (f"{host}/team/api:v1.0.0", API_INDEX),
+        (f"{host}/team/api:latest", API_INDEX),
+        (f"{host}/first/alpine:3.20", ALPINE),
+        (f"{host}/last/alpine:3.20", ALPINE),
+    }
+    assert check_nodes(neo4j_session, "OCIRegistryRepository", ["id"]) == {
+        (f"{host}/team/api",),
+        (f"{host}/first/alpine",),
+        (f"{host}/last/alpine",),
+    }
+    assert f"HTTP {status}" in caplog.text
+    assert "Skipping cleanup" in caplog.text
+
+
+@pytest.mark.parametrize(("allow_partial", "status"), [(False, 403), (True, 400)])
+def test_repository_errors_that_abort_the_sync(neo4j_session, allow_partial, status):
+    # Arrange
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    content = RegistryContent(REPOSITORIES, MANIFESTS, BLOBS)
+    behavior = RegistryBehavior(denied_repositories={"team/api": status})
+
+    # Act and assert
+    with FakeRegistry(content, behavior) as registry:
+        with pytest.raises(HTTPError) as error:
+            _sync(
+                neo4j_session,
+                registry,
+                configured_repositories=["base/alpine", "team/api"],
+                allow_partial=allow_partial,
+            )
+    assert error.value.response.status_code == status
+    assert check_nodes(neo4j_session, "OCIRegistryImage", ["digest"]) == set()
+
+
+@pytest.mark.parametrize("allow_partial", [False, True])
+def test_each_registry_keeps_its_own_image(neo4j_session, allow_partial):
     # Arrange
     neo4j_session.run("MATCH (n) DETACH DELETE n")
     alpine_only = {"base/alpine": {"3.20": ALPINE}}
@@ -250,8 +333,8 @@ def test_each_registry_keeps_its_own_image(neo4j_session):
         mirror.content.repositories = {"team/api": REPOSITORIES["team/api"]}
 
         # Act
-        _sync(neo4j_session, mirror, second_tag)
-        _sync(neo4j_session, registry, second_tag)
+        _sync(neo4j_session, mirror, second_tag, allow_partial=allow_partial)
+        _sync(neo4j_session, registry, second_tag, allow_partial=allow_partial)
     host, mirror_host = registry.registry_id, mirror.registry_id
 
     # Assert
