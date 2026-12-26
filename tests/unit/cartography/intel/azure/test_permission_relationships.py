@@ -1,4 +1,5 @@
 import pytest
+import yaml
 
 from cartography.intel.azure import permission_relationships
 
@@ -174,3 +175,43 @@ def test_edge_records_every_granting_assignment_and_matched_permission():
             "matched_permissions": [BLOB_READ, list_keys, write],
         },
     ]
+
+
+def test_parse_permission_relationships_file_loads_custom_mapping(tmp_path):
+    mapping_file = tmp_path / "custom.yaml"
+    mapping_file.write_text(
+        """
+- target_label: AzureSQLServer
+  permissions:
+  - Microsoft.Sql/servers/read
+  relationship_name: CAN_READ
+""",
+    )
+
+    mapping = permission_relationships.parse_permission_relationships_file(
+        str(mapping_file),
+    )
+
+    assert mapping == [
+        {
+            "target_label": "AzureSQLServer",
+            "permissions": ["Microsoft.Sql/servers/read"],
+            "relationship_name": "CAN_READ",
+        },
+    ]
+
+
+def test_parse_permission_relationships_file_rejects_python_tags(tmp_path):
+    mapping_file = tmp_path / "python_tag.yaml"
+    mapping_file.write_text(
+        """
+- target_label: AzureSQLServer
+  permissions: !!python/tuple [Microsoft.Sql/servers/read]
+  relationship_name: CAN_READ
+""",
+    )
+
+    with pytest.raises(yaml.constructor.ConstructorError, match="python/tuple"):
+        permission_relationships.parse_permission_relationships_file(
+            str(mapping_file),
+        )
