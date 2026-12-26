@@ -256,6 +256,8 @@ class Config:
     :param oci_registry_password: Password or access token used to authenticate to the OCI registry. Optional.
     :type oci_registry_repositories: list[str]
     :param oci_registry_repositories: Repository names to sync instead of listing the registry catalog. Optional.
+    :type oci_registry_allow_partial: bool
+    :param oci_registry_allow_partial: Skip invalid or unreadable repositories and preserve existing inventory on partial syncs.
     :type kandji_base_uri: string
     :param kandji_base_uri: Kandji data provider base URI, e.g. https://company.api.kandji.io. Optional.
     :type kandji_tenant_id: string
@@ -1058,6 +1060,7 @@ class Config:
         devin_enterprise_id: str | None = None,
         devin_api_url: str | None = None,
         bigfix_ca_bundle: str | None = None,
+        oci_registry_allow_partial: bool = False,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1170,6 +1173,7 @@ class Config:
         self.oci_registry_username = oci_registry_username
         self.oci_registry_password = oci_registry_password
         self.oci_registry_repositories = oci_registry_repositories
+        self.oci_registry_allow_partial = oci_registry_allow_partial
         self.oci_sdk_config = oci_sdk_config
         self.kandji_base_uri = kandji_base_uri
         self.kandji_tenant_id = kandji_tenant_id
