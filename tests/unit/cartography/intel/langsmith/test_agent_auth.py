@@ -136,8 +136,10 @@ def test_an_agent_langsmith_rejects_does_not_hide_the_other_agents_connections()
     ]
 
     # Act
-    connections, complete = agent_auth.get_connections(client, "org", agents)
+    connections, unread_workspace_ids = agent_auth.get_connections(
+        client, "org", agents
+    )
 
     # Assert
     assert connections == [{"id": "conn-1", "workspace_id": "ws-a"}]
-    assert complete is False
+    assert unread_workspace_ids == {"ws-a"}

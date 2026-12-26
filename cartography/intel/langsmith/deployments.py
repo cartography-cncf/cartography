@@ -5,6 +5,7 @@ import neo4j
 
 from cartography.client.core.tx import load
 from cartography.intel.langsmith.util import agent_node_id
+from cartography.intel.langsmith.util import group_by_workspace
 from cartography.intel.langsmith.util import LangSmithClient
 from cartography.intel.langsmith.util import LangSmithFetchError
 from cartography.intel.langsmith.util import load_by_workspace
@@ -24,13 +25,13 @@ def sync(
     workspaces: list[dict[str, Any]],
     user_lookup: dict[str, str],
     common_job_parameters: dict[str, Any],
-) -> tuple[list[dict[str, Any]], bool]:
+) -> tuple[list[dict[str, Any]], set[str]]:
     """
     Load deployments and the agents in the control plane's agent registry.
 
-    Returns the agent inventory and whether it is complete. Agents are cleaned up by the
-    agent_auth sync, which also loads them, so it must not clean up on an incomplete
-    inventory.
+    Returns the agents, and the workspaces whose deployments and registry were both read
+    in full. The agent_auth sync tops up the agents and cleans them up, in those
+    workspaces only.
 
     Agents come from the control plane only. A deployment's own data plane can also list
     its assistants, but this module never calls it: the deployment runs code its authors
@@ -56,12 +57,11 @@ def sync(
             continue
         deployments_by_workspace[workspace_id] = transform_deployments(raw)
         read_workspace_ids.add(workspace_id)
-    deployments_complete = len(read_workspace_ids) == len(deployments_by_workspace)
 
     deployments = [
         deployment for rows in deployments_by_workspace.values() for deployment in rows
     ]
-    registry_agents, registry_complete = get_agents(client, org_id, workspaces)
+    registry_agents, registry_workspace_ids = get_agents(client, org_id, workspaces)
     agents = transform_agents(deployments, registry_agents, org_id, user_lookup)
     # Deployments must land before agents: every agent carries the ids of the deployments
     # serving it, and that one-to-many RUNS edge can only match deployments that exist.
@@ -72,8 +72,8 @@ def sync(
         read_workspace_ids,
         common_job_parameters,
     )
-    load_agents(neo4j_session, agents, org_id, common_job_parameters["UPDATE_TAG"])
-    return agents, deployments_complete and registry_complete
+    load_agents(neo4j_session, agents, workspaces, common_job_parameters["UPDATE_TAG"])
+    return agents, read_workspace_ids & registry_workspace_ids
 
 
 @timeit
@@ -92,12 +92,12 @@ def get(
 @timeit
 def get_agents(
     client: LangSmithClient, org_id: str, workspaces: list[dict[str, Any]]
-) -> tuple[list[dict[str, Any]], bool]:
+) -> tuple[list[dict[str, Any]], set[str]]:
     """
-    Read the agent registry in every workspace, and report whether every read completed.
+    Read the agent registry in every workspace, and return the workspaces read in full.
     """
     agents: list[dict[str, Any]] = []
-    complete = True
+    read_workspace_ids: set[str] = set()
     for workspace in workspaces:
         try:
             rows = client.get_cursor_paginated(
@@ -111,10 +111,12 @@ def get_agents(
                 workspace["id"],
                 err,
             )
-            complete = complete and err.not_found
+            if err.not_found:
+                read_workspace_ids.add(workspace["id"])
             continue
         agents.extend({**row, "workspace_id": workspace["id"]} for row in rows)
-    return agents, complete
+        read_workspace_ids.add(workspace["id"])
+    return agents, read_workspace_ids
 
 
 def transform_deployments(deployments: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -252,13 +254,14 @@ def _owner_email(agent: dict[str, Any]) -> str | None:
 def load_agents(
     neo4j_session: neo4j.Session,
     agents: list[dict[str, Any]],
-    org_id: str,
+    workspaces: list[dict[str, Any]],
     update_tag: int,
 ) -> None:
-    load(
-        neo4j_session,
-        LangSmithAgentSchema(),
-        agents,
-        lastupdated=update_tag,
-        ORG_ID=org_id,
-    )
+    for workspace_id, rows in group_by_workspace(agents, workspaces).items():
+        load(
+            neo4j_session,
+            LangSmithAgentSchema(),
+            rows,
+            lastupdated=update_tag,
+            WORKSPACE_ID=workspace_id,
+        )
