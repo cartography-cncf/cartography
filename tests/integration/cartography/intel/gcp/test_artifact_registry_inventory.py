@@ -20,6 +20,7 @@ DIGEST_1 = "sha256:" + "1" * 64
 DIGEST_2 = "sha256:" + "2" * 64
 AMD64 = "sha256:" + "a" * 64
 ARM64 = "sha256:" + "b" * 64
+ATTESTATION = "sha256:" + "c" * 64
 SINGLE_IMAGE = "application/vnd.oci.image.manifest.v1+json"
 IMAGE_INDEX = "application/vnd.oci.image.index.v1+json"
 
@@ -49,7 +50,8 @@ def _image_index(
             {
                 "digest": platform_digest,
                 "architecture": architecture,
-                "os": "linux",
+                # BuildKit reports both fields as unknown for an attestation.
+                "os": "unknown" if architecture == "unknown" else "linux",
                 "variant": variant,
                 "mediaType": SINGLE_IMAGE,
             }
@@ -288,6 +290,22 @@ def test_changed_tags_are_written_again(
             ],
             {(DIGEST_1, AMD64, "amd64", "v3", True)},
             id="platform-reported-differently",
+        ),
+        pytest.param(
+            [
+                _image_index(
+                    PROJECT_ID,
+                    REPO_ID,
+                    DIGEST_1,
+                    ["v1"],
+                    [(AMD64, "amd64", None), (ATTESTATION, "unknown", None)],
+                ),
+            ],
+            {
+                (DIGEST_1, AMD64, "amd64", None, True),
+                (DIGEST_1, ATTESTATION, "unknown", None, False),
+            },
+            id="attestation-is-not-an-image",
         ),
     ],
 )

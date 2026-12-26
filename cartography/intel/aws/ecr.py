@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from typing import Any
 from typing import Dict
 from typing import List
@@ -28,6 +29,21 @@ MANIFEST_LIST_MEDIA_TYPES = {
     "application/vnd.oci.image.index.v1+json",
 }
 
+IMAGE_CONFIG_MEDIA_TYPES = {
+    "application/vnd.docker.container.image.v1+json",
+    "application/vnd.oci.image.config.v1+json",
+}
+ATTESTATION_MEDIA_TYPE_FRAGMENTS = (
+    "attestation",
+    "cosign",
+    "in-toto",
+    "notary",
+    "sigstore",
+)
+# Cosign can store a signature or attestation as an ordinary image whose tag names
+# the digest it is for, so its media types don't set it apart.
+COSIGN_TAG = re.compile(r"sha256-([0-9a-f]{64})\.(?:sig|att)")
+
 
 REPO_BATCH_SIZE = 100
 # API maximums for describe_images maxResults and batch_get_image imageIds.
@@ -48,6 +64,21 @@ def get_ecr_repositories(
     for page in paginator.paginate():
         ecr_repositories.extend(page["repositories"])
     return ecr_repositories
+
+
+def _type_from_artifact_media_type(artifact_media_type: str | None) -> str:
+    """
+    Tell an image from the other artifacts a repository can hold, such as a
+    signature, a Helm chart, or a BuildKit cache. ECR reports no artifact media
+    type for some older images, so a manifest without one counts as an image.
+    """
+    if not artifact_media_type or artifact_media_type in IMAGE_CONFIG_MEDIA_TYPES:
+        return "image"
+    if any(
+        fragment in artifact_media_type for fragment in ATTESTATION_MEDIA_TYPE_FRAGMENTS
+    ):
+        return "attestation"
+    return "artifact"
 
 
 def _parse_manifest_list(
@@ -85,7 +116,13 @@ def _parse_manifest_list(
         all_images.append(
             {
                 "digest": digest,
-                "type": "attestation" if is_attestation else "image",
+                "type": (
+                    "attestation"
+                    if is_attestation
+                    else _type_from_artifact_media_type(
+                        manifest_ref.get("artifactType")
+                    )
+                ),
                 "architecture": (
                     normalize_architecture(architecture)
                     if architecture is not None
@@ -109,6 +146,27 @@ def _parse_manifest_list(
         )
 
     return all_images
+
+
+def _add_artifact_details(
+    image: Dict[str, Any], detail: Dict[str, Any] | None
+) -> Dict[str, Any]:
+    """
+    Classify a manifest list entry from its own DescribeImages record, because an
+    index can list a signature without its artifact type.
+    """
+    artifact_media_type = (detail or {}).get("artifactMediaType")
+    image_type = _type_from_artifact_media_type(artifact_media_type)
+    if detail is None or image["type"] != "image" or image_type == "image":
+        return image
+    return {
+        **image,
+        "type": image_type,
+        "attests_digest": (
+            detail.get("subjectManifestDigest") if image_type == "attestation" else None
+        ),
+        "artifact_media_type": artifact_media_type,
+    }
 
 
 def _get_manifest_list_images(
@@ -193,9 +251,17 @@ def get_ecr_repository_images(
     manifest_list_referenced_digests = {
         image["digest"] for images in manifest_list_images.values() for image in images
     }
+    details_by_digest = {
+        detail["imageDigest"]: detail
+        for detail in all_image_details
+        if detail["imageDigest"] in manifest_list_referenced_digests
+    }
     for detail in all_image_details:
         if detail["imageDigest"] in manifest_list_images:
-            detail["_manifest_images"] = manifest_list_images[detail["imageDigest"]]
+            detail["_manifest_images"] = [
+                _add_artifact_details(image, details_by_digest.get(image["digest"]))
+                for image in manifest_list_images[detail["imageDigest"]]
+            ]
 
     # Only add images that should have AWSECRRepositoryImage nodes
     ecr_repository_images: List[Dict] = []
@@ -235,6 +301,30 @@ def load_ecr_repositories(
         Region=region,
         AWS_ID=current_aws_account_id,
     )
+
+
+def _single_manifest_record(img: Dict[str, Any]) -> Dict[str, Any]:
+    """The AWSECRImage record of a manifest that no manifest list describes."""
+    artifact_media_type = img.get("artifactMediaType")
+    image_type = _type_from_artifact_media_type(artifact_media_type)
+    attests_digest = None
+    if cosign_tag := COSIGN_TAG.fullmatch(img.get("imageTag") or ""):
+        image_type = "attestation"
+        attests_digest = f"sha256:{cosign_tag.group(1)}"
+    elif image_type == "attestation":
+        attests_digest = img.get("subjectManifestDigest")
+    record = {
+        "imageDigest": img["imageDigest"],
+        "type": image_type,
+        "architecture": None,
+        "os": None,
+        "variant": None,
+    }
+    if image_type != "image":
+        record["attests_digest"] = attests_digest
+        record["media_type"] = img.get("imageManifestMediaType")
+        record["artifact_media_type"] = artifact_media_type
+    return record
 
 
 @timeit
@@ -283,11 +373,9 @@ def transform_ecr_repository_images(repo_data: Dict) -> tuple[List[Dict], List[D
 
                 # Create AWSECRImage for the manifest list itself
                 if digest not in ecr_images_dict:
-                    # Extract child image digests (excluding attestations for CONTAINS_IMAGE relationship)
+                    # CONTAINS_IMAGE links only images, not attestations or other artifacts
                     child_digests = [
-                        m["digest"]
-                        for m in manifest_images
-                        if m.get("type") != "attestation"
+                        m["digest"] for m in manifest_images if m.get("type") == "image"
                     ]
                     ecr_images_dict[digest] = {
                         "imageDigest": digest,
@@ -322,18 +410,11 @@ def transform_ecr_repository_images(repo_data: Dict) -> tuple[List[Dict], List[D
                         "artifact_media_type": manifest_img.get("artifact_media_type"),
                     }
             else:
-                # Regular image: single digest
+                # Single manifest: an image, an attestation, or another artifact
                 repo_image["imageDigests"] = [digest]
 
-                # Create AWSECRImage for regular image
                 if digest not in ecr_images_dict:
-                    ecr_images_dict[digest] = {
-                        "imageDigest": digest,
-                        "type": "image",
-                        "architecture": None,
-                        "os": None,
-                        "variant": None,
-                    }
+                    ecr_images_dict[digest] = _single_manifest_record(img)
 
             # Remove internal field before returning
             repo_image.pop("_manifest_images", None)

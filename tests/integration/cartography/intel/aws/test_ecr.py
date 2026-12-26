@@ -1,4 +1,5 @@
 import datetime
+import json
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
@@ -810,3 +811,121 @@ def test_sync_single_platform_image_marked_as_manifest_list(
 
     assert len(image_digests) == 1
     assert tests.data.aws.ecr.SINGLE_PLATFORM_DIGEST in image_digests
+
+
+@patch.object(
+    cartography.intel.aws.ecr,
+    "get_ecr_repositories",
+    return_value=[
+        {
+            "repositoryArn": "arn:aws:ecr:us-east-1:000000000000:repository/signed-repository",
+            "registryId": "000000000000",
+            "repositoryName": "signed-repository",
+            "repositoryUri": "000000000000.dkr.ecr.us-east-1.amazonaws.com/signed-repository",
+            "createdAt": datetime.datetime(2025, 1, 1, 0, 0, 1),
+        }
+    ],
+)
+def test_sync_labels_only_images_as_images(mock_get_repos, neo4j_session):
+    """
+    Signatures, Helm charts, and BuildKit caches use the image manifest format, so
+    ECR lists them next to the images in a repository.
+    """
+    # Arrange
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
+    image, no_artifact_type, bundle, cosign, chart, cache, index, indexed_bundle = (
+        f"sha256:{n:064x}" for n in range(1, 9)
+    )
+    manifest = {"imageManifestMediaType": "application/vnd.oci.image.manifest.v1+json"}
+    oci_config = "application/vnd.oci.image.config.v1+json"
+    sigstore = "application/vnd.dev.sigstore.bundle.v0.3+json"
+    client = MagicMock()
+    client.get_paginator.return_value.paginate.return_value = [
+        {
+            "imageDetails": [
+                {
+                    **manifest,
+                    "imageDigest": image,
+                    "imageTags": ["v1"],
+                    "artifactMediaType": oci_config,
+                },
+                {**manifest, "imageDigest": no_artifact_type, "imageTags": ["v0"]},
+                {
+                    **manifest,
+                    "imageDigest": bundle,
+                    "artifactMediaType": sigstore,
+                    "subjectManifestDigest": image,
+                },
+                {
+                    **manifest,
+                    "imageDigest": cosign,
+                    "imageTags": [f"{image.replace(':', '-')}.sig"],
+                    "artifactMediaType": oci_config,
+                },
+                {
+                    **manifest,
+                    "imageDigest": chart,
+                    "imageTags": ["chart-1.0.0"],
+                    "artifactMediaType": "application/vnd.cncf.helm.config.v1+json",
+                },
+                {
+                    **manifest,
+                    "imageDigest": cache,
+                    "imageTags": ["buildcache"],
+                    "artifactMediaType": "application/vnd.buildkit.cacheconfig.v0",
+                },
+                {
+                    "imageDigest": index,
+                    "imageTags": [image.replace(":", "-")],
+                    "imageManifestMediaType": "application/vnd.oci.image.index.v1+json",
+                },
+                {
+                    **manifest,
+                    "imageDigest": indexed_bundle,
+                    "artifactMediaType": sigstore,
+                    "subjectManifestDigest": image,
+                },
+            ]
+        }
+    ]
+    client.batch_get_image.return_value = {
+        "images": [
+            {
+                "imageId": {"imageDigest": index},
+                "imageManifest": json.dumps(
+                    {"manifests": [{"digest": indexed_bundle}]}
+                ),
+            }
+        ]
+    }
+    boto3_session = MagicMock()
+    boto3_session.client.return_value = client
+
+    # Act
+    cartography.intel.aws.ecr.sync(
+        neo4j_session,
+        boto3_session,
+        [TEST_REGION],
+        TEST_ACCOUNT_ID,
+        TEST_UPDATE_TAG,
+        {"UPDATE_TAG": TEST_UPDATE_TAG, "AWS_ID": TEST_ACCOUNT_ID},
+    )
+
+    # Assert
+    assert check_nodes(neo4j_session, "Image", ["digest"]) == {
+        (image,),
+        (no_artifact_type,),
+    }
+    assert check_nodes(neo4j_session, "ImageAttestation", ["digest"]) == {
+        (bundle,),
+        (cosign,),
+        (indexed_bundle,),
+    }
+    assert check_nodes(neo4j_session, "AWSECRImage", ["digest", "type"]) >= {
+        (chart, "artifact"),
+        (cache, "artifact"),
+    }
+    assert check_rels(
+        neo4j_session, "AWSECRImage", "digest", "AWSECRImage", "digest", "ATTESTS"
+    ) == {(bundle, image), (cosign, image), (indexed_bundle, image)}
