@@ -735,6 +735,102 @@ def test_legacy_trust_edges_are_cleaned_up(neo4j_session):
     assert counts["total"] == counts["scoped"] == 3
 
 
+def _load_inline_policy(neo4j_session, principal_arn, account_id, statements):
+    policy_id = f"{principal_arn}/inline_policy/test"
+    load(
+        neo4j_session,
+        AWSInlinePolicySchema(),
+        [
+            {
+                "id": policy_id,
+                "arn": None,
+                "name": "test",
+                "type": "inline",
+                "principal_arns": [principal_arn],
+            }
+        ],
+        lastupdated=TEST_UPDATE_TAG,
+        AWS_ID=account_id,
+    )
+    cartography.intel.aws.iam.load_policy_statements(
+        neo4j_session,
+        _transform_policy_statements(statements, policy_id),
+        TEST_UPDATE_TAG,
+    )
+
+
+def test_root_trust_grants_assume_role_to_permitted_principals(neo4j_session):
+    """
+    A role that trusts an account's root principal can be assumed by every user and
+    role in that account whose own policies allow sts:AssumeRole on it.
+    """
+    data = tests.data.aws.iam
+    trusting, trusted = data.ROOT_TRUST_ACCOUNT_ID, data.ROOT_TRUSTED_ACCOUNT_ID
+    for account_id in (trusting, trusted):
+        neo4j_session.run("MERGE (:AWSAccount{id:$AccountId})", AccountId=account_id)
+        sync_root_principal(neo4j_session, account_id, TEST_UPDATE_TAG, "aws")
+    cartography.intel.aws.iam.sync_role_assumptions(
+        neo4j_session, data.LIST_ROLES_ROOT_TRUST, trusting, TEST_UPDATE_TAG
+    )
+    cartography.intel.aws.iam.load_users(
+        neo4j_session,
+        cartography.intel.aws.iam.transform_users(
+            data.LIST_USERS_ROOT_TRUSTED["Users"]
+        ),
+        trusted,
+        TEST_UPDATE_TAG,
+    )
+    can_assume, cannot_assume = (
+        user["Arn"] for user in data.LIST_USERS_ROOT_TRUSTED["Users"]
+    )
+    _load_inline_policy(
+        neo4j_session,
+        can_assume,
+        trusted,
+        [
+            {
+                "Effect": "Allow",
+                "Action": "sts:AssumeRole",
+                "Resource": data.ROOT_TRUST_TARGET_ROLE_ARN,
+            }
+        ],
+    )
+    _load_inline_policy(
+        neo4j_session,
+        cannot_assume,
+        trusted,
+        [{"Effect": "Allow", "Action": "s3:GetObject", "Resource": "*"}],
+    )
+    # own-account may call sts:AssumeRole on any role.
+    _load_inline_policy(
+        neo4j_session,
+        data.ROOT_TRUST_SELF_ROLE_ARN,
+        trusting,
+        [{"Effect": "Allow", "Action": "sts:AssumeRole", "Resource": "*"}],
+    )
+
+    cartography.intel.aws.iam.sync_assumerole_relationships(
+        neo4j_session,
+        trusting,
+        TEST_UPDATE_TAG,
+        {"UPDATE_TAG": TEST_UPDATE_TAG, "AWS_ID": trusting},
+    )
+
+    # own-account trusts its own account's root and may call sts:AssumeRole on
+    # itself, so it can assume itself.
+    assert check_rels(
+        neo4j_session,
+        "AWSPrincipal",
+        "arn",
+        "AWSRole",
+        "arn",
+        "STS_ASSUMEROLE_ALLOW",
+    ) == {
+        (can_assume, data.ROOT_TRUST_TARGET_ROLE_ARN),
+        (data.ROOT_TRUST_SELF_ROLE_ARN, data.ROOT_TRUST_SELF_ROLE_ARN),
+    }
+
+
 def test_sync_saml_providers(neo4j_session):
     _create_base_account(neo4j_session)
 
