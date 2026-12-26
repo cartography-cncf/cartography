@@ -248,6 +248,14 @@ class Config:
     :param jamf_user: User name used to authenticate to the Jamf data provider. Optional.
     :type jamf_password: string
     :param jamf_password: Password used to authenticate to the Jamf data provider. Optional.
+    :type harbor_url: string
+    :param harbor_url: Base URL of a Harbor instance, e.g. https://harbor.example.com. Optional.
+    :type harbor_username: string
+    :param harbor_username: Username or robot account name used to authenticate to Harbor. Optional.
+    :type harbor_password: string
+    :param harbor_password: Password or robot account secret used to authenticate to Harbor. Optional.
+    :type harbor_sync_sboms: bool
+    :param harbor_sync_sboms: Sync the SBOMs that Harbor generated. Defaults to False. Optional.
     :type oci_registry_url: string
     :param oci_registry_url: Base URL of an OCI Distribution registry, e.g. https://registry.example.com. Optional.
     :type oci_registry_username: string
@@ -1058,6 +1066,10 @@ class Config:
         devin_enterprise_id: str | None = None,
         devin_api_url: str | None = None,
         bigfix_ca_bundle: str | None = None,
+        harbor_url: str | None = None,
+        harbor_username: str | None = None,
+        harbor_password: str | None = None,
+        harbor_sync_sboms: bool = False,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1166,6 +1178,10 @@ class Config:
         self.jamf_base_uri = jamf_base_uri
         self.jamf_user = jamf_user
         self.jamf_password = jamf_password
+        self.harbor_url = harbor_url
+        self.harbor_username = harbor_username
+        self.harbor_password = harbor_password
+        self.harbor_sync_sboms = harbor_sync_sboms
         self.oci_registry_url = oci_registry_url
         self.oci_registry_username = oci_registry_username
         self.oci_registry_password = oci_registry_password

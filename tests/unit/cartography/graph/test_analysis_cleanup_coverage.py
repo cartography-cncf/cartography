@@ -323,6 +323,18 @@ CLEANUP_CASES = [
         id="ontology_packages_should_update_to",
     ),
     pytest.param(
+        RelationshipEffect("HarborImageFinding", "AFFECTS", "PackageVersion"),
+        None,
+        _rel_cleanup("HarborImageFinding", "AFFECTS", "PackageVersion"),
+        id="ontology_packages_harbor_affects",
+    ),
+    pytest.param(
+        RelationshipEffect("PackageVersion", "SHOULD_UPDATE_TO", "HarborFix"),
+        None,
+        _rel_cleanup("PackageVersion", "SHOULD_UPDATE_TO", "HarborFix"),
+        id="ontology_packages_harbor_should_update_to",
+    ),
+    pytest.param(
         RelationshipEffect("PackageVersion", "DEPENDS_ON", "PackageVersion"),
         None,
         _rel_cleanup("PackageVersion", "DEPENDS_ON", "PackageVersion"),

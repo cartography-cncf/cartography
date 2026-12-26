@@ -13,6 +13,9 @@ def test_package_version_cleanup_queries_cover_derived_relationships():
         "MATCH (n)-[r:SHOULD_UPDATE_TO]->(:TrivyFix)",
         "MATCH (n)-[r:DEPENDS_ON]->(:PackageVersion)",
         "MATCH (n)<-[r:AFFECTS]-(:TrivyImageFinding)",
+        "MATCH (n)-[r:DETECTED_AS]->(:HarborPackage)",
+        "MATCH (n)-[r:SHOULD_UPDATE_TO]->(:HarborFix)",
+        "MATCH (n)<-[r:AFFECTS]-(:HarborImageFinding)",
     ]
 
     for clause in expected_rel_clauses:

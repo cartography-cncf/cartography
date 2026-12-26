@@ -42,6 +42,26 @@ syft_mapping = OntologyMapping(
     ],
 )
 
+harbor_mapping = OntologyMapping(
+    module_name="harbor",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="HarborPackage",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="normalized_id",
+                    node_field="normalized_id",
+                    required=True,
+                ),
+                OntologyFieldMapping(ontology_field="name", node_field="name"),
+                OntologyFieldMapping(ontology_field="version", node_field="version"),
+                OntologyFieldMapping(ontology_field="type", node_field="type"),
+                OntologyFieldMapping(ontology_field="purl", node_field="purl"),
+            ],
+        ),
+    ],
+)
+
 gitlab_mapping = OntologyMapping(
     module_name="gitlab",
     nodes=[
@@ -167,6 +187,7 @@ aws_inspector_mapping = OntologyMapping(
 PACKAGES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "trivy": trivy_mapping,
     "syft": syft_mapping,
+    "harbor": harbor_mapping,
     "gitlab": gitlab_mapping,
     "github": github_mapping,
     "semgrep": semgrep_mapping,
