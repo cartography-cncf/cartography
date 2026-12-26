@@ -1721,8 +1721,8 @@ def sync(
                 # Fetch manifests for:
                 # - Platform-specific images (type="image") - to get their layers
                 # - Manifest lists (type="manifest_list") - to extract attestation parent image data
-                # Skip only attestations since they don't have useful layer or parent data
-                if image_type != "attestation":
+                # Skip attestations and other artifacts, which have no layer or parent data
+                if image_type not in ("attestation", "artifact"):
                     repo_images_list.append(
                         {
                             "imageDigest": digest,

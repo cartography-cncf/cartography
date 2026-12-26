@@ -36,11 +36,14 @@ ORDER BY repository.arn, reference.tag
 
 - `image`: a single-platform image with architecture, OS, and ordered layers.
 - `manifest_list`: a multi-platform OCI index or Docker manifest list.
-- `attestation`: an attestation manifest, with `attests_digest` and optional
-  provenance metadata.
+- `attestation`: an attestation manifest or a signature, such as a Sigstore
+  bundle, with `attests_digest` when ECR or the attestation's tag names the image,
+  and optional provenance metadata.
+- `artifact`: any other artifact stored in the repository, such as a Helm chart or
+  a BuildKit cache.
 
-Manifest lists contain platform images but exclude attestations from
-`CONTAINS_IMAGE`:
+Manifest lists contain platform images but exclude attestations and other
+artifacts from `CONTAINS_IMAGE`:
 
 ```cypher
 (:AWSECRImage {type: "manifest_list"})-[:CONTAINS_IMAGE]->

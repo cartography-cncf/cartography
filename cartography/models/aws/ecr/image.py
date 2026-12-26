@@ -33,7 +33,7 @@ class ECRImageBaseNodeProperties(CartographyNodeProperties):
     type: PropertyRef = PropertyRef(
         "type",
         extra_index=True,
-        description='Type of image: `"image"` (platform-specific or single-arch image), `"manifest_list"` (multi-arch index), or `"attestation"` (attestation manifest)',
+        description='Type of manifest: `"image"` (platform-specific or single-arch image), `"manifest_list"` (multi-arch index), `"attestation"` (attestation or signature), or `"artifact"` (anything else stored in the repository, such as a Helm chart or a BuildKit cache)',
     )
     architecture: PropertyRef = PropertyRef(
         "architecture",
@@ -53,7 +53,7 @@ class ECRImageBaseNodeProperties(CartographyNodeProperties):
     )
     attests_digest: PropertyRef = PropertyRef(
         "attests_digest",
-        description="For attestations only: the digest of the image this attestation is for. `null` for regular images.",
+        description="For attestations only: the digest of the image this attestation is for, when ECR or the attestation's tag names it. `null` for regular images.",
     )
     media_type: PropertyRef = PropertyRef(
         "media_type",
@@ -65,7 +65,7 @@ class ECRImageBaseNodeProperties(CartographyNodeProperties):
     )
     child_image_digests: PropertyRef = PropertyRef(
         "child_image_digests",
-        description="For manifest lists only: list of platform-specific image digests contained in this manifest list. Excludes attestations. `null` for regular images and attestations.",
+        description="For manifest lists only: list of platform-specific image digests contained in this manifest list. Excludes attestations and other artifacts. `null` for every other type.",
     )
 
 
@@ -90,7 +90,7 @@ class ECRImageNodeProperties(CartographyNodeProperties):
     type: PropertyRef = PropertyRef(
         "type",
         extra_index=True,
-        description='Type of image: `"image"` (platform-specific or single-arch image), `"manifest_list"` (multi-arch index), or `"attestation"` (attestation manifest)',
+        description='Type of manifest: `"image"` (platform-specific or single-arch image), `"manifest_list"` (multi-arch index), `"attestation"` (attestation or signature), or `"artifact"` (anything else stored in the repository, such as a Helm chart or a BuildKit cache)',
     )
     architecture: PropertyRef = PropertyRef(
         "architecture",
@@ -110,7 +110,7 @@ class ECRImageNodeProperties(CartographyNodeProperties):
     )
     attests_digest: PropertyRef = PropertyRef(
         "attests_digest",
-        description="For attestations only: the digest of the image this attestation is for. `null` for regular images.",
+        description="For attestations only: the digest of the image this attestation is for, when ECR or the attestation's tag names it. `null` for regular images.",
     )
     media_type: PropertyRef = PropertyRef(
         "media_type",
@@ -122,7 +122,7 @@ class ECRImageNodeProperties(CartographyNodeProperties):
     )
     child_image_digests: PropertyRef = PropertyRef(
         "child_image_digests",
-        description="For manifest lists only: list of platform-specific image digests contained in this manifest list. Excludes attestations. `null` for regular images and attestations.",
+        description="For manifest lists only: list of platform-specific image digests contained in this manifest list. Excludes attestations and other artifacts. `null` for every other type.",
     )
     # SLSA Provenance: Source repository info from VCS metadata
     source_uri: PropertyRef = PropertyRef(
