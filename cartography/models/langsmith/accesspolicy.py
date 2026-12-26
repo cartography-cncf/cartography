@@ -39,6 +39,20 @@ class LangSmithAccessPolicyNodeProperties(CartographyNodeProperties):
             "LangSmithResourceTag.key to find the tagged resources a policy can apply to."
         ),
     )
+    permissions: PropertyRef = PropertyRef(
+        "permissions",
+        description="Permissions the policy allows or denies, for example runs:read.",
+    )
+    resource_types: PropertyRef = PropertyRef(
+        "resource_types",
+        description="Resource types the policy applies to, for example project.",
+    )
+    expires_at: PropertyRef = PropertyRef(
+        "expires_at",
+        description=(
+            "Timestamp when the policy stops applying, or null if it does not expire."
+        ),
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
 

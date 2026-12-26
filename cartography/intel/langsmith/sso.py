@@ -201,6 +201,17 @@ def _condition_tag_keys(condition_groups: list[dict[str, Any]] | None) -> list[s
     )
 
 
+def _group_values(policy: dict[str, Any], field: str) -> list[str]:
+    """List the distinct values a policy's condition groups hold for one field."""
+    return sorted(
+        {
+            group[field]
+            for group in policy.get("condition_groups") or []
+            if group.get(field)
+        }
+    )
+
+
 def transform_policies(
     policies: list[dict[str, Any]], org_id: str
 ) -> list[dict[str, Any]]:
@@ -218,6 +229,9 @@ def transform_policies(
                 "condition_tag_keys": _condition_tag_keys(
                     policy.get("condition_groups")
                 ),
+                "permissions": _group_values(policy, "permission"),
+                "resource_types": _group_values(policy, "resource_type"),
+                "expires_at": policy.get("expires_at"),
                 "role_ids": [
                     org_scoped_id(org_id, role_id)
                     for role_id in policy.get("role_ids") or []

@@ -16,6 +16,7 @@ def test_transform_policies_summarizes_ored_groups_of_anded_conditions():
         "id": "policy-1",
         "name": "Block sensitive projects",
         "effect": "deny",
+        "expires_at": "2026-06-01T00:00:00Z",
         "role_ids": [],
         "condition_groups": [
             {
@@ -48,6 +49,9 @@ def test_transform_policies_summarizes_ored_groups_of_anded_conditions():
         "OR (runs:read on run: root_run_metadata:owner equals ${user.ls_user_id})"
     )
     assert transformed["condition_tag_keys"] == ["sensitivity", "team"]
+    assert transformed["permissions"] == ["runs:read"]
+    assert transformed["resource_types"] == ["project", "run"]
+    assert transformed["expires_at"] == "2026-06-01T00:00:00Z"
 
 
 def test_transform_policies_handles_a_policy_without_conditions():
