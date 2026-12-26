@@ -10,6 +10,8 @@ sync.
 """
 
 from unittest.mock import patch
+from urllib.parse import parse_qs
+from urllib.parse import urlsplit
 
 import httplib2
 from google.auth.credentials import AnonymousCredentials
@@ -17,6 +19,7 @@ from google.auth.credentials import AnonymousCredentials
 from cartography.intel.gcp.clients import build_client
 from cartography.intel.gcp.compute import get_gcp_vpn_gateways
 from cartography.intel.gcp.compute import get_gcp_vpn_tunnels
+from cartography.intel.gcp.network_endpoint_group import get_gcp_network_endpoint_groups
 from cartography.intel.gcp.ssl_policy import get_gcp_ssl_policies
 from cartography.intel.gcp.target_https_proxy import get_gcp_target_https_proxies
 
@@ -66,6 +69,22 @@ def test_vpn_tunnels_request_passes_bundled_discovery_validation():
     assert http.uris == [
         "https://compute.googleapis.com/compute/v1/projects/test-project/aggregated/vpnTunnels?alt=json&returnPartialSuccess=true",
     ]
+
+
+def test_network_endpoint_groups_request_all_scopes_on_every_page():
+    # Arrange
+    http = _RecordingHttp(bodies=[b'{"nextPageToken": "page-2"}', b"{}"])
+    compute = _build_compute_client(http)
+
+    # Act
+    get_gcp_network_endpoint_groups("test-project", compute)
+
+    # Assert
+    assert len(http.uris) == 2
+    for uri in http.uris:
+        params = parse_qs(urlsplit(uri).query)
+        assert params["includeAllScopes"] == ["true"]
+        assert params["returnPartialSuccess"] == ["true"]
 
 
 def test_ssl_policies_request_passes_bundled_discovery_validation():
