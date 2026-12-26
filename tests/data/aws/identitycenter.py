@@ -29,6 +29,20 @@ LIST_USERS = [
         ],
         "Title": "Test User",
         "IdentityStoreId": "d-1234567890",
+        "UserStatus": "ENABLED",
+    },
+    {
+        "UserName": "test.user2@example.com",
+        "UserId": "bbbbbbbb-a0d1-aaac-5af0-59c813ec7671",
+        "ExternalIds": [
+            {
+                "Issuer": "https://scim.aws.com/1223122",
+                "Id": "00bbbbbccccc",
+            },
+        ],
+        "DisplayName": "Test User 2",
+        "IdentityStoreId": "d-1234567890",
+        "UserStatus": "DISABLED",
     },
 ]
 
@@ -83,6 +97,24 @@ MOCK_AWS_ROLE_US_WEST_2 = {
     "Arn": "arn:aws:iam::123456789012:role/aws-reserved/sso.amazonaws.com/us-west-2/AWSReservedSSO_AdministratorAccess_g3h4i5j6k7l8m9n0",
     "RoleName": "AWSReservedSSO_AdministratorAccess_g3h4i5j6k7l8m9n0",
     "RoleId": "AIDACKCEVSQ6C2EXAMPLE",
+    "CreateDate": "2023-01-01T00:00:00Z",
+    "Path": "/aws-reserved/sso.amazonaws.com/us-west-2/",
+}
+
+# Roles of a second permission set whose name starts with "AdministratorAccess".
+# The AdministratorAccess permission set must not link to them.
+MOCK_AWS_ROLE_PREFIX_COLLISION_US_EAST_1 = {
+    "Arn": "arn:aws:iam::123456789012:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccessLimited_p1q2r3s4t5u6v7w8",
+    "RoleName": "AWSReservedSSO_AdministratorAccessLimited_p1q2r3s4t5u6v7w8",
+    "RoleId": "AIDACKCEVSQ6C3EXAMPLE",
+    "CreateDate": "2023-01-01T00:00:00Z",
+    "Path": "/aws-reserved/sso.amazonaws.com/",
+}
+
+MOCK_AWS_ROLE_PREFIX_COLLISION_US_WEST_2 = {
+    "Arn": "arn:aws:iam::123456789012:role/aws-reserved/sso.amazonaws.com/us-west-2/AWSReservedSSO_AdministratorAccessLimited_x9y8z7w6v5u4t3s2",
+    "RoleName": "AWSReservedSSO_AdministratorAccessLimited_x9y8z7w6v5u4t3s2",
+    "RoleId": "AIDACKCEVSQ6C4EXAMPLE",
     "CreateDate": "2023-01-01T00:00:00Z",
     "Path": "/aws-reserved/sso.amazonaws.com/us-west-2/",
 }

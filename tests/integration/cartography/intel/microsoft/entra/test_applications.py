@@ -440,6 +440,7 @@ async def test_sync_entra_applications(
     # Assert AWS SSO User nodes exist
     expected_aws_sso_nodes = {
         ("aaaaaaaa-a0d1-aaac-5af0-59c813ec7671", "test.user1@example.com"),
+        ("bbbbbbbb-a0d1-aaac-5af0-59c813ec7671", "test.user2@example.com"),
     }
     assert (
         check_nodes(

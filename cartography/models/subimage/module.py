@@ -43,7 +43,7 @@ class SubImageModuleToTenantRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class SubImageModuleSchema(CartographyNodeSchema):
-    """A sync module configured in SubImage."""
+    """A sync module configured in Subimage."""
 
     label: str = "SubImageModule"
     properties: SubImageModuleNodeProperties = SubImageModuleNodeProperties()

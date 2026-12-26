@@ -138,10 +138,11 @@ password options in [the rules docs](https://docs.cartography.dev/usage/rules.ht
 - [Snowflake](https://docs.cartography.dev/modules/snowflake/index.html) - Accounts, Users, Service Users, Roles, Database Roles, Grants, Role Hierarchy, Ownership, Programmatic Access Tokens, Credentials, Warehouses, Compute Pools, Resource Monitors, Databases, Schemas, Tables, Views, Iceberg Tables, Dynamic Tables, Streams, Tasks, Pipes, Stages, External Volumes, Secrets, Network Policies, Network Rules, Policies, Integrations (Security, Storage, API, Catalog, Notification, External Access), Services, Image Repositories, Notebooks, Streamlits, Shares, Listings, Replication Groups
 - [Socket.dev](https://docs.cartography.dev/modules/socketdev/index.html) - Organizations, Repositories, Dependencies, Security Alerts (CVE, malware, supply chain risks), Fixes
 - [Spacelift](https://docs.cartography.dev/modules/spacelift/index.html) - Accounts, Spaces,Users, Stacks, WorkerPools, Workers, Runs, GitCommits
-- [SubImage](https://docs.cartography.dev/modules/subimage/index.html) - Tenant, TeamMember, APIKey, Neo4jUser, Module, Framework
+- [Subimage](https://docs.cartography.dev/modules/subimage/index.html) - Tenant, TeamMember, APIKey, Neo4jUser, Module, Framework
 - [Sweet Security](https://docs.cartography.dev/modules/sweet/index.html) - AWS account and organization connections, runtime vulnerabilities with whether the vulnerable package is loaded or executed, attack chains
 - [Tailscale](https://docs.cartography.dev/modules/tailscale/index.html) - Tailnet, Users, Devices, Groups, Tags, PostureIntegrations, DevicePostures, DevicePostureConditions, device posture compliance relationships
 - [Trivy Scanner](https://docs.cartography.dev/modules/trivy/index.html) - AWS ECR Images
+- [ZITADEL](https://docs.cartography.dev/modules/zitadel/index.html) - Instance, Organizations, Users, Service Users, Projects, Project Roles, Applications, Project Grants, Authorizations, Administrators, Personal Access Tokens, Machine Keys
 - [Zoom](https://docs.cartography.dev/modules/zoom/index.html) - Accounts, users, plan types, groups, roles, security settings, Marketplace apps, meetings, recordings, and client versions
 
 </details>
@@ -173,12 +174,21 @@ not need an issue assignment or maintainer permission before starting work.
 1. [MessageBird](https://messagebird.com)
 1. [Cloudanix](https://www.cloudanix.com/)
 1. [Corelight](https://www.corelight.com/)
-1. [SubImage](https://subimage.io)
+1. [Subimage](https://subimage.io)
 1. [Superhuman](https://superhuman.com/)
 1. [Hadrian](https://www.hadrian.co/)
 1. {Your company here} :-)
 
 If your organization uses Cartography, please file a PR and update this list. Say hi on Slack too!
+
+
+## Commercial support
+
+The following companies offer commercial support or products built on Cartography, listed alphabetically:
+
+- [Subimage](https://subimage.io): a managed Cartography service and cloud security platform, started by Cartography's creators.
+
+The [commercial support page](https://cartography.dev/commercial-support) keeps the current list. Cartography follows the [CNCF vendor neutrality policy](https://contribute.cncf.io/maintainers/community/vendor-neutrality/). To be listed, open a pull request that updates this section and the [commercial support page](https://github.com/cartography-cncf/cartography.dev/blob/main/src/app/commercial-support/page.tsx).
 
 
 ## License

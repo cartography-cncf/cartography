@@ -47,7 +47,7 @@ class LoadBalancerNodeProperties(CartographyNodeProperties):
         "exposed_internet",
         set_by_analysis=True,
         extra_index=True,
-        description="`True` when the scheme is `internet-facing` and a source security group opens a listener port to `0.0.0.0/0`. `False` otherwise.",
+        description="`True` when the scheme is `internet-facing` and a security group attached to the load balancer opens a listener port to `0.0.0.0/0`. Unset otherwise.",
     )  # Populated by the AWS_EC2_ASSET_EXPOSURE_LOAD_BALANCER analysis job.
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
@@ -78,8 +78,11 @@ class LoadBalancerToSecurityGroupRelProperties(CartographyRelProperties):
 @dataclass(frozen=True)
 class LoadBalancerToSourceSecurityGroupRel(CartographyRelSchema):
     target_node_label: str = "AWSEC2SecurityGroup"
+    # AWS reports the source security group by name only. Group names are unique
+    # only within a VPC, and the source group is always one of the load balancer's
+    # own groups, so the match is scoped to the load balancer's VPC.
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"name": PropertyRef("GROUP_NAME")},
+        {"name": PropertyRef("GROUP_NAME"), "vpcid": PropertyRef("VPC_ID")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "SOURCE_SECURITY_GROUP"

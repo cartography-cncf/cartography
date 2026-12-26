@@ -22,6 +22,7 @@ modules/cve/index
 modules/cve_metadata/index
 modules/databricks/index
 modules/datadog/index
+modules/devin/index
 modules/digitalocean/index
 modules/docker_scout/index
 modules/duo/index
@@ -84,6 +85,7 @@ modules/wiz/index
 modules/workday/index
 modules/workos/index
 modules/zendesk/index
+modules/zitadel/index
 modules/zizmor/index
 modules/zoom/index
 ```

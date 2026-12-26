@@ -6,6 +6,7 @@ from workos import WorkOSClient
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.workos.util import fetch_per_parent
 from cartography.models.workos.application_client_secret import (
     WorkOSApplicationClientSecretSchema,
 )
@@ -55,10 +56,11 @@ def get(
         "Fetching WorkOS Connect application client secrets for %d applications",
         len(application_ids),
     )
-    secrets_by_app: dict[str, list[Any]] = {}
-    for app_id in application_ids:
-        secrets_by_app[app_id] = client.connect.list_application_client_secrets(app_id)
-    return secrets_by_app
+    return fetch_per_parent(
+        "application",
+        application_ids,
+        client.connect.list_application_client_secrets,
+    )
 
 
 def transform(secrets_by_app: dict[str, list[Any]]) -> list[dict[str, Any]]:

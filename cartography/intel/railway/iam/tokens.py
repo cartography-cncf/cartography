@@ -51,8 +51,24 @@ def sync(
             workspace_id,
         )
 
+    synced_projects = []
+    last_refusal: RailwayGraphQLError | None = None
     for project in projects:
-        project_tokens = get_project_tokens(api_session, base_url, project["id"])
+        try:
+            project_tokens = get_project_tokens(api_session, base_url, project["id"])
+        except RailwayGraphQLError as err:
+            if not err.is_project_gone:
+                raise
+            # Left out of cleanup too: its tokens stay until the project's own removal
+            # cleans them up, so a transient miss cannot delete them.
+            last_refusal = err
+            logger.warning(
+                "Skipping tokens of Railway project %s: %s. It was most likely deleted "
+                "during the sync.",
+                project["id"],
+                err,
+            )
+            continue
         load_project_tokens(
             neo4j_session,
             project_tokens,
@@ -60,11 +76,17 @@ def sync(
             project["id"],
             update_tag,
         )
+        synced_projects.append(project)
+
+    # Every project refused means the token cannot read project tokens at all, not that
+    # they were all deleted mid-sync.
+    if last_refusal is not None and not synced_projects:
+        raise last_refusal
 
     cleanup(
         neo4j_session,
         common_job_parameters,
-        projects,
+        synced_projects,
         cleanup_api_tokens=api_tokens_readable,
     )
 

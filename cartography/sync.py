@@ -100,6 +100,7 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "oci": _LazyStage("cartography.intel.oci", "start_oci_ingestion"),
         "okta": _LazyStage("cartography.intel.okta", "start_okta_ingestion"),
         "notion": _LazyStage("cartography.intel.notion", "start_notion_ingestion"),
+        "devin": _LazyStage("cartography.intel.devin", "start_devin_ingestion"),
         "openai": _LazyStage("cartography.intel.openai", "start_openai_ingestion"),
         "fireworks": _LazyStage(
             "cartography.intel.fireworks", "start_fireworks_ingestion"
@@ -188,6 +189,7 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
             "cartography.intel.spacelift", "start_spacelift_ingestion"
         ),
         "workos": _LazyStage("cartography.intel.workos", "start_workos_ingestion"),
+        "zitadel": _LazyStage("cartography.intel.zitadel", "start_zitadel_ingestion"),
         "subimage": _LazyStage(
             "cartography.intel.subimage", "start_subimage_ingestion"
         ),

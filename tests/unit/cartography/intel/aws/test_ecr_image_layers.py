@@ -1463,7 +1463,7 @@ def _stub_sync_dependencies(mocker, sessions_seen: list) -> None:
 
     mocker.patch.object(
         ecr_layers,
-        "create_aioboto3_client",
+        "create_aiobotocore_client",
         side_effect=lambda session, _service, **_kwargs: _FakeClientContext(session),
     )
 
@@ -1489,7 +1489,7 @@ def _run_sync(neo4j_session, session_factory=None, initial_session="session-0"):
         "1234",
         123456789,
         {"UPDATE_TAG": 123456789, "AWS_ID": "1234"},
-        aioboto3_session_factory=session_factory,
+        aiobotocore_session_factory=session_factory,
     )
 
 

@@ -148,6 +148,7 @@ def transform_load_balancer_data(
             "scheme": lb.get("Scheme"),
             "createdtime": str(lb["CreatedTime"]),
             "GROUP_NAME": lb.get("SourceSecurityGroup", {}).get("GroupName"),
+            "VPC_ID": lb.get("VPCId"),
             "GROUP_IDS": [str(group) for group in lb.get("SecurityGroups", [])],
             "INSTANCE_IDS": [
                 instance["InstanceId"] for instance in lb.get("Instances", [])

@@ -9,6 +9,7 @@ from urllib3 import Retry
 import cartography.intel.tailscale.acls
 import cartography.intel.tailscale.devices
 import cartography.intel.tailscale.grants
+import cartography.intel.tailscale.keys
 import cartography.intel.tailscale.postureintegrations
 import cartography.intel.tailscale.postureresolution
 import cartography.intel.tailscale.services
@@ -197,6 +198,14 @@ def start_tailscale_ingestion(neo4j_session: neo4j.Session, config: Config) -> N
             org=config.tailscale_org,
             users=users,
         )
+    )
+
+    # Keys link to the tags that the ACL sync loads, so they sync after it.
+    cartography.intel.tailscale.keys.sync(
+        neo4j_session,
+        api_session,
+        common_job_parameters,
+        org=config.tailscale_org,
     )
 
     posture_matches = cartography.intel.tailscale.postureresolution.sync(

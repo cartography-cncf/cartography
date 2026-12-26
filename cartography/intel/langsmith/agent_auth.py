@@ -14,6 +14,7 @@ import logging
 from typing import Any
 
 import neo4j
+import requests
 
 from cartography.client.core.tx import load
 from cartography.intel.langsmith.util import cleanup_if_complete
@@ -99,33 +100,62 @@ def get_providers(
     """
     Fetch the OAuth providers agents can obtain tokens from.
 
-    Provider records are organization-scoped, but the route is gated on the
-    workspace-scoped deployments:read permission, so it is called per workspace and the
-    results are deduplicated.
+    Neither route depends on the workspace: /v2/auth/providers lists the organization's
+    providers, and /v2/auth/platform-providers lists a global, platform-owned set. Both
+    are gated on the workspace-scoped deployments:read permission, though, so each is
+    tried workspace by workspace until one answers. The listing is complete once both
+    have answered.
     """
     providers: dict[str, dict[str, Any]] = {}
     complete = True
-    for workspace in workspaces:
-        for path, is_platform in (
-            ("/v2/auth/providers", False),
-            ("/v2/auth/platform-providers", True),
-        ):
-            try:
-                rows = client.get(
-                    path, org_id=org_id, tenant_id=workspace["id"], host=True
-                )
-            except LangSmithFetchError as err:
-                logger.warning(
-                    "Skipping LangSmith %s for workspace %s: %s",
-                    path,
-                    workspace["id"],
-                    err,
-                )
-                complete = complete and err.not_found
-                continue
-            for row in rows:
-                providers[row["id"]] = transform_provider(row, is_platform=is_platform)
+    for path, is_platform in (
+        ("/v2/auth/providers", False),
+        ("/v2/auth/platform-providers", True),
+    ):
+        rows, ok = _first_readable(client, org_id, workspaces, path)
+        complete = complete and ok
+        for row in rows:
+            providers[row["id"]] = transform_provider(row, is_platform=is_platform)
     return list(providers.values()), complete
+
+
+def _first_readable(
+    client: LangSmithClient,
+    org_id: str,
+    workspaces: list[dict[str, Any]],
+    path: str,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Read a workspace-independent listing through the first workspace that allows it."""
+    failed: list[str] = []
+    last_error: LangSmithFetchError | None = None
+    for workspace in workspaces:
+        try:
+            rows = client.get(path, org_id=org_id, tenant_id=workspace["id"], host=True)
+        except LangSmithFetchError as err:
+            if err.not_found:
+                # The route is not served for this organization: nothing to list.
+                return [], True
+            failed.append(workspace["id"])
+            last_error = err
+            continue
+        if failed:
+            logger.debug(
+                "LangSmith %s failed in %d workspace(s) before one answered",
+                path,
+                len(failed),
+            )
+        return rows, True
+    if not workspaces:
+        # Nothing was read, so this is not a complete, empty answer: report it
+        # incomplete so provider cleanup keeps what an earlier sync found.
+        return [], False
+    logger.warning(
+        "Skipping LangSmith %s: it failed in all %d workspace(s); last error: %s",
+        path,
+        len(failed),
+        last_error,
+    )
+    return [], False
 
 
 @timeit
@@ -175,6 +205,20 @@ def get_connections(
                         err,
                     )
                     complete = False
+                continue
+            except requests.HTTPError as err:
+                # LangSmith answers 400 for some agents, such as one a deployment
+                # names by slug. One agent must not fail the sync, but its connections
+                # may still exist, so they must not be cleaned up.
+                if err.response is None or err.response.status_code != 400:
+                    raise
+                logger.warning(
+                    "Skipping LangSmith connections for agent %s in workspace %s: %s",
+                    assistant_id,
+                    workspace_id,
+                    err,
+                )
+                complete = False
                 continue
             for row in payload.get("data") or []:
                 connections.setdefault(row["id"], row)

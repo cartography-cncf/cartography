@@ -97,7 +97,10 @@ class ELBV2TargetGroupToLoadBalancerV2Rel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class ELBV2TargetGroupSchema(CartographyNodeSchema):
-    """Representation of an AWS Elastic Load Balancing v2 [Target Group](https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_TargetGroup.html)."""
+    """Representation of an AWS Elastic Load Balancing v2 [Target Group](https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_TargetGroup.html).
+
+    Cartography lists target groups once per region, so the graph also holds target groups that no load balancer uses. Such a target group has no `ELBV2_TARGET_GROUP` relationship, and its targets get no `EXPOSE` relationship from a load balancer.
+    """
 
     label: str = "AWSELBV2TargetGroup"
     # DEPRECATED: legacy ELBV2TargetGroup node label will be removed in v1.0.0.
@@ -186,11 +189,15 @@ class LoadBalancerV2NodeProperties(CartographyNodeProperties):
         "Scheme",
         description="The type of load balancer.  If scheme is `internet-facing`, the load balancer has a public DNS name that resolves to a public IP address.  If scheme is `internal`, the load balancer has a public DNS name that resolves to a private IP address.",
     )
+    ip_address_type: PropertyRef = PropertyRef(
+        "IpAddressType",
+        description="The IP address types that the load balancer accepts from clients: `ipv4`, `dualstack`, or `dualstack-without-public-ipv4`.",
+    )
     exposed_internet: PropertyRef = PropertyRef(
         "exposed_internet",
         set_by_analysis=True,
         extra_index=True,
-        description="The `exposed_internet` flag is set to `True` by the `aws_ec2_asset_exposure` analysis job when internet reachability is inferred. For NLBs (`type='network'`), this is based on `scheme='internet-facing'` and listener presence. For ALBs, this requires `scheme='internet-facing'` plus a security group path open from `0.0.0.0/0` to a listener port.",
+        description="The `exposed_internet` flag is set to `True` by the `aws_ec2_asset_exposure` analysis job when internet reachability is inferred. For NLBs (`type='network'`), this is based on `scheme='internet-facing'` and listener presence. For ALBs, this requires `scheme='internet-facing'` plus a security group path open to a listener port from `0.0.0.0/0`, or from `::/0` when `ip_address_type` is a dual-stack type.",
     )  # Populated by AWS_EC2_ASSET_EXPOSURE_JOBS.
     arn: PropertyRef = PropertyRef(
         "LoadBalancerArn",
@@ -462,4 +469,154 @@ class ELBV2ListenerSchema(CartographyNodeSchema):
     )
     other_relationships: OtherRelationships = OtherRelationships(
         [ELBV2ListenerToLoadBalancerV2Rel()],
+    )
+
+
+# AWSELBV2ListenerRule Schema
+
+
+@dataclass(frozen=True)
+class ELBV2ListenerRuleNodeProperties(CartographyNodeProperties):
+    id: PropertyRef = PropertyRef(
+        "RuleArn",
+        description="Unique identifier for this `AWSELBV2ListenerRule` node.",
+    )
+    arn: PropertyRef = PropertyRef(
+        "RuleArn",
+        extra_index=True,
+        description="Amazon Resource Name (ARN) of this `AWSELBV2ListenerRule` node.",
+    )
+    priority: PropertyRef = PropertyRef(
+        "Priority",
+        description="Evaluation order of the rule on its listener, lowest first. Null for the default rule, which the listener evaluates last.",
+    )
+    is_default: PropertyRef = PropertyRef(
+        "IsDefault",
+        description="Whether this rule is the listener's default rule, which matches every request that no other rule matches.",
+    )
+    host_headers: PropertyRef = PropertyRef(
+        "HostHeaders",
+        description="Host names that the rule matches, case-insensitive. The rule matches any one of them. A pattern can use `*` for zero or more characters and `?` for exactly one.",
+    )
+    host_header_regexes: PropertyRef = PropertyRef(
+        "HostHeaderRegexes",
+        description="Regular expressions that the rule matches against the host name.",
+    )
+    path_patterns: PropertyRef = PropertyRef(
+        "PathPatterns",
+        description="URL path patterns that the rule matches, case-sensitive and without the query string. The rule matches any one of them. A pattern can use `*` for zero or more characters and `?` for exactly one.",
+    )
+    path_pattern_regexes: PropertyRef = PropertyRef(
+        "PathPatternRegexes",
+        description="Regular expressions that the rule matches against the URL path.",
+    )
+    http_headers: PropertyRef = PropertyRef(
+        "HttpHeaders",
+        description="HTTP header conditions, one entry for each condition, as `Header-Name: pattern`. A request must match every entry. Alternative patterns within one entry are separated by ` OR `.",
+    )
+    http_header_regexes: PropertyRef = PropertyRef(
+        "HttpHeaderRegexes",
+        description="HTTP header regular expression conditions, one entry for each condition, as `Header-Name: regex`. A request must match every entry. Alternative expressions within one entry are separated by ` OR `.",
+    )
+    http_request_methods: PropertyRef = PropertyRef(
+        "HttpRequestMethods",
+        description="HTTP request methods that the rule matches. The rule matches any one of them.",
+    )
+    query_strings: PropertyRef = PropertyRef(
+        "QueryStrings",
+        description="Query string conditions, one entry for each condition. A request must match every entry. Each entry lists `key=value` pairs, or `value` for a value without a key, separated by ` OR `.",
+    )
+    source_ips: PropertyRef = PropertyRef(
+        "SourceIps",
+        description="Client source CIDR blocks that the rule matches. The rule matches any one of them.",
+    )
+    action_types: PropertyRef = PropertyRef(
+        "ActionTypes",
+        description="Types of the rule's actions in the order the load balancer performs them, such as `authenticate-oidc` followed by `forward`.",
+    )
+    requires_authentication: PropertyRef = PropertyRef(
+        "RequiresAuthentication",
+        description="Whether the rule rejects or redirects a request that does not authenticate. True when it validates a JWT, or authenticates users through OIDC or Amazon Cognito with `OnUnauthenticatedRequest` set to `deny` or `authenticate`. False when the authentication action is set to `allow`, because an unauthenticated request then reaches the next action.",
+    )
+    region: PropertyRef = PropertyRef(
+        "Region",
+        set_in_kwargs=True,
+        description="AWS Region containing this `AWSELBV2ListenerRule` node.",
+    )
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class ELBV2ListenerRuleToAWSAccountRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class ELBV2ListenerRuleToAWSAccountRel(CartographyRelSchema):
+    target_node_label: str = "AWSAccount"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("AWS_ID", set_in_kwargs=True)},
+    )
+    direction: LinkDirection = LinkDirection.INWARD
+    rel_label: str = "RESOURCE"
+    properties: ELBV2ListenerRuleToAWSAccountRelProperties = (
+        ELBV2ListenerRuleToAWSAccountRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class ELBV2ListenerRuleToListenerRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class ELBV2ListenerRuleToListenerRel(CartographyRelSchema):
+    target_node_label: str = "AWSELBV2Listener"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("ListenerArn")},
+    )
+    direction: LinkDirection = LinkDirection.INWARD
+    rel_label: str = "HAS_RULE"
+    properties: ELBV2ListenerRuleToListenerRelProperties = (
+        ELBV2ListenerRuleToListenerRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class ELBV2ListenerRuleToTargetGroupRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class ELBV2ListenerRuleToTargetGroupRel(CartographyRelSchema):
+    target_node_label: str = "AWSELBV2TargetGroup"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("ForwardTargetGroupArns", one_to_many=True)},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "FORWARDS_TO"
+    properties: ELBV2ListenerRuleToTargetGroupRelProperties = (
+        ELBV2ListenerRuleToTargetGroupRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class ELBV2ListenerRuleSchema(CartographyNodeSchema):
+    """Representation of an AWS Application Load Balancer listener [rule](https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_Rule.html).
+
+    A rule's conditions decide which requests it handles, and its actions decide what happens to them. The listener evaluates its rules by `priority` and runs the first rule whose conditions all match, so `(AWSELBV2Listener)-[:HAS_RULE]->(AWSELBV2ListenerRule)-[:FORWARDS_TO]->(AWSELBV2TargetGroup)` shows which host, path, and other request attributes reach each target group. A rule has a `FORWARDS_TO` relationship to every target group that its forward action sends traffic to with a weight above zero.
+
+    Only Application Load Balancers have listener rules. Network and Gateway Load Balancer listeners forward all traffic through their default action.
+    """
+
+    label: str = "AWSELBV2ListenerRule"
+    properties: ELBV2ListenerRuleNodeProperties = ELBV2ListenerRuleNodeProperties()
+    sub_resource_relationship: ELBV2ListenerRuleToAWSAccountRel = (
+        ELBV2ListenerRuleToAWSAccountRel()
+    )
+    other_relationships: OtherRelationships = OtherRelationships(
+        [
+            ELBV2ListenerRuleToListenerRel(),
+            ELBV2ListenerRuleToTargetGroupRel(),
+        ],
     )

@@ -165,7 +165,30 @@ def test_gcs_bucket_reader_lists_objects_and_reads_bytes(
         )
         == b"hello"
     )
-    mock_storage_client_cls.assert_called_once_with(credentials=fake_credentials)
+    mock_storage_client_cls.assert_called_once_with(
+        credentials=fake_credentials, project=None
+    )
+
+
+@patch("google.auth.default")
+@patch("cartography.intel.gcp.clients.get_gcp_credentials")
+def test_gcs_bucket_reader_needs_no_project_for_federated_credentials(
+    mock_get_gcp_credentials,
+    mock_google_auth_default,
+    monkeypatch,
+) -> None:
+    from google.auth.credentials import AnonymousCredentials
+    from google.auth.exceptions import DefaultCredentialsError
+
+    for variable in ("GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT"):
+        monkeypatch.delenv(variable, raising=False)
+    mock_get_gcp_credentials.return_value = AnonymousCredentials()
+    mock_google_auth_default.side_effect = DefaultCredentialsError("no project")
+
+    reader = GCSBucketReader("example-bucket", "reports/")
+
+    assert reader.source_uri == "gs://example-bucket/reports/"
+    reader.close()
 
 
 @patch("google.cloud.storage.Client")

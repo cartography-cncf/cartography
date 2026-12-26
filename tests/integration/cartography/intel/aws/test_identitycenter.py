@@ -42,9 +42,36 @@ def test_load_sso_users(neo4j_session):
     )
 
     # Use check_nodes to verify that the SSO users are correctly loaded
-    assert check_nodes(neo4j_session, "AWSSSOUser", ["id", "external_id"]) == {
-        ("aaaaaaaa-a0d1-aaac-5af0-59c813ec7671", "00aaaaabbbbb")
+    assert check_nodes(
+        neo4j_session,
+        "AWSSSOUser",
+        ["id", "external_id", "user_status", "_ont_active"],
+    ) == {
+        ("aaaaaaaa-a0d1-aaac-5af0-59c813ec7671", "00aaaaabbbbb", "ENABLED", True),
+        ("bbbbbbbb-a0d1-aaac-5af0-59c813ec7671", "00bbbbbccccc", "DISABLED", False),
     }
+
+
+def test_load_sso_users_without_status_leaves_active_unknown(neo4j_session):
+    neo4j_session.run("MATCH (u:AWSSSOUser) DETACH DELETE u")
+    user = {
+        "UserName": "test.user3@example.com",
+        "UserId": "cccccccc-a0d1-aaac-5af0-59c813ec7671",
+        "IdentityStoreId": "d-1234567890",
+    }
+
+    load_sso_users(
+        neo4j_session,
+        transform_sso_users([user]),
+        "d-1234567890",
+        "us-west-2",
+        TEST_ACCOUNT_ID,
+        "test_tag",
+    )
+
+    assert check_nodes(
+        neo4j_session, "AWSSSOUser", ["id", "user_status", "_ont_active"]
+    ) == {("cccccccc-a0d1-aaac-5af0-59c813ec7671", None, None)}
 
 
 def test_load_sso_groups(neo4j_session):
@@ -423,13 +450,17 @@ def test_permission_set_to_role_us_east_1(neo4j_session):
     mock_role = tests.data.aws.identitycenter.MOCK_AWS_ROLE_US_EAST_1
     role_data = [
         {
-            "arn": mock_role["Arn"],
-            "name": mock_role["RoleName"],
-            "roleid": mock_role["RoleId"],
-            "path": mock_role["Path"],
-            "createdate": str(mock_role["CreateDate"]),
+            "arn": role["Arn"],
+            "name": role["RoleName"],
+            "roleid": role["RoleId"],
+            "path": role["Path"],
+            "createdate": str(role["CreateDate"]),
             "trusted_aws_principals": [],
         }
+        for role in (
+            mock_role,
+            tests.data.aws.identitycenter.MOCK_AWS_ROLE_PREFIX_COLLISION_US_EAST_1,
+        )
     ]
     load(
         neo4j_session,
@@ -472,7 +503,7 @@ def test_permission_set_to_role_us_east_1(neo4j_session):
     assert len(permission_sets) == 1
     assert (
         permission_sets[0]["RoleHint"]
-        == ":role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess"
+        == ":role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_"
     )
 
     # Load permission sets - should create ASSIGNED_TO_ROLE relationship
@@ -485,7 +516,7 @@ def test_permission_set_to_role_us_east_1(neo4j_session):
         "test_tag",
     )
 
-    # Verify ASSIGNED_TO_ROLE relationship exists
+    # Only the permission set's own role is linked, not the prefix-collision role
     assert check_rels(
         neo4j_session,
         "AWSPermissionSet",
@@ -511,13 +542,17 @@ def test_permission_set_to_role_us_west_2(neo4j_session):
     mock_role = tests.data.aws.identitycenter.MOCK_AWS_ROLE_US_WEST_2
     role_data = [
         {
-            "arn": mock_role["Arn"],
-            "name": mock_role["RoleName"],
-            "roleid": mock_role["RoleId"],
-            "path": mock_role["Path"],
-            "createdate": str(mock_role["CreateDate"]),
+            "arn": role["Arn"],
+            "name": role["RoleName"],
+            "roleid": role["RoleId"],
+            "path": role["Path"],
+            "createdate": str(role["CreateDate"]),
             "trusted_aws_principals": [],
         }
+        for role in (
+            mock_role,
+            tests.data.aws.identitycenter.MOCK_AWS_ROLE_PREFIX_COLLISION_US_WEST_2,
+        )
     ]
     load(
         neo4j_session,
@@ -560,7 +595,7 @@ def test_permission_set_to_role_us_west_2(neo4j_session):
     assert len(permission_sets) == 1
     assert (
         permission_sets[0]["RoleHint"]
-        == ":role/aws-reserved/sso.amazonaws.com/us-west-2/AWSReservedSSO_AdministratorAccess"
+        == ":role/aws-reserved/sso.amazonaws.com/us-west-2/AWSReservedSSO_AdministratorAccess_"
     )
 
     # Load permission sets - should create ASSIGNED_TO_ROLE relationship
@@ -573,7 +608,7 @@ def test_permission_set_to_role_us_west_2(neo4j_session):
         "test_tag",
     )
 
-    # Verify ASSIGNED_TO_ROLE relationship exists
+    # Only the permission set's own role is linked, not the prefix-collision role
     assert check_rels(
         neo4j_session,
         "AWSPermissionSet",

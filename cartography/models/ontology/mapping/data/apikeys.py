@@ -200,7 +200,7 @@ github_mapping = OntologyMapping(
                     ontology_field="created_at",
                     node_field="access_granted_at",
                     special_handling="coalesce",
-                    extra={"fields": ["credential_authorized_at"]},
+                    extra={"fields": ["credential_authorized_at", "created_at"]},
                 ),
                 OntologyFieldMapping(
                     ontology_field="expires_at", node_field="expires_at"
@@ -516,6 +516,34 @@ datadog_mapping = OntologyMapping(
 )
 
 
+# ZITADEL: personal access tokens and machine keys have no name, so the
+# credential ID stands in for it.
+zitadel_mapping = OntologyMapping(
+    module_name="zitadel",
+    nodes=[
+        OntologyNodeMapping(
+            node_label=node_label,
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="created_at", node_field="creation_date"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="updated_at", node_field="change_date"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="expires_at", node_field="expiration_date"
+                ),
+                # last_used_at: Not available
+            ],
+        )
+        for node_label in ("ZitadelPersonalAccessToken", "ZitadelMachineKey")
+    ],
+)
+
+
 APIKEYS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "datadog": datadog_mapping,
     "baseten": baseten_mapping,
@@ -577,4 +605,5 @@ APIKEYS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
         ],
     ),
     "langsmith": langsmith_mapping,
+    "zitadel": zitadel_mapping,
 }

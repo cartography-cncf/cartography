@@ -101,3 +101,45 @@ def mock_api(mocker, payloads):
         return response
 
     return mocker.patch.object(HTTPAdapter, "send", side_effect=send)
+
+
+def optional_payloads(account_id):
+    payloads = account_payloads(account_id)
+    payloads["/v1/account/info"]["user_id"] = "user"
+    payloads["/v1/users"]["items"][0]["role"] = "Account Administrator"
+    payloads["/v1/roles"]["items"][0]["name"] = "Account Administrator"
+    return payloads | {
+        "/v1/teams": {
+            "items": [{"id": "team", "name": "Engineering", **SECRET_FIELDS}]
+        },
+        "/v1/teams/team/users": {
+            "items": [{"user_id": "user", "role": "Team Member", **SECRET_FIELDS}]
+        },
+        "/v1/teams/team/groups": {
+            "items": [{"id": "group", "role": "Manage Destination", **SECRET_FIELDS}]
+        },
+        "/v1/teams/team/connections": {
+            "items": [{"id": "connection", "role": "View Connection", **SECRET_FIELDS}]
+        },
+        "/v1/users/user/connections": {
+            "items": [
+                {"id": "connection", "role": "Manage Connection", **SECRET_FIELDS}
+            ]
+        },
+        "/v1/external-logging": {
+            "items": [
+                {
+                    "id": "group",
+                    "service": "datadog_log",
+                    "enabled": False,
+                    **SECRET_FIELDS,
+                }
+            ]
+        },
+        "/v1/external-logging/account": {
+            "id": "group",
+            "service": "cloudwatch",
+            "enabled": True,
+            **SECRET_FIELDS,
+        },
+    }

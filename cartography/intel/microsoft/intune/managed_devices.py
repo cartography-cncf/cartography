@@ -15,6 +15,7 @@ from msgraph.generated.models.management_agent_type import ManagementAgentType
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.microsoft.entra.utils import iter_paginated_items_once
 from cartography.intel.microsoft.util import normalize_azure_ad_device_id
 from cartography.models.microsoft.intune.managed_device import IntuneManagedDeviceSchema
 from cartography.util import timeit
@@ -29,17 +30,14 @@ async def get_managed_devices(
     https://learn.microsoft.com/en-us/graph/api/intune-devices-manageddevice-list
     Permissions: DeviceManagementManagedDevices.Read.All
     """
-    page = await client.device_management.managed_devices.get()
-    while page:
-        if page.value:
-            for device in page.value:
-                yield device
-        if not page.odata_next_link:
-            break
-
-        page = await client.device_management.managed_devices.with_url(
-            page.odata_next_link,
-        ).get()
+    async for device in iter_paginated_items_once(
+        client.device_management.managed_devices.get,
+        lambda next_link: client.device_management.managed_devices.with_url(
+            next_link,
+        ).get(),
+        "Intune managed devices",
+    ):
+        yield device
 
 
 @timeit

@@ -14,7 +14,7 @@ from pytest import raises
 import cartography.config
 import cartography.intel.aws
 import cartography.util
-from cartography.intel.aws.resources import AIOBOTO3_RESOURCE_FUNCTIONS
+from cartography.intel.aws.resources import AIOBOTOCORE_RESOURCE_FUNCTIONS
 from cartography.intel.aws.resources import RESOURCE_FUNCTIONS
 from tests.integration.util import check_nodes
 
@@ -213,7 +213,7 @@ def make_aws_sync_test_kwargs(
     Returns a dummy dict of kwargs to use for AWS sync functions.
     The keys of this dict are also used to ensure that parameter names for all sync functions are standardized; see
     `test_standardize_aws_sync_kwargs`.
-    Note: aioboto3_session is NOT included here because it's only used by the syncs in AIOBOTO3_RESOURCE_FUNCTIONS,
+    Note: aiobotocore_session is NOT included here because it's only used by the syncs in AIOBOTOCORE_RESOURCE_FUNCTIONS,
     which have a different signature from the standard AWS sync functions.
     """
     return {
@@ -227,7 +227,7 @@ def make_aws_sync_test_kwargs(
 
 
 @mock.patch.object(cartography.intel.aws.organizations, "sync", return_value=None)
-@mock.patch("cartography.intel.aws.aioboto3.Session")
+@mock.patch("cartography.intel.aws.AioSession")
 @mock.patch("cartography.intel.aws.boto3.Session")
 @mock.patch.object(cartography.intel.aws, "_sync_one_account", return_value=None)
 @mock.patch.object(
@@ -241,7 +241,7 @@ def test_sync_multiple_accounts(
     mock_sync_organizations_for_accounts,
     mock_sync_one,
     mock_boto3_session,
-    mock_aioboto3_session,
+    mock_aiobotocore_session,
     mock_sync_orgs,
     neo4j_session,
 ):
@@ -272,7 +272,7 @@ def test_sync_multiple_accounts(
         GRAPH_JOB_PARAMETERS,
         regions=None,
         aws_requested_syncs=[],
-        aioboto3_session_factory=mock.ANY,
+        aiobotocore_session_factory=mock.ANY,
     )
     mock_sync_one.assert_any_call(
         neo4j_session,
@@ -282,7 +282,7 @@ def test_sync_multiple_accounts(
         GRAPH_JOB_PARAMETERS,
         regions=None,
         aws_requested_syncs=[],
-        aioboto3_session_factory=mock.ANY,
+        aiobotocore_session_factory=mock.ANY,
     )
     mock_sync_one.assert_any_call(
         neo4j_session,
@@ -292,17 +292,17 @@ def test_sync_multiple_accounts(
         GRAPH_JOB_PARAMETERS,
         regions=None,
         aws_requested_syncs=[],
-        aioboto3_session_factory=mock.ANY,
+        aiobotocore_session_factory=mock.ANY,
     )
     assert [
-        account_call.kwargs["aioboto3_session_factory"].keywords
+        account_call.kwargs["aiobotocore_session_factory"].keywords
         for account_call in mock_sync_one.call_args_list
     ] == [
-        {"profile_name": "profile1"},
-        {"profile_name": "profile2"},
-        {"profile_name": "profile3"},
+        {"profile": "profile1"},
+        {"profile": "profile2"},
+        {"profile": "profile3"},
     ]
-    mock_aioboto3_session.assert_not_called()
+    mock_aiobotocore_session.assert_not_called()
 
     # Ensure _sync_one_account is called once for each account and Organizations
     # discovery happens once before the per-account resource loop.
@@ -688,7 +688,7 @@ def test_discover_aws_organization_candidates_warns_when_default_session_truncat
 
 
 @mock.patch.object(cartography.intel.aws.organizations, "sync", return_value=None)
-@mock.patch("cartography.intel.aws.aioboto3.Session")
+@mock.patch("cartography.intel.aws.AioSession")
 @mock.patch("cartography.intel.aws.boto3.Session")
 @mock.patch.object(cartography.intel.aws, "_sync_one_account", return_value=None)
 @mock.patch.object(
@@ -702,7 +702,7 @@ def test_sync_multiple_accounts_single_profile_uses_profile_name(
     mock_sync_organizations_for_accounts,
     mock_sync_one,
     mock_boto3_session,
-    mock_aioboto3_session,
+    mock_aiobotocore_session,
     mock_sync_orgs,
     neo4j_session,
 ):
@@ -728,16 +728,16 @@ def test_sync_multiple_accounts_single_profile_uses_profile_name(
         GRAPH_JOB_PARAMETERS,
         regions=None,
         aws_requested_syncs=[],
-        aioboto3_session_factory=mock.ANY,
+        aiobotocore_session_factory=mock.ANY,
     )
-    assert mock_sync_one.call_args.kwargs["aioboto3_session_factory"].keywords == {
-        "profile_name": "spoke1"
+    assert mock_sync_one.call_args.kwargs["aiobotocore_session_factory"].keywords == {
+        "profile": "spoke1"
     }
-    mock_aioboto3_session.assert_not_called()
+    mock_aiobotocore_session.assert_not_called()
 
 
 @mock.patch.object(cartography.intel.aws.organizations, "sync", return_value=None)
-@mock.patch("cartography.intel.aws.aioboto3.Session")
+@mock.patch("cartography.intel.aws.AioSession")
 @mock.patch("cartography.intel.aws.boto3.Session")
 @mock.patch.object(cartography.intel.aws, "_sync_one_account", return_value=None)
 @mock.patch.object(
@@ -751,7 +751,7 @@ def test_sync_multiple_accounts_default_path_uses_default_session(
     mock_sync_organizations_for_accounts,
     mock_sync_one,
     mock_boto3_session,
-    mock_aioboto3_session,
+    mock_aiobotocore_session,
     mock_sync_orgs,
     neo4j_session,
 ):
@@ -778,10 +778,12 @@ def test_sync_multiple_accounts_default_path_uses_default_session(
         GRAPH_JOB_PARAMETERS,
         regions=None,
         aws_requested_syncs=[],
-        aioboto3_session_factory=mock.ANY,
+        aiobotocore_session_factory=mock.ANY,
     )
-    assert mock_sync_one.call_args.kwargs["aioboto3_session_factory"].keywords == {}
-    mock_aioboto3_session.assert_not_called()
+    assert mock_sync_one.call_args.kwargs["aiobotocore_session_factory"].keywords == {
+        "profile": None
+    }
+    mock_aiobotocore_session.assert_not_called()
 
 
 @mock_aws
@@ -925,7 +927,7 @@ def test_sync_multiple_accounts_root_principal_uses_aws_regions(
     }
 
 
-@mock.patch("cartography.intel.aws.aioboto3.Session")
+@mock.patch("cartography.intel.aws.AioSession")
 @mock.patch("cartography.intel.aws.boto3.Session")
 @mock.patch("cartography.intel.aws.organizations")
 @mock.patch.object(cartography.intel.aws, "_sync_multiple_accounts", return_value=True)
@@ -941,7 +943,7 @@ def test_start_aws_ingestion(
     mock_sync_multiple,
     mock_orgs,
     mock_boto3,
-    mock_aioboto3,
+    mock_aiobotocore,
     neo4j_session,
     monkeypatch,
 ):
@@ -983,7 +985,7 @@ def test_start_aws_ingestion(
     assert shared_call_args[6] == test_config.aws_best_effort_mode
 
 
-@mock.patch("cartography.intel.aws.aioboto3.Session")
+@mock.patch("cartography.intel.aws.AioSession")
 @mock.patch("cartography.intel.aws.boto3.Session")
 @mock.patch("cartography.intel.aws.organizations")
 @mock.patch.object(cartography.intel.aws, "_sync_multiple_accounts", return_value=True)
@@ -999,7 +1001,7 @@ def test_start_aws_ingestion_uses_public_ssm_allowlist_from_environment(
     mock_sync_multiple,
     mock_orgs,
     mock_boto3,
-    mock_aioboto3,
+    mock_aiobotocore,
     neo4j_session,
     monkeypatch,
 ):
@@ -1023,7 +1025,7 @@ def test_start_aws_ingestion_uses_public_ssm_allowlist_from_environment(
     )
 
 
-@mock.patch("cartography.intel.aws.aioboto3.Session")
+@mock.patch("cartography.intel.aws.AioSession")
 @mock.patch("cartography.intel.aws.boto3.Session")
 @mock.patch("cartography.intel.aws.organizations")
 @mock.patch.object(cartography.intel.aws, "_sync_multiple_accounts", return_value=True)
@@ -1039,7 +1041,7 @@ def test_start_aws_ingestion_allows_disabling_public_ssm_allowlist_with_empty_st
     mock_sync_multiple,
     mock_orgs,
     mock_boto3,
-    mock_aioboto3,
+    mock_aiobotocore,
     neo4j_session,
 ):
     test_config = cartography.config.Config(
@@ -1095,7 +1097,7 @@ def test_route53_syncs_before_elasticsearch():
     assert order.index("route53") < order.index("elasticsearch")
 
 
-@mock.patch("cartography.intel.aws.aioboto3.Session")
+@mock.patch("cartography.intel.aws.AioSession")
 @mock.patch("cartography.intel.aws.boto3.Session")
 @mock.patch("cartography.intel.aws.organizations")
 @mock.patch.object(cartography.intel.aws, "_sync_multiple_accounts", return_value=True)
@@ -1105,7 +1107,7 @@ def test_start_aws_ingestion_passes_organization_account_ids(
     mock_sync_multiple,
     mock_orgs,
     mock_boto3,
-    mock_aioboto3,
+    mock_aiobotocore,
     neo4j_session,
 ):
     # Arrange
@@ -1126,7 +1128,7 @@ def test_start_aws_ingestion_passes_organization_account_ids(
     ]
 
 
-@mock.patch("cartography.intel.aws.aioboto3.Session")
+@mock.patch("cartography.intel.aws.AioSession")
 @mock.patch("cartography.intel.aws.boto3.Session")
 @mock.patch("cartography.intel.aws.organizations.get_aws_accounts_from_botocore_config")
 @mock.patch.object(
@@ -1148,7 +1150,7 @@ def test_start_aws_ingestion_raises_aggregated_exceptions_with_aws_best_effort_m
     mock_sync_organizations_for_accounts,
     mock_get_aws_account,
     mock_boto3,
-    mock_aioboto3,
+    mock_aiobotocore,
     neo4j_session,
 ):
     # Arrange
@@ -1181,7 +1183,7 @@ def test_start_aws_ingestion_raises_aggregated_exceptions_with_aws_best_effort_m
     assert mock_perform_analysis.call_count == 0
 
 
-@mock.patch("cartography.intel.aws.aioboto3.Session")
+@mock.patch("cartography.intel.aws.AioSession")
 @mock.patch("cartography.intel.aws.boto3.Session")
 @mock.patch("cartography.intel.aws.organizations.get_aws_accounts_from_botocore_config")
 @mock.patch.object(
@@ -1203,7 +1205,7 @@ def test_start_aws_ingestion_raises_one_exception_without_aws_best_effort_mode(
     mock_sync_organizations_for_accounts,
     mock_get_aws_account,
     mock_boto3,
-    mock_aioboto3,
+    mock_aiobotocore,
     neo4j_session,
 ):
     # Arrange
@@ -1233,7 +1235,7 @@ def test_start_aws_ingestion_raises_one_exception_without_aws_best_effort_mode(
     assert mock_perform_analysis.call_count == 0
 
 
-@mock.patch("cartography.intel.aws.aioboto3.Session")
+@mock.patch("cartography.intel.aws.AioSession")
 @mock.patch("cartography.intel.aws.boto3.Session")
 @mock.patch("cartography.intel.aws.organizations.get_aws_accounts_from_botocore_config")
 @mock.patch.object(
@@ -1255,7 +1257,7 @@ def test_start_aws_ingestion_does_cleanup(
     mock_sync_organizations_for_accounts,
     mock_get_aws_account,
     mock_boto3,
-    mock_aioboto3,
+    mock_aiobotocore,
     neo4j_session,
 ):
     # Arrange
@@ -1280,7 +1282,7 @@ def test_start_aws_ingestion_does_cleanup(
     assert mock_sync_organizations_for_accounts.call_count == 1
 
 
-@mock.patch("cartography.intel.aws.aioboto3.Session")
+@mock.patch("cartography.intel.aws.AioSession")
 @mock.patch("cartography.intel.aws.boto3.Session")
 @mock.patch("cartography.intel.aws.organizations.get_aws_accounts_from_botocore_config")
 @mock.patch.object(
@@ -1302,7 +1304,7 @@ def test_start_aws_ingestion_skips_tag_orphan_cleanup_without_tagging_sync(
     mock_sync_organizations_for_accounts,
     mock_get_aws_account,
     mock_boto3,
-    mock_aioboto3,
+    mock_aiobotocore,
     neo4j_session,
 ):
     # Arrange
@@ -1323,7 +1325,7 @@ def test_start_aws_ingestion_skips_tag_orphan_cleanup_without_tagging_sync(
     assert mock_cleanup_orphan_tags.call_count == 0
 
 
-@mock.patch("cartography.intel.aws.aioboto3.Session")
+@mock.patch("cartography.intel.aws.AioSession")
 @mock.patch("cartography.intel.aws.boto3.Session")
 @mock.patch.dict(
     "cartography.intel.aws.RESOURCE_FUNCTIONS", AWS_RESOURCE_FUNCTIONS_STUB
@@ -1346,7 +1348,7 @@ def test_sync_one_account_all_sync_functions(
     mock_perm_rels,
     mock_tags,
     mock_boto3_session,
-    mock_aioboto3_session,
+    mock_aiobotocore_session,
     neo4j_session,
 ):
     aws_sync_test_kwargs: Dict[str, Any] = make_aws_sync_test_kwargs(
@@ -1355,27 +1357,27 @@ def test_sync_one_account_all_sync_functions(
     )
     cartography.intel.aws._sync_one_account(
         **aws_sync_test_kwargs,
-        aioboto3_session=mock_aioboto3_session(),
+        aiobotocore_session=mock_aiobotocore_session(),
     )
 
     # Test that ALL syncs got called.
     for sync_name in cartography.intel.aws.resources.RESOURCE_FUNCTIONS.keys():
-        # The aioboto3 syncs take aioboto3_session instead of boto3_session and are
+        # The aiobotocore syncs take aiobotocore_session instead of boto3_session and are
         # called with positional args in _sync_one_account
         if sync_name == "ecr:image_layers":
             AWS_RESOURCE_FUNCTIONS_STUB[sync_name].assert_called_with(
                 neo4j_session,
-                mock_aioboto3_session(),
+                mock_aiobotocore_session(),
                 TEST_REGIONS,
                 "1234",
                 TEST_UPDATE_TAG,
                 GRAPH_JOB_PARAMETERS,
-                aioboto3_session_factory=None,
+                aiobotocore_session_factory=None,
             )
         elif sync_name == "inspector":
             AWS_RESOURCE_FUNCTIONS_STUB[sync_name].assert_called_with(
                 neo4j_session,
-                mock_aioboto3_session(),
+                mock_aiobotocore_session(),
                 TEST_REGIONS,
                 "1234",
                 TEST_UPDATE_TAG,
@@ -1389,8 +1391,8 @@ def test_sync_one_account_all_sync_functions(
     # Check that the boilerplate functions get called as expected. Brittle, but a good sanity check.
     assert mock_autodiscover.call_count == 0
     assert mock_cleanup.call_count == 0
-    # All dependencies are present, so both guarded analyses reach the executor.
-    assert mock_guarded_analysis.call_count == 2
+    # All dependencies are present, so the three guarded analyses reach the executor.
+    assert mock_guarded_analysis.call_count == 3
     # LB/NACL runs directly after its dependency check, and the unmodeled internet
     # path check runs before the syncs, to withdraw the account's previous check, and
     # after them.
@@ -1427,16 +1429,16 @@ def test_sync_one_account_gives_each_async_sync_its_own_session(
             GRAPH_JOB_PARAMETERS,
             regions=TEST_REGIONS,
             aws_requested_syncs=["ecr:image_layers", "inspector"],
-            aioboto3_session_factory=session_factory,
+            aiobotocore_session_factory=session_factory,
         )
 
     # Assert
     assert ecr_sync.call_args.args[1] is ecr_session
-    assert ecr_sync.call_args.kwargs["aioboto3_session_factory"] is session_factory
+    assert ecr_sync.call_args.kwargs["aiobotocore_session_factory"] is session_factory
     assert inspector_sync.call_args.args[1] is inspector_session
 
 
-@mock.patch("cartography.intel.aws.aioboto3.Session")
+@mock.patch("cartography.intel.aws.AioSession")
 @mock.patch("cartography.intel.aws.boto3.Session")
 @mock.patch.dict(
     "cartography.intel.aws.RESOURCE_FUNCTIONS", AWS_RESOURCE_FUNCTIONS_STUB
@@ -1449,15 +1451,17 @@ def test_sync_one_account_gives_each_async_sync_its_own_session(
     cartography.intel.aws, "_autodiscover_account_regions", return_value=TEST_REGIONS
 )
 @mock.patch.object(cartography.intel.aws, "run_cleanup_job", return_value=None)
+@mock.patch.object(cartography.util, "run_typed_analysis_job", return_value=None)
 @mock.patch.object(cartography.intel.aws, "run_typed_analysis_job", return_value=None)
 def test_sync_one_account_just_iam_rels_and_tags(
     mock_analysis,
+    mock_guarded_analysis,
     mock_cleanup,
     mock_autodiscover,
     mock_perm_rels,
     mock_tags,
     mock_boto3_session,
-    mock_aioboto3_session,
+    mock_aiobotocore_session,
     neo4j_session,
 ):
     aws_sync_test_kwargs: Dict[str, any] = make_aws_sync_test_kwargs(
@@ -1489,7 +1493,12 @@ def test_sync_one_account_just_iam_rels_and_tags(
     # _sync_one_account() above did not specify regions, so we expect 1 call to _autodiscover_account_regions().
     assert mock_autodiscover.call_count == 1
     assert mock_cleanup.call_count == 0
-    # The selected modules do not satisfy any per-account analysis dependencies.
+    # IAM alone satisfies only the IAM principal privileges analysis.
+    assert mock_guarded_analysis.call_count == 1
+    assert (
+        mock_guarded_analysis.call_args.args[0].short_name
+        == "aws_iam_principal_privileges"
+    )
     assert mock_analysis.call_count == 0
 
 
@@ -1505,13 +1514,13 @@ def test_standardize_aws_sync_kwargs():
     The set of standardized sync param names is maintained in
     tests.integration.cartography.intel.aws.test_init.make_aws_sync_test_kwargs.
 
-    Exception: the syncs in AIOBOTO3_RESOURCE_FUNCTIONS take aioboto3_session instead of boto3_session and are
+    Exception: the syncs in AIOBOTOCORE_RESOURCE_FUNCTIONS take aiobotocore_session instead of boto3_session and are
     called with positional args in _sync_one_account, so they are checked against their own argument names.
     """
     aws_sync_test_kwargs = make_aws_sync_test_kwargs(mock.MagicMock, mock.MagicMock)
-    aioboto3_sync_kwargs = [
+    aiobotocore_sync_kwargs = [
         "neo4j_session",
-        "aioboto3_session",
+        "aiobotocore_session",
         "regions",
         "current_aws_account_id",
         "update_tag",
@@ -1522,7 +1531,7 @@ def test_standardize_aws_sync_kwargs():
         func_name,
         sync_func,
     ) in cartography.intel.aws.resources.RESOURCE_FUNCTIONS.items():
-        if func_name in AIOBOTO3_RESOURCE_FUNCTIONS:
+        if func_name in AIOBOTOCORE_RESOURCE_FUNCTIONS:
             all_args: List[str] = inspect.getfullargspec(sync_func).args
             if len(all_args) == 0:
                 all_args = inspect.getfullargspec(sync_func.__wrapped__).args
@@ -1531,9 +1540,9 @@ def test_standardize_aws_sync_kwargs():
                     inspect.signature(sync_func).parameters[arg_name].default
                     == inspect._empty
                 ):
-                    assert arg_name in aioboto3_sync_kwargs, (
+                    assert arg_name in aiobotocore_sync_kwargs, (
                         f'Argument name "{arg_name}" in {func_name} sync function is non-standard. '
-                        f"Expected arguments: {', '.join(aioboto3_sync_kwargs)}"
+                        f"Expected arguments: {', '.join(aiobotocore_sync_kwargs)}"
                     )
             continue
 

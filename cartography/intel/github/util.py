@@ -28,6 +28,11 @@ def _resolve_token(token: Any) -> str:
     return result
 
 
+def is_app_installation_token(token: Any) -> bool:
+    # GitHub prefixes every App installation token with ghs_, on github.com and GHES.
+    return _resolve_token(token).startswith("ghs_")
+
+
 _GRAPHQL_RATE_LIMIT_REMAINING_THRESHOLD = 500
 _REST_RATE_LIMIT_REMAINING_THRESHOLD = 100
 # Search API has a stricter rate limit (30 requests/minute for authenticated users)
@@ -76,6 +81,16 @@ def _extract_error_message(response: requests.Response) -> str:
             if parts:
                 return "; ".join(parts)
     return response.text
+
+
+class GitHubNullResourceError(TypeError):
+    """
+    GitHub returned null for a resource that a nested query pages through, as it
+    does for a repository deleted or renamed after it was listed.
+
+    A TypeError because indexing the null resource raised one, and callers retry
+    on it.
+    """
 
 
 def _graphql_error_messages(errors: list[dict[str, Any]]) -> str:
@@ -406,7 +421,12 @@ def fetch_all(
 
         resource = resp["data"]["organization"][resource_type]
         if resource_inner_type:
-            resource = resp["data"]["organization"][resource_type][resource_inner_type]
+            if resource is None:
+                error_messages = _graphql_error_messages(resp.get("errors") or [])
+                raise GitHubNullResourceError(
+                    f"GitHub returned no `{resource_type}` for org `{organization}`: {error_messages}",
+                )
+            resource = resource[resource_inner_type]
 
         if resource is None:
             unusable_page_retry += 1

@@ -111,6 +111,40 @@ def test_workload_nodes(neo4j_session, _create_test_cluster, monkeypatch):
     assert ("web-rs",) not in check_nodes(neo4j_session, "ComputeService", ["name"])
 
 
+def test_workloads_record_their_pod_template_images(
+    neo4j_session, _create_test_cluster, monkeypatch
+):
+    _run_sync(neo4j_session, monkeypatch)
+
+    images = {
+        (label, record["name"]): record["images"]
+        for label in (
+            "KubernetesDeployment",
+            "KubernetesReplicaSet",
+            "KubernetesStatefulSet",
+            "KubernetesDaemonSet",
+            "KubernetesJob",
+            "KubernetesCronJob",
+        )
+        for record in neo4j_session.run(
+            f"MATCH (w:{label}) RETURN w.name AS name, w.container_images AS images"
+        )
+    }
+    assert images == {
+        ("KubernetesDeployment", "web"): ["envoy:1.30", "migrations:1.2", "web:1.2"],
+        ("KubernetesReplicaSet", "web-rs"): [
+            "envoy:1.30",
+            "migrations:1.2",
+            "web:1.2",
+        ],
+        ("KubernetesStatefulSet", "db"): ["postgres:16"],
+        ("KubernetesDaemonSet", "agent"): ["agent:3"],
+        ("KubernetesCronJob", "report"): ["report:2"],
+        ("KubernetesJob", "report-123"): ["report:2"],
+        ("KubernetesJob", "migrate"): ["migrate:7"],
+    }
+
+
 def test_ownerreferences_edges(neo4j_session, _create_test_cluster, monkeypatch):
     _run_sync(neo4j_session, monkeypatch)
 

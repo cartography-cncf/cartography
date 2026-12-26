@@ -2,9 +2,9 @@ import logging
 from typing import Any
 
 import neo4j
-import requests
 
 from cartography.client.core.tx import load
+from cartography.intel.socketdev.util import _create_session
 from cartography.models.socketdev.organization import SocketDevOrganizationSchema
 from cartography.util import timeit
 
@@ -19,14 +19,8 @@ def get(api_token: str) -> dict[str, Any]:
     Fetch all organizations from the Socket.dev API.
     Returns the raw API response dict.
     """
-    response = requests.get(
-        f"{_BASE_URL}/organizations",
-        headers={
-            "Authorization": f"Bearer {api_token}",
-            "Accept": "application/json",
-        },
-        timeout=_TIMEOUT,
-    )
+    with _create_session(api_token) as api_session:
+        response = api_session.get(f"{_BASE_URL}/organizations", timeout=_TIMEOUT)
     response.raise_for_status()
     return response.json()
 

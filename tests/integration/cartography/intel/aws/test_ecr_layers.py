@@ -119,7 +119,7 @@ def test_sync_recreates_session_after_credential_refresh_failure(
     fresh_client.batch_get_image.return_value = test_data.BATCH_GET_IMAGE_RESPONSE
     create_client = mocker.patch.object(
         ecr_layers,
-        "create_aioboto3_client",
+        "create_aiobotocore_client",
         side_effect=[
             _FakeAsyncEcrClientContext(stale_client),
             _FakeAsyncEcrClientContext(fresh_client),
@@ -139,7 +139,7 @@ def test_sync_recreates_session_after_credential_refresh_failure(
         TEST_ACCOUNT_ID,
         TEST_UPDATE_TAG,
         {"UPDATE_TAG": TEST_UPDATE_TAG, "AWS_ID": TEST_ACCOUNT_ID},
-        aioboto3_session_factory=session_factory,
+        aiobotocore_session_factory=session_factory,
     )
 
     # Assert
@@ -181,11 +181,11 @@ def test_sync_bounds_credential_retry_and_preserves_other_errors(
         client.batch_get_image.side_effect = client_error
     create_client = mocker.patch.object(
         ecr_layers,
-        "create_aioboto3_client",
+        "create_aiobotocore_client",
         side_effect=[_FakeAsyncEcrClientContext(client) for client in clients],
     )
     sync_kwargs = (
-        {"aioboto3_session_factory": session_factory} if use_session_factory else {}
+        {"aiobotocore_session_factory": session_factory} if use_session_factory else {}
     )
 
     # Act
@@ -847,9 +847,9 @@ def test_sync_built_from_relationship(
 )
 @patch.object(cartography.intel.github.repos, "get")
 @patch("cartography.intel.aws.ecr_image_layers.httpx.AsyncClient")
-@patch("cartography.intel.aws.ecr_image_layers.create_aioboto3_client")
+@patch("cartography.intel.aws.ecr_image_layers.create_aiobotocore_client")
 def test_sync_circleci_label_provenance_links_github_repository(
-    mock_create_aioboto3_client,
+    mock_create_aiobotocore_client,
     mock_async_http_client,
     mock_get_github_repos,
     mock_get_repo_collaborators,
@@ -871,7 +871,7 @@ def test_sync_circleci_label_provenance_links_github_repository(
     ecr_client.get_download_url_for_layer = AsyncMock(
         return_value=test_data.GET_DOWNLOAD_URL_RESPONSE,
     )
-    mock_create_aioboto3_client.return_value = _FakeAsyncEcrClientContext(ecr_client)
+    mock_create_aiobotocore_client.return_value = _FakeAsyncEcrClientContext(ecr_client)
     mock_async_http_client.return_value = _FakeAsyncHttpClient(
         test_data.SAMPLE_CONFIG_BLOB_WITH_CIRCLECI_LABELS,
     )
@@ -962,9 +962,9 @@ def test_sync_circleci_label_provenance_links_github_repository(
     ids=["never-read", "read-before-folder-urls"],
 )
 @patch("cartography.intel.aws.ecr_image_layers.httpx.AsyncClient")
-@patch("cartography.intel.aws.ecr_image_layers.create_aioboto3_client")
+@patch("cartography.intel.aws.ecr_image_layers.create_aiobotocore_client")
 def test_sync_backfills_label_provenance_for_already_enriched_images(
-    mock_create_aioboto3_client,
+    mock_create_aiobotocore_client,
     mock_async_http_client,
     neo4j_session,
     mocker,
@@ -992,7 +992,7 @@ def test_sync_backfills_label_provenance_for_already_enriched_images(
     ecr_client.get_download_url_for_layer = AsyncMock(
         return_value=test_data.GET_DOWNLOAD_URL_RESPONSE,
     )
-    mock_create_aioboto3_client.return_value = _FakeAsyncEcrClientContext(ecr_client)
+    mock_create_aiobotocore_client.return_value = _FakeAsyncEcrClientContext(ecr_client)
     mock_async_http_client.return_value = _FakeAsyncHttpClient(
         test_data.SAMPLE_CONFIG_BLOB,
     )

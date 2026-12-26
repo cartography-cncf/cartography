@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -189,6 +190,10 @@ class Config:
     :param analysis_job_directory: Path to a directory tree containing analysis jobs to run. Optional.
     :type oci_sync_all_profiles: bool
     :param oci_sync_all_profiles: whether OCI will sync non-default profiles in OCI_CONFIG_FILE. Optional.
+    :type oci_sdk_config: dict[str, Any] | None
+    :param oci_sdk_config: An OCI SDK config dict (``tenancy``, ``user``, ``fingerprint``, ``region``,
+        ``key_content``, and an optional ``pass_phrase``) to sync instead of reading ``~/.oci/config``.
+        Cannot be combined with ``oci_sync_all_profiles``. Optional.
     :type okta_org_id: str
     :param okta_org_id: Okta organization id. Optional.
     :type okta_api_key: str
@@ -217,6 +222,8 @@ class Config:
     :param notion_config: Base64 encoded config object for Notion ingestion. Optional.
     :type github_commit_lookback_days: int
     :param github_commit_lookback_days: Number of days to look back for GitHub commit tracking. Optional.
+    :type github_enterprise_server_token_source: str
+    :param github_enterprise_server_token_source: Report source locator for GitHub Enterprise Server collector token snapshots. Optional.
     :type digitalocean_token: str
     :param digitalocean_token: DigitalOcean access token. Optional.
     :type permission_relationships_file: str
@@ -323,6 +330,9 @@ class Config:
     :param bigfix_password: The password to authenticate to BigFix. Optional.
     :type bigfix_root_url: str
     :param bigfix_root_url: The API URL to use for BigFix, e.g. "https://example.com:52311". Optional.
+    :type bigfix_ca_bundle: str
+    :param bigfix_ca_bundle: Path to a PEM file of CA certificates that BigFix's server certificate
+        must chain to, for a private CA. Defaults to Requests' CA bundle. Optional.
     :type duo_api_key: str
     :param duo_api_key: The Duo api key. Optional.
     :type duo_api_key: str
@@ -427,6 +437,12 @@ class Config:
         Defaults to every environment in the workspace. Optional.
     :type cloudflare_token: string
     :param cloudflare_token: Cloudflare API key. Optional.
+    :type devin_api_key: string
+    :param devin_api_key: Devin Enterprise v3 bearer credential. Optional.
+    :type devin_enterprise_id: string
+    :param devin_enterprise_id: Stable graph identifier for the Devin enterprise. Optional.
+    :type devin_api_url: string
+    :param devin_api_url: HTTPS Devin API origin. Optional.
     :type openai_apikey: string
     :param openai_apikey: OpenAI API key. Optional.
     :type openai_org_id: string
@@ -650,6 +666,10 @@ class Config:
     :param workos_api_key: WorkOS API key. Optional.
     :type workos_client_id: str
     :param workos_client_id: WorkOS client ID. Optional.
+    :type zitadel_url: str
+    :param zitadel_url: ZITADEL instance base URL, e.g. https://auth.example.com. Optional.
+    :type zitadel_token: str
+    :param zitadel_token: ZITADEL personal access token of a service user. Optional.
     :type sentry_token: str
     :param sentry_token: Sentry internal integration auth token. Optional.
     :type sentry_org: str
@@ -708,7 +728,8 @@ class Config:
     :type jumpcloud_api_key: str
     :param jumpcloud_api_key: JumpCloud API key for authentication. Optional.
     :type jumpcloud_org_id: str
-    :param jumpcloud_org_id: JumpCloud organization ID used as the tenant identifier. Optional.
+    :param jumpcloud_org_id: JumpCloud organization ID to sync, sent as ``x-org-id``. Optional: when unset,
+        Cartography syncs the one organization the API key reaches.
     :type orca_api_endpoint: str
     :param orca_api_endpoint: Region-specific Orca Security API origin. Optional.
     :type orca_api_token: str
@@ -1028,7 +1049,15 @@ class Config:
         oci_registry_username: str | None = None,
         oci_registry_password: str | None = None,
         oci_registry_repositories: list[str] | None = None,
+        oci_sdk_config: dict[str, Any] | None = None,
         aws_inspector_ecr_in_use_days: int | None = None,
+        github_enterprise_server_token_source: str | None = None,
+        zitadel_url: str | None = None,
+        zitadel_token: str | None = None,
+        devin_api_key: str | None = None,
+        devin_enterprise_id: str | None = None,
+        devin_api_url: str | None = None,
+        bigfix_ca_bundle: str | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1118,6 +1147,9 @@ class Config:
         self.okta_saml_role_regex = okta_saml_role_regex
         self.github_config = github_config
         self.github_commit_lookback_days = github_commit_lookback_days
+        self.github_enterprise_server_token_source = (
+            github_enterprise_server_token_source
+        )
         self.notion_config = notion_config
         self.digitalocean_token = digitalocean_token
         self.permission_relationships_file = permission_relationships_file
@@ -1138,6 +1170,7 @@ class Config:
         self.oci_registry_username = oci_registry_username
         self.oci_registry_password = oci_registry_password
         self.oci_registry_repositories = oci_registry_repositories
+        self.oci_sdk_config = oci_sdk_config
         self.kandji_base_uri = kandji_base_uri
         self.kandji_tenant_id = kandji_tenant_id
         self.kandji_token = kandji_token
@@ -1180,6 +1213,7 @@ class Config:
         self.bigfix_username = bigfix_username
         self.bigfix_password = bigfix_password
         self.bigfix_root_url = bigfix_root_url
+        self.bigfix_ca_bundle = bigfix_ca_bundle
         self.duo_api_key = duo_api_key
         self.duo_api_secret = duo_api_secret
         self.duo_api_hostname = duo_api_hostname
@@ -1227,6 +1261,9 @@ class Config:
         self.modal_token_secret = modal_token_secret
         self.modal_environments = modal_environments
         self.cloudflare_token = cloudflare_token
+        self.devin_api_key = devin_api_key
+        self.devin_enterprise_id = devin_enterprise_id
+        self.devin_api_url = devin_api_url
         self.openai_apikey = openai_apikey
         self.openai_org_id = openai_org_id
         self.anthropic_apikey = anthropic_apikey
@@ -1363,6 +1400,8 @@ class Config:
         self.syft_s3_prefix = syft_s3_prefix
         self.workos_api_key = workos_api_key
         self.workos_client_id = workos_client_id
+        self.zitadel_url = zitadel_url
+        self.zitadel_token = zitadel_token
         self.sentry_token = sentry_token
         self.sentry_org = sentry_org
         self.sentry_host = sentry_host

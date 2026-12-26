@@ -11,10 +11,10 @@ from typing import Iterable
 from typing import List
 from typing import Mapping
 
-import aioboto3
 import boto3
 import botocore.exceptions
 import neo4j
+from aiobotocore.session import AioSession
 
 from cartography.analysis.aws.analysis import AWS_EC2_ASSET_EXPOSURE_AUTO_SCALING_GROUP
 from cartography.analysis.aws.analysis import AWS_EC2_ASSET_EXPOSURE_INSTANCE
@@ -25,6 +25,7 @@ from cartography.analysis.aws.analysis import AWS_ECS_ASSET_EXPOSURE
 from cartography.analysis.aws.analysis import AWS_ECS_NO_MODELED_INTERNET_PATH
 from cartography.analysis.aws.analysis import AWS_EKS_ASSET_EXPOSURE
 from cartography.analysis.aws.analysis import AWS_FOREIGN_ACCOUNTS
+from cartography.analysis.aws.analysis import AWS_IAM_PRINCIPAL_PRIVILEGES
 from cartography.analysis.aws.analysis import AWS_LAMBDA_ECR
 from cartography.analysis.aws.analysis import AWS_LB_CONTAINER_EXPOSURE
 from cartography.analysis.aws.analysis import AWS_LB_NACL_DIRECT
@@ -48,7 +49,7 @@ from . import ec2
 from . import organizations
 from . import resourcegroupstaggingapi
 from . import ssm as ssm_intel
-from .resources import AIOBOTO3_RESOURCE_FUNCTIONS
+from .resources import AIOBOTOCORE_RESOURCE_FUNCTIONS
 from .resources import RESOURCE_FUNCTIONS
 
 stat_handler = get_stats_client(__name__)
@@ -119,8 +120,8 @@ def _sync_one_account(
     common_job_parameters: Dict[str, Any],
     regions: list[str] | None = None,
     aws_requested_syncs: Iterable[str] = RESOURCE_FUNCTIONS.keys(),
-    aioboto3_session: aioboto3.Session | None = None,
-    aioboto3_session_factory: Callable[[], aioboto3.Session] | None = None,
+    aiobotocore_session: AioSession | None = None,
+    aiobotocore_session_factory: Callable[[], AioSession] | None = None,
 ) -> None:
     migrate_legacy_aws_labels(neo4j_session, current_aws_account_id)
 
@@ -152,7 +153,7 @@ def _sync_one_account(
     module_dependencies = {
         "ssm": ["ec2:instance"],
         "ec2:images": ["ec2:instance"],
-        "ec2:autoscalinggroup": ["ec2:launch_templates", "ec2:instance"],
+        "ec2:autoscalinggroup": ["ec2:launch_templates", "ec2:instance", "ec2:subnet"],
         "ec2:load_balancer": ["ec2:subnet", "ec2:instance"],
         "ec2:load_balancer_v2": ["ec2:subnet", "ec2:instance"],
         "ec2:load_balancer_v2:expose": [
@@ -173,7 +174,8 @@ def _sync_one_account(
         # s3/rds/efs create canonical (:...)-[:ENCRYPTED_BY]->(:AWSKMSKey) edges by
         # matching existing AWSKMSKey nodes on their ARN, so kms must sync first.
         "s3": ["kms"],
-        "rds": ["kms"],
+        # rds also links to existing AWSSecretsManagerSecret nodes by ARN.
+        "rds": ["kms", "secretsmanager"],
         "efs": ["kms"],
         # `route53` creates DNS_POINTS_TO edges by matching already-existing target nodes,
         # so selecting it without these produces zero such edges, and cleanup_route53 then
@@ -212,32 +214,32 @@ def _sync_one_account(
     for func_name in RESOURCE_FUNCTIONS:
         if func_name not in requested_syncs_set:
             continue
-        if func_name in AIOBOTO3_RESOURCE_FUNCTIONS and (
-            aioboto3_session_factory is not None or aioboto3_session is None
+        if func_name in AIOBOTOCORE_RESOURCE_FUNCTIONS and (
+            aiobotocore_session_factory is not None or aiobotocore_session is None
         ):
             # Each of these syncs runs its own event loop, and a session's
             # refreshable credentials hold an asyncio.Lock that binds to the first
             # loop whose tasks contend for it. A session reused by a later sync
             # fails its next concurrent credential refresh with "bound to a
             # different event loop".
-            aioboto3_session_factory = aioboto3_session_factory or aioboto3.Session
-            aioboto3_session = aioboto3_session_factory()
+            aiobotocore_session_factory = aiobotocore_session_factory or AioSession
+            aiobotocore_session = aiobotocore_session_factory()
 
         # Skip permission relationships and tags for now because they rely on data already being in the graph
         if func_name == "ecr:image_layers":
             RESOURCE_FUNCTIONS[func_name](
                 neo4j_session,
-                aioboto3_session,
+                aiobotocore_session,
                 regions,
                 current_aws_account_id,
                 update_tag,
                 common_job_parameters,
-                aioboto3_session_factory=aioboto3_session_factory,
+                aiobotocore_session_factory=aiobotocore_session_factory,
             )
         elif func_name == "inspector":
             RESOURCE_FUNCTIONS[func_name](
                 neo4j_session,
-                aioboto3_session,
+                aiobotocore_session,
                 regions,
                 current_aws_account_id,
                 update_tag,
@@ -267,6 +269,14 @@ def _sync_one_account(
     run_typed_analysis_and_ensure_deps(
         AWS_LAMBDA_ECR,
         AWS_LAMBDA_ECR_DEPS,
+        requested_syncs_set,
+        common_job_parameters,
+        neo4j_session,
+    )
+
+    run_typed_analysis_and_ensure_deps(
+        AWS_IAM_PRINCIPAL_PRIVILEGES,
+        AWS_IAM_PRINCIPAL_PRIVILEGES_DEPS,
         requested_syncs_set,
         common_job_parameters,
         neo4j_session,
@@ -744,9 +754,9 @@ def _sync_multiple_accounts(
                 common_job_parameters,
                 regions=regions,
                 aws_requested_syncs=aws_requested_syncs,  # Could be replaced later with per-account requested syncs
-                aioboto3_session_factory=partial(
-                    aioboto3.Session,
-                    **session_kwargs,
+                aiobotocore_session_factory=partial(
+                    AioSession,
+                    profile=profile_name if use_explicit_profile else None,
                 ),
             )
         except Exception as e:
@@ -802,6 +812,7 @@ AWS_EC2_IAM_INSTANCE_PROFILE_DEPS = {
     "ec2:instance",
 }
 AWS_LAMBDA_ECR_DEPS = {"ecr", "lambda_function"}
+AWS_IAM_PRINCIPAL_PRIVILEGES_DEPS = {"iam"}
 AWS_LB_NACL_DIRECT_DEPS = {
     "ec2:network_acls",
     "ec2:load_balancer_v2",

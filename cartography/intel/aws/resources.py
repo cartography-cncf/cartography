@@ -86,6 +86,9 @@ RESOURCE_FUNCTIONS: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "kms": kms.sync,
         "s3": s3.sync,
         "dynamodb": dynamodb.sync,
+        # `secretsmanager` must run before `rds`, which links instances and clusters
+        # to their existing AWSSecretsManagerSecret master user secret by ARN.
+        "secretsmanager": secretsmanager.sync,
         "ec2:launch_templates": sync_ec2_launch_templates,
         # `ec2:instance` must be included before `ssm` and `ec2:images`,
         # they rely on AWSEC2Instance data provided by this module.
@@ -138,7 +141,6 @@ RESOURCE_FUNCTIONS: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "apigatewayv2": apigatewayv2.sync,
         "bedrock": bedrock.sync,
         "cloudfront": cloudfront.sync,
-        "secretsmanager": secretsmanager.sync,
         "ecr:pull_through_cache_rules": ecr_pull_through_cache_rules.sync,
         "securityhub": securityhub.sync,
         "s3accountpublicaccessblock": s3accountpublicaccessblock.sync,
@@ -179,6 +181,6 @@ RESOURCE_FUNCTIONS: OrderedDict[str, Callable[..., None]] = OrderedDict(
     }
 )
 
-# These syncs call AWS through aioboto3, so they take an aioboto3_session in place
+# These syncs call AWS through aiobotocore, so they take an aiobotocore_session in place
 # of boto3_session.
-AIOBOTO3_RESOURCE_FUNCTIONS = frozenset({"ecr:image_layers", "inspector"})
+AIOBOTOCORE_RESOURCE_FUNCTIONS = frozenset({"ecr:image_layers", "inspector"})

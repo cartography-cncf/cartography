@@ -83,6 +83,32 @@ GuardDuty `AccessKeyDetails` maps long-term IAM access keys to
 `ASIA` are not ingested as access-key nodes. Findings associated with assumed
 roles instead connect to the relevant `AWSRole`.
 
+### GuardDuty attack sequences
+
+GuardDuty Extended Threat Detection correlates related findings and activity
+into attack sequence findings, whose `type` starts with `AttackSequence:`.
+Cartography ingests them as `AWSGuardDutyFinding` nodes. An attack sequence
+connects through `AFFECTS` to every EC2 instance, S3 bucket, EKS cluster,
+IAM user, IAM role, and access key it involves, and stores the MITRE ATT&CK
+tactics and techniques it observed in `sequence_tactics` and
+`sequence_techniques`. Each finding that is a signal of the sequence points
+to it through `PART_OF_SEQUENCE`. Signals that come from CloudTrail activity
+rather than from findings have no node.
+
+List each active attack sequence with its signals and affected resources:
+
+```cypher
+MATCH (sequence:AWSGuardDutyFinding)
+WHERE sequence.type STARTS WITH 'AttackSequence:' AND NOT sequence.archived
+OPTIONAL MATCH (signal:AWSGuardDutyFinding)-[:PART_OF_SEQUENCE]->(sequence)
+OPTIONAL MATCH (sequence)-[:AFFECTS]->(resource)
+RETURN sequence.id AS id, sequence.title AS title, sequence.severity AS severity,
+       sequence.sequence_tactics AS tactics,
+       collect(DISTINCT signal.type) AS signal_types,
+       collect(DISTINCT resource.id) AS resources
+ORDER BY severity DESC
+```
+
 ### ACM certificate attachments
 
 ACM certificate `in_use_by` data can contain an Elastic Load Balancing ARN

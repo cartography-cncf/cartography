@@ -16,10 +16,10 @@ from typing import List
 from typing import Set
 from typing import Tuple
 
-import aioboto3
 import backoff
 import botocore
 import neo4j
+from aiobotocore.session import AioSession
 
 from cartography.client.core.tx import load
 from cartography.client.core.tx import load_matchlinks
@@ -34,7 +34,7 @@ from cartography.intel.aws.inspector_finding_sets import transform_finding_conte
 from cartography.intel.aws.inspector_packages import os_distribution
 from cartography.intel.aws.inspector_packages import package_url
 from cartography.intel.aws.inspector_packages import resource_platform
-from cartography.intel.aws.util.botocore_config import create_aioboto3_client
+from cartography.intel.aws.util.botocore_config import create_aiobotocore_client
 from cartography.intel.aws.util.botocore_config import get_botocore_config
 from cartography.intel.trivy.util import canonical_cve_id
 from cartography.intel.trivy.util import make_normalized_package_id
@@ -932,7 +932,7 @@ async def _sync_findings_for_account(
 
 async def _sync_findings(
     neo4j_session: neo4j.Session,
-    aioboto3_session: aioboto3.Session,
+    aiobotocore_session: AioSession,
     regions: List[str],
     current_aws_account_id: str,
     update_tag: int,
@@ -950,8 +950,8 @@ async def _sync_findings(
         logger.info(
             f"Syncing AWS Inspector findings delegated to account {current_aws_account_id} and region {region}",
         )
-        async with create_aioboto3_client(
-            aioboto3_session,
+        async with create_aiobotocore_client(
+            aiobotocore_session,
             "inspector2",
             region_name=region,
             config=get_botocore_config(max_pool_connections=len(FINDING_ID_SHARDS)),
@@ -1000,7 +1000,7 @@ async def _sync_findings(
 @timeit
 def sync(
     neo4j_session: neo4j.Session,
-    aioboto3_session: aioboto3.Session,
+    aiobotocore_session: AioSession,
     regions: List[str],
     current_aws_account_id: str,
     update_tag: int,
@@ -1036,7 +1036,7 @@ def sync(
     cleanup_safe = asyncio.run(
         _sync_findings(
             neo4j_session,
-            aioboto3_session,
+            aiobotocore_session,
             inspector_regions,
             current_aws_account_id,
             update_tag,

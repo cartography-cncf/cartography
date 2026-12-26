@@ -22,6 +22,11 @@ class KubernetesContainerNodeProperties(CartographyNodeProperties):
     name: PropertyRef = PropertyRef(
         "name", extra_index=True, description="Name of the container in kubernetes pod."
     )
+    container_type: PropertyRef = PropertyRef(
+        "container_type",
+        extra_index=True,
+        description="Where the pod spec declares the container: `app` (`containers`), `init` (`initContainers`), `sidecar` (an init container with `restartPolicy: Always`, which runs for the life of the pod), or `ephemeral` (`ephemeralContainers`, added to a running pod for debugging).",
+    )
     image: PropertyRef = PropertyRef(
         "image", extra_index=True, description="Docker image used in the container."
     )

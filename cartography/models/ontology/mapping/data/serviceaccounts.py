@@ -173,6 +173,21 @@ onepassword_mapping = OntologyMapping(
 
 
 # Pylon
+devin_mapping = OntologyMapping(
+    module_name="devin",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="DevinServiceUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # email: Not available
+                # active: Devin lists only active service users
+            ],
+        ),
+    ],
+)
 pylon_mapping = OntologyMapping(
     module_name="pylon",
     nodes=[
@@ -236,8 +251,32 @@ datadog_mapping = OntologyMapping(
 )
 
 
+# ZITADEL
+zitadel_mapping = OntologyMapping(
+    module_name="zitadel",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="ZitadelServiceUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # email: Not available
+                OntologyFieldMapping(
+                    ontology_field="active",
+                    node_field="state",
+                    extra={"values": ["USER_STATE_ACTIVE"]},
+                    special_handling="equal_boolean",
+                ),
+            ],
+        ),
+    ],
+)
+
+
 SERVICEACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "datadog": datadog_mapping,
+    "devin": devin_mapping,
     "fireworks": fireworks_mapping,
     "gcp": gcp_mapping,
     "kubernetes": kubernetes_mapping,
@@ -297,4 +336,5 @@ SERVICEACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
         ],
     ),
     "langsmith": langsmith_mapping,
+    "zitadel": zitadel_mapping,
 }

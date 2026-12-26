@@ -13,15 +13,25 @@ from googleapiclient.errors import HttpError
 from cartography.client.core.tx import load
 from cartography.client.core.tx import run_write_query
 from cartography.graph.job import GraphJob
+from cartography.intel.gcp.backendservice import cleanup_gcp_backend_services
 from cartography.intel.gcp.backendservice import sync_gcp_backend_services
+from cartography.intel.gcp.cloud_armor import cleanup_gcp_cloud_armor_policies
 from cartography.intel.gcp.cloud_armor import sync_gcp_cloud_armor
+from cartography.intel.gcp.instancegroup import cleanup_gcp_instance_groups
 from cartography.intel.gcp.instancegroup import sync_gcp_instance_groups
+from cartography.intel.gcp.labels import cleanup as cleanup_labels
 from cartography.intel.gcp.labels import sync_labels
+from cartography.intel.gcp.network_endpoint_group import (
+    cleanup_gcp_network_endpoint_groups,
+)
 from cartography.intel.gcp.network_endpoint_group import (
     sync_gcp_network_endpoint_groups,
 )
+from cartography.intel.gcp.ssl_policy import cleanup_gcp_ssl_policies
 from cartography.intel.gcp.ssl_policy import sync_gcp_ssl_policies
+from cartography.intel.gcp.target_https_proxy import cleanup_gcp_target_https_proxies
 from cartography.intel.gcp.target_https_proxy import sync_gcp_target_https_proxies
+from cartography.intel.gcp.target_ssl_proxy import cleanup_gcp_target_ssl_proxies
 from cartography.intel.gcp.target_ssl_proxy import sync_gcp_target_ssl_proxies
 from cartography.intel.gcp.util import aggregated_page_incomplete
 from cartography.intel.gcp.util import classify_gcp_http_error
@@ -86,6 +96,10 @@ def get_zones_in_project(
         return res["items"]
     except HttpError as e:
         category = classify_gcp_http_error(e)
+        if category == "billing_disabled":
+            # Not a skip: sync() treats a billing-disabled project as having no
+            # Compute resources and cleans up what earlier syncs ingested.
+            raise
         if category == "api_disabled":
             logger.info(
                 "Google Compute Engine API access is not configured for project %s; skipping. %s",
@@ -2120,6 +2134,30 @@ def _zones_to_regions(zones: list[dict]) -> list[str]:
     return list(regions)
 
 
+def cleanup_gcp_compute(
+    neo4j_session: neo4j.Session,
+    common_job_parameters: dict,
+) -> None:
+    cleanup_gcp_instances(neo4j_session, common_job_parameters)
+    cleanup_labels(neo4j_session, "gcp_instance", common_job_parameters)
+    cleanup_gcp_instance_groups(neo4j_session, common_job_parameters)
+    cleanup_gcp_network_endpoint_groups(neo4j_session, common_job_parameters)
+    cleanup_gcp_forwarding_rules(neo4j_session, common_job_parameters)
+    cleanup_gcp_target_https_proxies(neo4j_session, common_job_parameters)
+    cleanup_gcp_target_ssl_proxies(neo4j_session, common_job_parameters)
+    cleanup_gcp_ssl_policies(neo4j_session, common_job_parameters)
+    cleanup_gcp_backend_services(neo4j_session, common_job_parameters)
+    cleanup_gcp_cloud_armor_policies(neo4j_session, common_job_parameters)
+    cleanup_gcp_firewall_rules(neo4j_session, common_job_parameters)
+    cleanup_gcp_vpn_tunnels(neo4j_session, common_job_parameters)
+    cleanup_orphan_gcp_vpn_gateway_stubs(neo4j_session)
+    cleanup_gcp_vpn_gateways(neo4j_session, common_job_parameters)
+    cleanup_gcp_subnets(neo4j_session, common_job_parameters)
+    cleanup_gcp_vpc_peerings(neo4j_session, common_job_parameters)
+    cleanup_orphan_gcp_vpc_stubs(neo4j_session)
+    cleanup_gcp_vpcs(neo4j_session, common_job_parameters)
+
+
 def sync(
     neo4j_session: neo4j.Session,
     compute: Resource,
@@ -2139,7 +2177,21 @@ def sync(
     :return: Nothing
     """
     logger.info("Syncing Compute objects for project %s.", project_id)
-    zones = get_zones_in_project(project_id, compute)
+    try:
+        zones = get_zones_in_project(project_id, compute)
+    except HttpError as e:
+        if classify_gcp_http_error(e) != "billing_disabled":
+            raise
+        # GCP stops a project's Compute resources when its billing is disabled
+        # and no longer lists them, so keeping the last-seen copies would show
+        # them as live indefinitely.
+        logger.info(
+            "Billing is disabled for project %s; removing its Compute resources from the graph. %s",
+            project_id,
+            summarize_gcp_http_error(e),
+        )
+        cleanup_gcp_compute(neo4j_session, common_job_parameters)
+        return
     # Only pull additional assets for this project if the Compute API is enabled
     if zones is None:
         return

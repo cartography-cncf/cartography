@@ -1,5 +1,8 @@
+import json
 from unittest.mock import MagicMock
 from unittest.mock import patch
+
+from googleapiclient.errors import HttpError
 
 import cartography.intel.gcp.compute
 import cartography.intel.gcp.iam
@@ -2133,3 +2136,78 @@ def test_sync_gcp_vpc_peerings_orphan_stub_cleanup(neo4j_session):
     assert check_nodes(neo4j_session, "GCPVpc", ["id"]) == {
         ("projects/project-abc/global/networks/vpc-a",),
     }
+
+
+@patch.object(
+    cartography.intel.gcp.compute,
+    "get_gcp_instance_responses",
+    return_value=[tests.data.gcp.compute.GCP_LIST_INSTANCES_RESPONSE],
+)
+@patch.object(
+    cartography.intel.gcp.compute,
+    "get_gcp_subnets",
+    return_value=tests.data.gcp.compute.VPC_SUBNET_RESPONSE,
+)
+@patch.object(
+    cartography.intel.gcp.compute,
+    "get_gcp_vpcs",
+    return_value=tests.data.gcp.compute.VPC_RESPONSE,
+)
+def test_sync_removes_compute_resources_when_billing_disabled(
+    mock_get_vpcs, mock_get_subnets, mock_get_instances, neo4j_session
+):
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    previous_run = {"UPDATE_TAG": TEST_UPDATE_TAG, "PROJECT_ID": TEST_PROJECT_ID}
+    _create_test_project(neo4j_session, TEST_PROJECT_ID, TEST_UPDATE_TAG)
+    cartography.intel.gcp.compute.sync_gcp_vpcs(
+        neo4j_session, MagicMock(), TEST_PROJECT_ID, TEST_UPDATE_TAG, previous_run
+    )
+    cartography.intel.gcp.compute.sync_gcp_subnets(
+        neo4j_session,
+        MagicMock(),
+        TEST_PROJECT_ID,
+        ["europe-west2"],
+        TEST_UPDATE_TAG,
+        previous_run,
+    )
+    cartography.intel.gcp.compute.sync_gcp_instances(
+        neo4j_session,
+        MagicMock(),
+        TEST_PROJECT_ID,
+        None,
+        TEST_UPDATE_TAG,
+        previous_run,
+    )
+    assert check_nodes(neo4j_session, "GCPVpc", ["id"])
+    assert check_nodes(neo4j_session, "GCPSubnet", ["id"])
+    assert check_nodes(neo4j_session, "GCPInstance", ["id"])
+
+    billing_disabled = HttpError(
+        MagicMock(status=403),
+        json.dumps(
+            {
+                "error": {
+                    "code": 403,
+                    "message": "This API method requires billing to be enabled.",
+                    "errors": [{"reason": "forbidden"}],
+                },
+            },
+        ).encode("utf-8"),
+    )
+    compute = MagicMock()
+    compute.zones.return_value.list.return_value.execute.side_effect = billing_disabled
+    _create_test_project(neo4j_session, TEST_PROJECT_ID, TEST_UPDATE_TAG + 1)
+
+    cartography.intel.gcp.compute.sync(
+        neo4j_session,
+        compute,
+        TEST_PROJECT_ID,
+        TEST_UPDATE_TAG + 1,
+        {"UPDATE_TAG": TEST_UPDATE_TAG + 1, "PROJECT_ID": TEST_PROJECT_ID},
+    )
+
+    assert check_nodes(neo4j_session, "GCPVpc", ["id"]) == set()
+    assert check_nodes(neo4j_session, "GCPSubnet", ["id"]) == set()
+    assert check_nodes(neo4j_session, "GCPInstance", ["id"]) == set()
+    assert check_nodes(neo4j_session, "GCPNetworkInterface", ["id"]) == set()
+    assert check_nodes(neo4j_session, "GCPProject", ["id"]) == {(TEST_PROJECT_ID,)}

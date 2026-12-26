@@ -557,7 +557,7 @@ workos_tenants_mapping = OntologyMapping(
 )
 
 
-# SubImage: SubImageTenant has no mappable Tenant fields; the entry exists
+# Subimage: SubImageTenant has no mappable Tenant fields; the entry exists
 # only so _ont_source is written on the node.
 subimage_mapping = OntologyMapping(
     module_name="subimage",
@@ -1048,6 +1048,26 @@ fivetran_mapping = OntologyMapping(
 )
 
 
+# ZITADEL
+zitadel_mapping = OntologyMapping(
+    module_name="zitadel",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="ZitadelInstance",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="domain", node_field="primary_domain"
+                ),
+                # status: Not available
+            ],
+        ),
+    ],
+)
+
+
 TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "datadog": datadog_mapping,
     "fivetran": fivetran_mapping,
@@ -1185,4 +1205,5 @@ TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
         ],
     ),
     "langsmith": langsmith_mapping,
+    "zitadel": zitadel_mapping,
 }
