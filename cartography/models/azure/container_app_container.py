@@ -173,6 +173,26 @@ class AzureContainerAppContainerToOCIRegistryImageRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class AzureContainerAppContainerToHarborImageRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class AzureContainerAppContainerToHarborImageRel(CartographyRelSchema):
+    """A container app container uses a Harbor registry container image with the same digest."""
+
+    target_node_label: str = "HarborImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"digest": PropertyRef("image_digest")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "HAS_IMAGE"
+    properties: AzureContainerAppContainerToHarborImageRelProperties = (
+        AzureContainerAppContainerToHarborImageRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class AzureContainerAppContainerToGCPArtifactRegistryImageRelProperties(
     CartographyRelProperties
 ):
@@ -256,6 +276,7 @@ class AzureContainerAppContainerSchema(CartographyNodeSchema):
             AzureContainerAppContainerToECRImageRel(),
             AzureContainerAppContainerToGitLabContainerImageRel(),
             AzureContainerAppContainerToOCIRegistryImageRel(),
+            AzureContainerAppContainerToHarborImageRel(),
             AzureContainerAppContainerToGCPArtifactRegistryImageRel(),
             AzureContainerAppContainerToGitHubContainerImageRel(),
             AzureContainerAppContainerToAzureContainerRegistryImageRel(),

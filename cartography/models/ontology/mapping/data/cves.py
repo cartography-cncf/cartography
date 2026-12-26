@@ -547,6 +547,58 @@ sweet_mapping = OntologyMapping(
     ],
 )
 
+# Harbor uses its own severity scale, whatever scanner it runs. Unknown means that
+# the scanner gave no rating, so it maps to no severity.
+_HARBOR_SEVERITY = {
+    "Negligible": "info",
+    "Low": "low",
+    "Medium": "medium",
+    "High": "high",
+    "Critical": "critical",
+}
+
+# Harbor passes the scanner's status through, and its default scanner is Trivy.
+harbor_mapping = OntologyMapping(
+    module_name="harbor",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="HarborImageFinding",
+            fields=[
+                OntologyFieldMapping(ontology_field="cve_id", node_field="cve_id"),
+                OntologyFieldMapping(
+                    ontology_field="description",
+                    node_field="description",
+                    indexed=False,
+                ),
+                OntologyFieldMapping(
+                    ontology_field="references", node_field="references", indexed=False
+                ),
+                OntologyFieldMapping(
+                    ontology_field="problem_types", node_field="cwe_ids", indexed=False
+                ),
+                OntologyFieldMapping(
+                    ontology_field="vector_string", node_field="cvss_v3_vector"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="base_score", node_field="cvss_v3_score"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="base_severity",
+                    node_field="severity",
+                    special_handling="mapping",
+                    extra={"map": _HARBOR_SEVERITY},
+                ),
+                OntologyFieldMapping(
+                    ontology_field="vuln_status",
+                    node_field="status",
+                    special_handling="mapping",
+                    extra={"map": _TRIVY_VULN_STATUS},
+                ),
+            ],
+        ),
+    ],
+)
+
 CVES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "cve": cve_mapping,
     "trivy": trivy_mapping,
@@ -560,4 +612,5 @@ CVES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "wiz": wiz_mapping,
     "orca": orca_mapping,
     "sweet": sweet_mapping,
+    "harbor": harbor_mapping,
 }

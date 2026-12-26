@@ -401,6 +401,26 @@ class KubernetesContainerToOCIRegistryImageRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class KubernetesContainerToHarborImageRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class KubernetesContainerToHarborImageRel(CartographyRelSchema):
+    """Links a container to the image it runs, hosted in a Harbor registry."""
+
+    target_node_label: str = "HarborImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"digest": PropertyRef("status_image_sha")}
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "HAS_IMAGE"
+    properties: KubernetesContainerToHarborImageRelProperties = (
+        KubernetesContainerToHarborImageRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class KubernetesContainerToPersistentVolumeClaimRelProperties(CartographyRelProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
@@ -463,6 +483,7 @@ class KubernetesContainerSchema(CartographyNodeSchema):
             KubernetesContainerToGitHubContainerImageRel(),
             KubernetesContainerToAzureContainerRegistryImageRel(),
             KubernetesContainerToOCIRegistryImageRel(),
+            KubernetesContainerToHarborImageRel(),
             KubernetesContainerToPersistentVolumeClaimRel(),
             KubernetesContainerToPersistentVolumeClaimDeviceRel(),
         ]

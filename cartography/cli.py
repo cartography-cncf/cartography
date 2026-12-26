@@ -60,6 +60,7 @@ PANEL_CROWDSTRIKE = "CrowdStrike Options"
 PANEL_HUNTRESS = "Huntress Options"
 PANEL_JAMF = "Jamf Options"
 PANEL_KANDJI = "Kandji Options"
+PANEL_HARBOR = "Harbor Options"
 PANEL_OCI_REGISTRY = "OCI Registry Options"
 PANEL_MIRADORE = "Miradore Options"
 PANEL_KUBERNETES = "Kubernetes Options"
@@ -148,6 +149,7 @@ MODULE_PANELS = {
     "huntress": PANEL_HUNTRESS,
     "jamf": PANEL_JAMF,
     "kandji": PANEL_KANDJI,
+    "harbor": PANEL_HARBOR,
     "oci_registry": PANEL_OCI_REGISTRY,
     "miradore": PANEL_MIRADORE,
     "kubernetes": PANEL_KUBERNETES,
@@ -1381,6 +1383,45 @@ class CLI:
                     hidden=PANEL_JAMF not in visible_panels,
                 ),
             ] = None,
+            # =================================================================
+            # Harbor Options
+            # =================================================================
+            harbor_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--harbor-url",
+                    help="Base URL of a Harbor instance, e.g. https://harbor.example.com. Required to enable the harbor module.",
+                    rich_help_panel=PANEL_HARBOR,
+                    hidden=PANEL_HARBOR not in visible_panels,
+                ),
+            ] = None,
+            harbor_username: Annotated[
+                str | None,
+                typer.Option(
+                    "--harbor-username",
+                    help="Harbor username or robot account name. Omit for anonymous access to public projects.",
+                    rich_help_panel=PANEL_HARBOR,
+                    hidden=PANEL_HARBOR not in visible_panels,
+                ),
+            ] = None,
+            harbor_password_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--harbor-password-env-var",
+                    help="Environment variable name containing the Harbor password or robot account secret.",
+                    rich_help_panel=PANEL_HARBOR,
+                    hidden=PANEL_HARBOR not in visible_panels,
+                ),
+            ] = None,
+            harbor_sync_sboms: Annotated[
+                bool,
+                typer.Option(
+                    "--harbor-sync-sboms",
+                    help="Sync the SBOMs that Harbor 2.11 or later generated, to record every package and link it to PackageVersion.",
+                    rich_help_panel=PANEL_HARBOR,
+                    hidden=PANEL_HARBOR not in visible_panels,
+                ),
+            ] = False,
             # =================================================================
             # OCI Registry Options
             # =================================================================
@@ -3964,6 +4005,17 @@ class CLI:
                 if jamf_user and not jamf_password:
                     logger.warning("A Jamf password could not be found.")
 
+            # Read Harbor password
+            harbor_password = None
+            if harbor_url and harbor_password_env_var:
+                logger.debug(
+                    "Reading Harbor password from environment variable %s",
+                    harbor_password_env_var,
+                )
+                harbor_password = os.environ.get(harbor_password_env_var)
+                if not harbor_password:
+                    logger.warning("A Harbor password could not be found.")
+
             # Read OCI registry password
             oci_registry_password = None
             if oci_registry_url and oci_registry_password_env_var:
@@ -4887,6 +4939,10 @@ class CLI:
                 jamf_base_uri=jamf_base_uri,
                 jamf_user=jamf_user,
                 jamf_password=jamf_password,
+                harbor_url=harbor_url,
+                harbor_username=harbor_username,
+                harbor_password=harbor_password,
+                harbor_sync_sboms=harbor_sync_sboms,
                 oci_registry_url=oci_registry_url,
                 oci_registry_username=oci_registry_username,
                 oci_registry_password=oci_registry_password,

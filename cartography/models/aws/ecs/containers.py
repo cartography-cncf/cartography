@@ -214,6 +214,29 @@ class ECSContainerToOCIRegistryImageRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class ECSContainerToHarborImageRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+class ECSContainerToHarborImageRel(CartographyRelSchema):
+    """
+    Relationship from AWSECSContainer to HarborImage.
+    Matches containers to Harbor images by runtime digest (imageDigest).
+    """
+
+    target_node_label: str = "HarborImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"digest": PropertyRef("imageDigest")}
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "HAS_IMAGE"
+    properties: ECSContainerToHarborImageRelProperties = (
+        ECSContainerToHarborImageRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class ECSContainerToGCPArtifactRegistryImageRelProperties(CartographyRelProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
@@ -277,6 +300,7 @@ class ECSContainerSchema(CartographyNodeSchema):
             ECSContainerToECRImageRel(),
             ECSContainerToGitLabContainerImageRel(),
             ECSContainerToOCIRegistryImageRel(),
+            ECSContainerToHarborImageRel(),
             ECSContainerToGCPArtifactRegistryImageRel(),
             ECSContainerToGitHubContainerImageRel(),
         ]
