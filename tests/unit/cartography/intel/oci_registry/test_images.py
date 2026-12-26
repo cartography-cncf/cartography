@@ -30,10 +30,14 @@ def test_failed_repository_does_not_claim_digests_read_before_the_error():
 
     # Act and assert
     with pytest.raises(HTTPError):
-        get_manifests(client, "team/partial", [API_AMD64, ALPINE], set(), seen, observed)
+        get_manifests(
+            client, "team/partial", [API_AMD64, ALPINE], set(), seen, observed
+        )
     assert seen == set()
     assert observed == set()
 
-    manifests = get_manifests(client, "team/readable", [API_AMD64], set(), seen, observed)
+    manifests = get_manifests(
+        client, "team/readable", [API_AMD64], set(), seen, observed
+    )
     assert [manifest["_digest"] for manifest in manifests] == [API_AMD64]
     assert seen == {API_AMD64}
