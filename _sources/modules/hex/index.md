@@ -1,0 +1,6 @@
+# Hex
+
+```{toctree}
+config
+schema
+```

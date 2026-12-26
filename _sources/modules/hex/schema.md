@@ -1,0 +1,151 @@
+<!-- Generated from the data model. Do not edit manually. -->
+
+## Hex Schema
+
+```mermaid
+graph LR
+    HexGroup -- CAN_ACCESS --> HexDataConnection
+    HexUser -- MEMBER_OF --> HexGroup
+    HexWorkspace -- RESOURCE --> HexDataConnection
+    HexWorkspace -- RESOURCE --> HexGroup
+    HexWorkspace -- RESOURCE --> HexUser
+```
+
+### HexDataConnection
+
+Governance metadata for a Hex data connection, excluding credentials and connection details.
+
+#### Properties
+
+| Field | Index | Description |
+|-------|-------|-------------|
+| id | Yes | Workspace ID and resource ID, joined by a slash. |
+| firstseen |  | Timestamp when a sync job first created this node. |
+| lastupdated | Yes | Timestamp of the last sync that observed this node. |
+| allow_writeback_cells |  | Whether writeback cells are allowed. |
+| connect_via_ssh |  | Whether the connection uses an SSH tunnel. |
+| description |  | Description of the data connection in Hex. |
+| group_access |  | Group access metadata as `group ID:access level` entries. |
+| guests_access |  | Access level for workspace guests. |
+| include_magic |  | Whether the connection is available to Hex Magic. |
+| members_access |  | Access level for workspace members. |
+| name |  | Resource name in Hex. |
+| provider_id | Yes | Resource ID in Hex. |
+| public_access |  | Access level for the public. |
+| schema_refresh_access |  | Who can refresh the connection schema, when reported. |
+| sensitivity_configured |  | Whether the connection is explicitly marked sensitive. |
+| sensitivity_effective |  | Whether Hex treats the connection as sensitive after applying overrides. |
+| sensitivity_override_reason |  | Reason Hex overrides the configured sensitivity, when reported. |
+| type |  | Data connection type. |
+
+#### Relationships
+
+- `(:HexGroup)-[:CAN_ACCESS]->(:HexDataConnection)`: Hex grants the group access to this data connection in its workspace.
+
+Cleanup removes stale grants only when Hex reports group access for every
+data connection in the workspace. Otherwise, the sync keeps the workspace's
+existing grants, because a missing report does not mean that Hex revoked them.
+  - Properties:
+
+    | Field | Description |
+    |-------|-------------|
+    | access | Explicit group access level: `QUERY` or `VIEW_RESULTS`. |
+
+- `(:HexWorkspace)-[:RESOURCE]->(:HexDataConnection)`: The Hex workspace contains this resource.
+
+### HexGroup
+
+A group of users in one Hex workspace.
+
+> **Ontology Mapping**: This node uses the ontology label [`UserGroup`](#ontology-usergroup).
+
+#### Properties
+
+Ontology-generated fields are shown in *italics*.
+
+| Field | Index | Description |
+|-------|-------|-------------|
+| id | Yes | Workspace ID and resource ID, joined by a slash. |
+| firstseen |  | Timestamp when a sync job first created this node. |
+| lastupdated | Yes | Timestamp of the last sync that observed this node. |
+| created_at |  | Timestamp when the group was created. |
+| member_ids |  | Hex user IDs of the group's members. |
+| name |  | Resource name in Hex. |
+| provider_id | Yes | Resource ID in Hex. |
+| *_ont_name* | Yes | Normalized field sourced from `name`. |
+| *_ont_source* |  | Module that populated this node's ontology fields. |
+
+#### Relationships
+
+- `(:HexGroup)-[:CAN_ACCESS]->(:HexDataConnection)`: Hex grants the group access to this data connection in its workspace.
+
+Cleanup removes stale grants only when Hex reports group access for every
+data connection in the workspace. Otherwise, the sync keeps the workspace's
+existing grants, because a missing report does not mean that Hex revoked them.
+  - Properties:
+
+    | Field | Description |
+    |-------|-------------|
+    | access | Explicit group access level: `QUERY` or `VIEW_RESULTS`. |
+
+- `(:HexUser)-[:MEMBER_OF]->(:HexGroup)`: The Hex group includes this member in the same workspace.
+
+- `(:HexWorkspace)-[:RESOURCE]->(:HexGroup)`: The Hex workspace contains this resource.
+
+### HexUser
+
+A user's account and role in one Hex workspace.
+
+> **Ontology Mapping**: This node uses the ontology label [`UserAccount`](#ontology-useraccount).
+
+#### Properties
+
+Ontology-generated fields are shown in *italics*.
+
+| Field | Index | Description |
+|-------|-------|-------------|
+| id | Yes | Workspace ID and resource ID, joined by a slash. |
+| firstseen |  | Timestamp when a sync job first created this node. |
+| lastupdated | Yes | Timestamp of the last sync that observed this node. |
+| email | Yes | User email address. |
+| last_login_date |  | Timestamp of the last login, if reported. |
+| name |  | Resource name in Hex. |
+| provider_id | Yes | Resource ID in Hex. |
+| role |  | User role in the workspace. |
+| *_ont_email* | Yes | Normalized field sourced from `email`. |
+| *_ont_fullname* | Yes | Normalized field sourced from `name`. |
+| *_ont_lastactivity* | Yes | Normalized field sourced from `last_login_date`. |
+| *_ont_source* |  | Module that populated this node's ontology fields. |
+
+#### Relationships
+
+- `(:User)-[:HAS_ACCOUNT]->(:HexUser)`: generated by analysis job `Ontology - UserAccount HAS_ACCOUNT User linking by normalized email`.
+
+- `(:HexUser)-[:MEMBER_OF]->(:HexGroup)`: The Hex group includes this member in the same workspace.
+
+- `(:HexWorkspace)-[:RESOURCE]->(:HexUser)`: The Hex workspace contains this resource.
+
+### HexWorkspace
+
+The Hex workspace identified by the workspace token.
+
+> **Ontology Mapping**: This node uses the ontology label [`Tenant`](#ontology-tenant).
+
+#### Properties
+
+Ontology-generated fields are shown in *italics*.
+
+| Field | Index | Description |
+|-------|-------|-------------|
+| id | Yes | Workspace ID reported by Hex. |
+| firstseen |  | Timestamp when a sync job first created this node. |
+| lastupdated | Yes | Timestamp of the last sync that observed this node. |
+| *_ont_source* |  | Module that populated this node's ontology fields. |
+
+#### Relationships
+
+- `(:HexWorkspace)-[:RESOURCE]->(:HexDataConnection)`: The Hex workspace contains this resource.
+
+- `(:HexWorkspace)-[:RESOURCE]->(:HexGroup)`: The Hex workspace contains this resource.
+
+- `(:HexWorkspace)-[:RESOURCE]->(:HexUser)`: The Hex workspace contains this resource.
