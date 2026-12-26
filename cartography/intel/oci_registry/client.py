@@ -51,6 +51,10 @@ def registry_id_from_url(url: str) -> str:
     return netloc
 
 
+class OCIRegistryAuthenticationError(requests.HTTPError):
+    """The registry's token server rejected the configured credentials."""
+
+
 class OCIRegistryClient:
     """
     Read-only client for the OCI Distribution Specification API.
@@ -144,6 +148,13 @@ class OCIRegistryClient:
             auth=self._credentials,
             timeout=_TIMEOUT,
         )
+        # A token server can deny a repository-scoped request. With supplied
+        # credentials, a token endpoint 401 indicates failed authentication.
+        if self._credentials and response.status_code == 401:
+            raise OCIRegistryAuthenticationError(
+                f"OCI registry {self.registry_id} token server rejected the configured credentials (HTTP 401).",
+                response=response,
+            )
         response.raise_for_status()
         body = response.json()
         return f"Bearer {body.get('token') or body['access_token']}"

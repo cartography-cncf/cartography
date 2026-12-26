@@ -48,6 +48,8 @@ class RegistryBehavior:
     catalog_allowed: bool = True
     next_link_origin: str = ""
     denied_repositories: dict[str, int] = field(default_factory=dict)
+    denied_token_scopes: set[str] = field(default_factory=set)
+    max_repository_name_length: int | None = None
 
 
 class FakeRegistry:
@@ -118,6 +120,10 @@ def _handler_for(registry: FakeRegistry) -> type[BaseHTTPRequestHandler]:
                 )
                 return
             name = match["name"]
+            limit = registry.behavior.max_repository_name_length
+            if limit is not None and len(name) > limit:
+                self._send_error(400, "NAME_INVALID", "repository name too long")
+                return
             if status := registry.behavior.denied_repositories.get(name):
                 self._send_error(status, "DENIED", "repository access denied")
                 return
@@ -172,6 +178,9 @@ def _handler_for(registry: FakeRegistry) -> type[BaseHTTPRequestHandler]:
             )
             if self.headers.get("Authorization") != expected:
                 self._send_json(401, {"details": "incorrect username or password"})
+                return
+            if query["scope"] in registry.behavior.denied_token_scopes:
+                self._send_error(403, "DENIED", "repository access denied")
                 return
             token = f"token-for:{query['scope']}"
             self._send_json(

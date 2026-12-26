@@ -65,7 +65,9 @@ Many registries don't serve `/v2/_catalog`, or serve it only to administrators: 
 
 ### Continue when a repository is unreadable
 
-Use `--oci-registry-allow-partial` when a repository list can contain private or deleted repositories. Cartography warns about invalid repository names and repository requests that return HTTP 401, 403, or 404, then continues with other repositories. If it skips a repository, it skips cleanup for the entire registry to preserve existing images, tags, and layers. A complete sync still runs cleanup. Catalog failures and other unexpected errors still fail the sync.
+Use `--oci-registry-allow-partial` when a repository list can contain private or deleted repositories. Cartography warns about invalid repository names and repository requests that return HTTP 401, 403, 404, or 400 with a `NAME_INVALID` error, then continues with other repositories. If it skips a repository, it skips cleanup for the entire registry to preserve existing images, tags, and layers. A complete sync still runs cleanup.
+
+The sync fails when every repository is skipped or when the token server returns HTTP 401 for supplied credentials. Catalog failures and other unexpected errors also fail the sync.
 
 ### Sync more than one registry
 

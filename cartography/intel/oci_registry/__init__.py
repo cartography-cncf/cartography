@@ -10,6 +10,7 @@ from cartography.helpers import batch
 from cartography.intel.oci_registry import images
 from cartography.intel.oci_registry import repositories
 from cartography.intel.oci_registry import tags
+from cartography.intel.oci_registry.client import OCIRegistryAuthenticationError
 from cartography.intel.oci_registry.client import OCIRegistryClient
 from cartography.models.oci_registry.registry import OCIRegistrySchema
 from cartography.util import timeit
@@ -19,6 +20,30 @@ logger = logging.getLogger(__name__)
 # Tags, manifests, and configs are read and written one batch of repositories at
 # a time, so a large registry never holds every manifest in memory at once.
 REPOSITORY_BATCH_SIZE = 100
+
+
+def _skippable_status(error: HTTPError) -> int | None:
+    response = error.response
+    if response is None or isinstance(error, OCIRegistryAuthenticationError):
+        return None
+    if response.status_code in (401, 403, 404):
+        return response.status_code
+    if response.status_code == 400:
+        try:
+            body = response.json()
+        except ValueError:
+            return None
+        errors = body.get("errors") if isinstance(body, dict) else None
+        if (
+            isinstance(errors, list)
+            and errors
+            and all(
+                isinstance(item, dict) and item.get("code") == "NAME_INVALID"
+                for item in errors
+            )
+        ):
+            return response.status_code
+    return None
 
 
 @timeit
@@ -102,8 +127,7 @@ def sync(
                     observed_and_skipped,
                 )
             except HTTPError as exc:
-                status = exc.response.status_code if exc.response is not None else None
-                if not allow_partial or status not in (401, 403, 404):
+                if not allow_partial or (status := _skippable_status(exc)) is None:
                     raise
                 logger.warning(
                     "Skipping unreadable OCI repository %s/%s (HTTP %s).",
@@ -144,6 +168,13 @@ def sync(
             update_tag,
         )
 
+    synced_repositories = len(repository_names) - skipped_repositories
+    if skipped_repositories and not synced_repositories:
+        raise RuntimeError(
+            f"No repositories could be synced in OCI registry {registry_id}. "
+            "Check the repository names and credentials. Skipping cleanup.",
+        )
+
     images.refresh_skipped(
         neo4j_session,
         registry_id,
@@ -163,6 +194,6 @@ def sync(
     logger.info(
         "Synced %d images from %d repositories in OCI registry %s",
         len(seen_digests),
-        len(repository_names) - skipped_repositories,
+        synced_repositories,
         registry_id,
     )
