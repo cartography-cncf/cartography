@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 from unittest.mock import patch
 
 import pytest
+import yaml
 
 from cartography.intel.gcp import permission_relationships
 
@@ -820,3 +821,43 @@ def test_sync_skips_cleanup_when_batch_load_fails(monkeypatch):
             )
 
     mock_cleanup_rpr.assert_not_called()
+
+
+def test_parse_permission_relationships_file_loads_custom_mapping(tmp_path):
+    mapping_file = tmp_path / "custom.yaml"
+    mapping_file.write_text(
+        """
+- target_label: GCPBucket
+  permissions:
+  - storage.objects.get
+  relationship_name: CAN_READ
+""",
+    )
+
+    mapping = permission_relationships.parse_permission_relationships_file(
+        str(mapping_file),
+    )
+
+    assert mapping == [
+        {
+            "target_label": "GCPBucket",
+            "permissions": ["storage.objects.get"],
+            "relationship_name": "CAN_READ",
+        },
+    ]
+
+
+def test_parse_permission_relationships_file_rejects_python_tags(tmp_path):
+    mapping_file = tmp_path / "python_tag.yaml"
+    mapping_file.write_text(
+        """
+- target_label: GCPBucket
+  permissions: !!python/tuple [storage.objects.get]
+  relationship_name: CAN_READ
+""",
+    )
+
+    with pytest.raises(yaml.constructor.ConstructorError, match="python/tuple"):
+        permission_relationships.parse_permission_relationships_file(
+            str(mapping_file),
+        )

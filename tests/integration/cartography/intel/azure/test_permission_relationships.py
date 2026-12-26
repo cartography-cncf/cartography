@@ -306,7 +306,7 @@ async def async_return_empty_list():
 @patch.object(
     permission_relationships,
     "parse_permission_relationships_file",
-    return_value=yaml.load(PERMISSION_RELATIONSHIPS_YAML, Loader=yaml.FullLoader),
+    return_value=yaml.safe_load(PERMISSION_RELATIONSHIPS_YAML),
 )
 @pytest.mark.asyncio
 async def test_sync_azure_permission_relationships(

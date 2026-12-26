@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 
 import neo4j
 import pytest
+import yaml
 
 from cartography.intel.aws import permission_relationships
 
@@ -1108,3 +1109,43 @@ def test_load_principal_mappings_writes_in_batches():
     calls = neo4j_session.execute_write.call_args_list
     assert [len(call.kwargs["DictList"]) for call in calls] == [10000, 10000, 5001]
     assert all(call.kwargs["aws_update_tag"] == 123 for call in calls)
+
+
+def test_parse_permission_relationships_file_loads_custom_mapping(tmp_path):
+    mapping_file = tmp_path / "custom.yaml"
+    mapping_file.write_text(
+        """
+- target_label: S3Bucket
+  permissions:
+  - s3:GetObject
+  relationship_name: CAN_READ
+""",
+    )
+
+    mapping = permission_relationships.parse_permission_relationships_file(
+        str(mapping_file),
+    )
+
+    assert mapping == [
+        {
+            "target_label": "S3Bucket",
+            "permissions": ["s3:GetObject"],
+            "relationship_name": "CAN_READ",
+        },
+    ]
+
+
+def test_parse_permission_relationships_file_rejects_python_tags(tmp_path):
+    mapping_file = tmp_path / "python_tag.yaml"
+    mapping_file.write_text(
+        """
+- target_label: S3Bucket
+  permissions: !!python/tuple [s3:GetObject]
+  relationship_name: CAN_READ
+""",
+    )
+
+    with pytest.raises(yaml.constructor.ConstructorError, match="python/tuple"):
+        permission_relationships.parse_permission_relationships_file(
+            str(mapping_file),
+        )
