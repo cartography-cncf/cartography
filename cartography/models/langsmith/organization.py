@@ -59,6 +59,10 @@ class LangSmithOrganizationNodeProperties(CartographyNodeProperties):
         "max_service_key_expiry_days",
         description="Maximum lifetime in days allowed for a service key, or null for unlimited.",
     )
+    max_tracing_key_expiry_days: PropertyRef = PropertyRef(
+        "max_tracing_key_expiry_days",
+        description="Maximum lifetime in days allowed for a tracing key, or null for unlimited.",
+    )
     ip_allowlist_enabled: PropertyRef = PropertyRef(
         "ip_allowlist_enabled",
         description="True if an IP allowlist is enforced for this organization.",

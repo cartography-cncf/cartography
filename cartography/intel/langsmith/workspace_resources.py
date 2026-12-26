@@ -1,8 +1,9 @@
 """
 Workspace resources: secrets, resource tags, tracing projects and MCP gateways, the
-resource tags applied to projects and deployments, plus OAuth clients.
+resource tags applied to projects and deployments, the ways data leaves a workspace (see
+the exposure module), plus OAuth clients.
 
-Secrets, tags and MCP gateways need an ``X-Tenant-Id`` header and are fetched per
+Workspace resources need an ``X-Tenant-Id`` header and are fetched per
 workspace, and each workspace is their sub-resource. A credential commonly holds
 ``workspaces:read`` in only some workspaces, so a failed fetch degrades to a warning and
 skips cleanup in that workspace alone. OAuth clients are registered against the
@@ -19,18 +20,24 @@ import requests
 from cartography.client.core.tx import load
 from cartography.client.core.tx import load_matchlinks
 from cartography.graph.job import GraphJob
+from cartography.intel.langsmith import exposure
 from cartography.intel.langsmith.util import cleanup_if_complete
 from cartography.intel.langsmith.util import LangSmithClient
 from cartography.intel.langsmith.util import LangSmithFetchError
 from cartography.intel.langsmith.util import load_by_workspace
 from cartography.models.core.relationships import CartographyRelSchema
+from cartography.models.langsmith.bulkexportdestination import (
+    LangSmithBulkExportDestinationSchema,
+)
 from cartography.models.langsmith.deployment import LangSmithDeploymentToResourceTagRel
 from cartography.models.langsmith.mcpserver import LangSmithMcpServerSchema
 from cartography.models.langsmith.oauthclient import LangSmithOAuthClientSchema
 from cartography.models.langsmith.project import LangSmithProjectSchema
 from cartography.models.langsmith.project import LangSmithProjectToResourceTagRel
+from cartography.models.langsmith.publicshare import LangSmithPublicShareSchema
 from cartography.models.langsmith.resourcetag import LangSmithResourceTagSchema
 from cartography.models.langsmith.secret import LangSmithSecretSchema
+from cartography.models.langsmith.webhook import LangSmithWebhookSchema
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -54,12 +61,18 @@ def sync(
     secrets: dict[str, list[dict[str, Any]]] = {}
     tags: dict[str, list[dict[str, Any]]] = {}
     mcp_servers: dict[str, list[dict[str, Any]]] = {}
+    shares: dict[str, list[dict[str, Any]]] = {}
+    webhooks: dict[str, list[dict[str, Any]]] = {}
+    exports: dict[str, list[dict[str, Any]]] = {}
     tagged: dict[str, list[tuple[CartographyRelSchema, list[dict[str, Any]]]]] = {}
     complete: dict[str, set[str]] = {
         "secrets": set(),
         "tags": set(),
         "mcp": set(),
         "taggings": set(),
+        "shares": set(),
+        "webhooks": set(),
+        "exports": set(),
     }
     unconnected_vendors: Counter[str] = Counter()
 
@@ -112,6 +125,22 @@ def sync(
         if ok:
             complete["mcp"].add(workspace_id)
 
+        shares[workspace_id], ok = exposure.get_public_shares(
+            client, org_id, workspace_id
+        )
+        if ok:
+            complete["shares"].add(workspace_id)
+
+        webhooks[workspace_id], ok = exposure.get_webhooks(client, org_id, workspace_id)
+        if ok:
+            complete["webhooks"].add(workspace_id)
+
+        exports[workspace_id], ok = exposure.get_bulk_export_destinations(
+            client, org_id, workspace_id
+        )
+        if ok:
+            complete["exports"].add(workspace_id)
+
     if unconnected_vendors:
         logger.info(
             "LangSmith MCP gateways could not be listed in organization %s, so their "
@@ -129,6 +158,9 @@ def sync(
         (LangSmithSecretSchema(), secrets, complete["secrets"]),
         (LangSmithResourceTagSchema(), tags, complete["tags"]),
         (LangSmithMcpServerSchema(), mcp_servers, complete["mcp"]),
+        (LangSmithPublicShareSchema(), shares, complete["shares"]),
+        (LangSmithWebhookSchema(), webhooks, complete["webhooks"]),
+        (LangSmithBulkExportDestinationSchema(), exports, complete["exports"]),
     ):
         load_by_workspace(
             neo4j_session,

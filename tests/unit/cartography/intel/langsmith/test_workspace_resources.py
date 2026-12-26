@@ -5,12 +5,16 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 
+from cartography.intel.langsmith import exposure
 from cartography.intel.langsmith.util import LangSmithFetchError
 from cartography.intel.langsmith.workspace_resources import get_mcp_servers
 from cartography.intel.langsmith.workspace_resources import get_projects
 from cartography.intel.langsmith.workspace_resources import get_taggings
 from cartography.intel.langsmith.workspace_resources import transform_deployment_tags
 from cartography.intel.langsmith.workspace_resources import transform_project_tags
+from tests.data.langsmith.fake_client import FakeLangSmithClient
+from tests.data.langsmith.fake_client import SIMPSON_CORP_ROUTES
+from tests.data.langsmith.workspaces import WORKSPACE_PROD_ID
 
 
 def _http_error(status_code: int) -> requests.HTTPError:
@@ -173,3 +177,138 @@ def test_an_unconnected_vendor_is_tallied_not_warned(caplog):
     assert complete is False
     assert unconnected == Counter({"arcade": 1})
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+@pytest.mark.parametrize(
+    "fetch, answering_route, sibling_route",
+    [
+        (
+            exposure.get_public_shares,
+            "/api/v1/workspaces/current/shared",
+            "/api/v1/repos",
+        ),
+        (exposure.get_webhooks, "/api/v1/runs/rules", "/api/v1/prompt-webhooks"),
+    ],
+    ids=["shares", "webhooks"],
+)
+@pytest.mark.parametrize(
+    "sibling_status, expected_complete",
+    [(404, True), (403, False)],
+    ids=["sibling not served", "sibling denied"],
+)
+def test_a_failed_sibling_listing_keeps_what_the_other_returned(
+    fetch, answering_route, sibling_route, sibling_status, expected_complete
+):
+    # Arrange
+    client = FakeLangSmithClient(failures={(sibling_route, "w1"): sibling_status})
+    client.routes = {
+        (answering_route, "w1"): SIMPSON_CORP_ROUTES[
+            (answering_route, WORKSPACE_PROD_ID)
+        ]
+    }
+
+    # Act
+    rows, complete = fetch(client, "org-1", "w1")
+
+    # Assert
+    assert rows
+    assert complete is expected_complete
+
+
+def test_public_repos_are_listed_for_every_repo_type_including_archived_ones():
+    # Arrange
+    client = MagicMock()
+    client.get_paginated_envelope.return_value = []
+    client.get_cursor_paginated.return_value = []
+
+    # Act
+    exposure.get_public_shares(client, "org-1", "ws-1")
+
+    # Assert
+    # The listing defaults to prompt repos that aren't archived.
+    params = client.get_cursor_paginated.call_args.kwargs["params"]
+    assert params["repo_types"] == ["prompt", "file", "agent", "skill"]
+    assert params["is_archived"] == "allow"
+
+
+def test_a_thread_id_reused_in_another_project_is_a_separate_share():
+    # Arrange
+    client = FakeLangSmithClient()
+    client.routes = {
+        ("/api/v1/workspaces/current/shared", "w1"): [
+            {
+                "type": "thread",
+                "thread_id": "conversation-1",
+                "session_id": "project-1",
+            },
+            {
+                "type": "thread",
+                "thread_id": "conversation-1",
+                "session_id": "project-2",
+            },
+        ],
+        ("/api/v1/repos", "w1"): [],
+    }
+
+    # Act
+    shares, _ = exposure.get_public_shares(client, "org-1", "w1")
+
+    # Assert
+    assert [share["id"] for share in shares] == [
+        "thread|project-1|conversation-1",
+        "thread|project-2|conversation-1",
+    ]
+
+
+def test_webhooks_that_cannot_deliver_do_not_fail_the_listing_or_look_enabled():
+    # Arrange
+    client = FakeLangSmithClient()
+    client.routes = {
+        ("/api/v1/runs/rules", "w1"): [
+            {
+                "id": "rule",
+                "is_enabled": True,
+                "webhooks": [{"url": "https://[broken"}],
+            },
+        ],
+        ("/api/v1/prompt-webhooks", "w1"): [
+            {"id": "idle", "url": "http://ci.example/", "triggers": []},
+            {"id": "live", "url": "http://ci.example/", "triggers": ["commit"]},
+        ],
+    }
+
+    # Act
+    webhooks, _ = exposure.get_webhooks(client, "org-1", "w1")
+
+    # Assert
+    assert [(hook["id"], hook["host"], hook["enabled"]) for hook in webhooks] == [
+        ("rule|0", None, True),
+        ("idle", "ci.example", False),
+        ("live", "ci.example", True),
+    ]
+
+
+@pytest.mark.parametrize(
+    "endpoint_url, expected",
+    [
+        (None, "traces"),
+        ("https://s3.eu-west-1.amazonaws.com", "traces"),
+        ("https://storage.googleapis.com", None),
+        ("https://traces.s3-fips.dualstack.us-gov-west-1.amazonaws.com", "traces"),
+        ("https://minio-1.us-east-1.elb.amazonaws.com", None),
+        ("https://s3.amazonaws.com.example", None),
+        ("https://[broken", None),
+    ],
+)
+def test_only_an_export_to_amazon_s3_links_to_a_bucket(endpoint_url, expected):
+    # Arrange
+    destination = {
+        "id": "d1",
+        "config": {"bucket_name": "traces", "endpoint_url": endpoint_url},
+    }
+
+    # Act
+    transformed = exposure.transform_bulk_export_destination(destination, "w1")
+
+    # Assert
+    assert transformed["aws_bucket_name"] == expected
