@@ -40,7 +40,9 @@ Object properties holding times, such as `whencreated` and
 `lastlogontimestamp`, are stored as UTC datetimes; SharpHound's "never" values
 are left empty.
 
-`MEMBER_OF` includes primary group membership. Trust relationships run from
+`MEMBER_OF` includes primary group membership: `is_primary_group` is `true`
+for a user's or computer's primary group and `false` for a group's member-list
+entries. Trust relationships run from
 the trusting domain to the trusted domain, as in BloodHound CE:
 `SAME_FOREST_TRUST` for `ParentChild`, `TreeRoot` and `CrossLink` trusts and
 `CROSS_FOREST_TRUST` for every other trust type. A domain that only appears as

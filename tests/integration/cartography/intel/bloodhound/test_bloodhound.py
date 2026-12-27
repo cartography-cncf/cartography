@@ -517,3 +517,25 @@ def test_trust_settings_belong_to_each_side(
             not {"is_transitive", "tgt_delegation_enabled", "trust_attributes"}
             & actual.keys()
         )
+
+
+def test_membership_marks_primary_and_regular_groups(neo4j_session, tmp_path):
+    # Arrange
+    archive = fixture.write_zip(tmp_path / "collection.zip")
+
+    # Act
+    _sync(neo4j_session, archive)
+
+    # Assert
+    assert {
+        (record["member"], record["group"], record["primary"])
+        for record in neo4j_session.run(
+            "MATCH (n:ADObject)-[r:MEMBER_OF]->(g:ADGroup) "
+            "RETURN n.id AS member, g.id AS group, r.is_primary_group AS primary"
+        )
+    } == {
+        (fixture.ALICE_SID, fixture.HELPDESK_SID, False),
+        (fixture.ALICE_SID, fixture.DOMAIN_USERS_SID, True),
+        (fixture.SVC_SID, fixture.DOMAIN_USERS_SID, True),
+        (fixture.WS01_SID, fixture.DOMAIN_COMPUTERS_SID, True),
+    }

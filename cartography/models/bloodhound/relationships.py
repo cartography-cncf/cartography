@@ -46,6 +46,14 @@ class ADEdgeMatchLinkProperties(CartographyRelProperties):
 
 
 @dataclass(frozen=True)
+class ADMemberOfMatchLinkProperties(ADEdgeMatchLinkProperties):
+    is_primary_group: PropertyRef = PropertyRef(
+        "is_primary_group",
+        description="Whether this membership comes from the user or computer's AD primary group, rather than the group's member list.",
+    )
+
+
+@dataclass(frozen=True)
 # (:ADObject)-[:MEMBER_OF]->(:ADGroup)
 class ADMemberOfMatchLink(CartographyRelSchema):
     """Membership of a user, computer or group in an AD group, including primary group membership."""
@@ -60,7 +68,7 @@ class ADMemberOfMatchLink(CartographyRelSchema):
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "MEMBER_OF"
-    properties: ADEdgeMatchLinkProperties = ADEdgeMatchLinkProperties()
+    properties: ADMemberOfMatchLinkProperties = ADMemberOfMatchLinkProperties()
 
 
 @dataclass(frozen=True)

@@ -506,3 +506,28 @@ def test_trust_records_only_emit_the_declaring_sides_properties(direction):
             assert row["trust_attributes_inbound"] == 4
             assert "spoof_sid_history_blocked" not in row
             assert "trust_attributes_outbound" not in row
+
+
+@pytest.mark.parametrize(
+    ("data_type", "index", "target", "primary"),
+    [
+        ("users", 0, fixture.DOMAIN_USERS_SID, True),
+        ("computers", 0, fixture.DOMAIN_COMPUTERS_SID, True),
+        ("groups", 2, fixture.HELPDESK_SID, False),
+    ],
+)
+def test_membership_identifies_primary_groups(data_type, index, target, primary):
+    # Arrange
+    obj = fixture.collection()[data_type][index]
+
+    # Act
+    memberships = [
+        row
+        for kind, row in iter_edges(data_type, obj, PROVENANCE)
+        if kind == "MEMBER_OF"
+    ]
+
+    # Assert
+    assert len(memberships) == 1
+    assert memberships[0]["target_id"] == target
+    assert memberships[0]["is_primary_group"] is primary

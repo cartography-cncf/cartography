@@ -394,12 +394,14 @@ def iter_edges(
 
     if data_type == GROUPS:
         for member_id in _typed_principal_ids(obj.get("Members"), "Members"):
-            yield MEMBER_OF, _edge(member_id, oid, provenance)
+            yield MEMBER_OF, _edge(member_id, oid, provenance, is_primary_group=False)
 
     if data_type in (USERS, COMPUTERS):
         primary_group = _upper(obj.get("PrimaryGroupSID"))
         if primary_group:
-            yield MEMBER_OF, _edge(oid, primary_group, provenance)
+            yield MEMBER_OF, _edge(
+                oid, primary_group, provenance, is_primary_group=True
+            )
 
     # Current SharpHound records containment on the child (ContainedBy) and
     # leaves ChildObjects empty; older output fills ChildObjects instead.
