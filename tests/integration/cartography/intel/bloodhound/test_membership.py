@@ -142,3 +142,51 @@ def test_foreign_member_does_not_link_to_another_snapshot(neo4j_session, tmp_pat
         (f"{OTHER}-1100", f"{OTHER}-1200"),
         (f"{OTHER}-1100", f"{OTHER}-513"),
     }
+
+
+def test_two_domains_in_one_archive(neo4j_session, tmp_path):
+    # Arrange
+    path = tmp_path / "domains.zip"
+    data = snapshot()
+    for kind, rows in snapshot(OTHER).items():
+        data[kind].extend(rows)
+    data["domains"].insert(
+        0, {"ObjectIdentifier": SID, "Properties": {"collected": True}}
+    )
+    sync(neo4j_session, write_zip(path, data), 1)
+    assert check_nodes(neo4j_session, "ADDomain", ["id"]) == {(SID,), (OTHER,)}
+    assert neo4j_session.run(
+        "MATCH (:ADObject)-[r:MEMBER_OF]->() RETURN count(r)"
+    ).value() == [10]
+    data["groups"][1]["Members"] = []
+    data["computers"].pop()
+
+    # Act
+    sync(neo4j_session, write_zip(path, data), 2)
+
+    # Assert
+    assert check_nodes(neo4j_session, "ADComputer", ["id"]) == {(f"{SID}-1101",)}
+    assert check_rels(neo4j_session, "ADUser", "id", "ADGroup", "id", "MEMBER_OF") == {
+        (f"{SID}-1100", f"{SID}-513"),
+        (f"{OTHER}-1100", f"{OTHER}-1200"),
+        (f"{OTHER}-1100", f"{OTHER}-513"),
+    }
+
+
+def test_uncollected_domain_is_not_cleaned(neo4j_session, tmp_path):
+    # Arrange
+    path = tmp_path / "domains.zip"
+    sync(neo4j_session, write_zip(path, snapshot(OTHER)), 1)
+    data = snapshot()
+    data["domains"].append(
+        {"ObjectIdentifier": OTHER, "Properties": {"collected": False}}
+    )
+
+    # Act
+    sync(neo4j_session, write_zip(path, data), 2)
+
+    # Assert
+    assert check_nodes(neo4j_session, "ADUser", ["id", "lastupdated"]) == {
+        (f"{SID}-1100", 2),
+        (f"{OTHER}-1100", 1),
+    }

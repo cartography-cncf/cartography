@@ -33,7 +33,7 @@ def test_each_file_must_be_complete(tmp_path, kind, override, message):
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
-        ("domainsid", OTHER, "another domain"),
+        ("domainsid", OTHER, "Uncollected domain"),
         ("domainsid", None, "Missing domain SID"),
         ("email", {"bad": "value"}, "email"),
         ("enabled", "no", "enabled"),
@@ -70,9 +70,12 @@ def test_multiple_domains(tmp_path):
     data["domains"].extend(snapshot(OTHER)["domains"])
     source = write_zip(tmp_path / "ad.zip", data)
 
-    # Act and Assert
-    with ZipFile(source) as archive, pytest.raises(ValueError, match="one live domain"):
-        validate(archive)
+    # Act
+    with ZipFile(source) as archive:
+        domains, _ = validate(archive)
+
+    # Assert
+    assert set(domains) == {SID, OTHER}
 
 
 def test_bom_and_unrelated_types(tmp_path):
@@ -87,10 +90,10 @@ def test_bom_and_unrelated_types(tmp_path):
 
     # Act
     with ZipFile(tmp_path / "bom.zip") as archive:
-        sid, files = validate(archive)
+        domains, files = validate(archive)
 
     # Assert
-    assert sid == SID
+    assert set(domains) == {SID}
     assert set(files) == {"users", "computers", "groups", "domains"}
 
 

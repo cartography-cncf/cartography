@@ -5,7 +5,7 @@ Cartography reads the archive without connecting to Active Directory.
 
 ## Prerequisites
 
-Use a complete, unfiltered collection of one domain in BloodHound data
+Use a complete, unfiltered collection of one or more domains in BloodHound data
 format version 6. Include both the Group and ObjectProps collection methods.
 Protect the ZIP as sensitive data.
 
@@ -28,7 +28,7 @@ Supply one JSON file each for domains, groups, users, and computers.
 Cartography checks the metadata, record counts, and membership input
 before writing. It ignores other SharpHound object types.
 
-Each import replaces the domain's membership snapshot. An empty array
+Each import replaces each collected domain's membership snapshot. An empty array
 with a matching count clears that object type. A filtered export can have
 valid metadata, so never use a filtered export for this sync.
 

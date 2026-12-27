@@ -2609,7 +2609,7 @@ class CLI:
                 str | None,
                 typer.Option(
                     "--bloodhound-source",
-                    help="Local SharpHound CE ZIP containing one domain with Group and ObjectProps data.",
+                    help="Local SharpHound CE ZIP with Group and ObjectProps data.",
                     rich_help_panel=PANEL_BLOODHOUND,
                     hidden=PANEL_BLOODHOUND not in visible_panels,
                 ),

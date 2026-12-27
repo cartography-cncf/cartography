@@ -1,4 +1,6 @@
 import logging
+from collections.abc import Iterator
+from typing import Any
 from zipfile import ZipFile
 
 import neo4j
@@ -9,6 +11,7 @@ from cartography.config import Config
 from cartography.graph.job import GraphJob
 from cartography.intel.bloodhound.parser import memberships
 from cartography.intel.bloodhound.parser import node
+from cartography.intel.bloodhound.parser import object_domain
 from cartography.intel.bloodhound.parser import records
 from cartography.intel.bloodhound.parser import validate
 from cartography.models.bloodhound.computer import ADComputerSchema
@@ -30,40 +33,53 @@ SCHEMAS = {
 @timeit
 def sync(neo4j_session: neo4j.Session, source: str, update_tag: int) -> None:
     with ZipFile(source) as archive:
-        sid, files = validate(archive)
-        logger.info("Importing SharpHound membership for domain %s", sid)
-        for kind, schema in {"domains": ADDomainSchema(), **SCHEMAS}.items():
-            rows = (
-                node(obj, sid)
-                for obj in records(archive, files[kind])
-                if not obj.get("IsDeleted")
-            )
-            load(
-                neo4j_session,
-                schema,
-                rows,
-                lastupdated=update_tag,
-                DOMAIN_SID=sid,
-                source_uri=f"{source}!{files[kind]}",
-            )
+        domains, files = validate(archive)
+        load(
+            neo4j_session,
+            ADDomainSchema(),
+            domains.values(),
+            lastupdated=update_tag,
+            source_uri=f"{source}!{files['domains']}",
+        )
+        for sid in domains:
+            sync_domain(neo4j_session, archive, files, sid, update_tag)
 
-        # All endpoints now exist. Primary group rows run last so they win ties.
-        for kind in SCHEMAS:
-            edges = (
-                edge
-                for obj in records(archive, files[kind])
-                if not obj.get("IsDeleted")
-                for edge in memberships(kind, obj, sid)
-            )
-            load_matchlinks(
-                neo4j_session,
-                ADMemberOfMatchLink(),
-                edges,
-                lastupdated=update_tag,
-                _sub_resource_label="ADDomain",
-                _sub_resource_id=sid,
-            )
 
+def sync_domain(
+    neo4j_session: neo4j.Session,
+    archive: ZipFile,
+    files: dict[str, str],
+    sid: str,
+    update_tag: int,
+) -> None:
+    logger.info("Importing SharpHound membership for domain %s", sid)
+
+    def objects(kind: str) -> Iterator[dict[str, Any]]:
+        for obj in records(archive, files[kind]):
+            if not obj.get("IsDeleted") and object_domain(obj) == sid:
+                yield obj
+
+    for kind, schema in SCHEMAS.items():
+        rows = (node(obj, sid) for obj in objects(kind))
+        load(
+            neo4j_session,
+            schema,
+            rows,
+            lastupdated=update_tag,
+            DOMAIN_SID=sid,
+            source_uri=f"{archive.filename}!{files[kind]}",
+        )
+    # All endpoints now exist. Primary group rows run last so they win ties.
+    for kind in SCHEMAS:
+        edges = (edge for obj in objects(kind) for edge in memberships(kind, obj, sid))
+        load_matchlinks(
+            neo4j_session,
+            ADMemberOfMatchLink(),
+            edges,
+            lastupdated=update_tag,
+            _sub_resource_label="ADDomain",
+            _sub_resource_id=sid,
+        )
     GraphJob.from_matchlink(ADMemberOfMatchLink(), "ADDomain", sid, update_tag).run(
         neo4j_session
     )

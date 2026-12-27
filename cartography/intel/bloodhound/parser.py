@@ -1,4 +1,4 @@
-"""Stream one complete SharpHound CE domain snapshot from a local ZIP."""
+"""Stream SharpHound CE domain snapshots from a local ZIP."""
 
 from codecs import BOM_UTF8
 from collections.abc import Iterator
@@ -39,14 +39,16 @@ def identifier(obj: dict[str, Any]) -> str:
     return value
 
 
+def object_domain(obj: dict[str, Any]) -> str:
+    sid = obj["Properties"].get("domainsid") or obj.get("DomainSID")
+    if not sid:
+        raise ValueError("Missing domain SID")
+    return sid.upper()
+
+
 def node(obj: dict[str, Any], domain_sid: str) -> dict[str, Any]:
     props = obj["Properties"]
-    sid = props.get("domainsid") or obj.get("DomainSID")
     oid = identifier(obj)
-    if not sid and oid != domain_sid:
-        raise ValueError("Missing domain SID")
-    if sid and sid.upper() != domain_sid:
-        raise ValueError(f"{oid} belongs to another domain")
     # Only copy attributes used by the schemas. The raw dump may contain passwords.
     row = {
         "id": oid,
@@ -127,14 +129,39 @@ def manifest(archive: ZipFile) -> tuple[dict[str, str], dict[str, int]]:
     return files, counts
 
 
-def validate(archive: ZipFile) -> tuple[str, dict[str, str]]:
+def domain_rows(
+    archive: ZipFile, filename: str, expected: int
+) -> dict[str, dict[str, Any]]:
+    """SharpHound can emit a collected marker separately from the domain details."""
+    domains: dict[str, dict[str, Any]] = {}
+    markers = set()
+    count = 0
+    for count, obj in enumerate(records(archive, filename), 1):
+        if obj.get("IsDeleted") or obj["Properties"].get("collected") is False:
+            continue
+        sid = identifier(obj)
+        if obj["Properties"] == {"collected": True}:
+            markers.add(sid)
+            continue
+        if (obj["Properties"].get("domainsid") or sid).upper() != sid:
+            raise ValueError(f"Inconsistent domain SID for {sid}")
+        row = node(obj, sid)
+        if sid in domains and domains[sid] != row:
+            raise ValueError(f"Conflicting domain records for {sid}")
+        domains[sid] = row
+    if count != expected:
+        raise ValueError(f"{filename} record count does not match metadata")
+    if not domains or markers.difference(domains):
+        raise ValueError("Missing collected domain details")
+    return domains
+
+
+def validate(archive: ZipFile) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
     files, counts = manifest(archive)
-    domains = records(archive, files["domains"])
-    domain = next(domains, None)
-    if not domain or domain.get("IsDeleted") or next(domains, None) is not None:
-        raise ValueError("Expected exactly one live domain")
-    domain_sid = identifier(domain)
+    domains = domain_rows(archive, files["domains"], counts["domains"])
     for kind, filename in files.items():
+        if kind == "domains":
+            continue
         count = 0
         for count, obj in enumerate(records(archive, filename), 1):
             try:
@@ -142,11 +169,14 @@ def validate(archive: ZipFile) -> tuple[str, dict[str, str]]:
                     raise ValueError("Expected a boolean for IsDeleted")
                 if obj.get("IsDeleted"):
                     continue
-                node(obj, domain_sid)
-                for _ in memberships(kind, obj, domain_sid):
+                sid = object_domain(obj)
+                if sid not in domains:
+                    raise ValueError(f"Uncollected domain {sid}")
+                node(obj, sid)
+                for _ in memberships(kind, obj, sid):
                     pass
             except (AttributeError, KeyError, TypeError, ValueError) as exc:
                 raise ValueError(f"{filename} record {count}: {exc}") from exc
         if count != counts[kind]:
             raise ValueError(f"{filename} record count does not match metadata")
-    return domain_sid, files
+    return domains, files

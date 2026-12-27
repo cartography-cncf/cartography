@@ -739,7 +739,7 @@ class Config:
     :type zendesk_oauth_token: str
     :param zendesk_oauth_token: OAuth access token used to authenticate Zendesk ingestion. Optional.
     :type bloodhound_source: str
-    :param bloodhound_source: Local SharpHound CE ZIP for one domain.
+    :param bloodhound_source: Local SharpHound CE ZIP for one or more domains.
     """
 
     def __init__(
