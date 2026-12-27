@@ -602,3 +602,64 @@ def test_missing_group_collection_on_one_input_does_not_delete_membership(
     assert (
         count == 1
     ), "GROUP from unrelated files authorized cleanup of uncollected group members"
+
+
+def test_primary_group_takes_precedence_over_explicit_member(neo4j_session, tmp_path):
+    # Arrange
+    data = fixture.collection()
+    data["groups"][0]["Members"] = data["groups"][2]["Members"]
+
+    # Act
+    _sync(neo4j_session, fixture.write_zip(tmp_path / "both.zip", data))
+
+    # Assert
+    assert neo4j_session.run(
+        "MATCH (:ADUser {id: $user})-[r:MEMBER_OF]->(:ADGroup {id: $group}) "
+        "RETURN r.is_primary_group",
+        user=fixture.ALICE_SID,
+        group=fixture.DOMAIN_USERS_SID,
+    ).value() == [True]
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_cross_domain_membership_uses_reporting_sub_resource(
+    neo4j_session, tmp_path, reverse
+):
+    # Arrange
+    data = fixture.collection()
+    _, partner = fixture.trust_collections()
+    group_id = f"{fixture.PARTNER_SID}-1110"
+    partner["groups"].append(
+        {
+            "ObjectIdentifier": group_id,
+            "Properties": {
+                "domainsid": fixture.PARTNER_SID,
+                "name": "OPS@PARTNER.TEST",
+            },
+            "Members": [{"ObjectIdentifier": fixture.ALICE_SID, "ObjectType": "User"}],
+        }
+    )
+    snapshots = [partner, data] if reverse else [data, partner]
+    for index, snapshot in enumerate(snapshots):
+        fixture.write_zip(tmp_path / "initial" / f"{index}.zip", snapshot)
+    query = (
+        "MATCH (:ADUser {id: $user})-[r:MEMBER_OF]->(:ADGroup {id: $group}) "
+        "RETURN r._sub_resource_id"
+    )
+    params = {"user": fixture.ALICE_SID, "group": group_id}
+
+    # Act
+    _sync(neo4j_session, tmp_path / "initial")
+    _sync(
+        neo4j_session, fixture.write_zip(tmp_path / "users.zip", data), NEXT_UPDATE_TAG
+    )
+
+    # Assert
+    assert neo4j_session.run(query, params).value() == [fixture.PARTNER_SID]
+    partner["groups"][0]["Members"] = []
+    _sync(
+        neo4j_session,
+        fixture.write_zip(tmp_path / "groups.zip", partner),
+        NEXT_UPDATE_TAG + 1,
+    )
+    assert neo4j_session.run(query, params).value() == []

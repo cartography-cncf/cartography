@@ -94,7 +94,15 @@ __all__ = [
 _BATCH_SIZE = 10_000
 _SUB_RESOURCE_LABEL = "ADDomain"
 
-_NODE_SCHEMAS: dict[str, ADUserSchema | ADGroupSchema | ADComputerSchema | ADOUSchema | ADGPOSchema | ADContainerSchema] = {
+_NODE_SCHEMAS: dict[
+    str,
+    ADUserSchema
+    | ADGroupSchema
+    | ADComputerSchema
+    | ADOUSchema
+    | ADGPOSchema
+    | ADContainerSchema,
+] = {
     USERS: ADUserSchema(),
     GROUPS: ADGroupSchema(),
     COMPUTERS: ADComputerSchema(),
@@ -330,7 +338,8 @@ def load_edges(
         )
 
     batcher = _Batcher(flush)
-    for validated in collection.files:
+    # Load explicit members first. A matching PrimaryGroupSID takes precedence.
+    for validated in sorted(collection.files, key=lambda f: f.data_type != GROUPS):
         logger.info(
             "Loading BloodHound relationships from %s",
             validated.provenance.source_uri,
@@ -392,7 +401,8 @@ def _load_trusts(
         MATCH (a:ADDomain)-[r:SAME_FOREST_TRUST|CROSS_FOREST_TRUST]->(b:ADDomain)
         WHERE b.id IN $domains AND NOT a.id IN $domains AND r._sub_resource_id = a.id
         RETURN type(r) AS kind, a.id AS source, b.id AS target
-        """, domains=list(domains),
+        """,
+        domains=list(domains),
     ):
         key = (record["kind"], record["source"], record["target"])
         updates.append({**record.data(), **trusts.pop(key, {})})
@@ -418,11 +428,17 @@ def _load_trusts(
     for (kind, sid, target_collected), rows in batches.items():
         schema = EDGE_KINDS[kind].schema
         if not target_collected:
-            assert isinstance(schema, (ADSameForestTrustMatchLink, ADCrossForestTrustMatchLink))
+            assert isinstance(
+                schema, (ADSameForestTrustMatchLink, ADCrossForestTrustMatchLink)
+            )
             schema = replace(schema, properties=ADTrustOutboundMatchLinkProperties())
         load_matchlinks(
-            neo4j_session, schema, rows, lastupdated=update_tag,
-            _sub_resource_label=_SUB_RESOURCE_LABEL, _sub_resource_id=sid,
+            neo4j_session,
+            schema,
+            rows,
+            lastupdated=update_tag,
+            _sub_resource_label=_SUB_RESOURCE_LABEL,
+            _sub_resource_id=sid,
         )
 
 
