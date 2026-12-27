@@ -14,8 +14,8 @@ The import runs in three phases:
    cleaned up when its collection method ran, so a partial SharpHound run never
    deletes data it did not collect.
 
-A failure in any phase raises before cleanup, which leaves the previous import
-in place.
+Validation runs before writes. A database failure can leave committed batches
+in the graph. Rerun the collection after resolving the failure.
 """
 
 import logging
@@ -32,6 +32,7 @@ import neo4j
 
 from cartography.client.core.tx import load
 from cartography.client.core.tx import load_matchlinks
+from cartography.client.core.tx import run_write_query
 from cartography.config import Config
 from cartography.graph.job import GraphJob
 from cartography.intel.bloodhound.collection import BloodHoundImportError
@@ -73,9 +74,6 @@ from cartography.models.bloodhound.relationships import ADGPLinkMatchLink
 from cartography.models.bloodhound.relationships import ADMemberOfMatchLink
 from cartography.models.bloodhound.relationships import ADSameForestTrustMatchLink
 from cartography.models.bloodhound.relationships import (
-    ADTrustInboundMatchLinkProperties,
-)
-from cartography.models.bloodhound.relationships import (
     ADTrustOutboundMatchLinkProperties,
 )
 from cartography.models.bloodhound.user import ADUserSchema
@@ -96,7 +94,7 @@ __all__ = [
 _BATCH_SIZE = 10_000
 _SUB_RESOURCE_LABEL = "ADDomain"
 
-_NODE_SCHEMAS: dict[str, CartographyNodeSchema] = {
+_NODE_SCHEMAS: dict[str, ADUserSchema | ADGroupSchema | ADComputerSchema | ADOUSchema | ADGPOSchema | ADContainerSchema] = {
     USERS: ADUserSchema(),
     GROUPS: ADGroupSchema(),
     COMPUTERS: ADComputerSchema(),
@@ -178,9 +176,22 @@ class _Batcher:
 # A missing collection method means "unknown", not "clear the property".
 # Keep the full model as the single definition of the available fields.
 _IDENTITY_FIELDS = {
-    "id", "objectid", "name", "domain", "domainsid", "distinguishedname",
-    "samaccountname", "hostname", "isdc", "haslaps", "collected", "forest_root_id",
-    "lastupdated", "source_uri", "collected_at", "collector_version",
+    "id",
+    "objectid",
+    "name",
+    "domain",
+    "domainsid",
+    "distinguishedname",
+    "samaccountname",
+    "hostname",
+    "isdc",
+    "haslaps",
+    "collected",
+    "forest_root_id",
+    "lastupdated",
+    "source_uri",
+    "collected_at",
+    "collector_version",
 }
 
 
@@ -205,7 +216,10 @@ def _node_schema(data_type: str, methods: int) -> CartographyNodeSchema:
     if len(refs) == len(fields(schema.properties)):
         return schema
     properties = make_dataclass(
-        f"{schema.label}CollectedProperties", refs, bases=(CartographyNodeProperties,), frozen=True
+        f"{schema.label}CollectedProperties",
+        refs,
+        bases=(CartographyNodeProperties,),
+        frozen=True,
     )
     return replace(schema, properties=properties())
 
@@ -269,7 +283,9 @@ def load_objects(
     def flush(data_type: str, domain_sid: str, rows: list[dict[str, Any]]) -> None:
         load(
             neo4j_session,
-            _node_schema(data_type, collection.collected_methods[data_type, domain_sid]),
+            _node_schema(
+                data_type, collection.collected_methods[data_type, domain_sid]
+            ),
             rows,
             lastupdated=update_tag,
             DOMAIN_SID=domain_sid,
@@ -299,33 +315,19 @@ def load_edges(
     collection: ValidatedCollection,
     update_tag: int,
 ) -> None:
+    # Domain trust records are small and can describe the same edge twice.
+    # Keep them separate from the tenant-scale membership and containment streams.
+    trusts: dict[tuple[str, str, str], dict[str, Any]] = {}
+
     def flush(kind: str, domain_sid: str, rows: list[dict[str, Any]]) -> None:
-        schema = EDGE_KINDS[kind].schema
-        batches = [(schema, rows)]
-        if isinstance(
-            schema, (ADSameForestTrustMatchLink, ADCrossForestTrustMatchLink)
-        ):
-            # Missing fields are SET to null by load_matchlinks(). Use a schema
-            # for each side so one domain cannot erase the other's settings.
-            batches = [
-                (
-                    replace(schema, properties=properties),
-                    [row for row in rows if field in row],
-                )
-                for field, properties in (
-                    ("trust_attributes_outbound", ADTrustOutboundMatchLinkProperties()),
-                    ("trust_attributes_inbound", ADTrustInboundMatchLinkProperties()),
-                )
-            ]
-        for batch_schema, batch_rows in batches:
-            load_matchlinks(
-                neo4j_session,
-                batch_schema,
-                batch_rows,
-                lastupdated=update_tag,
-                _sub_resource_label=_SUB_RESOURCE_LABEL,
-                _sub_resource_id=domain_sid,
-            )
+        load_matchlinks(
+            neo4j_session,
+            EDGE_KINDS[kind].schema,
+            rows,
+            lastupdated=update_tag,
+            _sub_resource_label=_SUB_RESOURCE_LABEL,
+            _sub_resource_id=domain_sid,
+        )
 
     batcher = _Batcher(flush)
     for validated in collection.files:
@@ -338,9 +340,90 @@ def load_edges(
                 continue
             domain_sid = object_domain_sid(validated.data_type, obj)
             for kind, row in iter_edges(validated.data_type, obj, validated.provenance):
-                if collection.was_collected(domain_sid, EDGE_KINDS[kind].methods, (validated.data_type,)):
+                if not collection.was_collected(
+                    domain_sid, EDGE_KINDS[kind].methods, (validated.data_type,)
+                ):
+                    continue
+                if kind in (SAME_FOREST_TRUST, CROSS_FOREST_TRUST):
+                    key = (kind, row["source_id"], row["target_id"])
+                    # Prefer the trusting domain for common fields and provenance.
+                    if "trust_attributes_outbound" in row:
+                        trusts.setdefault(key, {}).update(row)
+                    else:
+                        trusts[key] = {**row, **trusts.get(key, {})}
+                else:
                     batcher.add(kind, domain_sid, row)
     batcher.flush()
+    _load_trusts(neo4j_session, collection, trusts, update_tag)
+
+
+def _load_trusts(
+    neo4j_session: neo4j.Session,
+    collection: ValidatedCollection,
+    trusts: dict[tuple[str, str, str], dict[str, Any]],
+    update_tag: int,
+) -> None:
+    """For A -> B, A is the sub-resource once it reports Trusts.
+
+    B may discover an edge before A is imported. A's first Trusts snapshot
+    must also reconcile those edges even when its outgoing list is empty.
+    """
+    domains = {
+        sid
+        for sid in collection.domains
+        if collection.was_collected(sid, CollectionMethod.TRUSTS, (DOMAINS,))
+    }
+    if not domains:
+        return
+    run_write_query(
+        neo4j_session,
+        """
+        MATCH (a:ADDomain)-[r:SAME_FOREST_TRUST|CROSS_FOREST_TRUST]->(:ADDomain)
+        WHERE a.id IN $domains AND r._sub_resource_id <> a.id
+        SET r._sub_resource_id = a.id
+        """,
+        domains=list(domains),
+    )
+    # Refresh B's two inbound fields on existing A-scoped edges, including
+    # removals. A B-only import must not refresh A's lastupdated or provenance.
+    updates = []
+    for record in neo4j_session.run(
+        """
+        MATCH (a:ADDomain)-[r:SAME_FOREST_TRUST|CROSS_FOREST_TRUST]->(b:ADDomain)
+        WHERE b.id IN $domains AND NOT a.id IN $domains AND r._sub_resource_id = a.id
+        RETURN type(r) AS kind, a.id AS source, b.id AS target
+        """, domains=list(domains),
+    ):
+        key = (record["kind"], record["source"], record["target"])
+        updates.append({**record.data(), **trusts.pop(key, {})})
+    if updates:
+        run_write_query(
+            neo4j_session,
+            """
+            UNWIND $updates AS item
+            MATCH (:ADDomain {id: item.source})-[r:SAME_FOREST_TRUST|CROSS_FOREST_TRUST]->(:ADDomain {id: item.target})
+            WHERE type(r) = item.kind
+            SET r.tgt_delegation = item.tgt_delegation,
+                r.trust_attributes_inbound = item.trust_attributes_inbound
+            """,
+            updates=updates,
+        )
+
+    batches: dict[tuple[str, str, bool], list[dict[str, Any]]] = defaultdict(list)
+    for (kind, source, target), row in trusts.items():
+        if source in domains and "trust_attributes_outbound" not in row:
+            continue
+        sid = source if source in domains else target
+        batches[kind, sid, target in domains].append(row)
+    for (kind, sid, target_collected), rows in batches.items():
+        schema = EDGE_KINDS[kind].schema
+        if not target_collected:
+            assert isinstance(schema, (ADSameForestTrustMatchLink, ADCrossForestTrustMatchLink))
+            schema = replace(schema, properties=ADTrustOutboundMatchLinkProperties())
+        load_matchlinks(
+            neo4j_session, schema, rows, lastupdated=update_tag,
+            _sub_resource_label=_SUB_RESOURCE_LABEL, _sub_resource_id=sid,
+        )
 
 
 @timeit
@@ -387,11 +470,7 @@ def sync(
     update_tag: int,
     collected_at: str | None = None,
 ) -> None:
-    """Import one BloodHound collection.
-
-    Raises BloodHoundImportError, without writing anything, when the collection
-    is unreadable or incomplete.
-    """
+    """Validate all input before loading nodes and relationships in batches."""
     logger.info("Importing BloodHound collection from %s", reader.source_uri)
     with open_collection(reader) as files:
         collection = validate_collection(files, collected_at)

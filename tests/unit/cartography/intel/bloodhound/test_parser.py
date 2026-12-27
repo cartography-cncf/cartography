@@ -190,8 +190,12 @@ def test_was_collected_honors_collection_methods(tmp_path):
     collection = _validate(archive)
 
     # Assert
-    assert collection.was_collected(fixture.DOMAIN_SID, CollectionMethod.GROUP, ("groups",))
-    assert not collection.was_collected(fixture.DOMAIN_SID, CollectionMethod.TRUSTS, ("domains",))
+    assert collection.was_collected(
+        fixture.DOMAIN_SID, CollectionMethod.GROUP, ("groups",)
+    )
+    assert not collection.was_collected(
+        fixture.DOMAIN_SID, CollectionMethod.TRUSTS, ("domains",)
+    )
 
 
 def test_was_collected_treats_unreported_methods_as_full(tmp_path):
@@ -202,7 +206,9 @@ def test_was_collected_treats_unreported_methods_as_full(tmp_path):
     collection = _validate(archive)
 
     # Assert
-    assert collection.was_collected(fixture.DOMAIN_SID, CollectionMethod.TRUSTS, ("domains",))
+    assert collection.was_collected(
+        fixture.DOMAIN_SID, CollectionMethod.TRUSTS, ("domains",)
+    )
 
 
 def test_timestamp_from_filename():

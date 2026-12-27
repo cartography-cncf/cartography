@@ -176,7 +176,9 @@ class ValidatedCollection:
     def files_of(self, *data_types: str) -> list[ValidatedFile]:
         return [f for f in self.files if f.data_type in data_types]
 
-    def was_collected(self, domain_sid: str, methods: CollectionMethod, data_types: tuple[str, ...]) -> bool:
+    def was_collected(
+        self, domain_sid: str, methods: CollectionMethod, data_types: tuple[str, ...]
+    ) -> bool:
         """Require coverage in every file that declares the relationship."""
         for data_type in data_types:
             mask = self.collected_methods.get((data_type, domain_sid))

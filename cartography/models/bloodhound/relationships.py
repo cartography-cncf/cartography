@@ -2,7 +2,8 @@
 
 Each BloodHound edge kind gets its own relationship label so path queries can
 traverse specific abuse primitives. Every edge is a MatchLink between nodes the
-import already created, scoped to the domain whose object declared it.
+import already created. The trusting domain is the sub-resource for outgoing
+trusts once it reports them.
 """
 
 from dataclasses import dataclass
@@ -159,7 +160,7 @@ class ADTrustInboundMatchLinkProperties(ADTrustCommonMatchLinkProperties):
 class ADTrustMatchLinkProperties(
     ADTrustOutboundMatchLinkProperties, ADTrustInboundMatchLinkProperties
 ):
-    """Full trust schema; ingestion uses only the declaring domain's side."""
+    """Complete properties for a direct trust between two domains."""
 
 
 @dataclass(frozen=True)
