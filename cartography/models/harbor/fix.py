@@ -17,7 +17,7 @@ from cartography.models.extra_labels import FIX
 class HarborFixNodeProperties(CartographyNodeProperties):
     id: PropertyRef = PropertyRef(
         "id",
-        description="Registry ID, fixed version, and package name joined by `|`.",
+        description="JSON array of the image ID, vulnerability identifier, installed package ID, and fixed version.",
     )
     version: PropertyRef = PropertyRef(
         "fix_version",
@@ -81,9 +81,22 @@ class HarborFixToFindingRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class HarborFixToImageRel(CartographyRelSchema):
+    """Links a fix to the image whose scan reported it."""
+
+    target_node_label: str = "HarborImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("image_id")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "APPLIES_TO"
+    properties: HarborFixRelProperties = HarborFixRelProperties()
+
+
+@dataclass(frozen=True)
 class HarborFixSchema(CartographyNodeSchema):
     """
-    A package version that fixes a vulnerability found in at least one image.
+    An update that a Harbor scan reports for an installed package and finding in one image.
     """
 
     label: str = "HarborFix"
@@ -93,6 +106,7 @@ class HarborFixSchema(CartographyNodeSchema):
         [
             HarborPackageToFixRel(),
             HarborFixToFindingRel(),
+            HarborFixToImageRel(),
         ],
     )
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([FIX])

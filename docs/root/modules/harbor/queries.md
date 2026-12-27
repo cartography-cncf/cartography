@@ -13,7 +13,8 @@ RETURN c.name, img.uri, img.digest, f.name, r.status
 ## Find available fixes for an image
 
 ```cypher
-MATCH (img:HarborImage {digest: 'sha256:...'})<-[:DEPLOYED]-(p:HarborPackage)-[:SHOULD_UPDATE_TO]->(fix:HarborFix)-[:APPLIES_TO]->(f:HarborImageFinding)-[r:AFFECTS]->(img)
+MATCH (img:HarborImage {id: 'harbor.example.com@sha256:...'})<-[:APPLIES_TO]-(fix:HarborFix)
+MATCH (p:HarborPackage)-[:SHOULD_UPDATE_TO]->(fix)-[:APPLIES_TO]->(f:HarborImageFinding)-[r:AFFECTS]->(img)
 RETURN p.name, p.version, fix.version, f.name, r.severity
 ```
 

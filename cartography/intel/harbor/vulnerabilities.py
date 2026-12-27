@@ -1,3 +1,4 @@
+import json
 import logging
 from typing import Any
 
@@ -146,9 +147,13 @@ def transform(
         if fix_version := vulnerability.get("fix_version"):
             fixes.append(
                 {
-                    "id": f"{registry_id}|{fix_version}|{name}",
+                    "id": json.dumps(
+                        [image_id, vulnerability_id, package_id, fix_version],
+                        separators=(",", ":"),
+                    ),
                     "fix_version": fix_version,
                     "name": name,
+                    "image_id": image_id,
                     "package_id": package_id,
                     "finding_id": finding_id,
                 },
@@ -214,12 +219,14 @@ def refresh(
                 deployed.lastupdated = $UPDATE_TAG,
                 package.lastupdated = $UPDATE_TAG,
                 package_resource.lastupdated = $UPDATE_TAG
-            WITH registry, finding, package
+            WITH registry, image, finding, package
             MATCH (package)-[update:SHOULD_UPDATE_TO]->(fix:HarborFix)
                 -[applies:APPLIES_TO]->(finding)
+            MATCH (fix)-[for_image:APPLIES_TO]->(image)
             MATCH (fix)<-[fix_resource:RESOURCE]-(registry)
             SET update.lastupdated = $UPDATE_TAG,
                 applies.lastupdated = $UPDATE_TAG,
+                for_image.lastupdated = $UPDATE_TAG,
                 fix.lastupdated = $UPDATE_TAG,
                 fix_resource.lastupdated = $UPDATE_TAG
             """,

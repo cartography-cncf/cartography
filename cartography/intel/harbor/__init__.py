@@ -1,4 +1,6 @@
+import json
 import logging
+from tempfile import TemporaryFile
 from typing import Any
 
 import neo4j
@@ -16,8 +18,7 @@ from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
 
-# Artifacts and reports are read one at a time and written once this many rows
-# are waiting, so memory does not grow with the registry.
+# Bound inventory writes and flush report rows between individual reports.
 WRITE_BATCH_SIZE = 5000
 
 
@@ -133,31 +134,49 @@ def _sync_images(
         for rows in (image_rows, repository_image_rows, tag_rows):
             rows.clear()
 
-    for project_name, repository_name in repository_names:
-        artifacts = images.get(client, project_name, repository_name, sync_sboms)
-        transformed = images.transform_images(registry_id, artifacts)
-        repository_image_rows.extend(transformed)
-        image_rows.extend(
-            images.select_image_rows(transformed, seen_digests, scanned_digests),
+    # Keep deferred references on disk. Their targets can arrive in any page
+    # or repository, and there can be more references than fit in one batch.
+    with TemporaryFile(mode="w+t", encoding="utf-8") as manifest_references:
+        for project_name, repository_name in repository_names:
+            for artifact in images.get(
+                client, project_name, repository_name, sync_sboms
+            ):
+                image, references = images.transform_image(registry_id, artifact)
+                repository_image_rows.append(image)
+                if images.should_load_image(image, seen_digests, scanned_digests):
+                    image_rows.append(image)
+                    for reference in references:
+                        manifest_references.write(json.dumps(reference) + "\n")
+                if len(repository_image_rows) == WRITE_BATCH_SIZE:
+                    flush()
+
+                for tag in images.transform_tags(registry_id, artifact):
+                    tag_rows.append(tag)
+                    if len(tag_rows) == WRITE_BATCH_SIZE:
+                        flush()
+
+                # A manifest list's report only merges those of its platform images.
+                if image["type"] != "image":
+                    continue
+                digest = image["digest"]
+                if image.get("scan_status") == images.SCAN_SUCCEEDED:
+                    report_sources.setdefault(digest, (project_name, repository_name))
+                elif image.get("scan_status"):
+                    pending_digests.add(digest)
+                if image["sbom_digest"]:
+                    sbom_sources.setdefault(
+                        digest,
+                        (project_name, repository_name, image["sbom_digest"]),
+                    )
+        flush()
+        manifest_references.seek(0)
+        images.load_manifest_references(
+            neo4j_session,
+            (json.loads(line) for line in manifest_references),
+            registry_id,
+            update_tag,
+            WRITE_BATCH_SIZE,
         )
-        tag_rows.extend(images.transform_tags(registry_id, artifacts))
-        for image in transformed:
-            digest = image["digest"]
-            # A manifest list's report only merges those of its platform images.
-            if image["type"] != "image":
-                continue
-            if image.get("scan_status") == images.SCAN_SUCCEEDED:
-                report_sources.setdefault(digest, (project_name, repository_name))
-            elif image.get("scan_status"):
-                pending_digests.add(digest)
-            if image["sbom_digest"]:
-                sbom_sources.setdefault(
-                    digest,
-                    (project_name, repository_name, image["sbom_digest"]),
-                )
-        if len(repository_image_rows) >= WRITE_BATCH_SIZE:
-            flush()
-    flush()
 
     pending_digests -= report_sources.keys()
     pending_digests |= _sync_reports(

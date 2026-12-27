@@ -1032,25 +1032,54 @@ USER_LINKING_JOBS = (
     USER_OWNS_API_KEY,
     USER_AUTHORIZED_THIRD_PARTY_APP,
 )
+
+# The first component of a Docker reference is a registry when it contains a
+# dot or port, or is localhost. A runtime ID can include a scheme or omit the
+# repository entirely. Prefer its registry and fall back to the pod spec.
+_HARBOR_PULL_REGISTRY_MATCH = """
+(
+    NOT c:KubernetesContainer OR NOT ref:HarborImage OR coalesce(
+        head([
+            image_ref IN [c.status_image_id, c.image]
+            WHERE split(image_ref, '://')[-1] =~ '(localhost|[^/]*[.:][^/]*)/.+'
+            | toLower(split(split(image_ref, '://')[-1], '/')[0])
+        ]) = toLower(ref.registry_id),
+        true
+    )
+)
+"""
+
 CONTAINER_RESOLVED_IMAGE = AnalysisJob(
     name="Container RESOLVED_IMAGE analysis",
     short_name="resolved_image_analysis_container",
     cleanup_iterationsize=1000,
     statements=(
         AnalysisStatement(
-            match="MATCH (c:Container)-[:HAS_IMAGE]->(i:Image) WHERE NOT i:ImageManifestList",
+            match=f"""
+            MATCH (c:Container)-[:HAS_IMAGE]->(ref:Image)
+            WHERE NOT ref:ImageManifestList AND {_HARBOR_PULL_REGISTRY_MATCH}
+            """,
             effects=(
                 AddRelationship(
                     "c",
                     "RESOLVED_IMAGE",
-                    "i",
+                    "ref",
                     source_label="Container",
                     target_label="Image",
                 ),
             ),
         ),
         AnalysisStatement(
-            match="MATCH (c:Container)-[:HAS_IMAGE]->(:ImageManifestList)-[:CONTAINS_IMAGE]->(i:Image) WHERE c.architecture_normalized IS NOT NULL AND i._ont_architecture = c.architecture_normalized AND (c.os_normalized IS NULL OR i._ont_os = c.os_normalized) WITH c, collect(DISTINCT i) AS candidates WHERE size(candidates) = 1 WITH c, candidates[0] AS img",
+            match=f"""
+            MATCH (c:Container)-[:HAS_IMAGE]->(ref:ImageManifestList)-[:CONTAINS_IMAGE]->(i:Image)
+            WHERE c.architecture_normalized IS NOT NULL
+              AND i._ont_architecture = c.architecture_normalized
+              AND (c.os_normalized IS NULL OR i._ont_os = c.os_normalized)
+              AND {_HARBOR_PULL_REGISTRY_MATCH}
+            WITH c, collect(DISTINCT i) AS candidates
+            WHERE size(candidates) = 1
+            WITH c, candidates[0] AS img
+            """,
             effects=(
                 AddRelationship(
                     "c",

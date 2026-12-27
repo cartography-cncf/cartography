@@ -1,5 +1,7 @@
 import logging
 from collections.abc import Iterable
+from collections.abc import Iterator
+from dataclasses import replace
 from typing import Any
 
 import neo4j
@@ -7,12 +9,15 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.client.core.tx import load_matchlinks
+from cartography.client.core.tx import run_write_query
 from cartography.graph.job import GraphJob
+from cartography.helpers import batch
 from cartography.intel.harbor.client import HarborClient
 from cartography.intel.harbor.sboms import find_sbom_digest
 from cartography.intel.harbor.util import is_not_found
 from cartography.intel.harbor.util import optional_time
 from cartography.intel.supply_chain import extract_provenance_from_oci_config
+from cartography.models.core.relationships import OtherRelationships
 from cartography.models.harbor.image import HarborImageSchema
 from cartography.models.harbor.image import HarborRepositoryToImageMatchLink
 from cartography.models.harbor.tag import HarborImageTagSchema
@@ -41,31 +46,28 @@ def get(
     project_name: str,
     repository_name: str,
     with_accessories: bool = False,
-) -> list[dict[str, Any]]:
+) -> Iterator[dict[str, Any]]:
     """
-    Return the images and manifest lists of one repository, or an empty list when
-    the repository was deleted after Cartography listed it.
+    Stream the images and manifest lists of one repository.
     """
+    has_page = False
     try:
-        return [
-            artifact
-            for page in client.list_artifacts(
-                project_name,
-                repository_name,
-                with_accessories,
+        for page in client.list_artifacts(
+            project_name, repository_name, with_accessories
+        ):
+            has_page = True
+            yield from (
+                artifact for artifact in page if _is_image_or_manifest_list(artifact)
             )
-            for artifact in page
-            if _is_image_or_manifest_list(artifact)
-        ]
     except requests.HTTPError as e:
-        if not is_not_found(e):
+        # Once pages have been ingested, a failed listing must skip stale-data cleanup.
+        if has_page or not is_not_found(e):
             raise
         logger.warning(
             "Harbor repository %s/%s is gone; skipping its images.",
             project_name,
             repository_name,
         )
-        return []
 
 
 def _is_manifest_list(artifact: dict[str, Any]) -> bool:
@@ -111,70 +113,59 @@ def _transform_scan_overview(artifact: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def transform_images(
+def transform_image(
     registry_id: str,
-    artifacts: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """
-    Return one row for each artifact of one repository. Platform images come
-    before manifest lists, so that `CONTAINS_IMAGE` finds them.
-    """
-    # Harbor reports the variant only on the manifest list's reference.
-    variants = {
-        reference["child_digest"]: (reference.get("platform") or {}).get("variant")
-        for artifact in artifacts
-        for reference in artifact.get("references") or []
+    artifact: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Return an image row and any manifest references that need to be linked later."""
+    digest = artifact["digest"]
+    image: dict[str, Any] = {
+        "id": f"{registry_id}@{digest}",
+        "digest": digest,
+        "uri": f"{registry_id}/{artifact['repository_name']}",
+        "repository_uri": f"{registry_id}/{artifact['repository_name']}",
+        "media_type": artifact.get("manifest_media_type"),
+        "size": artifact.get("size"),
+        "push_time": optional_time(artifact.get("push_time")),
+        "pull_time": optional_time(artifact.get("pull_time")),
+        "labels": [label["name"] for label in artifact.get("labels") or []],
+        "sbom_digest": find_sbom_digest(artifact),
+        **_transform_scan_overview(artifact),
     }
-    images: list[dict[str, Any]] = []
-    for artifact in artifacts:
-        digest = artifact["digest"]
-        image: dict[str, Any] = {
-            "id": f"{registry_id}@{digest}",
-            "digest": digest,
-            "uri": f"{registry_id}/{artifact['repository_name']}",
-            "repository_uri": f"{registry_id}/{artifact['repository_name']}",
-            "media_type": artifact.get("manifest_media_type"),
-            "size": artifact.get("size"),
-            "push_time": optional_time(artifact.get("push_time")),
-            "pull_time": optional_time(artifact.get("pull_time")),
-            "labels": [label["name"] for label in artifact.get("labels") or []],
-            "sbom_digest": find_sbom_digest(artifact),
-            **_transform_scan_overview(artifact),
-        }
-        if _is_manifest_list(artifact):
-            image["type"] = "manifest_list"
-            image["child_image_digests"] = [
-                reference["child_digest"]
-                for reference in artifact.get("references") or []
-                if not _is_attestation(reference)
-            ]
-        else:
-            # `extra_attrs` holds the fields that Harbor keeps from the image
-            # config, in the config's own layout.
-            config = artifact.get("extra_attrs") or {}
-            image.update(
-                {
-                    "type": "image",
-                    "architecture": config.get("architecture") or None,
-                    "os": config.get("os") or None,
-                    "variant": variants.get(digest) or None,
-                    "created": optional_time(config.get("created")),
-                    **extract_provenance_from_oci_config(
-                        config,
-                        artifact.get("annotations"),
-                    ),
-                },
-            )
-        images.append(image)
-    return sorted(images, key=lambda image: image["type"])
+    if _is_manifest_list(artifact):
+        references = [
+            {
+                "manifest_id": image["id"],
+                "child_digest": reference["child_digest"],
+                "variant": (reference.get("platform") or {}).get("variant") or None,
+            }
+            for reference in artifact.get("references") or []
+            if not _is_attestation(reference)
+        ]
+        image["type"] = "manifest_list"
+        image["child_image_digests"] = [ref["child_digest"] for ref in references]
+        return image, references
+
+    # `extra_attrs` holds the fields that Harbor keeps from the image config.
+    config = artifact.get("extra_attrs") or {}
+    image.update(
+        {
+            "type": "image",
+            "architecture": config.get("architecture") or None,
+            "os": config.get("os") or None,
+            "created": optional_time(config.get("created")),
+            **extract_provenance_from_oci_config(config, artifact.get("annotations")),
+        },
+    )
+    return image, []
 
 
 def transform_tags(
     registry_id: str,
-    artifacts: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    return [
-        {
+    artifact: dict[str, Any],
+) -> Iterator[dict[str, Any]]:
+    for tag in artifact.get("tags") or []:
+        yield {
             "uri": f"{registry_id}/{artifact['repository_name']}:{tag['name']}",
             "name": tag["name"],
             "repository_uri": f"{registry_id}/{artifact['repository_name']}",
@@ -183,32 +174,25 @@ def transform_tags(
             "push_time": optional_time(tag.get("push_time")),
             "pull_time": optional_time(tag.get("pull_time")),
         }
-        for artifact in artifacts
-        for tag in artifact.get("tags") or []
-    ]
 
 
-def select_image_rows(
-    images: Iterable[dict[str, Any]],
+def should_load_image(
+    image: dict[str, Any],
     seen_digests: set[str],
     scanned_digests: set[str],
-) -> list[dict[str, Any]]:
+) -> bool:
     """
-    Return one row per digest. The same digest can be in several repositories,
-    and only some of their projects may have a scan result for it, so a row with
-    a result replaces an earlier one without.
+    Prefer the first row for each digest that has a scan result. The same digest
+    can appear in several repositories with different scan availability.
     """
-    selected: list[dict[str, Any]] = []
-    for image in images:
-        digest = image["digest"]
-        has_result = image.get("scan_status") == SCAN_SUCCEEDED
-        if digest in seen_digests and (not has_result or digest in scanned_digests):
-            continue
-        seen_digests.add(digest)
-        if has_result:
-            scanned_digests.add(digest)
-        selected.append(image)
-    return selected
+    digest = image["digest"]
+    has_result = image.get("scan_status") == SCAN_SUCCEEDED
+    if digest in seen_digests and (not has_result or digest in scanned_digests):
+        return False
+    seen_digests.add(digest)
+    if has_result:
+        scanned_digests.add(digest)
+    return True
 
 
 @timeit
@@ -220,11 +204,42 @@ def load_images(
 ) -> None:
     load(
         neo4j_session,
-        HarborImageSchema(),
+        # Some children may arrive on later pages or in other repositories.
+        replace(HarborImageSchema(), other_relationships=OtherRelationships([])),
         images,
         lastupdated=update_tag,
         REGISTRY_ID=registry_id,
     )
+
+
+@timeit
+def load_manifest_references(
+    neo4j_session: neo4j.Session,
+    references: Iterable[dict[str, Any]],
+    registry_id: str,
+    update_tag: int,
+    batch_size: int,
+) -> None:
+    """Link both endpoints after loading the inventory and set platform variants."""
+    for rows in batch(references, size=batch_size):
+        # Harbor reports a platform's variant on the manifest list's reference.
+        run_write_query(
+            neo4j_session,
+            """
+            UNWIND $ROWS AS ref
+            MATCH (manifest:HarborImage {id: ref.manifest_id, lastupdated: $UPDATE_TAG})
+            MATCH (child:HarborImage {id: $REGISTRY_ID + '@' + ref.child_digest,
+                                      lastupdated: $UPDATE_TAG})
+            MERGE (manifest)-[r:CONTAINS_IMAGE]->(child)
+            ON CREATE SET r.firstseen = timestamp()
+            SET r.lastupdated = $UPDATE_TAG,
+                child.variant = coalesce(child.variant, ref.variant),
+                child._ont_variant = coalesce(child._ont_variant, ref.variant)
+            """,
+            ROWS=rows,
+            REGISTRY_ID=registry_id,
+            UPDATE_TAG=update_tag,
+        )
 
 
 @timeit

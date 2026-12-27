@@ -1,3 +1,4 @@
+import json
 from copy import deepcopy
 
 import pytest
@@ -162,6 +163,40 @@ def test_sync_links_a_repository_to_untagged_and_shared_images(graph):
     }
 
 
+def test_sync_writes_artifact_batches_before_reading_later_pages(graph, monkeypatch):
+    # Arrange
+    monkeypatch.setattr(cartography.intel.harbor, "WRITE_BATCH_SIZE", 1)
+    list_artifacts = HarborClient.list_artifacts
+
+    def observe_artifact_pages(client, project_name, repository_name, with_accessories):
+        pages = list_artifacts(client, project_name, repository_name, with_accessories)
+        yield next(pages)
+        if project_name == "library":
+            assert check_nodes(graph, "HarborImage", ["digest"]) == {(INDEX,)}
+        yield from pages
+
+    monkeypatch.setattr(HarborClient, "list_artifacts", observe_artifact_pages)
+
+    # Act
+    with FakeHarbor(page_size=1) as harbor:
+        _sync(graph, harbor)
+
+    # Assert
+    assert check_rels(
+        graph,
+        "HarborImage",
+        "digest",
+        "HarborImage",
+        "digest",
+        "CONTAINS_IMAGE",
+    ) == {(INDEX, AMD64), (INDEX, ARM64)}
+    assert (ARM64, "v8", "v8") in check_nodes(
+        graph,
+        "HarborImage",
+        ["digest", "variant", "_ont_variant"],
+    )
+
+
 def test_sync_records_vulnerabilities(graph):
     # Act
     with FakeHarbor() as harbor:
@@ -297,14 +332,70 @@ def test_fixed_vulnerabilities_are_removed(graph):
     host = harbor.registry_id
 
     # Assert: only what the other image still has remains.
+    finding_id = f"{host}|CVE-2024-0001"
+    package_id = f"{host}|1.0|libssl"
+    image_id = f"{host}@{UNTAGGED}"
+    fix_id = json.dumps(
+        [image_id, "CVE-2024-0001", package_id, "1.1"], separators=(",", ":")
+    )
     assert _vulnerability_graph(graph) == {
-        (f"{host}|CVE-2024-0001", "AFFECTS", f"{host}@{UNTAGGED}"),
-        (f"{host}|CVE-2024-0001", "AFFECTS", f"{host}|1.0|libssl"),
-        (f"{host}|1.0|libssl", "DEPLOYED", f"{host}@{UNTAGGED}"),
-        (f"{host}|1.0|libssl", "SHOULD_UPDATE_TO", f"{host}|1.1|libssl"),
-        (f"{host}|1.1|libssl", "APPLIES_TO", f"{host}|CVE-2024-0001"),
+        (finding_id, "AFFECTS", image_id),
+        (finding_id, "AFFECTS", package_id),
+        (package_id, "DEPLOYED", image_id),
+        (package_id, "SHOULD_UPDATE_TO", fix_id),
+        (fix_id, "APPLIES_TO", finding_id),
+        (fix_id, "APPLIES_TO", image_id),
     }
     assert check_nodes(graph, "HarborPackage", ["name"]) == {("libssl",)}
+
+
+def _fixes_by_image(graph):
+    rows = graph.run(
+        """
+        MATCH (img:HarborImage)<-[:APPLIES_TO]-(fix:HarborFix)
+        MATCH (p:HarborPackage)-[:SHOULD_UPDATE_TO]->(fix)
+              -[:APPLIES_TO]->(f:HarborImageFinding)-[:AFFECTS]->(img)
+        RETURN img.digest, f.name, p.name, p.version, fix.version
+        """,
+    )
+    return {tuple(row.values()) for row in rows}
+
+
+def test_a_pending_scan_does_not_inherit_another_images_fix(graph):
+    with FakeHarbor() as harbor:
+        # Arrange: both images have the same CVE and package version. Only one has a fix.
+        harbor.reports[UNTAGGED]["vulnerabilities"][0].update(
+            status="will_not_fix",
+            fix_version="",
+        )
+
+        # Act
+        _sync(graph, harbor)
+
+        # Assert
+        assert _fixes_by_image(graph) == {
+            (AMD64, "CVE-2024-0001", "libssl", "1.0", "1.1"),
+            (AMD64, "GHSA-aaaa-bbbb-cccc", "requests", "1.0", "2.0"),
+        }
+
+        # Arrange: the reporting image loses the fix while the other scan is pending.
+        harbor.reports[AMD64]["vulnerabilities"][0].update(
+            status="will_not_fix",
+            fix_version="",
+        )
+        harbor.artifact("team/backend/api", UNTAGGED)["scan_overview"] = scan_overview(
+            "Running"
+        )
+        del harbor.reports[UNTAGGED]
+
+        # Act
+        _sync(graph, harbor, SECOND_TAG)
+
+        # Assert
+        assert _fixes_by_image(graph) == {
+            (AMD64, "GHSA-aaaa-bbbb-cccc", "requests", "1.0", "2.0"),
+        }
+        assert check_nodes(graph, "HarborFix", ["version"]) == {("2.0",)}
 
 
 def _package_version_rels(neo4j_session, update_tag: int) -> set[tuple[str, str, str]]:
@@ -431,13 +522,14 @@ def test_failed_read_does_not_delete_anything(graph):
 def test_each_registry_keeps_its_own_nodes(graph):
     # Arrange
     with FakeHarbor() as first, FakeHarbor() as second:
+        second.reports[UNTAGGED]["vulnerabilities"][0]["fix_version"] = "1.2"
         _sync(graph, first, FIRST_TAG)
-        _sync(graph, second, FIRST_TAG)
+        _sync(graph, second, SECOND_TAG)
         del first.artifacts["library/nginx"]
         del first.artifacts["team/backend/api"]
 
         # Act
-        _sync(graph, first, SECOND_TAG)
+        _sync(graph, first, SECOND_TAG + 1)
 
     # Assert
     assert check_nodes(graph, "HarborImage", ["registry_id", "digest"]) == {
@@ -447,17 +539,37 @@ def test_each_registry_keeps_its_own_nodes(graph):
         (second.registry_id, "CVE-2024-0001"),
         (second.registry_id, "GHSA-aaaa-bbbb-cccc"),
     }
+    assert check_nodes(graph, "HarborFix", ["registry_id", "version"]) == {
+        (second.registry_id, version) for version in ("1.1", "1.2", "2.0")
+    }
     assert len(check_nodes(graph, "HarborProject", ["id"])) == 4
 
 
-def test_kubernetes_container_resolves_to_the_vulnerable_image(graph):
+@pytest.mark.parametrize(
+    ("digest", "registry_source"),
+    [(INDEX, None), (INDEX, "runtime"), (INDEX, "spec"), (AMD64, "runtime")],
+)
+def test_kubernetes_container_resolves_to_the_vulnerable_image(
+    graph, digest, registry_source
+):
     # Arrange
-    with FakeHarbor() as harbor:
+    with FakeHarbor() as harbor, FakeHarbor() as mirror:
         _sync(graph, harbor)
-    # The kubelet reports the manifest list's digest for a multi-platform tag.
+        if registry_source:
+            _sync(graph, mirror)
     containers = deepcopy(KUBERNETES_CONTAINER_DATA)[:1]
-    containers[0]["status_image_sha"] = INDEX
-    containers[0]["architecture_normalized"] = "amd64"
+    container = containers[0]
+    container["status_image_sha"] = digest
+    container["status_image_id"] = f"docker-pullable://library/nginx@{digest}"
+    container["image"] = "library/nginx:1.27"
+    container["architecture_normalized"] = "amd64"
+    if registry_source == "runtime":
+        container["status_image_id"] = (
+            f"docker-pullable://{harbor.registry_id}/library/nginx@{digest}"
+        )
+        container["image"] = f"{mirror.registry_id}/library/nginx:1.27"
+    elif registry_source == "spec":
+        container["image"] = f"{harbor.registry_id}/library/nginx:1.27"
     pods = deepcopy(KUBERNETES_PODS_DATA)[:1]
     pods[0]["containers"] = containers
     cluster = {
@@ -481,12 +593,12 @@ def test_kubernetes_container_resolves_to_the_vulnerable_image(graph):
     # Assert
     rows = graph.run(
         """
-        MATCH (c:Container)-[:RESOLVED_IMAGE]->(:Image)<-[:AFFECTS]-(f:CVE)
-        RETURN c.name, f._ont_cve_id
+        MATCH (c:Container)-[:RESOLVED_IMAGE]->(i:Image)<-[:AFFECTS]-(f:CVE)
+        RETURN c.name, i.registry_id, i.digest, f._ont_cve_id
         """,
     )
     assert {tuple(row.values()) for row in rows} == {
-        ("my-pod-container", "CVE-2024-0001"),
+        ("my-pod-container", harbor.registry_id, AMD64, "CVE-2024-0001"),
     }
 
 
