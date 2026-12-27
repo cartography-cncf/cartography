@@ -170,40 +170,19 @@ class ValidatedCollection:
     trust_targets: dict[str, str | None] = field(default_factory=dict)
     # Domain SID -> merged node row for every imported domain.
     domain_rows: dict[str, dict[str, Any]] = field(default_factory=dict)
-    # (data type, domain SID) pairs with at least one object, live or deleted, in
-    # the import.
-    collected_types: set[tuple[str, str]] = field(default_factory=set)
-    # (data type, domain SID) -> meta.methods of the file holding its objects.
+    # Each input file reports its own collection methods. Zero means unreported.
     collected_methods: dict[tuple[str, str], int] = field(default_factory=dict)
 
     def files_of(self, *data_types: str) -> list[ValidatedFile]:
         return [f for f in self.files if f.data_type in data_types]
 
-    def was_collected(
-        self,
-        domain_sid: str,
-        methods: CollectionMethod,
-        data_types: tuple[str, ...] = (),
-    ) -> bool:
-        """Whether the methods ran for every declaring input type.
-
-        A zero mask is an unreported mask, treated as a full collection. Without
-        data_types, report whether any input for the domain collected the method.
-        """
-        if data_types:
-            return all(
-                (data_type, domain_sid) in self.collected_methods
-                and (
-                    self.collected_methods[data_type, domain_sid] == 0
-                    or bool(self.collected_methods[data_type, domain_sid] & methods)
-                )
-                for data_type in data_types
-            )
-        return any(
-            mask == 0 or bool(mask & methods)
-            for (_, sid), mask in self.collected_methods.items()
-            if sid == domain_sid
-        )
+    def was_collected(self, domain_sid: str, methods: CollectionMethod, data_types: tuple[str, ...]) -> bool:
+        """Require coverage in every file that declares the relationship."""
+        for data_type in data_types:
+            mask = self.collected_methods.get((data_type, domain_sid))
+            if mask is None or (mask and not mask & methods):
+                return False
+        return True
 
 
 @contextmanager
@@ -264,7 +243,10 @@ def object_domain_sid(data_type: str, obj: dict[str, Any]) -> str:
 
 
 def is_deleted(obj: dict[str, Any]) -> bool:
-    return bool(obj.get("IsDeleted"))
+    deleted = obj.get("IsDeleted", False)
+    if not isinstance(deleted, bool):
+        raise ValueError("IsDeleted must be a boolean")
+    return deleted
 
 
 def _typed_principal_ids(value: Any, field_name: str) -> list[str]:
@@ -598,7 +580,6 @@ def validate_collection(
                 )
             type_sources[key] = file.source_uri
             referenced_domains.setdefault(domain_sid, file.source_uri)
-            collection.collected_types.add(key)
             collection.collected_methods[key] = result.methods
 
     # An empty file names no domain. With a single domain in the import it can
@@ -608,7 +589,6 @@ def validate_collection(
     if len(collection.domains) == 1:
         (only_domain,) = collection.domains
         for result in empty_files:
-            collection.collected_types.add((result.file.data_type, only_domain))
             key = (result.file.data_type, only_domain)
             if key in type_sources:
                 raise BloodHoundImportError(
@@ -725,7 +705,8 @@ def _validate_file(
             if data_type == DOMAINS:
                 merged = merge_domain_row(result.domain_rows, node)
                 result.domains[node["id"]] = merged["name"]
-                result.trust_targets.update(trust_targets(obj))
+                if not methods or methods & CollectionMethod.TRUSTS:
+                    result.trust_targets.update(trust_targets(obj))
             for _ in iter_edges(data_type, obj, provenance):
                 pass
         except (KeyError, TypeError, ValueError, AttributeError) as exc:

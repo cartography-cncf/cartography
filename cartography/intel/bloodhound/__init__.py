@@ -22,7 +22,10 @@ import logging
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
+from dataclasses import fields
+from dataclasses import make_dataclass
 from dataclasses import replace
+from functools import lru_cache
 from typing import Any
 
 import neo4j
@@ -76,6 +79,8 @@ from cartography.models.bloodhound.relationships import (
     ADTrustOutboundMatchLinkProperties,
 )
 from cartography.models.bloodhound.user import ADUserSchema
+from cartography.models.core.common import PropertyRef
+from cartography.models.core.nodes import CartographyNodeProperties
 from cartography.models.core.nodes import CartographyNodeSchema
 from cartography.models.core.relationships import CartographyRelSchema
 from cartography.util import timeit
@@ -170,18 +175,50 @@ class _Batcher:
         self._size = 0
 
 
+# A missing collection method means "unknown", not "clear the property".
+# Keep the full model as the single definition of the available fields.
+_IDENTITY_FIELDS = {
+    "id", "objectid", "name", "domain", "domainsid", "distinguishedname",
+    "samaccountname", "hostname", "isdc", "haslaps", "collected", "forest_root_id",
+    "lastupdated", "source_uri", "collected_at", "collector_version",
+}
+
+
+@lru_cache(maxsize=64)
+def _node_schema(data_type: str, methods: int) -> CartographyNodeSchema:
+    """Limit partial imports to collected properties using the normal loader."""
+    schema = ADDomainSchema() if data_type == DOMAINS else _NODE_SCHEMAS[data_type]
+    if not methods:
+        return schema
+    refs = []
+    for prop in fields(schema.properties):
+        if prop.name in _IDENTITY_FIELDS:
+            required = 0
+        elif prop.name == "isaclprotected":
+            required = CollectionMethod.ACL
+        elif prop.name == "primarygroupsid":
+            required = CollectionMethod.GROUP
+        else:
+            required = CollectionMethod.OBJECT_PROPS
+        if not required or methods & required:
+            refs.append((prop.name, PropertyRef, getattr(schema.properties, prop.name)))
+    if len(refs) == len(fields(schema.properties)):
+        return schema
+    properties = make_dataclass(
+        f"{schema.label}CollectedProperties", refs, bases=(CartographyNodeProperties,), frozen=True
+    )
+    return replace(schema, properties=properties())
+
+
 @timeit
 def load_domains(
     neo4j_session: neo4j.Session,
     collection: ValidatedCollection,
     update_tag: int,
 ) -> None:
-    load(
-        neo4j_session,
-        ADDomainSchema(),
-        list(collection.domain_rows.values()),
-        lastupdated=update_tag,
-    )
+    for sid, row in collection.domain_rows.items():
+        schema = _node_schema(DOMAINS, collection.collected_methods[DOMAINS, sid])
+        load(neo4j_session, schema, [row], lastupdated=update_tag)
     load_trust_target_placeholders(neo4j_session, collection, update_tag)
 
 
@@ -232,7 +269,7 @@ def load_objects(
     def flush(data_type: str, domain_sid: str, rows: list[dict[str, Any]]) -> None:
         load(
             neo4j_session,
-            _NODE_SCHEMAS[data_type],
+            _node_schema(data_type, collection.collected_methods[data_type, domain_sid]),
             rows,
             lastupdated=update_tag,
             DOMAIN_SID=domain_sid,
@@ -301,7 +338,8 @@ def load_edges(
                 continue
             domain_sid = object_domain_sid(validated.data_type, obj)
             for kind, row in iter_edges(validated.data_type, obj, validated.provenance):
-                batcher.add(kind, domain_sid, row)
+                if collection.was_collected(domain_sid, EDGE_KINDS[kind].methods, (validated.data_type,)):
+                    batcher.add(kind, domain_sid, row)
     batcher.flush()
 
 
@@ -314,7 +352,7 @@ def cleanup(
     for domain_sid in sorted(collection.domains):
         parameters = {"UPDATE_TAG": update_tag, "DOMAIN_SID": domain_sid}
         for data_type, schema in _NODE_SCHEMAS.items():
-            if (data_type, domain_sid) not in collection.collected_types:
+            if (data_type, domain_sid) not in collection.collected_methods:
                 logger.info(
                     "Keeping existing %s of %s: none in this import.",
                     data_type,
@@ -323,12 +361,7 @@ def cleanup(
                 continue
             GraphJob.from_node_schema(schema, parameters).run(neo4j_session)
         for kind, edge_kind in EDGE_KINDS.items():
-            missing_types = [
-                data_type
-                for data_type in edge_kind.source_types
-                if (data_type, domain_sid) not in collection.collected_types
-            ]
-            if missing_types or not collection.was_collected(
+            if not collection.was_collected(
                 domain_sid,
                 edge_kind.methods,
                 edge_kind.source_types,

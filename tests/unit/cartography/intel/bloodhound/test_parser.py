@@ -190,8 +190,8 @@ def test_was_collected_honors_collection_methods(tmp_path):
     collection = _validate(archive)
 
     # Assert
-    assert collection.was_collected(fixture.DOMAIN_SID, CollectionMethod.GROUP)
-    assert not collection.was_collected(fixture.DOMAIN_SID, CollectionMethod.TRUSTS)
+    assert collection.was_collected(fixture.DOMAIN_SID, CollectionMethod.GROUP, ("groups",))
+    assert not collection.was_collected(fixture.DOMAIN_SID, CollectionMethod.TRUSTS, ("domains",))
 
 
 def test_was_collected_treats_unreported_methods_as_full(tmp_path):
@@ -202,7 +202,7 @@ def test_was_collected_treats_unreported_methods_as_full(tmp_path):
     collection = _validate(archive)
 
     # Assert
-    assert collection.was_collected(fixture.DOMAIN_SID, CollectionMethod.TRUSTS)
+    assert collection.was_collected(fixture.DOMAIN_SID, CollectionMethod.TRUSTS, ("domains",))
 
 
 def test_timestamp_from_filename():
@@ -375,7 +375,7 @@ def test_deleted_objects_count_toward_collected_scope(tmp_path):
     collection = _validate(archive)
 
     # Assert
-    assert ("gpos", fixture.DOMAIN_SID) in collection.collected_types
+    assert ("gpos", fixture.DOMAIN_SID) in collection.collected_methods
 
 
 def test_zip_without_timestamp_prefix_requires_override(tmp_path):
