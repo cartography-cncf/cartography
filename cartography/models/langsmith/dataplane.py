@@ -17,7 +17,9 @@ class LangSmithDataPlaneNodeProperties(CartographyNodeProperties):
         "name", extra_index=True, description="Data plane name."
     )
     status: PropertyRef = PropertyRef("status", description="Data plane status.")
-    url: PropertyRef = PropertyRef("url", description="URL of the data plane.")
+    url: PropertyRef = PropertyRef(
+        "api_url", description="URL of the data plane's API."
+    )
     created_at: PropertyRef = PropertyRef(
         "created_at", description="Timestamp when the data plane was registered."
     )

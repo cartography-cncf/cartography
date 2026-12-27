@@ -218,6 +218,29 @@ def test_sync_attributes_every_credential_to_its_owner(neo4j_session):
     ) == {("ci-deployer", WORKSPACE_PROD_ID)}
 
 
+def test_sync_shows_which_workspaces_a_key_reaches(neo4j_session):
+    # Act
+    _sync(neo4j_session, FakeLangSmithClient())
+
+    # Assert
+    assert check_rels(
+        neo4j_session,
+        "LangSmithApiKey",
+        "short_key",
+        "LangSmithWorkspace",
+        "id",
+        "SCOPED_TO",
+    ) == {("lsv2_sk_abcd", WORKSPACE_PROD_ID)}
+    assert check_nodes(
+        neo4j_session, "LangSmithApiKey", ["short_key", "is_tracing_key"]
+    ) == {
+        ("lsv2_sk_abcd", None),
+        ("lsv2_pt_wxyz", None),
+        ("lsv2_sc_1234", None),
+        ("lsv2_ws_prod", True),
+    }
+
+
 def test_sync_links_sso_and_access_policies_to_roles(neo4j_session):
     # Act
     _sync(neo4j_session, FakeLangSmithClient())
@@ -252,12 +275,15 @@ def test_sync_links_sso_and_access_policies_to_roles(neo4j_session):
     ) == {("Production projects only", CUSTOM_ROLE)}
     policy = neo4j_session.run(
         "MATCH (p:LangSmithAccessPolicy) "
-        "RETURN p.condition_summary AS summary, p.condition_tag_keys AS tag_keys"
+        "RETURN p.condition_summary AS summary, p.condition_tag_keys AS tag_keys, "
+        "p.permissions AS permissions, p.resource_types AS resource_types"
     ).single()
     assert policy["summary"] == (
         "(runs:read on project: resource_tag_key:environment equals prod)"
     )
     assert policy["tag_keys"] == ["environment"]
+    assert policy["permissions"] == ["runs:read"]
+    assert policy["resource_types"] == ["project"]
 
 
 def test_sync_links_deployments_to_the_agents_they_run(neo4j_session):
@@ -891,6 +917,7 @@ DATA_PLANES = "/orgs/current/data-planes"
 DATA_PLANE = {
     "id": "dd11dd11-0001-4001-8001-dd11dd11dd11",
     "name": "eu-hybrid",
+    "api_url": "https://eu.langsmith.example.com",
     "status": "active",
     "created_at": "2026-02-01T09:00:00Z",
 }
@@ -913,8 +940,8 @@ def test_a_denied_data_plane_listing_falls_back_to_the_summary_view(neo4j_sessio
     # Assert
     # The full view needs organization:infrastructure:read; the summary view still names
     # the data plane, just without its creation time.
-    assert check_nodes(neo4j_session, "LangSmithDataPlane", ["id", "name"]) == {
-        (DATA_PLANE["id"], DATA_PLANE["name"])
+    assert check_nodes(neo4j_session, "LangSmithDataPlane", ["id", "name", "url"]) == {
+        (DATA_PLANE["id"], DATA_PLANE["name"], DATA_PLANE["api_url"])
     }
 
 

@@ -119,6 +119,14 @@ OPTIONAL MATCH (proj)-[:TAGGED]->(t:LangSmithResourceTag {key: tag_key})
 RETURN p.name, p.effect, p.condition_summary, target.name, w.name, proj.name, tag_key, t.value
 ```
 
+## Find which workspaces a key can reach
+
+```cypher
+MATCH (k:LangSmithApiKey)-[:SCOPED_TO]->(w:LangSmithWorkspace)
+WHERE k.revoked_at IS NULL
+RETURN k.id, k.name, k.key_type, k.is_tracing_key, collect(w.name)
+```
+
 ## Find untagged tracing projects
 
 Tag-based conditions without `_if_exists` don't match these projects.
