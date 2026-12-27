@@ -1,7 +1,7 @@
-# BloodHound Configuration
+# BloodHound configuration
 
 Point Cartography at the output of a SharpHound CE collection. Cartography
-only reads files; it never runs a collector or connects to Active Directory.
+only reads files. It never runs a collector or connects to Active Directory.
 
 ## Prerequisites
 
@@ -38,9 +38,9 @@ cartography --neo4j-uri bolt://localhost:7687 \
             --bloodhound-source s3://my-security-bucket/bloodhound/
 ```
 
-## Input Artifacts
+## Input artifacts
 
-### Generate Input Artifacts
+### Generate input artifacts
 
 Run SharpHound CE with the `All` or `Default` collection method and keep the
 zip archive it writes:
@@ -52,7 +52,7 @@ SharpHound.exe --collectionmethods All
 `DCOnly` also works, but it skips host-level data such as sessions and local
 group membership.
 
-### Input Format
+### Input format
 
 - BloodHound CE JSON, data version 6. Legacy BloodHound (version 5 and
   earlier) is rejected.
@@ -74,4 +74,28 @@ group membership.
 | `is missing ... data` | The collection method skipped object data. Re-run with `All` or `Default`. |
 | `Cannot tell when ... was collected` | The file names have no timestamp prefix. Set `--bloodhound-collected-at`. |
 
-A failed import leaves the previously imported data unchanged.
+## Import and failure behavior
+
+Every supported file is validated before the first graph write. Invalid JSON,
+unsupported property values, missing required data, and inconsistent object
+counts raise an error naming the input file and leave the graph unchanged.
+
+Valid collections load in batches. A database or I/O failure after writes
+begin can leave already committed updates in the graph. Cleanup starts only
+after all loads succeed. A failure during cleanup can leave cleanup partially
+complete. Correct the failure and rerun the collection to finish the sync.
+
+Collection methods are checked per file and domain. A missing method preserves
+its existing node properties. A relationship kind is cleaned up only when all
+of its declaring file types collected that method. For example, `MEMBER_OF`
+needs Group collection in the users, groups, and computers inputs.
+
+For a trust from A to B, domain A is the sub-resource for cleanup once it
+collects Trusts. A refresh of B updates only the inbound settings on that
+edge. If B discovers the trust first, B is the sub-resource until A collects
+Trusts. When both domains appear in the same snapshot, A's outbound list
+determines whether the edge exists.
+
+Use unfiltered snapshots. A missing or zero method mask is treated as full
+coverage with a warning. A filtered export can have valid metadata and still
+cause cleanup to remove omitted objects.

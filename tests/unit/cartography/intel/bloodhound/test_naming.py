@@ -5,7 +5,7 @@ import pytest
 
 from cartography.intel.bloodhound import EDGE_KINDS
 
-DOCS = Path(__file__).parents[5] / "docs/root/modules/bloodhound/index.md"
+DOCS = Path("docs/root/modules/bloodhound/queries.md")
 
 
 def upper_snake(bloodhound_name: str) -> str:
