@@ -108,27 +108,46 @@ class ADGPLinkMatchLink(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
-class ADTrustMatchLinkProperties(ADEdgeMatchLinkProperties):
+class ADTrustCommonMatchLinkProperties(ADEdgeMatchLinkProperties):
     trust_type: PropertyRef = PropertyRef(
         "trust_type",
         description="Trust type as SharpHound reports it, such as `ParentChild`, `TreeRoot`, `Shortcut`, `External`, `Forest`, `Realm` or `Unknown`.",
     )
-    is_transitive: PropertyRef = PropertyRef(
-        "is_transitive",
-        description="Whether the trust is transitive.",
+    transitive: PropertyRef = PropertyRef(
+        "transitive",
+        description="Whether authentication through the AD trust extends to other trusted domains.",
     )
-    sid_filtering_enabled: PropertyRef = PropertyRef(
-        "sid_filtering_enabled",
-        description="Whether SID filtering is enforced on the trust.",
+
+
+@dataclass(frozen=True)
+class ADTrustOutboundMatchLinkProperties(ADTrustCommonMatchLinkProperties):
+    spoof_sid_history_blocked: PropertyRef = PropertyRef(
+        "spoof_sid_history_blocked",
+        description="SID filtering enabled by the trusting domain, blocking spoofed SID history.",
     )
-    tgt_delegation_enabled: PropertyRef = PropertyRef(
-        "tgt_delegation_enabled",
-        description="Whether TGT delegation is allowed across the trust.",
+    trust_attributes_outbound: PropertyRef = PropertyRef(
+        "trust_attributes_outbound",
+        description="Raw AD `trustAttributes` bitmask recorded by the trusting domain.",
     )
-    trust_attributes: PropertyRef = PropertyRef(
-        "trust_attributes",
-        description="Raw `trustAttributes` bitmask.",
+
+
+@dataclass(frozen=True)
+class ADTrustInboundMatchLinkProperties(ADTrustCommonMatchLinkProperties):
+    tgt_delegation: PropertyRef = PropertyRef(
+        "tgt_delegation",
+        description="Whether the trusted domain permits TGT delegation across this trust.",
     )
+    trust_attributes_inbound: PropertyRef = PropertyRef(
+        "trust_attributes_inbound",
+        description="Raw AD `trustAttributes` bitmask recorded by the trusted domain.",
+    )
+
+
+@dataclass(frozen=True)
+class ADTrustMatchLinkProperties(
+    ADTrustOutboundMatchLinkProperties, ADTrustInboundMatchLinkProperties
+):
+    """Full trust schema; ingestion uses only the declaring domain's side."""
 
 
 @dataclass(frozen=True)
@@ -146,7 +165,7 @@ class ADSameForestTrustMatchLink(CartographyRelSchema):
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "SAME_FOREST_TRUST"
-    properties: ADTrustMatchLinkProperties = ADTrustMatchLinkProperties()
+    properties: ADTrustCommonMatchLinkProperties = ADTrustMatchLinkProperties()
 
 
 @dataclass(frozen=True)
@@ -164,4 +183,4 @@ class ADCrossForestTrustMatchLink(CartographyRelSchema):
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "CROSS_FOREST_TRUST"
-    properties: ADTrustMatchLinkProperties = ADTrustMatchLinkProperties()
+    properties: ADTrustCommonMatchLinkProperties = ADTrustMatchLinkProperties()

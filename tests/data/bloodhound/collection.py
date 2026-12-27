@@ -327,3 +327,45 @@ def write_zip(
         for name, content in (raw_members or {}).items():
             archive.writestr(name, content)
     return path
+
+
+def trust_collections(
+    trust_type: str = "Forest", direction: str = "Outbound"
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
+    """Two domains reporting opposite sides of the same trust, with distinct settings."""
+    first: dict[str, list[dict[str, Any]]] = {
+        "domains": [
+            {
+                "ObjectIdentifier": DOMAIN_SID,
+                "Properties": {"name": DOMAIN_NAME, "domainsid": DOMAIN_SID},
+                "Trusts": [
+                    {
+                        "TargetDomainSid": PARTNER_SID,
+                        "TargetDomainName": PARTNER_NAME,
+                        "TrustDirection": direction,
+                        "TrustType": trust_type,
+                        "IsTransitive": True,
+                        "SidFilteringEnabled": False,
+                        "TGTDelegationEnabled": False,
+                        "TrustAttributes": 8,
+                    }
+                ],
+            }
+        ],
+        "users": [],
+        "groups": [],
+        "computers": [],
+    }
+    second = copy.deepcopy(first)
+    domain = second["domains"][0]
+    domain["ObjectIdentifier"] = PARTNER_SID
+    domain["Properties"] = {"name": PARTNER_NAME, "domainsid": PARTNER_SID}
+    domain["Trusts"][0].update(
+        TargetDomainSid=DOMAIN_SID,
+        TargetDomainName=DOMAIN_NAME,
+        TrustDirection="Bidirectional" if direction == "Bidirectional" else "Inbound",
+        SidFilteringEnabled=True,
+        TGTDelegationEnabled=True,
+        TrustAttributes=32,
+    )
+    return first, second

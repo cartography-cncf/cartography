@@ -47,6 +47,13 @@ the trusting domain to the trusted domain, as in BloodHound CE:
 a trust target is kept as a placeholder `ADDomain` with `collected` set to
 `false` until its own data is imported.
 
+Trust settings belong to the domain that reported them. On `A -> B` (A trusts
+B), `spoof_sid_history_blocked` records A's SID filtering and
+`trust_attributes_outbound` records A's AD trust attributes. `tgt_delegation`
+and `trust_attributes_inbound` come from B's record. Both records report
+`trust_type` and `transitive`. Importing either domain preserves the other
+side's settings, regardless of import order.
+
 ## Coming from BloodHound
 
 The schema follows BloodHound CE's, adapted to Cartography's naming

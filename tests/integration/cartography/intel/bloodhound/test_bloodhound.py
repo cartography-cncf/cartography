@@ -171,7 +171,7 @@ def test_sync_imports_structural_edges(neo4j_session, tmp_path):
         "MATCH (:ADDomain)-[r:CROSS_FOREST_TRUST]->(:ADDomain) RETURN r",
     ).single()["r"]
     assert trust["trust_type"] == "External"
-    assert trust["sid_filtering_enabled"] is True
+    assert trust["spoof_sid_history_blocked"] is True
 
 
 def test_reimport_keeps_identity_and_removes_stale_objects(neo4j_session, tmp_path):
@@ -448,3 +448,72 @@ def test_duplicate_domain_records_are_merged(neo4j_session, tmp_path):
         fixture.DOMAIN_NAME,
         "2016",
     ) in check_nodes(neo4j_session, "ADDomain", ["id", "name", "functionallevel"])
+
+
+@pytest.mark.parametrize(
+    "reverse", [False, True], ids=["outbound-first", "inbound-first"]
+)
+@pytest.mark.parametrize(
+    "combined", [False, True], ids=["separate-imports", "one-import"]
+)
+@pytest.mark.parametrize("trust_type", ["Forest", "ParentChild"])
+@pytest.mark.parametrize("direction", ["Outbound", "Bidirectional"])
+def test_trust_settings_belong_to_each_side(
+    neo4j_session, tmp_path, reverse, combined, trust_type, direction
+):
+    # Arrange
+    collections = fixture.trust_collections(trust_type, direction)
+    if reverse:
+        collections = collections[::-1]
+    archives = [
+        fixture.write_zip(tmp_path / str(index) / "collection.zip", data)
+        for index, data in enumerate(collections)
+    ]
+
+    # Act
+    if combined:
+        data = {
+            data_type: collections[0][data_type] + collections[1][data_type]
+            for data_type in collections[0]
+        }
+        _sync(neo4j_session, fixture.write_zip(tmp_path / "combined.zip", data))
+    else:
+        for index, archive in enumerate(archives):
+            _sync(neo4j_session, archive, TEST_UPDATE_TAG + index)
+
+    # Assert
+    kind = "CROSS_FOREST_TRUST" if trust_type == "Forest" else "SAME_FOREST_TRUST"
+    settings = {
+        (record["source"], record["target"]): record["settings"]
+        for record in neo4j_session.run(
+            f"MATCH (a:ADDomain)-[r:{kind}]->(b:ADDomain) "
+            "RETURN a.id AS source, b.id AS target, properties(r) AS settings"
+        )
+    }
+    expected = {
+        (fixture.DOMAIN_SID, fixture.PARTNER_SID): {
+            "trust_type": trust_type,
+            "transitive": True,
+            "spoof_sid_history_blocked": False,
+            "trust_attributes_outbound": 8,
+            "tgt_delegation": True,
+            "trust_attributes_inbound": 32,
+        }
+    }
+    if direction == "Bidirectional":
+        expected[(fixture.PARTNER_SID, fixture.DOMAIN_SID)] = {
+            "trust_type": trust_type,
+            "transitive": True,
+            "spoof_sid_history_blocked": True,
+            "trust_attributes_outbound": 32,
+            "tgt_delegation": False,
+            "trust_attributes_inbound": 8,
+        }
+    assert settings.keys() == expected.keys()
+    for endpoints, properties in expected.items():
+        actual = settings[endpoints]
+        assert {key: actual.get(key) for key in properties} == properties
+        assert (
+            not {"is_transitive", "tgt_delegation_enabled", "trust_attributes"}
+            & actual.keys()
+        )

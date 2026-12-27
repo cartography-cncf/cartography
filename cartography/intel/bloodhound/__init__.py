@@ -22,6 +22,7 @@ import logging
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
+from dataclasses import replace
 from typing import Any
 
 import neo4j
@@ -68,6 +69,12 @@ from cartography.models.bloodhound.relationships import ADCrossForestTrustMatchL
 from cartography.models.bloodhound.relationships import ADGPLinkMatchLink
 from cartography.models.bloodhound.relationships import ADMemberOfMatchLink
 from cartography.models.bloodhound.relationships import ADSameForestTrustMatchLink
+from cartography.models.bloodhound.relationships import (
+    ADTrustInboundMatchLinkProperties,
+)
+from cartography.models.bloodhound.relationships import (
+    ADTrustOutboundMatchLinkProperties,
+)
 from cartography.models.bloodhound.user import ADUserSchema
 from cartography.models.core.nodes import CartographyNodeSchema
 from cartography.models.core.relationships import CartographyRelSchema
@@ -256,14 +263,32 @@ def load_edges(
     update_tag: int,
 ) -> None:
     def flush(kind: str, domain_sid: str, rows: list[dict[str, Any]]) -> None:
-        load_matchlinks(
-            neo4j_session,
-            EDGE_KINDS[kind].schema,
-            rows,
-            lastupdated=update_tag,
-            _sub_resource_label=_SUB_RESOURCE_LABEL,
-            _sub_resource_id=domain_sid,
-        )
+        schema = EDGE_KINDS[kind].schema
+        batches = [(schema, rows)]
+        if isinstance(
+            schema, (ADSameForestTrustMatchLink, ADCrossForestTrustMatchLink)
+        ):
+            # Missing fields are SET to null by load_matchlinks(). Use a schema
+            # for each side so one domain cannot erase the other's settings.
+            batches = [
+                (
+                    replace(schema, properties=properties),
+                    [row for row in rows if field in row],
+                )
+                for field, properties in (
+                    ("trust_attributes_outbound", ADTrustOutboundMatchLinkProperties()),
+                    ("trust_attributes_inbound", ADTrustInboundMatchLinkProperties()),
+                )
+            ]
+        for batch_schema, batch_rows in batches:
+            load_matchlinks(
+                neo4j_session,
+                batch_schema,
+                batch_rows,
+                lastupdated=update_tag,
+                _sub_resource_label=_SUB_RESOURCE_LABEL,
+                _sub_resource_id=domain_sid,
+            )
 
     batcher = _Batcher(flush)
     for validated in collection.files:

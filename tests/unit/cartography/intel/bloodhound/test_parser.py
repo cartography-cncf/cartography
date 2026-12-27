@@ -476,3 +476,33 @@ def test_validate_collection_rejects_conflicting_domain_records(tmp_path):
     # Act and assert
     with pytest.raises(BloodHoundImportError, match="conflicting functionallevel"):
         _validate(archive)
+
+
+@pytest.mark.parametrize("direction", ["Outbound", "Inbound", "Bidirectional"])
+def test_trust_records_only_emit_the_declaring_sides_properties(direction):
+    # Arrange
+    domain = fixture.collection()["domains"][0]
+    domain["Trusts"][0]["TrustDirection"] = direction
+
+    # Act
+    trusts = [
+        row
+        for kind, row in iter_edges("domains", domain, PROVENANCE)
+        if kind.endswith("_TRUST")
+    ]
+
+    # Assert
+    assert len(trusts) == (2 if direction == "Bidirectional" else 1)
+    for row in trusts:
+        assert row["trust_type"] == "External"
+        assert row["transitive"] is False
+        if row["source_id"] == fixture.DOMAIN_SID:
+            assert row["spoof_sid_history_blocked"] is True
+            assert row["trust_attributes_outbound"] == 4
+            assert "tgt_delegation" not in row
+            assert "trust_attributes_inbound" not in row
+        else:
+            assert row["tgt_delegation"] is False
+            assert row["trust_attributes_inbound"] == 4
+            assert "spoof_sid_history_blocked" not in row
+            assert "trust_attributes_outbound" not in row
