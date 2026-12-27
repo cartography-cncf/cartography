@@ -50,7 +50,8 @@ a trust target is kept as a placeholder `ADDomain` with `collected` set to
 `false` until its own data is imported.
 
 Trust settings belong to the domain that reported them. On `A -> B` (A trusts
-B), `spoof_sid_history_blocked` records A's SID filtering and
+B), `sid_filtering_enabled` and `spoof_sid_history_blocked` both record A's
+SID filtering (the AD and BloodHound names for the same value), and
 `trust_attributes_outbound` records A's AD trust attributes. `tgt_delegation`
 and `trust_attributes_inbound` come from B's record. Both records report
 `trust_type` and `transitive`. Importing either domain preserves the other
@@ -66,9 +67,16 @@ conventions, so BloodHound queries translate mechanically:
 - **Relationship types** are the BloodHound edge name in UPPER_SNAKE, with
   acronyms kept whole: `MemberOf` becomes `MEMBER_OF` and `GPLink` becomes
   `GP_LINK`. Directions match BloodHound CE.
-- **Properties** keep BloodHound's lowercase names (`objectid`, `name`,
+- **Node properties** keep BloodHound's lowercase names (`objectid`, `name`,
   `domainsid`, `samaccountname`, `hasspn`, `enabled`, ...), except that times
   are datetimes rather than epoch seconds.
+- **Edge properties** use snake_case: `isprimarygroup` becomes
+  `is_primary_group`, `trusttype` becomes `trust_type`, `transitive` stays
+  `transitive`, `tgtdelegation` becomes `tgt_delegation`, and
+  `trustattributesinbound` / `trustattributesoutbound` become
+  `trust_attributes_inbound` / `trust_attributes_outbound`. BloodHound's
+  `spoofsidhistoryblocked` becomes `spoof_sid_history_blocked`, also exposed
+  as `sid_filtering_enabled` for readers familiar with AD terminology.
 
 | BloodHound edge | Cartography relationship |
 |---|---|

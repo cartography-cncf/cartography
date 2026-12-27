@@ -129,6 +129,10 @@ class ADTrustCommonMatchLinkProperties(ADEdgeMatchLinkProperties):
 
 @dataclass(frozen=True)
 class ADTrustOutboundMatchLinkProperties(ADTrustCommonMatchLinkProperties):
+    sid_filtering_enabled: PropertyRef = PropertyRef(
+        "spoof_sid_history_blocked",
+        description="SID filtering enabled by the trusting domain; the AD name for `spoof_sid_history_blocked`, with the same value.",
+    )
     spoof_sid_history_blocked: PropertyRef = PropertyRef(
         "spoof_sid_history_blocked",
         description="SID filtering enabled by the trusting domain, blocking spoofed SID history.",

@@ -495,6 +495,7 @@ def test_trust_settings_belong_to_each_side(
             "trust_type": trust_type,
             "transitive": True,
             "spoof_sid_history_blocked": False,
+            "sid_filtering_enabled": False,
             "trust_attributes_outbound": 8,
             "tgt_delegation": True,
             "trust_attributes_inbound": 32,
@@ -505,6 +506,7 @@ def test_trust_settings_belong_to_each_side(
             "trust_type": trust_type,
             "transitive": True,
             "spoof_sid_history_blocked": True,
+            "sid_filtering_enabled": True,
             "trust_attributes_outbound": 32,
             "tgt_delegation": False,
             "trust_attributes_inbound": 8,
@@ -539,3 +541,32 @@ def test_membership_marks_primary_and_regular_groups(neo4j_session, tmp_path):
         (fixture.SVC_SID, fixture.DOMAIN_USERS_SID, True),
         (fixture.WS01_SID, fixture.DOMAIN_COMPUTERS_SID, True),
     }
+
+
+@pytest.mark.parametrize("sid_filtering", [True, None], ids=["enabled", "unreported"])
+def test_sid_filtering_aliases_refresh_together(neo4j_session, tmp_path, sid_filtering):
+    # Arrange
+    outbound, inbound = fixture.trust_collections()
+    for index, data in enumerate((outbound, inbound)):
+        _sync(
+            neo4j_session,
+            fixture.write_zip(tmp_path / str(index) / "initial.zip", data),
+        )
+    outbound["domains"][0]["Trusts"][0]["SidFilteringEnabled"] = sid_filtering
+    updated = fixture.write_zip(tmp_path / "updated.zip", outbound)
+
+    # Act
+    _sync(neo4j_session, updated, NEXT_UPDATE_TAG)
+
+    # Assert
+    trust = neo4j_session.run(
+        "MATCH (:ADDomain {id: $source})-[r:CROSS_FOREST_TRUST]->"
+        "(:ADDomain {id: $target}) RETURN properties(r) AS settings",
+        source=fixture.DOMAIN_SID,
+        target=fixture.PARTNER_SID,
+    ).single()["settings"]
+    assert trust.get("sid_filtering_enabled") is sid_filtering
+    assert trust.get("spoof_sid_history_blocked") is sid_filtering
+    assert trust["tgt_delegation"] is True
+    assert trust["trust_attributes_inbound"] == 32
+    assert trust["trust_attributes_outbound"] == 8
