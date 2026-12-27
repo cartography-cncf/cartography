@@ -18,6 +18,7 @@ Add a relationship between Cartography nodes. Cover three flavours:
 3. **MatchLink relationship properties must include `lastupdated`, `_sub_resource_label`, `_sub_resource_id`** (all `set_in_kwargs=True`).
 4. **Always implement cleanup.** Standard rels: `GraphJob.from_node_schema()`. MatchLinks: `GraphJob.from_matchlink()`.
 5. **`sub_resource_relationship` always points to a tenant-like node.** See the `add-node-type` skill.
+6. **Match a tenant-scoped target by the ID its module builds**, such as an organization-scoped user ID, not by the provider's raw ID. See "Tenancy and node identity" in `AGENTS.md`.
 
 ## Instructions
 

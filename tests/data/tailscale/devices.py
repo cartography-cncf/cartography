@@ -42,6 +42,7 @@ TAILSCALE_DEVICES = [
         "expires": "2023-05-30T04:44:05Z",
         "authorized": "True",
         "isExternal": "False",
+        "isEphemeral": True,
         "machineKey": "",
         "nodeKey": "nodekey:01234567890abcdef",
         "blocksIncomingConnections": "False",

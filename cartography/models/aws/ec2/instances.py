@@ -74,8 +74,9 @@ class EC2InstanceNodeProperties(CartographyNodeProperties):
     )
     exposed_internet_type: PropertyRef = PropertyRef(
         "exposed_internet_type",
+        set_by_analysis=True,
         extra_index=True,
-        description="How the instance is exposed: `direct` (public IP plus an open inbound rule), `elb` and/or `elbv2` (behind an exposed load balancer of that kind).",
+        description="How the instance is exposed: `direct` (a public IP plus an inbound rule open to `0.0.0.0/0`, or a network interface with an IPv6 address plus an inbound rule open to `::/0`), `elb` and/or `elbv2` (behind an exposed load balancer of that kind).",
     )  # Populated by the AWS_EC2_ASSET_EXPOSURE_INSTANCE analysis job.
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     iaminstanceprofile: PropertyRef = PropertyRef(
@@ -149,8 +150,9 @@ class EC2InstanceNodeProperties(CartographyNodeProperties):
     )
     exposed_internet: PropertyRef = PropertyRef(
         "exposed_internet",
+        set_by_analysis=True,
         extra_index=True,
-        description="The `exposed_internet` flag on an EC2 instance is set to `True` when (1) the instance is part of an EC2 security group or is connected to a network interface connected to an EC2 security group that allows connectivity from the 0.0.0.0/0 subnet or (2) the instance is connected to an Elastic Load Balancer that has its own `exposed_internet` flag set to `True`.",
+        description="The `exposed_internet` flag on an EC2 instance is set to `True` when (1) the instance is part of an EC2 security group or is connected to a network interface connected to an EC2 security group that allows connectivity from the 0.0.0.0/0 subnet, (2) a network interface of the instance has an IPv6 address and is connected to an EC2 security group that allows connectivity from `::/0`, or (3) the instance is connected to an Elastic Load Balancer that has its own `exposed_internet` flag set to `True`.",
     )  # Populated by AWS_EC2_ASSET_EXPOSURE_JOBS.
     eks_cluster_name: PropertyRef = PropertyRef(
         "EksClusterName",
@@ -226,7 +228,7 @@ class EC2InstanceToEKSClusterRel(CartographyRelSchema):
     target_node_label: str = "AWSEKSCluster"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
         {
-            "name": PropertyRef("EksClusterName"),
+            "id": PropertyRef("EksClusterArn"),
         },
     )
     direction: LinkDirection = LinkDirection.OUTWARD

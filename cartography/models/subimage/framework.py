@@ -68,7 +68,7 @@ class SubImageFrameworkToTenantRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class SubImageFrameworkSchema(CartographyNodeSchema):
-    """A compliance framework configured in SubImage."""
+    """A compliance framework configured in Subimage."""
 
     label: str = "SubImageFramework"
     properties: SubImageFrameworkNodeProperties = SubImageFrameworkNodeProperties()

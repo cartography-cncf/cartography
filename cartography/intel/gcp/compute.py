@@ -13,18 +13,33 @@ from googleapiclient.errors import HttpError
 from cartography.client.core.tx import load
 from cartography.client.core.tx import run_write_query
 from cartography.graph.job import GraphJob
+from cartography.intel.gcp.backendservice import cleanup_gcp_backend_services
 from cartography.intel.gcp.backendservice import sync_gcp_backend_services
+from cartography.intel.gcp.cloud_armor import cleanup_gcp_cloud_armor_policies
 from cartography.intel.gcp.cloud_armor import sync_gcp_cloud_armor
+from cartography.intel.gcp.instancegroup import cleanup_gcp_instance_groups
 from cartography.intel.gcp.instancegroup import sync_gcp_instance_groups
+from cartography.intel.gcp.labels import cleanup as cleanup_labels
 from cartography.intel.gcp.labels import sync_labels
+from cartography.intel.gcp.network_endpoint_group import (
+    cleanup_gcp_network_endpoint_groups,
+)
+from cartography.intel.gcp.network_endpoint_group import (
+    sync_gcp_network_endpoint_groups,
+)
+from cartography.intel.gcp.ssl_policy import cleanup_gcp_ssl_policies
 from cartography.intel.gcp.ssl_policy import sync_gcp_ssl_policies
+from cartography.intel.gcp.target_https_proxy import cleanup_gcp_target_https_proxies
 from cartography.intel.gcp.target_https_proxy import sync_gcp_target_https_proxies
+from cartography.intel.gcp.target_ssl_proxy import cleanup_gcp_target_ssl_proxies
 from cartography.intel.gcp.target_ssl_proxy import sync_gcp_target_ssl_proxies
+from cartography.intel.gcp.util import aggregated_page_incomplete
 from cartography.intel.gcp.util import classify_gcp_http_error
 from cartography.intel.gcp.util import gcp_api_execute_with_retry
 from cartography.intel.gcp.util import is_permission_denied_error
 from cartography.intel.gcp.util import parse_compute_full_uri_to_partial_uri
 from cartography.intel.gcp.util import summarize_gcp_http_error
+from cartography.intel.gcp.util import with_return_partial_success
 from cartography.models.gcp.compute.firewall import GCPFirewallSchema
 from cartography.models.gcp.compute.firewall_target_tag import (
     GCPFirewallTargetTagSchema,
@@ -81,6 +96,10 @@ def get_zones_in_project(
         return res["items"]
     except HttpError as e:
         category = classify_gcp_http_error(e)
+        if category == "billing_disabled":
+            # Not a skip: sync() treats a billing-disabled project as having no
+            # Compute resources and cleans up what earlier syncs ingested.
+            raise
         if category == "api_disabled":
             logger.info(
                 "Google Compute Engine API access is not configured for project %s; skipping. %s",
@@ -268,9 +287,10 @@ def _get_gcp_vpn_aggregated(
     """
     Fetch all VPN resources of the given type ("vpnGateways" or "vpnTunnels")
     for a project via the Compute aggregatedList endpoint with
-    returnPartialSuccess=True: a single paginated request chain covers all
-    regions, and a region that fails (e.g. transient location error) reports a
-    per-scope `error` entry in the response instead of failing the whole call.
+    returnPartialSuccess=true (see with_return_partial_success): a single
+    paginated request chain covers all regions, and a region that fails (e.g.
+    transient location error) reports a per-scope `error` entry in the response
+    instead of failing the whole call.
 
     Expected access/configuration failures of the whole call (missing list
     permission, API not enabled, billing disabled, project not found) return
@@ -284,7 +304,7 @@ def _get_gcp_vpn_aggregated(
     """
     api = getattr(compute, resource)()
     try:
-        req = api.aggregatedList(project=projectid, returnPartialSuccess=True)
+        req = with_return_partial_success(api.aggregatedList(project=projectid))
     except HttpError as e:
         if _is_skippable_vpn_list_error(e):
             logger.warning(
@@ -338,25 +358,14 @@ def _get_gcp_vpn_aggregated(
                     warning_code or scope_data.get("error"),
                 )
             items.extend(scope_data.get(resource, []))
-        # Missing data can also be reported at the page level, outside items:
-        # a non-empty `unreachables` list, or a top-level `warning` whose code
-        # is not the benign NO_RESULTS_ON_PAGE (e.g. UNREACHABLE).
-        if res.get("unreachables"):
+        if aggregated_page_incomplete(res):
             incomplete = True
             logger.warning(
-                "GCP: %s.aggregatedList for project %s reported unreachable scopes %s; suppressing cleanup for the project.",
+                "GCP: %s.aggregatedList for project %s reported missing scopes (unreachables: %s, warning: %s); suppressing cleanup for the project.",
                 resource,
                 projectid,
-                res["unreachables"],
-            )
-        page_warning_code = (res.get("warning") or {}).get("code")
-        if page_warning_code and page_warning_code != "NO_RESULTS_ON_PAGE":
-            incomplete = True
-            logger.warning(
-                "GCP: %s.aggregatedList for project %s returned warning %s; suppressing cleanup for the project.",
-                resource,
-                projectid,
-                page_warning_code,
+                res.get("unreachables"),
+                (res.get("warning") or {}).get("code"),
             )
         req = api.aggregatedList_next(previous_request=req, previous_response=res)
     return items, incomplete
@@ -2125,6 +2134,30 @@ def _zones_to_regions(zones: list[dict]) -> list[str]:
     return list(regions)
 
 
+def cleanup_gcp_compute(
+    neo4j_session: neo4j.Session,
+    common_job_parameters: dict,
+) -> None:
+    cleanup_gcp_instances(neo4j_session, common_job_parameters)
+    cleanup_labels(neo4j_session, "gcp_instance", common_job_parameters)
+    cleanup_gcp_instance_groups(neo4j_session, common_job_parameters)
+    cleanup_gcp_network_endpoint_groups(neo4j_session, common_job_parameters)
+    cleanup_gcp_forwarding_rules(neo4j_session, common_job_parameters)
+    cleanup_gcp_target_https_proxies(neo4j_session, common_job_parameters)
+    cleanup_gcp_target_ssl_proxies(neo4j_session, common_job_parameters)
+    cleanup_gcp_ssl_policies(neo4j_session, common_job_parameters)
+    cleanup_gcp_backend_services(neo4j_session, common_job_parameters)
+    cleanup_gcp_cloud_armor_policies(neo4j_session, common_job_parameters)
+    cleanup_gcp_firewall_rules(neo4j_session, common_job_parameters)
+    cleanup_gcp_vpn_tunnels(neo4j_session, common_job_parameters)
+    cleanup_orphan_gcp_vpn_gateway_stubs(neo4j_session)
+    cleanup_gcp_vpn_gateways(neo4j_session, common_job_parameters)
+    cleanup_gcp_subnets(neo4j_session, common_job_parameters)
+    cleanup_gcp_vpc_peerings(neo4j_session, common_job_parameters)
+    cleanup_orphan_gcp_vpc_stubs(neo4j_session)
+    cleanup_gcp_vpcs(neo4j_session, common_job_parameters)
+
+
 def sync(
     neo4j_session: neo4j.Session,
     compute: Resource,
@@ -2144,7 +2177,21 @@ def sync(
     :return: Nothing
     """
     logger.info("Syncing Compute objects for project %s.", project_id)
-    zones = get_zones_in_project(project_id, compute)
+    try:
+        zones = get_zones_in_project(project_id, compute)
+    except HttpError as e:
+        if classify_gcp_http_error(e) != "billing_disabled":
+            raise
+        # GCP stops a project's Compute resources when its billing is disabled
+        # and no longer lists them, so keeping the last-seen copies would show
+        # them as live indefinitely.
+        logger.info(
+            "Billing is disabled for project %s; removing its Compute resources from the graph. %s",
+            project_id,
+            summarize_gcp_http_error(e),
+        )
+        cleanup_gcp_compute(neo4j_session, common_job_parameters)
+        return
     # Only pull additional assets for this project if the Compute API is enabled
     if zones is None:
         return
@@ -2227,8 +2274,15 @@ def sync(
             gcp_update_tag,
             common_job_parameters,
         )
-        # Cloud Armor policies must exist before backend services so PROTECTS rels
-        # can resolve in the same sync cycle.
+        sync_gcp_network_endpoint_groups(
+            neo4j_session,
+            compute,
+            project_id,
+            gcp_update_tag,
+            common_job_parameters,
+        )
+        # Cloud Armor policies, instance groups and NEGs must exist before backend
+        # services so PROTECTS and ROUTES_TO rels can resolve in the same sync cycle.
         sync_gcp_cloud_armor(
             neo4j_session,
             compute,

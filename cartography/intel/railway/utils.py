@@ -3,6 +3,7 @@ import re
 import time
 from typing import Any
 
+import backoff
 import requests
 
 from cartography.util import timeit
@@ -17,6 +18,9 @@ _MAX_RETRIES = 5
 _MAX_RETRY_AFTER_SECONDS = 300
 _DEFAULT_RETRY_AFTER_SECONDS = 30
 _RATE_LIMIT_WARN_THRESHOLD = 10
+# Railway's generic failure for a valid query it could not serve just then. It arrives with
+# HTTP 200, so the session's status-based retries never see it.
+_TRANSIENT_ERROR_MESSAGE = "problem processing request"
 _UUID_RE = re.compile(r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
 
 
@@ -44,6 +48,35 @@ class RailwayGraphQLError(Exception):
         """
         return bool(self.errors) and all(
             "not authorized" in error.get("message", "").lower()
+            for error in self.errors
+        )
+
+    @property
+    def is_transient(self) -> bool:
+        """
+        True when any reported error is Railway's generic processing failure.
+
+        One is enough: Railway did not finish answering the document, so the errors
+        reported beside it are not its final answer either.
+        """
+        return any(
+            error.get("message", "").strip().lower() == _TRANSIENT_ERROR_MESSAGE
+            for error in self.errors
+        )
+
+    @property
+    def is_project_gone(self) -> bool:
+        """
+        True when every reported error says the queried project is missing or refused.
+
+        A project deleted after the workspace listing returned it answers later
+        per-project queries with either `Project not found` or `Not Authorized`, depending
+        on how far Railway's deletion has got. Callers skip that project rather than abort
+        the workspace sync.
+        """
+        return bool(self.errors) and all(
+            error.get("message", "").strip().lower()
+            in ("project not found", "not authorized")
             for error in self.errors
         )
 
@@ -120,6 +153,13 @@ def _warn_if_rate_limit_low(response: requests.Response) -> None:
 
 
 @timeit
+@backoff.on_exception(  # type: ignore[misc]
+    backoff.expo,
+    RailwayGraphQLError,
+    max_tries=_MAX_RETRIES,
+    giveup=lambda err: not err.is_transient,
+    factor=2,
+)
 def call_railway_api(
     api_session: requests.Session,
     base_url: str,
@@ -134,7 +174,8 @@ def call_railway_api(
     :param query: The GraphQL document to execute.
     :param variables: GraphQL variables for the document.
     :return: The `data` object of the response.
-    :raises RailwayGraphQLError: if the response body contains any GraphQL errors.
+    :raises RailwayGraphQLError: if the response body contains any GraphQL errors. A
+        transient one is retried first.
     """
     payload = {"query": query, "variables": variables or {}}
 

@@ -39,7 +39,7 @@ class SubImageNeo4jUserToTenantRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class SubImageNeo4jUserSchema(CartographyNodeSchema):
-    """A Neo4j database user configured in SubImage."""
+    """A Neo4j database user configured in Subimage."""
 
     label: str = "SubImageNeo4jUser"
     properties: SubImageNeo4jUserNodeProperties = SubImageNeo4jUserNodeProperties()

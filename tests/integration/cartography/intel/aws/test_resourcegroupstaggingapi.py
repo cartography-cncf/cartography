@@ -1,4 +1,5 @@
 import copy
+import logging
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
@@ -37,7 +38,7 @@ TEST_UPDATE_TAG = 123456789
     "get_tags",
     return_value=copy.deepcopy(GET_RESOURCES_RESPONSE),
 )
-def test_sync_tags(mock_get_tags, mock_get_instances, neo4j_session):
+def test_sync_tags(mock_get_tags, mock_get_instances, neo4j_session, caplog):
     """
     Verify that sync() creates AWSTag nodes and (Resource)-[:TAGGED]->(AWSTag) relationships.
     """
@@ -53,6 +54,11 @@ def test_sync_tags(mock_get_tags, mock_get_instances, neo4j_session):
         TEST_ACCOUNT_ID,
         TEST_UPDATE_TAG,
         {"UPDATE_TAG": TEST_UPDATE_TAG, "AWS_ID": TEST_ACCOUNT_ID},
+    )
+
+    caplog.set_level(
+        logging.INFO,
+        logger="cartography.intel.aws.resourcegroupstaggingapi",
     )
 
     # Act - sync tags using the sync() function
@@ -96,6 +102,17 @@ def test_sync_tags(mock_get_tags, mock_get_instances, neo4j_session):
         "MATCH (n:AWSTag) RETURN keys(n) AS props",
     ).single()["props"]
     assert "region" not in region_props
+
+    # Per-resource-type lines are DEBUG; INFO gets one summary per region.
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "cartography.intel.aws.resourcegroupstaggingapi"
+        and record.levelno == logging.INFO
+    ] == [
+        "Syncing AWS tags for account 1234 and region us-east-1",
+        "Loaded 1 tags on 1 resources (region=us-east-1)",
+    ]
 
 
 def test_sync_tags_scopes_to_correct_region(neo4j_session):
@@ -162,6 +179,48 @@ def test_sync_tags_scopes_to_correct_region(neo4j_session):
         (LOAD_BALANCERS_US_EAST_1[0]["id"], "env:prod"),
         (LOAD_BALANCERS_US_WEST_2[0]["id"], "env:staging"),
     }
+
+
+def test_sync_tags_attaches_ecs_service_tags(neo4j_session):
+    service_arn = "arn:aws:ecs:us-east-1:1234:service/web-cluster/web"
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
+    neo4j_session.run(
+        "MATCH (account:AWSAccount{id: $account_id}) "
+        "MERGE (service:AWSECSService{id: $arn}) SET service.lastupdated = $tag "
+        "MERGE (account)-[:RESOURCE]->(service)",
+        account_id=TEST_ACCOUNT_ID,
+        arn=service_arn,
+        tag=TEST_UPDATE_TAG,
+    )
+
+    with patch.object(
+        rgta,
+        "get_tags",
+        return_value=[
+            {
+                "ResourceARN": service_arn,
+                "Tags": [{"Key": "team", "Value": "web"}],
+            },
+        ],
+    ):
+        sync(
+            neo4j_session,
+            MagicMock(),
+            [TEST_REGION],
+            TEST_ACCOUNT_ID,
+            TEST_UPDATE_TAG,
+            {"UPDATE_TAG": TEST_UPDATE_TAG, "AWS_ID": TEST_ACCOUNT_ID},
+        )
+
+    assert check_rels(
+        neo4j_session,
+        "AWSECSService",
+        "id",
+        "AWSTag",
+        "id",
+        "TAGGED",
+        rel_direction_right=True,
+    ) == {(service_arn, "team:web")}
 
 
 @patch.object(cartography.intel.aws.redshift, "get_redshift_cluster_data")

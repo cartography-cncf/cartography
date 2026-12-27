@@ -73,7 +73,7 @@ def test_load_openai_adminapikeys(mock_api, neo4j_session):
     expected_rels = {
         (
             "key_abc",
-            "user-uJeighaeFair8shaa2av",
+            f"{TEST_ORG_ID}/user-uJeighaeFair8shaa2av",
         ),
     }
     assert (

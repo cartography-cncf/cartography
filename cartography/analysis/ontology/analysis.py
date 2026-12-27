@@ -1,3 +1,5 @@
+from typing import NamedTuple
+
 from cartography.graph.analysis import AddRelationship
 from cartography.graph.analysis import AnalysisJob
 from cartography.graph.analysis import AnalysisStatement
@@ -169,25 +171,6 @@ DEVICE_AFFECTS_S1_FINDING = AnalysisJob(
         ),
     ),
 )
-DEVICE_AFFECTS_CROWDSTRIKE_FINDING = AnalysisJob(
-    name="Ontology - CrowdstrikeFinding AFFECTS Device linking",
-    short_name="ontology_devices_crowdstrike_finding_affects",
-    statements=(
-        AnalysisStatement(
-            match="MATCH (d:Device)-[obs:OBSERVED_AS]->(:CrowdstrikeHost)-[:HAS_VULNERABILITY]->(:CrowdstrikeSpotlightVulnerability)-[:HAS_CVE]->(f:CrowdstrikeFinding)",
-            effects=(
-                AddRelationship(
-                    "f",
-                    "AFFECTS",
-                    "d",
-                    source_label="CrowdstrikeFinding",
-                    target_label="Device",
-                ),
-            ),
-            incremental_on=("d", IncrementalMatch("obs", relationship=True)),
-        ),
-    ),
-)
 DEVICE_AFFECTS_HUNTRESS_INCIDENT_REPORT = AnalysisJob(
     name="Ontology - HuntressIncidentReport AFFECTS Device linking",
     short_name="ontology_devices_huntress_incident_report_affects",
@@ -210,17 +193,36 @@ DEVICE_AFFECTS_HUNTRESS_INCIDENT_REPORT = AnalysisJob(
 DEVICE_LINKING_JOBS = (
     DEVICE_OWNS_LINKING,
     DEVICE_AFFECTS_S1_FINDING,
-    DEVICE_AFFECTS_CROWDSTRIKE_FINDING,
     DEVICE_AFFECTS_HUNTRESS_INCIDENT_REPORT,
 )
+# An ingress host rule names the hostname, but DNS resolves that name to the load
+# balancer the controller provisions, never to the Ingress object. A shared name says
+# nothing about which load balancer serves the traffic: the record can alias a separate
+# load balancer bound through a TargetGroupBinding. Only host records match: an NS
+# record with the same name delegates a zone and says nothing about the host.
+_INGRESS_HOST_RECORD_TYPES = "['A', 'AAAA', 'CNAME', 'ALIAS']"
 DNS_RECORD_TO_KUBERNETES_INGRESS = AnalysisJob(
     name="Ontology - DNSRecord to KubernetesIngress linking",
     short_name="ontology_dnsrecords_kubernetes_ingress",
     cleanup_iterationsize=1000,
     statements=(
         AnalysisStatement(
-            match="MATCH (dns:DNSRecord) WHERE dns._ont_name IS NOT NULL WITH dns MATCH (ing:KubernetesIngress) WHERE dns._ont_name IN ing.host_names",
+            # DEPRECATED: the host_names fallback covers ingresses loaded before
+            # host_names_normalized existed, until their next Kubernetes sync. Will be
+            # removed in v1.0.0.
+            match=f"MATCH (ing:KubernetesIngress) UNWIND coalesce(ing.host_names_normalized, [host IN ing.host_names | toLower(rtrim(trim(host), '.'))]) AS hostname MATCH (dns:DNSRecord {{_ont_name: hostname}}) WHERE dns._ont_type IS NULL OR toUpper(dns._ont_type) IN {_INGRESS_HOST_RECORD_TYPES}",
             effects=(
+                AddRelationship(
+                    "ing",
+                    "MATCHES_HOSTNAME",
+                    "dns",
+                    source_label="KubernetesIngress",
+                    target_label="DNSRecord",
+                    rel_alias="m",
+                ),
+                # DEPRECATED: hostname correlation, not DNS resolution; replaced by
+                # (:KubernetesIngress)-[:MATCHES_HOSTNAME]->(:DNSRecord). Will be
+                # removed in v1.0.0.
                 AddRelationship(
                     "dns",
                     "DNS_POINTS_TO",
@@ -232,12 +234,31 @@ DNS_RECORD_TO_KUBERNETES_INGRESS = AnalysisJob(
         ),
     ),
 )
+DNS_RECORD_TO_RAILWAY_CUSTOM_DOMAIN = AnalysisJob(
+    name="Ontology - DNSRecord to RailwayCustomDomain linking",
+    short_name="ontology_dnsrecords_railway_custom_domain",
+    cleanup_iterationsize=1000,
+    statements=(
+        AnalysisStatement(
+            match="MATCH (domain:RailwayCustomDomain) WHERE domain.verified = true AND domain.domain_normalized IS NOT NULL WITH domain MATCH (dns:DNSRecord {_ont_name: domain.domain_normalized}) WHERE dns._ont_type IS NULL OR toUpper(dns._ont_type) IN ['A', 'AAAA', 'CNAME']",
+            effects=(
+                AddRelationship(
+                    "dns",
+                    "DNS_POINTS_TO",
+                    "domain",
+                    source_label="DNSRecord",
+                    target_label="RailwayCustomDomain",
+                ),
+            ),
+        ),
+    ),
+)
 BBOT_DNS_MATCHES_PROVIDER = AnalysisJob(
     name="Ontology - BbotDNSName to provider DNSRecord linking",
     short_name="ontology_bbot_dns_matches_provider",
     statements=(
         AnalysisStatement(
-            match="MATCH (bbot:BbotDNSName), (provider:DNSRecord) WHERE NOT provider:BbotDNSName AND bbot._ont_name IS NOT NULL AND toLower(rtrim(bbot._ont_name, '.')) = toLower(rtrim(provider._ont_name, '.'))",
+            match="MATCH (bbot:BbotDNSName) WHERE bbot._ont_name IS NOT NULL WITH bbot MATCH (provider:DNSRecord {_ont_name: bbot._ont_name}) WHERE NOT provider:BbotDNSName",
             effects=(
                 AddRelationship(
                     "bbot",
@@ -250,77 +271,149 @@ BBOT_DNS_MATCHES_PROVIDER = AnalysisJob(
         ),
     ),
 )
+
+
+class DNSRecordTarget(NamedTuple):
+    label: str
+    # Hostname properties on the target. Legacy targets store raw provider values, so
+    # their match normalizes both sides at query time and cannot use an index.
+    # Normalized targets store canonical hostnames at ingestion and match by equality
+    # against the indexed DNSRecord._ont_target_hostname.
+    properties: tuple[str, ...]
+    match_filter: str = "AND NOT dns:GCPRecordSet"
+    cleanup_where: str = ""
+    normalized: bool = False
+    # Normalized list-valued hostname properties, such as Netlify domain aliases.
+    list_properties: tuple[str, ...] = ()
+
+
+_ROUTE53_EXCLUDED_FILTER = "AND NOT dns:AWSDNSRecord AND NOT dns:GCPRecordSet"
+_ROUTE53_CLEANUP_WHERE = "NOT source:AWSDNSRecord"
+
 DNS_RECORD_TARGETS = (
-    (
+    DNSRecordTarget(
         "AWSLoadBalancerV2",
-        "dnsname",
-        "AND NOT dns:AWSDNSRecord AND NOT dns:GCPRecordSet",
-        "NOT source:AWSDNSRecord",
+        ("dnsname",),
+        _ROUTE53_EXCLUDED_FILTER,
+        _ROUTE53_CLEANUP_WHERE,
     ),
-    (
+    DNSRecordTarget(
         "AWSLoadBalancer",
-        "dnsname",
-        "AND NOT dns:AWSDNSRecord AND NOT dns:GCPRecordSet",
-        "NOT source:AWSDNSRecord",
+        ("dnsname",),
+        _ROUTE53_EXCLUDED_FILTER,
+        _ROUTE53_CLEANUP_WHERE,
     ),
-    ("AWSCloudFrontDistribution", "domain_name", "AND NOT dns:GCPRecordSet", ""),
-    (
+    DNSRecordTarget("AWSCloudFrontDistribution", ("domain_name",)),
+    DNSRecordTarget(
         "AWSEC2Instance",
-        "publicdnsname",
-        "AND NOT dns:AWSDNSRecord AND NOT dns:GCPRecordSet",
-        "NOT source:AWSDNSRecord",
+        ("publicdnsname",),
+        _ROUTE53_EXCLUDED_FILTER,
+        _ROUTE53_CLEANUP_WHERE,
     ),
-    ("GCPInstance", "hostname", "AND NOT dns:GCPRecordSet", ""),
-    ("AzureAppService", "default_host_name", "AND NOT dns:GCPRecordSet", ""),
-    ("AzureFunctionApp", "default_host_name", "AND NOT dns:GCPRecordSet", ""),
+    DNSRecordTarget("GCPInstance", ("hostname",)),
+    DNSRecordTarget("AzureAppService", ("default_host_name",)),
+    DNSRecordTarget("AzureFunctionApp", ("default_host_name",)),
+    DNSRecordTarget(
+        "AzureContainerApp",
+        ("ingress_fqdn",),
+        normalized=True,
+        list_properties=("custom_domains",),
+    ),
+    DNSRecordTarget("RailwayServiceDomain", ("domain_normalized",), normalized=True),
+    DNSRecordTarget(
+        "ModalSandboxTunnel",
+        ("host_normalized", "unencrypted_host_normalized"),
+        normalized=True,
+    ),
+    DNSRecordTarget("ModalFunction", ("web_hostname",), normalized=True),
+    DNSRecordTarget("GCPCloudRunService", ("uri_hostname",), normalized=True),
+    DNSRecordTarget(
+        "NetlifySite",
+        ("default_domain_normalized", "custom_domain_normalized"),
+        normalized=True,
+        list_properties=("domain_aliases_normalized",),
+    ),
+    DNSRecordTarget(
+        "ScalewayServerlessContainer",
+        ("domain_name_normalized",),
+        normalized=True,
+    ),
+    DNSRecordTarget(
+        "ScalewayServerlessFunction",
+        ("domain_name_normalized",),
+        normalized=True,
+    ),
 )
+
+
+def _dns_record_target_matches(target: DNSRecordTarget) -> tuple[str, ...]:
+    label = target.label
+    if not target.normalized:
+        return tuple(
+            match
+            for prop in target.properties
+            for match in (
+                f"MATCH (dns:DNSRecord) WHERE dns._ont_value IS NOT NULL {target.match_filter} WITH dns MATCH (target:{label}) WHERE toLower(rtrim(toString(dns._ont_value), '.')) = toLower(rtrim(target.{prop}, '.'))",
+                f"MATCH (dns:GCPRecordSet) WHERE dns.data IS NOT NULL UNWIND dns.data AS val WITH dns, val MATCH (target:{label}) WHERE toLower(rtrim(val, '.')) = toLower(rtrim(target.{prop}, '.'))",
+            )
+        )
+
+    gcp_hostnames = "MATCH (dns:GCPRecordSet) WHERE dns._ont_target_hostnames IS NOT NULL UNWIND dns._ont_target_hostnames AS hostname WITH dns, hostname"
+    scalar_matches = tuple(
+        match
+        for prop in target.properties
+        for match in (
+            f"MATCH (target:{label}) WHERE target.{prop} IS NOT NULL WITH target MATCH (dns:DNSRecord {{_ont_target_hostname: target.{prop}}}) WHERE true {target.match_filter}",
+            f"{gcp_hostnames} MATCH (target:{label}) WHERE hostname = target.{prop}",
+        )
+    )
+    # GCPRecordSet hostnames are list-valued and a list property cannot be indexed, so
+    # the GCP side of a list match scans the target label.
+    list_matches = tuple(
+        match
+        for prop in target.list_properties
+        for match in (
+            f"MATCH (target:{label}) WHERE target.{prop} IS NOT NULL UNWIND target.{prop} AS hostname WITH target, hostname MATCH (dns:DNSRecord {{_ont_target_hostname: hostname}}) WHERE true {target.match_filter}",
+            f"{gcp_hostnames} MATCH (target:{label}) WHERE hostname IN target.{prop}",
+        )
+    )
+    return scalar_matches + list_matches
+
+
 DNS_RECORD_LINKING_JOBS = (
     DNS_RECORD_TO_KUBERNETES_INGRESS,
+    DNS_RECORD_TO_RAILWAY_CUSTOM_DOMAIN,
     BBOT_DNS_MATCHES_PROVIDER,
 ) + tuple(
-    (
-        AnalysisJob(
-            name=f"Ontology - DNSRecord to {target_label} linking",
-            short_name=f"ontology_dnsrecords_{target_label.lower()}",
-            cleanup_iterationsize=1000,
-            statements=(
-                AnalysisStatement(
-                    match=f"MATCH (dns:DNSRecord) WHERE dns._ont_value IS NOT NULL {match_filter} WITH dns MATCH (target:{target_label}) WHERE toLower(toString(dns._ont_value)) = toLower(target.{target_property})",
-                    effects=(
-                        AddRelationship(
-                            "dns",
-                            "DNS_POINTS_TO",
-                            "target",
-                            source_label="DNSRecord",
-                            target_label=target_label,
-                            cleanup_where=cleanup_where,
-                        ),
+    AnalysisJob(
+        name=f"Ontology - DNSRecord to {target.label} linking",
+        short_name=f"ontology_dnsrecords_{target.label.lower()}",
+        cleanup_iterationsize=1000,
+        statements=tuple(
+            AnalysisStatement(
+                match=match,
+                effects=(
+                    AddRelationship(
+                        "dns",
+                        "DNS_POINTS_TO",
+                        "target",
+                        # Every statement declares the same effect, cleanup_where
+                        # included, so their cleanups dedupe into a single guarded
+                        # delete. GCPRecordSet carries the DNSRecord label and is never
+                        # an AWSDNSRecord, so that one delete also covers the GCP edges;
+                        # declaring GCPRecordSet as the source would only add a redundant
+                        # cleanup, and omitting cleanup_where would add an unguarded one
+                        # that deletes the provider-owned edges the guard protects.
+                        source_label="DNSRecord",
+                        target_label=target.label,
+                        cleanup_where=target.cleanup_where,
                     ),
                 ),
-                AnalysisStatement(
-                    match=f"MATCH (dns:GCPRecordSet) WHERE dns.data IS NOT NULL UNWIND dns.data AS val WITH dns, val MATCH (target:{target_label}) WHERE toLower(val) = toLower(target.{target_property})",
-                    effects=(
-                        AddRelationship(
-                            "dns",
-                            "DNS_POINTS_TO",
-                            "target",
-                            # Declared identically to the statement above, cleanup_where
-                            # included, so the two cleanup effects dedupe into a single
-                            # guarded delete. GCPRecordSet carries the DNSRecord label and is
-                            # never an AWSDNSRecord, so that one delete already covers these
-                            # edges; declaring GCPRecordSet here would only add a redundant
-                            # cleanup, and omitting cleanup_where would add an unguarded one
-                            # that deletes the provider-owned edges the guard protects.
-                            source_label="DNSRecord",
-                            target_label=target_label,
-                            cleanup_where=cleanup_where,
-                        ),
-                    ),
-                ),
-            ),
-        )
-        for target_label, target_property, match_filter, cleanup_where in DNS_RECORD_TARGETS
+            )
+            for match in _dns_record_target_matches(target)
+        ),
     )
+    for target in DNS_RECORD_TARGETS
 )
 BBOT_IP_MATCHES_PUBLIC_IP = AnalysisJob(
     name="Ontology - BbotIPAddress to PublicIP linking",
@@ -338,6 +431,33 @@ BBOT_IP_MATCHES_PUBLIC_IP = AnalysisJob(
                 ),
             ),
         ),
+    ),
+)
+# Address records resolve to IPs rather than hostnames, so DNS_RECORD_TARGETS cannot
+# reach them. Route53 joins a multi-value record into one comma-separated value;
+# GCPRecordSet keeps the list in `data`.
+_ADDRESS_RECORD_TYPES = "['A', 'AAAA']"
+DNS_RECORD_TO_PUBLIC_IP = AnalysisJob(
+    name="Ontology - DNSRecord to PublicIP linking",
+    short_name="ontology_dnsrecords_publicip",
+    cleanup_iterationsize=1000,
+    statements=tuple(
+        AnalysisStatement(
+            match=match,
+            effects=(
+                AddRelationship(
+                    "dns",
+                    "DNS_POINTS_TO",
+                    "public_ip",
+                    source_label="DNSRecord",
+                    target_label="PublicIP",
+                ),
+            ),
+        )
+        for match in (
+            f"MATCH (dns:DNSRecord) WHERE dns._ont_value IS NOT NULL AND toUpper(dns._ont_type) IN {_ADDRESS_RECORD_TYPES} AND NOT dns:GCPRecordSet UNWIND split(toString(dns._ont_value), ',') AS value WITH dns, toLower(trim(value)) AS ip WHERE ip <> '' MATCH (public_ip:PublicIP {{id: ip}})",
+            f"MATCH (dns:GCPRecordSet) WHERE dns.data IS NOT NULL AND toUpper(dns._ont_type) IN {_ADDRESS_RECORD_TYPES} UNWIND dns.data AS value WITH dns, toLower(trim(value)) AS ip MATCH (public_ip:PublicIP {{id: ip}})",
+        )
     ),
 )
 PACKAGE_DEPLOYED_IMAGE_JOBS = (
@@ -432,6 +552,69 @@ PACKAGE_AFFECTS_SEMGREP_SCA_LINKING = AnalysisJob(
         ),
     ),
 )
+PACKAGE_AFFECTS_ORCA_LINKING = AnalysisJob(
+    name="Ontology - OrcaVulnerabilityFinding AFFECTS PackageVersion linking",
+    short_name="ontology_packages_orca_affects",
+    statements=(
+        AnalysisStatement(
+            match="MATCH (f:OrcaVulnerabilityFinding)-[:AFFECTS]->(:OrcaPackage)<-[:DETECTED_AS]-(p:PackageVersion)",
+            effects=(
+                AddRelationship(
+                    "f",
+                    "AFFECTS",
+                    "p",
+                    source_label="OrcaVulnerabilityFinding",
+                    target_label="PackageVersion",
+                ),
+            ),
+            batched_transactions=True,
+            iterationsize=10000,
+        ),
+    ),
+)
+PACKAGE_AFFECTS_CROWDSTRIKE_LINKING = AnalysisJob(
+    name="Ontology - CrowdstrikeFinding AFFECTS PackageVersion linking",
+    short_name="ontology_packages_crowdstrike_affects",
+    statements=(
+        AnalysisStatement(
+            match="MATCH (f:CrowdstrikeFinding)-[:AFFECTS]->(:CrowdstrikeApplication)<-[:DETECTED_AS]-(p:PackageVersion)",
+            effects=(
+                AddRelationship(
+                    "f",
+                    "AFFECTS",
+                    "p",
+                    source_label="CrowdstrikeFinding",
+                    target_label="PackageVersion",
+                ),
+            ),
+            batched_transactions=True,
+            iterationsize=10000,
+        ),
+    ),
+)
+PACKAGE_DEPLOYED_DEVICE_CROWDSTRIKE = AnalysisJob(
+    name="Ontology - PackageVersion DEPLOYED Device linking via CrowdStrike",
+    short_name="ontology_packages_crowdstrike_deployed_device",
+    statements=(
+        AnalysisStatement(
+            match=(
+                "MATCH (p:PackageVersion)-[:DETECTED_AS]->(:CrowdstrikeApplication)"
+                "-[:DEPLOYED]->(:CrowdstrikeHost)<-[:OBSERVED_AS]-(d:Device)"
+            ),
+            effects=(
+                AddRelationship(
+                    "p",
+                    "DEPLOYED",
+                    "d",
+                    source_label="PackageVersion",
+                    target_label="Device",
+                ),
+            ),
+            batched_transactions=True,
+            iterationsize=10000,
+        ),
+    ),
+)
 PACKAGE_SHOULD_UPDATE_TO_LINKING = AnalysisJob(
     name="Ontology - PackageVersion SHOULD_UPDATE_TO TrivyFix linking",
     short_name="ontology_packages_should_update_to",
@@ -473,8 +656,91 @@ PACKAGE_LINKING_JOBS = (
     PACKAGE_DEPLOYED_FILESYSTEM_SNAPSHOT,
     PACKAGE_AFFECTS_LINKING,
     PACKAGE_AFFECTS_SEMGREP_SCA_LINKING,
+    PACKAGE_AFFECTS_ORCA_LINKING,
+    PACKAGE_AFFECTS_CROWDSTRIKE_LINKING,
+    PACKAGE_DEPLOYED_DEVICE_CROWDSTRIKE,
     PACKAGE_SHOULD_UPDATE_TO_LINKING,
     PACKAGE_DEPENDS_ON_LINKING,
+)
+
+
+class CVEFindingSource(NamedTuple):
+    """A scanner that keeps one :CVE node per vulnerability and links its findings to it."""
+
+    vulnerability_label: str
+    finding_label: str
+    asset_labels: tuple[str, ...]
+    # For a scanner that stores a finding once and shares it through finding sets: the
+    # path from the finding to the node that affects the asset, and the condition that
+    # keeps only that node's current set.
+    holder_path: str = ""
+    holder_where: str = ""
+
+
+# These scanners keep one :CVE node per vulnerability, and only their findings name
+# the affected asset. Readers match the (:CVE)-[:AFFECTS]->(asset) edge that the
+# ontology declares, so these jobs derive it from the findings. Inspector shares a
+# finding between resources through finding sets. Its EC2 instances get no edges:
+# autoscaled fleets replace most instances every day, so the edges would be
+# rewritten daily, the churn that finding sets remove. Read an instance's CVEs
+# through its set instead.
+CVE_FINDING_SOURCES: tuple[CVEFindingSource, ...] = (
+    CVEFindingSource(
+        "AWSInspectorVulnerability",
+        "AWSInspectorFindingContent",
+        ("Image", "Function"),
+        holder_path=(
+            "<-[:CONTAINS]-(finding_set:AWSInspectorFindingSet)"
+            "<-[:HAS_FINDING_SET]-(holder)"
+        ),
+        holder_where="finding_set.id = holder.finding_set_id",
+    ),
+    CVEFindingSource(
+        "OrcaVulnerability",
+        "OrcaVulnerabilityFinding",
+        ("ComputeInstance", "Function", "PackageVersion"),
+    ),
+    CVEFindingSource("S1Vulnerability", "S1AppFinding", ("Device",)),
+    CVEFindingSource(
+        "SemgrepSCAVulnerability",
+        "SemgrepSCAFinding",
+        ("PackageVersion",),
+    ),
+    CVEFindingSource("SweetVulnerability", "SweetFindingContent", ("Image",)),
+    CVEFindingSource(
+        "WizVulnerability",
+        "WizFinding",
+        ("Image", "ComputeInstance", "Function"),
+    ),
+)
+CVE_AFFECTS_LINKING_JOBS = tuple(
+    AnalysisJob(
+        name=f"Ontology - {source.vulnerability_label} AFFECTS asset linking",
+        short_name=f"ontology_cves_{source.vulnerability_label.lower()}_affects",
+        statements=tuple(
+            AnalysisStatement(
+                match=(
+                    f"MATCH (cve:CVE:{source.vulnerability_label})"
+                    f"<-[:HAS_VULNERABILITY]-(:{source.finding_label})"
+                    f"{source.holder_path}-[:AFFECTS]->(asset:{asset_label})"
+                    + (f" WHERE {source.holder_where}" if source.holder_where else "")
+                ),
+                effects=(
+                    AddRelationship(
+                        "cve",
+                        "AFFECTS",
+                        "asset",
+                        source_label=source.vulnerability_label,
+                        target_label=asset_label,
+                    ),
+                ),
+                batched_transactions=True,
+                iterationsize=10000,
+            )
+            for asset_label in source.asset_labels
+        ),
+    )
+    for source in CVE_FINDING_SOURCES
 )
 PUBLIC_IP_POINTS_TO_DEVICE = AnalysisJob(
     name="Ontology - PublicIP POINTS_TO Device linking",
@@ -556,6 +822,36 @@ TAILSCALE_DEVICE_INSTANCE_LINKING = AnalysisJob(
                     "instance",
                     source_label="TailscaleDevice",
                     target_label="ComputeInstance",
+                ),
+            ),
+        ),
+    ),
+)
+# Providers disagree on email case for the same person, so the exact-match
+# HAS_ACCOUNT relationship in UserSchema misses those accounts.
+# GitHubUser is excluded: its profile email is self-asserted, and
+# USER_HAS_GITHUB_ACCOUNT weighs it against verified-domain and SAML evidence.
+USER_HAS_ACCOUNT_BY_NORMALIZED_EMAIL = AnalysisJob(
+    name="Ontology - UserAccount HAS_ACCOUNT User linking by normalized email",
+    short_name="ontology_users_normalized_email",
+    statements=(
+        AnalysisStatement(
+            match=(
+                "MATCH (a:UserAccount) "
+                "WHERE a._ont_email IS NOT NULL AND NOT a:GitHubUser "
+                "MATCH (u:User {normalized_email: toLower(trim(a._ont_email))})"
+            ),
+            effects=(
+                AddRelationship(
+                    "u",
+                    "HAS_ACCOUNT",
+                    "a",
+                    source_label="User",
+                    target_label="UserAccount",
+                    # UserSchema cleanup removes stale HAS_ACCOUNT links at the
+                    # end of the sync. Cleaning up here would delete the links
+                    # that the later linking jobs refresh.
+                    cleanup_where="false",
                 ),
             ),
         ),
@@ -668,6 +964,7 @@ USER_AUTHORIZED_THIRD_PARTY_APP = AnalysisJob(
     ),
 )
 USER_LINKING_JOBS = (
+    USER_HAS_ACCOUNT_BY_NORMALIZED_EMAIL,
     USER_HAS_AWS_SSO_ACCOUNT,
     USER_HAS_GITHUB_ACCOUNT,
     USER_OWNS_API_KEY,
@@ -691,7 +988,7 @@ CONTAINER_RESOLVED_IMAGE = AnalysisJob(
             ),
         ),
         AnalysisStatement(
-            match="MATCH (c:Container)-[:HAS_IMAGE]->(:ImageManifestList)-[:CONTAINS_IMAGE]->(i:Image) WHERE c.architecture_normalized IS NOT NULL AND i._ont_architecture = c.architecture_normalized WITH c, collect(DISTINCT i) AS candidates WHERE size(candidates) = 1 WITH c, candidates[0] AS img",
+            match="MATCH (c:Container)-[:HAS_IMAGE]->(:ImageManifestList)-[:CONTAINS_IMAGE]->(i:Image) WHERE c.architecture_normalized IS NOT NULL AND i._ont_architecture = c.architecture_normalized AND (c.os_normalized IS NULL OR i._ont_os = c.os_normalized) WITH c, collect(DISTINCT i) AS candidates WHERE size(candidates) = 1 WITH c, candidates[0] AS img",
             effects=(
                 AddRelationship(
                     "c",
@@ -722,7 +1019,7 @@ FUNCTION_RESOLVED_IMAGE = AnalysisJob(
             ),
         ),
         AnalysisStatement(
-            match="MATCH (f:Function)-[:HAS_IMAGE]->(:ImageManifestList)-[:CONTAINS_IMAGE]->(i:Image) WHERE f.architecture_normalized IS NOT NULL AND i._ont_architecture = f.architecture_normalized WITH f, collect(DISTINCT i) AS candidates WHERE size(candidates) = 1 WITH f, candidates[0] AS img",
+            match="MATCH (f:Function)-[:HAS_IMAGE]->(:ImageManifestList)-[:CONTAINS_IMAGE]->(i:Image) WHERE f.architecture_normalized IS NOT NULL AND i._ont_architecture = f.architecture_normalized AND (f.os_normalized IS NULL OR i._ont_os = f.os_normalized) WITH f, collect(DISTINCT i) AS candidates WHERE size(candidates) = 1 WITH f, candidates[0] AS img",
             effects=(
                 AddRelationship(
                     "f",

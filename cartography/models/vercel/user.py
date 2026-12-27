@@ -15,7 +15,15 @@ from cartography.models.ontology.labels import USER_ACCOUNT
 
 @dataclass(frozen=True)
 class VercelUserNodeProperties(CartographyNodeProperties):
-    id: PropertyRef = PropertyRef("uid", description="User ID.")
+    id: PropertyRef = PropertyRef(
+        "id",
+        description="Team ID and Vercel user ID, joined by a slash. A user in several teams has one node per team.",
+    )
+    user_id: PropertyRef = PropertyRef(
+        "uid",
+        extra_index=True,
+        description="Vercel user ID, the same in every team the user belongs to.",
+    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     email: PropertyRef = PropertyRef(
         "email", extra_index=True, description="User email address."
@@ -83,7 +91,7 @@ class VercelUserToTeamMemberRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class VercelUserSchema(CartographyNodeSchema):
-    """A Vercel team member with the canonical UserAccount label."""
+    """A user's account in one Vercel team, with the canonical UserAccount label."""
 
     label: str = "VercelUser"
     properties: VercelUserNodeProperties = VercelUserNodeProperties()

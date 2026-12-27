@@ -24,6 +24,7 @@ def test_get_requests_public_and_private_channels(mock_slack_paginate):
         "channels",
         team_id="T123",
         exclude_archived=True,
+        limit=1000,
         types="public_channel,private_channel",
     )
 
@@ -51,6 +52,7 @@ def test_get_falls_back_to_public_channels(mock_slack_paginate, error_code):
             "channels",
             team_id="T123",
             exclude_archived=True,
+            limit=1000,
             types="public_channel,private_channel",
         ),
         call(
@@ -59,6 +61,7 @@ def test_get_falls_back_to_public_channels(mock_slack_paginate, error_code):
             "channels",
             team_id="T123",
             exclude_archived=True,
+            limit=1000,
             types="public_channel",
         ),
     ]

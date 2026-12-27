@@ -27,6 +27,23 @@ class AWSSSOUserProperties(CartographyNodeProperties):
     external_id: PropertyRef = PropertyRef(
         "ExternalId", extra_index=True, description="The external ID of the SSO user"
     )
+    display_name: PropertyRef = PropertyRef(
+        "DisplayName", description="The display name of the SSO user"
+    )
+    user_status: PropertyRef = PropertyRef(
+        "UserStatus",
+        description=(
+            "Whether the SSO user can sign in: ENABLED or DISABLED. A disabled "
+            "user keeps its group memberships and assignments but cannot sign in. "
+            "Null when the AWS SDK does not return the field."
+        ),
+    )
+    created_at: PropertyRef = PropertyRef(
+        "CreatedAt", description="When the SSO user was created"
+    )
+    updated_at: PropertyRef = PropertyRef(
+        "UpdatedAt", description="When the SSO user was last updated"
+    )
     region: PropertyRef = PropertyRef(
         "Region", set_in_kwargs=True, description="The AWS region"
     )

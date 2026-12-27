@@ -1,4 +1,9 @@
 import logging
+from typing import Any
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from google.auth.credentials import Credentials as GoogleCredentials
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +175,10 @@ class Config:
     :type experimental_aws_inspector_batch: int
     :param experimental_aws_inspector_batch: EXPERIMENTAL: Batch size for AWS Inspector findings sync. Controls how
         many findings are fetched, processed and cleaned up at a time. Default is 1000. Optional.
+    :type aws_inspector_ecr_in_use_days: int
+    :param aws_inspector_ecr_in_use_days: Sync AWS Inspector findings on an ECR image only when an Amazon ECS
+        task or Amazon EKS pod used the image within this many days, at least 2. Findings on other resources are unaffected.
+        Default is None, which syncs findings on every image that Inspector reports. Optional.
     :type aws_tagging_api_cleanup_batch: int
     :param aws_tagging_api_cleanup_batch: Batch size for Resource Groups Tagging API cleanup. Controls how many
         AWSTag nodes and TAGGED relationships are deleted per batch. Default is 1000. Optional.
@@ -181,10 +190,30 @@ class Config:
     :param analysis_job_directory: Path to a directory tree containing analysis jobs to run. Optional.
     :type oci_sync_all_profiles: bool
     :param oci_sync_all_profiles: whether OCI will sync non-default profiles in OCI_CONFIG_FILE. Optional.
+    :type oci_sdk_config: dict[str, Any] | None
+    :param oci_sdk_config: An OCI SDK config dict (``tenancy``, ``user``, ``fingerprint``, ``region``,
+        ``key_content``, and an optional ``pass_phrase``) to sync instead of reading ``~/.oci/config``.
+        Cannot be combined with ``oci_sync_all_profiles``. Optional.
     :type okta_org_id: str
     :param okta_org_id: Okta organization id. Optional.
     :type okta_api_key: str
     :param okta_api_key: Okta API key. Optional.
+    :type okta_client_id: str
+    :param okta_client_id: Client ID of an Okta OAuth service app. When set with
+        ``okta_private_key``, used instead of ``okta_api_key``. Optional.
+    :type okta_private_key: str
+    :param okta_private_key: Private key of the Okta OAuth service app, as a PEM
+        string or a JWK. Optional.
+    :type okta_private_key_id: str
+    :param okta_private_key_id: Key ID (``kid``) of the service app's public key.
+        Not needed when ``okta_private_key`` is a JWK that carries its ``kid``.
+        Optional.
+    :type okta_scopes: str
+    :param okta_scopes: Comma-separated OAuth scopes to request.
+        Defaults to every read scope the Okta sync uses. Optional.
+    :type okta_dpop_enabled: bool
+    :param okta_dpop_enabled: Whether to bind OAuth access tokens with DPoP.
+        Defaults to True. Optional.
     :type okta_saml_role_regex: str
     :param okta_saml_role_regex: The regex used to map okta groups to AWS roles. Optional.
     :type github_config: str
@@ -193,6 +222,8 @@ class Config:
     :param notion_config: Base64 encoded config object for Notion ingestion. Optional.
     :type github_commit_lookback_days: int
     :param github_commit_lookback_days: Number of days to look back for GitHub commit tracking. Optional.
+    :type github_enterprise_server_token_source: str
+    :param github_enterprise_server_token_source: Report source locator for GitHub Enterprise Server collector token snapshots. Optional.
     :type digitalocean_token: str
     :param digitalocean_token: DigitalOcean access token. Optional.
     :type permission_relationships_file: str
@@ -217,6 +248,14 @@ class Config:
     :param jamf_user: User name used to authenticate to the Jamf data provider. Optional.
     :type jamf_password: string
     :param jamf_password: Password used to authenticate to the Jamf data provider. Optional.
+    :type oci_registry_url: string
+    :param oci_registry_url: Base URL of an OCI Distribution registry, e.g. https://registry.example.com. Optional.
+    :type oci_registry_username: string
+    :param oci_registry_username: Username used to authenticate to the OCI registry. Optional.
+    :type oci_registry_password: string
+    :param oci_registry_password: Password or access token used to authenticate to the OCI registry. Optional.
+    :type oci_registry_repositories: list[str]
+    :param oci_registry_repositories: Repository names to sync instead of listing the registry catalog. Optional.
     :type kandji_base_uri: string
     :param kandji_base_uri: Kandji data provider base URI, e.g. https://company.api.kandji.io. Optional.
     :type kandji_tenant_id: string
@@ -244,7 +283,15 @@ class Config:
     :type: k8s_kubeconfig: str
     :param k8s_kubeconfig: Path to kubeconfig file for kubernetes cluster(s). Optional
     :type: managed_kubernetes: str
-    :param managed_kubernetes: Type of managed Kubernetes service (e.g., "eks"). Optional.
+    :param managed_kubernetes: Type of managed Kubernetes service ("eks" or "gke"). Optional.
+    :type gke_clusters: list[str]
+    :param gke_clusters: GKE cluster resource names to ingest with Google ADC instead of a kubeconfig. Optional.
+    :type gke_endpoint: str
+    :param gke_endpoint: GKE control plane endpoint for `gke_clusters`: "dns", "private", or "public". Optional.
+    :type gke_impersonate_service_account: str
+    :param gke_impersonate_service_account: Google service account to impersonate for GKE API and Kubernetes reads. Optional.
+    :type gke_credentials: google.auth.credentials.Credentials
+    :param gke_credentials: Google credentials for GKE API and Kubernetes reads, used instead of Application Default Credentials. Programmatic use only (no CLI flag); combined with `gke_impersonate_service_account` when both are set. Optional.
     :type: pagerduty_api_key: str
     :param pagerduty_api_key: API authentication key for pagerduty. Optional.
     :type: pagerduty_request_timeout: int
@@ -283,6 +330,9 @@ class Config:
     :param bigfix_password: The password to authenticate to BigFix. Optional.
     :type bigfix_root_url: str
     :param bigfix_root_url: The API URL to use for BigFix, e.g. "https://example.com:52311". Optional.
+    :type bigfix_ca_bundle: str
+    :param bigfix_ca_bundle: Path to a PEM file of CA certificates that BigFix's server certificate
+        must chain to, for a private CA. Defaults to Requests' CA bundle. Optional.
     :type duo_api_key: str
     :param duo_api_key: The Duo api key. Optional.
     :type duo_api_key: str
@@ -303,10 +353,27 @@ class Config:
     :param gitlab_organization_id: GitLab organization (top-level group) ID to sync. Optional.
     :type gitlab_commits_since_days: int
     :param gitlab_commits_since_days: Number of days of commit history to fetch. Defaults to 90.
+    :type bitbucket_workspaces: str
+    :param bitbucket_workspaces: Comma-separated Bitbucket workspace slugs to sync. Required for the
+        bitbucket module to run - Bitbucket has no endpoint to discover workspaces by credential alone.
+    :type bitbucket_auth_method: str
+    :param bitbucket_auth_method: Either "token" or "oauth". Defaults to "token".
+    :type bitbucket_token: str
+    :param bitbucket_token: Bitbucket API token or Access token for API authentication. Optional.
+    :type bitbucket_oauth_client_id: str
+    :param bitbucket_oauth_client_id: Bitbucket OAuth consumer key. Optional.
+    :type bitbucket_oauth_client_secret: str
+    :param bitbucket_oauth_client_secret: Bitbucket OAuth consumer secret. Optional.
+    :type bitbucket_oauth_refresh_token: str
+    :param bitbucket_oauth_refresh_token: Bitbucket OAuth refresh token obtained out-of-band. Optional.
     :param semgrep_app_token: The Semgrep api token. Optional.
     :type semgrep_app_token: str
     :param semgrep_dependency_ecosystems: Comma-separated list of Semgrep dependency ecosystems to fetch. Optional.
     :type semgrep_dependency_ecosystems: str
+    :param semgrep_skip_dependency_cleanup: Load Semgrep dependencies without cleaning them up. For orchestrators
+        that sync several deployments into one graph with the same update tag and then call
+        cartography.intel.semgrep.dependencies.cleanup_dependencies() once. Optional.
+    :type semgrep_skip_dependency_cleanup: bool
     :type snipeit_base_uri: string
     :param snipeit_base_uri: SnipeIT data provider base URI. Optional.
     :type snipeit_token: string
@@ -316,7 +383,7 @@ class Config:
     :type tailscale_token: str
     :param tailscale_token: Tailscale API token. Optional.
     :type tailscale_org: str
-    :param tailscale_org: Tailscale organization name. Optional.
+    :param tailscale_org: Tailnet ID, or the legacy ID of a tailnet created before Oct 2025. Optional.
     :type tailscale_base_url: str
     :param tailscale_base_url: Tailscale API base URL. Optional.
     :type tailscale_oauth_client_id: str
@@ -370,12 +437,54 @@ class Config:
         Defaults to every environment in the workspace. Optional.
     :type cloudflare_token: string
     :param cloudflare_token: Cloudflare API key. Optional.
+    :type devin_api_key: string
+    :param devin_api_key: Devin Enterprise v3 bearer credential. Optional.
+    :type devin_enterprise_id: string
+    :param devin_enterprise_id: Stable graph identifier for the Devin enterprise. Optional.
+    :type devin_api_url: string
+    :param devin_api_url: HTTPS Devin API origin. Optional.
     :type openai_apikey: string
     :param openai_apikey: OpenAI API key. Optional.
     :type openai_org_id: string
     :param openai_org_id: OpenAI organization id. Optional.
     :type anthropic_apikey: string
     :param anthropic_apikey: Anthropic API key. Optional.
+    :type anthropic_identity_token_file: string
+    :param anthropic_identity_token_file: Path to an OIDC token file for Anthropic workload identity federation. Optional.
+    :type anthropic_federation_rule_id: string
+    :param anthropic_federation_rule_id: Anthropic federation rule ID (fdrl_...). Optional.
+    :type anthropic_organization_id: string
+    :param anthropic_organization_id: Anthropic organization UUID used for workload identity federation. Optional.
+    :type anthropic_service_account_id: string
+    :param anthropic_service_account_id: Anthropic service account ID (svac_...). Optional.
+    :type anthropic_workspace_id: string
+    :param anthropic_workspace_id: Anthropic workspace ID, needed when the federation rule covers several workspaces. Optional.
+    :type anthropic_compliance_apikey: string
+    :param anthropic_compliance_apikey: Anthropic Compliance Access Key used to read organization settings. Optional.
+    :type fireworks_apikey: string
+    :param fireworks_apikey: Fireworks AI API key. Optional.
+    :type fireworks_account_id: string
+    :param fireworks_account_id: Fireworks AI account ID to sync. Optional.
+    :type hex_api_token: str
+    :param hex_api_token: Read-only Hex workspace token. Optional.
+    :type hex_workspace_id: str
+    :param hex_workspace_id: Expected Hex workspace ID. Optional.
+    :type hex_api_url: str
+    :param hex_api_url: Hex HTTPS origin. Optional.
+    :type fivetran_account_id: str
+    :param fivetran_account_id: Stable Fivetran account ID used to scope the sync. Optional.
+    :type fivetran_api_key: str
+    :param fivetran_api_key: Fivetran API key for HTTP Basic authentication. Optional.
+    :type fivetran_api_secret: str
+    :param fivetran_api_secret: Fivetran API secret for HTTP Basic authentication. Optional.
+    :type pylon_api_token: string
+    :param pylon_api_token: Pylon API token. Optional.
+    :type pylon_base_url: string
+    :param pylon_base_url: Pylon API base URL. Defaults to the region in the token prefix. Optional.
+    :type baseten_api_key: str
+    :param baseten_api_key: Baseten API key used to read the Management API. Optional.
+    :type baseten_skip_cleanup: bool
+    :param baseten_skip_cleanup: Load Baseten data without removing stale nodes, for API keys that can't see the full organization.
     :type socketdev_token: str
     :param socketdev_token: Socket.dev API token. Optional.
     :type airbyte_client_id: str
@@ -384,6 +493,29 @@ class Config:
     :param airbyte_client_secret: Airbyte client secret for API authentication. Optional.
     :type airbyte_api_url: str
     :param airbyte_api_url: Airbyte API base URL, e.g. https://api.airbyte.com/v1. Optional.
+    :type langsmith_pat: str
+    :param langsmith_pat: LangSmith personal access token (lsv2_pt_...). Optional.
+    :type langsmith_api_url: str
+    :param langsmith_api_url: LangSmith control plane base URL. Optional.
+    :type langsmith_host_api_url: str
+    :param langsmith_host_api_url: LangGraph Platform (api-host) base URL. Optional.
+    :type langsmith_org_id: str
+    :param langsmith_org_id: Restrict the LangSmith sync to a single organization UUID. Optional.
+    :type neon_api_key: str
+    :param neon_api_key: Neon API key, either personal or organization-scoped.
+        Optional.
+    :type neon_org_ids: str
+    :param neon_org_ids: Comma-separated list of Neon organization IDs to sync.
+        Required with an organization API key. When unset, every organization the
+        key's user belongs to is synced. Optional.
+    :type neon_base_url: str
+    :param neon_base_url: Neon API base URL. Optional.
+    :type datadog_api_key: str
+    :param datadog_api_key: Datadog API key. Required with an application key; optional with a service access token.
+    :type datadog_app_key: str
+    :param datadog_app_key: Datadog application key or service access token. Optional.
+    :type datadog_site: str
+    :param datadog_site: Datadog site, for example datadoghq.com or datadoghq.eu. Optional.
     :type databricks_workspace_url: str
     :param databricks_workspace_url: Databricks workspace URL, e.g. https://dbc-xxxx.cloud.databricks.com. Optional.
     :type databricks_token: str
@@ -400,6 +532,17 @@ class Config:
     :param databricks_account_client_id: Databricks account-level OAuth M2M client ID. Optional.
     :type databricks_account_client_secret: str
     :param databricks_account_client_secret: Databricks account-level OAuth M2M client secret. Optional.
+    :type databricks_skip_cleanup: bool
+    :param databricks_skip_cleanup: Load Databricks data without running cleanup. For orchestrators that sync several
+        workspaces into one graph with the same update tag and then call
+        cartography.intel.databricks.cleanup_databricks() once. Optional.
+    :type databricks_azure_tenant_id: str
+    :param databricks_azure_tenant_id: Microsoft Entra ID tenant ID of the service principal used for an Azure
+        Databricks workspace. Optional.
+    :type databricks_azure_client_id: str
+    :param databricks_azure_client_id: Microsoft Entra ID service principal client ID. Optional.
+    :type databricks_azure_client_secret: str
+    :param databricks_azure_client_secret: Microsoft Entra ID service principal client secret. Optional.
     :type snowflake_account: str
     :param snowflake_account: Snowflake account identifier, e.g. MYORG-MYACCOUNT or MYORG.MYACCOUNT. Optional.
     :type snowflake_user: str
@@ -454,6 +597,10 @@ class Config:
     :param sentinelone_account_ids: List of SentinelOne account IDs to sync. Optional.
     :type sentinelone_site_ids: list[str]
     :param sentinelone_site_ids: List of SentinelOne site IDs to sync. Optional.
+    :type sentra_api_key: str
+    :param sentra_api_key: Sentra API key. Optional.
+    :type sentra_api_url: str
+    :param sentra_api_url: Sentra API base URL. Optional.
     :type wiz_graphql_url: str
     :param wiz_graphql_url: Wiz GraphQL API endpoint. Optional.
     :type wiz_auth_url: str
@@ -519,6 +666,10 @@ class Config:
     :param workos_api_key: WorkOS API key. Optional.
     :type workos_client_id: str
     :param workos_client_id: WorkOS client ID. Optional.
+    :type zitadel_url: str
+    :param zitadel_url: ZITADEL instance base URL, e.g. https://auth.example.com. Optional.
+    :type zitadel_token: str
+    :param zitadel_token: ZITADEL personal access token of a service user. Optional.
     :type sentry_token: str
     :param sentry_token: Sentry internal integration auth token. Optional.
     :type sentry_org: str
@@ -537,10 +688,31 @@ class Config:
     :type bbot_source: str
     :param bbot_source: Report source locator for BBOT JSON event streams. Accepts local paths,
         s3://bucket/prefix, gs://bucket/prefix, or azblob://account/container/prefix. Optional.
+    :type trufflehog_source: str
+    :param trufflehog_source: Report source locator for TruffleHog image scan results.
+        Accepts local paths, s3://bucket/prefix, gs://bucket/prefix, or
+        azblob://account/container/prefix. Optional.
     :type zizmor_source: str
     :param zizmor_source: Report source locator for the Zizmor repository mapping file.
         Accepts a local file, s3://bucket/key, gs://bucket/object, or
         azblob://account/container/blob. Optional.
+    :type onepassword_source: str
+    :param onepassword_source: Report source locator for 1Password collector snapshots.
+        Accepts a local file or directory, s3://bucket/prefix, gs://bucket/prefix, or
+        azblob://account/container/prefix. Optional.
+    :type sweet_api_key: str
+    :param sweet_api_key: Sweet Security API key. Optional.
+    :type sweet_api_secret: str
+    :param sweet_api_secret: Secret paired with the Sweet Security API key. Optional.
+    :type sweet_tenant_id: str
+    :param sweet_tenant_id: Stable identifier for the Sweet Security tenant, used as the
+        SweetTenant node ID. Optional.
+    :type sweet_api_url: str
+    :param sweet_api_url: Sweet Security API origin. Defaults to
+        https://eapi.sweet.security. Optional.
+    :type sweet_min_score: float
+    :param sweet_min_score: Lowest Sweet score, from 0 to 10, of the vulnerabilities to
+        sync. Defaults to syncing every active vulnerability. Optional.
     :type zoom_account_id: str
     :param zoom_account_id: Zoom account ID for server-to-server OAuth. Optional.
     :type zoom_client_id: str
@@ -556,7 +728,8 @@ class Config:
     :type jumpcloud_api_key: str
     :param jumpcloud_api_key: JumpCloud API key for authentication. Optional.
     :type jumpcloud_org_id: str
-    :param jumpcloud_org_id: JumpCloud organization ID used as the tenant identifier. Optional.
+    :param jumpcloud_org_id: JumpCloud organization ID to sync, sent as ``x-org-id``. Optional: when unset,
+        Cartography syncs the one organization the API key reaches.
     :type orca_api_endpoint: str
     :param orca_api_endpoint: Region-specific Orca Security API origin. Optional.
     :type orca_api_token: str
@@ -822,6 +995,76 @@ class Config:
         opsgenie_api_key=None,
         opsgenie_api_url="https://api.opsgenie.com",
         opsgenie_request_timeout=60,
+        okta_client_id=None,
+        okta_private_key=None,
+        okta_private_key_id=None,
+        okta_scopes=None,
+        okta_dpop_enabled=True,
+        gke_clusters: list[str] | None = None,
+        gke_endpoint: str = "dns",
+        gke_impersonate_service_account: str | None = None,
+        gke_credentials: "GoogleCredentials | None" = None,
+        databricks_skip_cleanup: bool = False,
+        databricks_azure_tenant_id: str | None = None,
+        databricks_azure_client_id: str | None = None,
+        databricks_azure_client_secret: str | None = None,
+        semgrep_skip_dependency_cleanup: bool = False,
+        langsmith_pat: str | None = None,
+        langsmith_api_url: str | None = None,
+        langsmith_host_api_url: str | None = None,
+        langsmith_org_id: str | None = None,
+        anthropic_identity_token_file: str | None = None,
+        anthropic_federation_rule_id: str | None = None,
+        anthropic_organization_id: str | None = None,
+        anthropic_service_account_id: str | None = None,
+        anthropic_workspace_id: str | None = None,
+        fireworks_apikey: str | None = None,
+        fireworks_account_id: str | None = None,
+        pylon_api_token: str | None = None,
+        pylon_base_url: str | None = None,
+        onepassword_source: str | None = None,
+        sentra_api_key: str | None = None,
+        sentra_api_url: str | None = None,
+        sweet_api_key: str | None = None,
+        sweet_api_secret: str | None = None,
+        sweet_tenant_id: str | None = None,
+        sweet_api_url: str | None = None,
+        sweet_min_score: float | None = None,
+        bitbucket_workspaces: str | None = None,
+        bitbucket_auth_method: str | None = None,
+        bitbucket_token: str | None = None,
+        bitbucket_oauth_client_id: str | None = None,
+        bitbucket_oauth_client_secret: str | None = None,
+        bitbucket_oauth_refresh_token: str | None = None,
+        neon_api_key: str | None = None,
+        neon_org_ids: str | None = None,
+        neon_base_url: str | None = None,
+        trufflehog_source: str | None = None,
+        baseten_api_key: str | None = None,
+        baseten_skip_cleanup: bool = False,
+        datadog_api_key: str | None = None,
+        datadog_app_key: str | None = None,
+        datadog_site: str | None = None,
+        hex_api_token: str | None = None,
+        hex_workspace_id: str | None = None,
+        hex_api_url: str | None = None,
+        fivetran_account_id: str | None = None,
+        fivetran_api_key: str | None = None,
+        fivetran_api_secret: str | None = None,
+        anthropic_compliance_apikey: str | None = None,
+        oci_registry_url: str | None = None,
+        oci_registry_username: str | None = None,
+        oci_registry_password: str | None = None,
+        oci_registry_repositories: list[str] | None = None,
+        oci_sdk_config: dict[str, Any] | None = None,
+        aws_inspector_ecr_in_use_days: int | None = None,
+        github_enterprise_server_token_source: str | None = None,
+        zitadel_url: str | None = None,
+        zitadel_token: str | None = None,
+        devin_api_key: str | None = None,
+        devin_enterprise_id: str | None = None,
+        devin_api_url: str | None = None,
+        bigfix_ca_bundle: str | None = None,
         bloodhound_source=None,
         bloodhound_collected_at=None,
     ):
@@ -846,6 +1089,7 @@ class Config:
             aws_cloudtrail_management_events_lookback_hours
         )
         self.experimental_aws_inspector_batch = experimental_aws_inspector_batch
+        self.aws_inspector_ecr_in_use_days = aws_inspector_ecr_in_use_days
         self.aws_tagging_api_cleanup_batch = aws_tagging_api_cleanup_batch
         self.aws_ssm_public_parameter_prefix_allowlist = (
             aws_ssm_public_parameter_prefix_allowlist
@@ -899,10 +1143,22 @@ class Config:
         self.oci_sync_all_profiles = oci_sync_all_profiles
         self.okta_org_id = okta_org_id
         self.okta_api_key = okta_api_key
+        if bool(okta_client_id) != bool(okta_private_key):
+            raise ValueError(
+                "Okta OAuth requires both okta_client_id and okta_private_key.",
+            )
+        self.okta_client_id = okta_client_id
+        self.okta_private_key = okta_private_key
+        self.okta_private_key_id = okta_private_key_id
+        self.okta_scopes = okta_scopes
+        self.okta_dpop_enabled = okta_dpop_enabled
         self.okta_base_domain = okta_base_domain
         self.okta_saml_role_regex = okta_saml_role_regex
         self.github_config = github_config
         self.github_commit_lookback_days = github_commit_lookback_days
+        self.github_enterprise_server_token_source = (
+            github_enterprise_server_token_source
+        )
         self.notion_config = notion_config
         self.digitalocean_token = digitalocean_token
         self.permission_relationships_file = permission_relationships_file
@@ -919,6 +1175,11 @@ class Config:
         self.jamf_base_uri = jamf_base_uri
         self.jamf_user = jamf_user
         self.jamf_password = jamf_password
+        self.oci_registry_url = oci_registry_url
+        self.oci_registry_username = oci_registry_username
+        self.oci_registry_password = oci_registry_password
+        self.oci_registry_repositories = oci_registry_repositories
+        self.oci_sdk_config = oci_sdk_config
         self.kandji_base_uri = kandji_base_uri
         self.kandji_tenant_id = kandji_tenant_id
         self.kandji_token = kandji_token
@@ -930,6 +1191,10 @@ class Config:
         self.huntress_api_secret = huntress_api_secret
         self.k8s_kubeconfig = k8s_kubeconfig
         self.managed_kubernetes = managed_kubernetes
+        self.gke_clusters = gke_clusters
+        self.gke_endpoint = gke_endpoint
+        self.gke_impersonate_service_account = gke_impersonate_service_account
+        self.gke_credentials = gke_credentials
         self.statsd_enabled = statsd_enabled
         self.statsd_prefix = statsd_prefix
         self.statsd_host = statsd_host
@@ -957,6 +1222,7 @@ class Config:
         self.bigfix_username = bigfix_username
         self.bigfix_password = bigfix_password
         self.bigfix_root_url = bigfix_root_url
+        self.bigfix_ca_bundle = bigfix_ca_bundle
         self.duo_api_key = duo_api_key
         self.duo_api_secret = duo_api_secret
         self.duo_api_hostname = duo_api_hostname
@@ -967,9 +1233,16 @@ class Config:
         self.gitlab_token = gitlab_token
         self.gitlab_organization_id = gitlab_organization_id
         self.gitlab_commits_since_days = gitlab_commits_since_days
+        self.bitbucket_workspaces = bitbucket_workspaces
+        self.bitbucket_auth_method = bitbucket_auth_method
+        self.bitbucket_token = bitbucket_token
+        self.bitbucket_oauth_client_id = bitbucket_oauth_client_id
+        self.bitbucket_oauth_client_secret = bitbucket_oauth_client_secret
+        self.bitbucket_oauth_refresh_token = bitbucket_oauth_refresh_token
         self.semgrep_app_token = semgrep_app_token
         self.semgrep_dependency_ecosystems = semgrep_dependency_ecosystems
         self.semgrep_oss_source = semgrep_oss_source
+        self.semgrep_skip_dependency_cleanup = semgrep_skip_dependency_cleanup
         self.snipeit_base_uri = snipeit_base_uri
         self.snipeit_token = snipeit_token
         self.snipeit_tenant_id = snipeit_tenant_id
@@ -997,9 +1270,30 @@ class Config:
         self.modal_token_secret = modal_token_secret
         self.modal_environments = modal_environments
         self.cloudflare_token = cloudflare_token
+        self.devin_api_key = devin_api_key
+        self.devin_enterprise_id = devin_enterprise_id
+        self.devin_api_url = devin_api_url
         self.openai_apikey = openai_apikey
         self.openai_org_id = openai_org_id
         self.anthropic_apikey = anthropic_apikey
+        self.anthropic_identity_token_file = anthropic_identity_token_file
+        self.anthropic_federation_rule_id = anthropic_federation_rule_id
+        self.anthropic_organization_id = anthropic_organization_id
+        self.anthropic_service_account_id = anthropic_service_account_id
+        self.anthropic_workspace_id = anthropic_workspace_id
+        self.anthropic_compliance_apikey = anthropic_compliance_apikey
+        self.fireworks_apikey = fireworks_apikey
+        self.fireworks_account_id = fireworks_account_id
+        self.hex_api_token = hex_api_token
+        self.hex_workspace_id = hex_workspace_id
+        self.hex_api_url = hex_api_url
+        self.fivetran_account_id = fivetran_account_id
+        self.fivetran_api_key = fivetran_api_key
+        self.fivetran_api_secret = fivetran_api_secret
+        self.pylon_api_token = pylon_api_token
+        self.pylon_base_url = pylon_base_url
+        self.baseten_api_key = baseten_api_key
+        self.baseten_skip_cleanup = baseten_skip_cleanup
         self.subimage_client_id = subimage_client_id
         self.subimage_client_secret = subimage_client_secret
         self.subimage_tenant_url = subimage_tenant_url
@@ -1007,6 +1301,16 @@ class Config:
         self.airbyte_client_id = airbyte_client_id
         self.airbyte_client_secret = airbyte_client_secret
         self.airbyte_api_url = airbyte_api_url
+        self.langsmith_pat = langsmith_pat
+        self.langsmith_api_url = langsmith_api_url
+        self.langsmith_host_api_url = langsmith_host_api_url
+        self.langsmith_org_id = langsmith_org_id
+        self.neon_api_key = neon_api_key
+        self.neon_org_ids = neon_org_ids
+        self.neon_base_url = neon_base_url
+        self.datadog_api_key = datadog_api_key
+        self.datadog_app_key = datadog_app_key
+        self.datadog_site = datadog_site
         self.databricks_workspace_url = databricks_workspace_url
         self.databricks_token = databricks_token
         self.databricks_client_id = databricks_client_id
@@ -1015,6 +1319,10 @@ class Config:
         self.databricks_account_host = databricks_account_host
         self.databricks_account_client_id = databricks_account_client_id
         self.databricks_account_client_secret = databricks_account_client_secret
+        self.databricks_skip_cleanup = databricks_skip_cleanup
+        self.databricks_azure_tenant_id = databricks_azure_tenant_id
+        self.databricks_azure_client_id = databricks_azure_client_id
+        self.databricks_azure_client_secret = databricks_azure_client_secret
         self.bbot_source = _resolve_report_source_config(
             module="bbot",
             source=bbot_source,
@@ -1055,6 +1363,8 @@ class Config:
         self.sentinelone_api_token = sentinelone_api_token
         self.sentinelone_account_ids = sentinelone_account_ids
         self.sentinelone_site_ids = sentinelone_site_ids
+        self.sentra_api_key = sentra_api_key
+        self.sentra_api_url = sentra_api_url
         self.wiz_graphql_url = wiz_graphql_url
         self.wiz_auth_url = wiz_auth_url
         self.wiz_client_id = wiz_client_id
@@ -1099,6 +1409,8 @@ class Config:
         self.syft_s3_prefix = syft_s3_prefix
         self.workos_api_key = workos_api_key
         self.workos_client_id = workos_client_id
+        self.zitadel_url = zitadel_url
+        self.zitadel_token = zitadel_token
         self.sentry_token = sentry_token
         self.sentry_org = sentry_org
         self.sentry_host = sentry_host
@@ -1113,7 +1425,14 @@ class Config:
         self.aibom_results_dir = aibom_results_dir
         self.aibom_s3_bucket = aibom_s3_bucket
         self.aibom_s3_prefix = aibom_s3_prefix
+        self.trufflehog_source = trufflehog_source
         self.zizmor_source = zizmor_source
+        self.onepassword_source = onepassword_source
+        self.sweet_api_key = sweet_api_key
+        self.sweet_api_secret = sweet_api_secret
+        self.sweet_tenant_id = sweet_tenant_id
+        self.sweet_api_url = sweet_api_url
+        self.sweet_min_score = sweet_min_score
         self.ubuntu_security_enabled = ubuntu_security_enabled
         self.ubuntu_security_api_url = ubuntu_security_api_url
         self.zoom_account_id = zoom_account_id

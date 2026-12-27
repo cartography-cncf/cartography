@@ -494,3 +494,18 @@ RAILWAY_PROJECT_BUNDLE: dict[str, Any] = {
     },
     "workspaceId": "11111111-1111-1111-1111-111111111111",
 }
+
+# What the bundle query gets back, with HTTP 200, for a project Railway has begun deleting.
+# Hand-written in the live error format (Railway labels authorization failures
+# INTERNAL_SERVER_ERROR), not captured from a deleted project.
+RAILWAY_PROJECT_BUNDLE_REFUSED: dict[str, Any] = {
+    "data": {"project": None},
+    "errors": [
+        {
+            "message": "Not Authorized",
+            "locations": [{"line": 2, "column": 3}],
+            "path": ["project"],
+            "extensions": {"code": "INTERNAL_SERVER_ERROR"},
+        },
+    ],
+}

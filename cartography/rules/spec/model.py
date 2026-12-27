@@ -790,6 +790,9 @@ class Module(str, Enum):
     KUBERNETES = "Kubernetes"
     """Kubernetes cluster security"""
 
+    LANGSMITH = "LangSmith"
+    """LangSmith LLM observability and agent deployment platform"""
+
     LASTPASS = "LastPass"
     """LastPass password manager"""
 
@@ -805,6 +808,9 @@ class Module(str, Enum):
     PAGERDUTY = "PagerDuty"
     """PagerDuty incident response"""
 
+    PYLON = "Pylon"
+    """Pylon customer support platform"""
+
     RAILWAY = "Railway"
     """Railway platform-as-a-service"""
 
@@ -813,6 +819,9 @@ class Module(str, Enum):
 
     SUPABASE = "Supabase"
     """Supabase backend-as-a-service"""
+
+    NEON = "Neon"
+    """Neon serverless Postgres and object storage"""
 
     SEMGREP = "Semgrep"
     """Semgrep code security"""
@@ -832,8 +841,11 @@ class Module(str, Enum):
     TRIVY = "Trivy"
     """Trivy vulnerability scanner"""
 
-    SUBIMAGE = "SubImage"
-    """SubImage platform"""
+    SUBIMAGE = "Subimage"
+    """Subimage platform"""
+
+    ZIZMOR = "Zizmor"
+    """zizmor GitHub Actions static analysis"""
 
     ZOOM = "Zoom"
     """Zoom collaboration platform"""
@@ -874,20 +886,24 @@ MODULE_TO_CARTOGRAPHY_INTEL = {
     Module.KANDJI: "kandji",
     Module.KEYCLOAK: "keycloak",
     Module.KUBERNETES: "kubernetes",
+    Module.LANGSMITH: "langsmith",
     Module.LASTPASS: "lastpass",
     Module.OCI: "oci",
     Module.OKTA: "okta",
     Module.OPENAI: "openai",
     Module.PAGERDUTY: "pagerduty",
+    Module.PYLON: "pylon",
     Module.RAILWAY: "railway",
     Module.SCALEWAY: "scaleway",
     Module.SUPABASE: "supabase",
+    Module.NEON: "neon",
     Module.SEMGREP: "semgrep",
     Module.SENTINELONE: "sentinelone",
     Module.SNIPEIT: "snipeit",
     Module.SPACELIFT: "spacelift",
     Module.TAILSCALE: "tailscale",
     Module.TRIVY: "trivy",
+    Module.ZIZMOR: "zizmor",
     Module.ZOOM: "zoom",
     Module.SUBIMAGE: "subimage",
 }

@@ -445,7 +445,106 @@ zoom_mapping = OntologyMapping(
     ],
 )
 
+pylon_mapping = OntologyMapping(
+    module_name="pylon",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="PylonRole",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="scope",
+                    node_field="",
+                    special_handling="static_value",
+                    extra={"value": "org"},
+                ),
+                # _ont_type: The API does not say whether a role is built in or custom.
+            ],
+        ),
+    ],
+)
+
+langsmith_mapping = OntologyMapping(
+    module_name="langsmith",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="LangSmithRole",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="type",
+                    node_field="role_type",
+                    special_handling="mapping",
+                    extra={"map": {"builtin": "builtin", "custom": "custom"}},
+                ),
+                # Workspace-scoped roles have no canonical scope value and stay unmapped.
+                OntologyFieldMapping(
+                    ontology_field="scope",
+                    node_field="access_scope",
+                    special_handling="mapping",
+                    extra={"map": {"organization": "org"}},
+                ),
+            ],
+        ),
+    ],
+)
+
+
+datadog_mapping = OntologyMapping(
+    module_name="datadog",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="DatadogRole",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="scope",
+                    node_field="",
+                    special_handling="static_value",
+                    extra={"value": "org"},
+                ),
+                # Role type: Not available; the API doesn't flag managed roles.
+            ],
+        ),
+    ],
+)
+
+# ZITADEL
+zitadel_mapping = OntologyMapping(
+    module_name="zitadel",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="ZitadelProjectRole",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="type",
+                    node_field="",
+                    special_handling="static_value",
+                    extra={"value": "custom"},
+                ),
+                OntologyFieldMapping(
+                    ontology_field="scope",
+                    node_field="",
+                    special_handling="static_value",
+                    extra={"value": "project"},
+                ),
+            ],
+        ),
+    ],
+)
+
+
 ROLES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
+    "datadog": datadog_mapping,
     "zoom": zoom_mapping,
     "aws": aws_mapping,
     "huntress": huntress_mapping,
@@ -510,4 +609,7 @@ ROLES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
             ),
         ],
     ),
+    "langsmith": langsmith_mapping,
+    "pylon": pylon_mapping,
+    "zitadel": zitadel_mapping,
 }

@@ -17,9 +17,11 @@ class OCITenancyNodeProperties(CartographyNodeProperties):
 
 @dataclass(frozen=True)
 class OCITenancySchema(CartographyNodeSchema):
-    """An OCI tenancy that serves as the root OCI resource."""
+    """
+    An OCI tenancy that serves as the root OCI resource. It has no
+    sub_resource_relationship, and its cleanup is scoped, so syncing one tenancy
+    never deletes another tenancy's node.
+    """
 
     label: str = "OCITenancy"
     properties: OCITenancyNodeProperties = OCITenancyNodeProperties()
-    # OCITenancy is the root tenant-like object, so it has no sub_resource_relationship
-    scoped_cleanup: bool = False

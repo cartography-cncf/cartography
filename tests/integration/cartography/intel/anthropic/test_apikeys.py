@@ -69,7 +69,10 @@ def test_load_anthropic_apikeys(mock_api, neo4j_session):
 
     # Assert apikeys are linked to the correct user
     expected_rels = {
-        ("apikey_01Rj2N8SVvo6BePZj99NhmiT", "user_EneequohSheesh3Ohtaefu8we2aite")
+        (
+            "apikey_01Rj2N8SVvo6BePZj99NhmiT",
+            f"{TEST_ORG_ID}/user_EneequohSheesh3Ohtaefu8we2aite",
+        )
     }
     assert (
         check_rels(

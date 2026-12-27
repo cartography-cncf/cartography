@@ -75,7 +75,7 @@ class VercelFirewallBypassToUserRel(CartographyRelSchema):
 
     target_node_label: str = "VercelUser"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("ActorId")},
+        {"id": PropertyRef("actor_user_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "CREATED_BY"

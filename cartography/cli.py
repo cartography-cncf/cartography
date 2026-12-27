@@ -52,6 +52,7 @@ PANEL_OCI = "OCI Options"
 PANEL_OKTA = "Okta Options"
 PANEL_GITHUB = "GitHub Options"
 PANEL_GITLAB = "GitLab Options"
+PANEL_BITBUCKET = "Bitbucket Cloud Options"
 PANEL_GSUITE = "GSuite Options"
 PANEL_GOOGLE_WORKSPACE = "Google Workspace Options"
 PANEL_DIGITALOCEAN = "DigitalOcean Options"
@@ -59,6 +60,7 @@ PANEL_CROWDSTRIKE = "CrowdStrike Options"
 PANEL_HUNTRESS = "Huntress Options"
 PANEL_JAMF = "Jamf Options"
 PANEL_KANDJI = "Kandji Options"
+PANEL_OCI_REGISTRY = "OCI Registry Options"
 PANEL_MIRADORE = "Miradore Options"
 PANEL_KUBERNETES = "Kubernetes Options"
 PANEL_CVE = "CVE Options"
@@ -74,9 +76,17 @@ PANEL_SEMGREP = "Semgrep Options"
 PANEL_SNIPEIT = "SnipeIT Options"
 PANEL_CLOUDFLARE = "Cloudflare Options"
 PANEL_TAILSCALE = "Tailscale Options"
+PANEL_DEVIN = "Devin Enterprise Options"
 PANEL_OPENAI = "OpenAI Options"
 PANEL_ANTHROPIC = "Anthropic Options"
+PANEL_FIREWORKS = "Fireworks AI Options"
+PANEL_HEX = "Hex Options"
+PANEL_FIVETRAN = "Fivetran Options"
+PANEL_PYLON = "Pylon Options"
+PANEL_BASETEN = "Baseten Options"
 PANEL_AIRBYTE = "Airbyte Options"
+PANEL_LANGSMITH = "LangSmith Options"
+PANEL_DATADOG = "Datadog Options"
 PANEL_DATABRICKS = "Databricks Options"
 PANEL_BBOT = "BBOT Options"
 PANEL_BLOODHOUND = "BloodHound Options"
@@ -84,27 +94,33 @@ PANEL_DOCKER_SCOUT = "Docker Scout Options"
 PANEL_TRIVY = "Trivy Options"
 PANEL_SYFT = "Syft Options"
 PANEL_AIBOM = "AIBOM Options"
+PANEL_TRUFFLEHOG = "TruffleHog Options"
 PANEL_ZIZMOR = "Zizmor Options"
+PANEL_ONEPASSWORD = "1Password Options"
 PANEL_UBUNTU = "Ubuntu Security Options"
 PANEL_ONTOLOGY = "Ontology Options"
 PANEL_SCALEWAY = "Scaleway Options"
 PANEL_SENTINELONE = "SentinelOne Options"
+PANEL_SENTRA = "Sentra Options"
 PANEL_TENABLE = "Tenable Options"
 PANEL_WIZ = "Wiz Options"
 PANEL_ORCA = "Orca Security Options"
+PANEL_SWEET = "Sweet Security Options"
 PANEL_KEYCLOAK = "Keycloak Options"
 PANEL_SALESFORCE = "Salesforce Options"
 PANEL_SLACK = "Slack Options"
 PANEL_NOTION = "Notion Options"
 PANEL_SENTRY = "Sentry Options"
-PANEL_SUBIMAGE = "SubImage Options"
+PANEL_SUBIMAGE = "Subimage Options"
 PANEL_SPACELIFT = "Spacelift Options"
 PANEL_WORKOS = "WorkOS Options"
+PANEL_ZITADEL = "ZITADEL Options"
 PANEL_ZOOM = "Zoom Options"
 PANEL_JUMPCLOUD = "JumpCloud Options"
 PANEL_SOCKETDEV = "Socket.dev Options"
 PANEL_VERCEL = "Vercel Options"
 PANEL_SUPABASE = "Supabase Options"
+PANEL_NEON = "Neon Options"
 PANEL_RAILWAY = "Railway Options"
 PANEL_NETLIFY = "Netlify Options"
 PANEL_CIRCLECI = "CircleCI Options"
@@ -125,6 +141,7 @@ MODULE_PANELS = {
     "okta": PANEL_OKTA,
     "github": PANEL_GITHUB,
     "gitlab": PANEL_GITLAB,
+    "bitbucket": PANEL_BITBUCKET,
     "gsuite": PANEL_GSUITE,
     "googleworkspace": PANEL_GOOGLE_WORKSPACE,
     "digitalocean": PANEL_DIGITALOCEAN,
@@ -132,6 +149,7 @@ MODULE_PANELS = {
     "huntress": PANEL_HUNTRESS,
     "jamf": PANEL_JAMF,
     "kandji": PANEL_KANDJI,
+    "oci_registry": PANEL_OCI_REGISTRY,
     "miradore": PANEL_MIRADORE,
     "kubernetes": PANEL_KUBERNETES,
     "cve": PANEL_CVE,
@@ -150,9 +168,17 @@ MODULE_PANELS = {
     "snipeit": PANEL_SNIPEIT,
     "cloudflare": PANEL_CLOUDFLARE,
     "tailscale": PANEL_TAILSCALE,
+    "devin": PANEL_DEVIN,
     "openai": PANEL_OPENAI,
     "anthropic": PANEL_ANTHROPIC,
+    "fireworks": PANEL_FIREWORKS,
+    "hex": PANEL_HEX,
+    "fivetran": PANEL_FIVETRAN,
+    "pylon": PANEL_PYLON,
+    "baseten": PANEL_BASETEN,
     "airbyte": PANEL_AIRBYTE,
+    "langsmith": PANEL_LANGSMITH,
+    "datadog": PANEL_DATADOG,
     "databricks": PANEL_DATABRICKS,
     "bbot": PANEL_BBOT,
     "bloodhound": PANEL_BLOODHOUND,
@@ -160,15 +186,19 @@ MODULE_PANELS = {
     "trivy": PANEL_TRIVY,
     "syft": PANEL_SYFT,
     "aibom": PANEL_AIBOM,
+    "trufflehog": PANEL_TRUFFLEHOG,
     "zizmor": PANEL_ZIZMOR,
+    "onepassword": PANEL_ONEPASSWORD,
     "ubuntu": PANEL_UBUNTU,
     "ontology": PANEL_ONTOLOGY,
     "scaleway": PANEL_SCALEWAY,
     "sentry": PANEL_SENTRY,
     "sentinelone": PANEL_SENTINELONE,
+    "sentra": PANEL_SENTRA,
     "tenable": PANEL_TENABLE,
     "wiz": PANEL_WIZ,
     "orca": PANEL_ORCA,
+    "sweet": PANEL_SWEET,
     "keycloak": PANEL_KEYCLOAK,
     "salesforce": PANEL_SALESFORCE,
     "slack": PANEL_SLACK,
@@ -176,8 +206,10 @@ MODULE_PANELS = {
     "subimage": PANEL_SUBIMAGE,
     "spacelift": PANEL_SPACELIFT,
     "workos": PANEL_WORKOS,
+    "zitadel": PANEL_ZITADEL,
     "vercel": PANEL_VERCEL,
     "supabase": PANEL_SUPABASE,
+    "neon": PANEL_NEON,
     "railway": PANEL_RAILWAY,
     "netlify": PANEL_NETLIFY,
     "circleci": PANEL_CIRCLECI,
@@ -691,6 +723,20 @@ class CLI:
                     hidden=PANEL_AWS not in visible_panels,
                 ),
             ] = 1000,
+            aws_inspector_ecr_in_use_days: Annotated[
+                int | None,
+                typer.Option(
+                    "--aws-inspector-ecr-in-use-days",
+                    help=(
+                        "Sync AWS Inspector findings on an ECR image only when an ECS task or EKS pod "
+                        "used the image within this many days. Findings on other resources are unaffected. "
+                        "Default: findings on every image."
+                    ),
+                    min=2,
+                    rich_help_panel=PANEL_AWS,
+                    hidden=PANEL_AWS not in visible_panels,
+                ),
+            ] = None,
             aws_tagging_api_cleanup_batch: Annotated[
                 int,
                 typer.Option(
@@ -1015,6 +1061,66 @@ class CLI:
                     hidden=PANEL_OKTA not in visible_panels,
                 ),
             ] = None,
+            okta_client_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--okta-client-id",
+                    help=(
+                        "Client ID of an Okta OAuth service app. Used with "
+                        "--okta-private-key-env-var instead of an API key."
+                    ),
+                    rich_help_panel=PANEL_OKTA,
+                    hidden=PANEL_OKTA not in visible_panels,
+                ),
+            ] = None,
+            okta_private_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--okta-private-key-env-var",
+                    help=(
+                        "Environment variable name containing the Okta OAuth "
+                        "service app's private key, as a PEM string or a JWK."
+                    ),
+                    rich_help_panel=PANEL_OKTA,
+                    hidden=PANEL_OKTA not in visible_panels,
+                ),
+            ] = None,
+            okta_private_key_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--okta-private-key-id",
+                    help=(
+                        "Key ID (kid) of the Okta OAuth service app's public key. "
+                        "Not needed when the private key is a JWK with a kid."
+                    ),
+                    rich_help_panel=PANEL_OKTA,
+                    hidden=PANEL_OKTA not in visible_panels,
+                ),
+            ] = None,
+            okta_scopes: Annotated[
+                str | None,
+                typer.Option(
+                    "--okta-scopes",
+                    help=(
+                        "Comma-separated OAuth scopes to request. Defaults to "
+                        "every read scope the Okta sync uses."
+                    ),
+                    rich_help_panel=PANEL_OKTA,
+                    hidden=PANEL_OKTA not in visible_panels,
+                ),
+            ] = None,
+            okta_disable_dpop: Annotated[
+                bool,
+                typer.Option(
+                    "--okta-disable-dpop",
+                    help=(
+                        "Do not send DPoP proofs when requesting Okta OAuth "
+                        "access tokens."
+                    ),
+                    rich_help_panel=PANEL_OKTA,
+                    hidden=PANEL_OKTA not in visible_panels,
+                ),
+            ] = False,
             okta_base_domain: Annotated[
                 str,
                 typer.Option(
@@ -1055,6 +1161,15 @@ class CLI:
                     hidden=PANEL_GITHUB not in visible_panels,
                 ),
             ] = 30,
+            github_enterprise_server_token_source: Annotated[
+                str | None,
+                typer.Option(
+                    "--github-enterprise-server-token-source",
+                    help="GitHub Enterprise Server collector token snapshot source. Accepts a local file or directory, s3://bucket/prefix, gs://bucket/prefix, or azblob://account/container/prefix.",
+                    rich_help_panel=PANEL_GITHUB,
+                    hidden=PANEL_GITHUB not in visible_panels,
+                ),
+            ] = None,
             # =================================================================
             # Notion Options
             # =================================================================
@@ -1106,6 +1221,66 @@ class CLI:
                     hidden=PANEL_GITLAB not in visible_panels,
                 ),
             ] = 90,
+            # =================================================================
+            # Bitbucket Cloud Options
+            # =================================================================
+            bitbucket_workspaces: Annotated[
+                str | None,
+                typer.Option(
+                    "--bitbucket-workspaces",
+                    help="Comma-separated Bitbucket workspace slugs to sync. Required.",
+                    rich_help_panel=PANEL_BITBUCKET,
+                    hidden=PANEL_BITBUCKET not in visible_panels,
+                ),
+            ] = None,
+            bitbucket_auth_method: Annotated[
+                str,
+                typer.Option(
+                    "--bitbucket-auth-method",
+                    help="Either 'token' or 'oauth'. Defaults to 'token'.",
+                    rich_help_panel=PANEL_BITBUCKET,
+                    hidden=PANEL_BITBUCKET not in visible_panels,
+                ),
+            ] = "token",
+            bitbucket_token_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--bitbucket-token-env-var",
+                    help="Environment variable name containing a Bitbucket API "
+                    "token or Access token.",
+                    rich_help_panel=PANEL_BITBUCKET,
+                    hidden=PANEL_BITBUCKET not in visible_panels,
+                ),
+            ] = None,
+            bitbucket_oauth_client_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--bitbucket-oauth-client-id",
+                    help="Bitbucket OAuth consumer key.",
+                    rich_help_panel=PANEL_BITBUCKET,
+                    hidden=PANEL_BITBUCKET not in visible_panels,
+                ),
+            ] = None,
+            bitbucket_oauth_client_secret_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--bitbucket-oauth-client-secret-env-var",
+                    help="Environment variable name containing the Bitbucket "
+                    "OAuth consumer secret.",
+                    rich_help_panel=PANEL_BITBUCKET,
+                    hidden=PANEL_BITBUCKET not in visible_panels,
+                ),
+            ] = None,
+            bitbucket_oauth_refresh_token_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--bitbucket-oauth-refresh-token-env-var",
+                    help="Environment variable name containing a Bitbucket "
+                    "OAuth refresh token obtained out-of-band.",
+                    rich_help_panel=PANEL_BITBUCKET,
+                    hidden=PANEL_BITBUCKET not in visible_panels,
+                ),
+            ] = None,
             # =================================================================
             # DigitalOcean Options
             # =================================================================
@@ -1209,6 +1384,45 @@ class CLI:
                 ),
             ] = None,
             # =================================================================
+            # OCI Registry Options
+            # =================================================================
+            oci_registry_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--oci-registry-url",
+                    help="Base URL of a registry that implements the OCI Distribution Specification, e.g. https://registry.example.com. Required to enable the oci_registry module.",
+                    rich_help_panel=PANEL_OCI_REGISTRY,
+                    hidden=PANEL_OCI_REGISTRY not in visible_panels,
+                ),
+            ] = None,
+            oci_registry_username: Annotated[
+                str | None,
+                typer.Option(
+                    "--oci-registry-username",
+                    help="Username to authenticate to the OCI registry. Omit for anonymous access.",
+                    rich_help_panel=PANEL_OCI_REGISTRY,
+                    hidden=PANEL_OCI_REGISTRY not in visible_panels,
+                ),
+            ] = None,
+            oci_registry_password_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--oci-registry-password-env-var",
+                    help="Environment variable name containing the OCI registry password or access token.",
+                    rich_help_panel=PANEL_OCI_REGISTRY,
+                    hidden=PANEL_OCI_REGISTRY not in visible_panels,
+                ),
+            ] = None,
+            oci_registry_repositories: Annotated[
+                str | None,
+                typer.Option(
+                    "--oci-registry-repositories",
+                    help="Optional comma-separated repository names to sync, e.g. team/app,team/worker. Required when the registry does not serve /v2/_catalog.",
+                    rich_help_panel=PANEL_OCI_REGISTRY,
+                    hidden=PANEL_OCI_REGISTRY not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
             # Kandji Options
             # =================================================================
             kandji_base_uri: Annotated[
@@ -1280,11 +1494,38 @@ class CLI:
                     hidden=PANEL_KUBERNETES not in visible_panels,
                 ),
             ] = None,
+            gke_clusters: Annotated[
+                list[str] | None,
+                typer.Option(
+                    "--gke-cluster",
+                    help="GKE resource name (projects/PROJECT/locations/LOCATION/clusters/NAME). Repeat for multiple clusters. Uses Google ADC without kubeconfig.",
+                    rich_help_panel=PANEL_KUBERNETES,
+                    hidden=PANEL_KUBERNETES not in visible_panels,
+                ),
+            ] = None,
+            gke_endpoint: Annotated[
+                str,
+                typer.Option(
+                    "--gke-endpoint",
+                    help="GKE API endpoint: dns, private, or public. No automatic fallback.",
+                    rich_help_panel=PANEL_KUBERNETES,
+                    hidden=PANEL_KUBERNETES not in visible_panels,
+                ),
+            ] = "dns",
+            gke_impersonate_service_account: Annotated[
+                str | None,
+                typer.Option(
+                    "--gke-impersonate-service-account",
+                    help="Service account email to impersonate for GKE discovery and Kubernetes reads.",
+                    rich_help_panel=PANEL_KUBERNETES,
+                    hidden=PANEL_KUBERNETES not in visible_panels,
+                ),
+            ] = None,
             managed_kubernetes: Annotated[
                 str | None,
                 typer.Option(
                     "--managed-kubernetes",
-                    help="Type of managed Kubernetes service (e.g., 'eks').",
+                    help="Type of managed Kubernetes service ('eks' or 'gke').",
                     rich_help_panel=PANEL_KUBERNETES,
                     hidden=PANEL_KUBERNETES not in visible_panels,
                 ),
@@ -1326,7 +1567,10 @@ class CLI:
                 list[str] | None,
                 typer.Option(
                     "--cve-metadata-src",
-                    help="CVE metadata sources to enable. Valid values: nvd, epss. All enabled by default.",
+                    help=(
+                        "CVE metadata sources to enable. Valid values: nvd, epss, kev, "
+                        "vulnrichment, euvd. All enabled by default."
+                    ),
                     rich_help_panel=PANEL_CVE_METADATA,
                     hidden=PANEL_CVE_METADATA not in visible_panels,
                 ),
@@ -1574,7 +1818,7 @@ class CLI:
                 str | None,
                 typer.Option(
                     "--jumpcloud-org-id",
-                    help="JumpCloud organization ID used as the tenant identifier.",
+                    help="JumpCloud organization ID to sync. Required when the API key reaches several organizations, such as a multi-tenant admin key; otherwise Cartography uses the one organization the key reaches.",
                     rich_help_panel=PANEL_JUMPCLOUD,
                     hidden=PANEL_JUMPCLOUD not in visible_panels,
                 ),
@@ -1617,6 +1861,18 @@ class CLI:
                 typer.Option(
                     "--bigfix-root-url",
                     help="BigFix API URL.",
+                    rich_help_panel=PANEL_BIGFIX,
+                    hidden=PANEL_BIGFIX not in visible_panels,
+                ),
+            ] = None,
+            bigfix_ca_bundle: Annotated[
+                str | None,
+                typer.Option(
+                    "--bigfix-ca-bundle",
+                    help=(
+                        "Path to a PEM file of CA certificates for BigFix's server certificate, "
+                        "for a private CA. Defaults to Requests' CA bundle."
+                    ),
                     rich_help_panel=PANEL_BIGFIX,
                     hidden=PANEL_BIGFIX not in visible_panels,
                 ),
@@ -1769,7 +2025,10 @@ class CLI:
                 str | None,
                 typer.Option(
                     "--tailscale-org",
-                    help="Tailscale organization name to sync.",
+                    help=(
+                        "Tailnet ID to sync, such as T1234CNTRL. Tailnets created "
+                        "before Oct 2025 also accept their legacy ID, such as example.com."
+                    ),
                     rich_help_panel=PANEL_TAILSCALE,
                     hidden=PANEL_TAILSCALE not in visible_panels,
                 ),
@@ -1809,6 +2068,33 @@ class CLI:
                     hidden=PANEL_TAILSCALE not in visible_panels,
                 ),
             ] = None,
+            devin_api_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--devin-api-key-env-var",
+                    help="Environment variable name containing the Devin Enterprise API key.",
+                    rich_help_panel=PANEL_DEVIN,
+                    hidden=PANEL_DEVIN not in visible_panels,
+                ),
+            ] = None,
+            devin_enterprise_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--devin-enterprise-id",
+                    help="Stable graph identifier for this Devin enterprise.",
+                    rich_help_panel=PANEL_DEVIN,
+                    hidden=PANEL_DEVIN not in visible_panels,
+                ),
+            ] = None,
+            devin_api_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--devin-api-url",
+                    help="HTTPS Devin API origin. Defaults to https://api.devin.ai.",
+                    rich_help_panel=PANEL_DEVIN,
+                    hidden=PANEL_DEVIN not in visible_panels,
+                ),
+            ] = None,
             # =================================================================
             # OpenAI Options
             # =================================================================
@@ -1842,6 +2128,184 @@ class CLI:
                     hidden=PANEL_ANTHROPIC not in visible_panels,
                 ),
             ] = None,
+            anthropic_identity_token_file: Annotated[
+                str | None,
+                typer.Option(
+                    "--anthropic-identity-token-file",
+                    help="Path to an OIDC token file to exchange for an Anthropic access token through workload identity federation. Use instead of an Admin API key.",
+                    rich_help_panel=PANEL_ANTHROPIC,
+                    hidden=PANEL_ANTHROPIC not in visible_panels,
+                ),
+            ] = None,
+            anthropic_federation_rule_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--anthropic-federation-rule-id",
+                    help="Anthropic federation rule ID (fdrl_...) for workload identity federation.",
+                    rich_help_panel=PANEL_ANTHROPIC,
+                    hidden=PANEL_ANTHROPIC not in visible_panels,
+                ),
+            ] = None,
+            anthropic_organization_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--anthropic-organization-id",
+                    help="Anthropic organization UUID for workload identity federation.",
+                    rich_help_panel=PANEL_ANTHROPIC,
+                    hidden=PANEL_ANTHROPIC not in visible_panels,
+                ),
+            ] = None,
+            anthropic_service_account_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--anthropic-service-account-id",
+                    help="Anthropic service account ID (svac_...) for workload identity federation.",
+                    rich_help_panel=PANEL_ANTHROPIC,
+                    hidden=PANEL_ANTHROPIC not in visible_panels,
+                ),
+            ] = None,
+            anthropic_workspace_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--anthropic-workspace-id",
+                    help="Anthropic workspace ID, required when the federation rule covers several workspaces.",
+                    rich_help_panel=PANEL_ANTHROPIC,
+                    hidden=PANEL_ANTHROPIC not in visible_panels,
+                ),
+            ] = None,
+            anthropic_compliance_apikey_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--anthropic-compliance-apikey-env-var",
+                    help="Environment variable name containing an Anthropic Compliance Access Key with the read:compliance_org_data scope, used to read organization settings such as zero data retention.",
+                    rich_help_panel=PANEL_ANTHROPIC,
+                    hidden=PANEL_ANTHROPIC not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
+            # Fireworks AI Options
+            # =================================================================
+            fireworks_apikey_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--fireworks-apikey-env-var",
+                    help="Environment variable name containing a Fireworks AI API key. Use a key owned by an admin user or service account to read every API key.",
+                    rich_help_panel=PANEL_FIREWORKS,
+                    hidden=PANEL_FIREWORKS not in visible_panels,
+                ),
+            ] = None,
+            fireworks_account_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--fireworks-account-id",
+                    help="Fireworks AI account ID to sync.",
+                    rich_help_panel=PANEL_FIREWORKS,
+                    hidden=PANEL_FIREWORKS not in visible_panels,
+                ),
+            ] = None,
+            fivetran_account_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--fivetran-account-id",
+                    help="Stable Fivetran account ID to scope the sync.",
+                    rich_help_panel=PANEL_FIVETRAN,
+                    hidden=PANEL_FIVETRAN not in visible_panels,
+                ),
+            ] = None,
+            fivetran_api_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--fivetran-api-key-env-var",
+                    help="Environment variable name containing the Fivetran API key.",
+                    rich_help_panel=PANEL_FIVETRAN,
+                    hidden=PANEL_FIVETRAN not in visible_panels,
+                ),
+            ] = None,
+            fivetran_api_secret_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--fivetran-api-secret-env-var",
+                    help="Environment variable name containing the Fivetran API secret.",
+                    rich_help_panel=PANEL_FIVETRAN,
+                    hidden=PANEL_FIVETRAN not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
+            # Hex Options
+            # =================================================================
+            hex_api_token_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--hex-api-token-env-var",
+                    help="Environment variable name containing a read-only Hex workspace token.",
+                    rich_help_panel=PANEL_HEX,
+                    hidden=PANEL_HEX not in visible_panels,
+                ),
+            ] = None,
+            hex_workspace_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--hex-workspace-id",
+                    help="Expected Hex workspace ID. Defaults to the token's workspace.",
+                    rich_help_panel=PANEL_HEX,
+                    hidden=PANEL_HEX not in visible_panels,
+                ),
+            ] = None,
+            hex_api_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--hex-api-url",
+                    help="Hex HTTPS origin, without /api/v1. Defaults to https://app.hex.tech.",
+                    rich_help_panel=PANEL_HEX,
+                    hidden=PANEL_HEX not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
+            # Pylon Options
+            # =================================================================
+            pylon_api_token_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--pylon-api-token-env-var",
+                    help="Environment variable name containing a Pylon API token.",
+                    rich_help_panel=PANEL_PYLON,
+                    hidden=PANEL_PYLON not in visible_panels,
+                ),
+            ] = None,
+            pylon_base_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--pylon-base-url",
+                    help=(
+                        "Pylon API base URL. Defaults to the region in the token "
+                        "prefix: https://api.eu.usepylon.com for pylon_api_eu_ "
+                        "tokens, https://api.usepylon.com otherwise."
+                    ),
+                    rich_help_panel=PANEL_PYLON,
+                    hidden=PANEL_PYLON not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
+            # Baseten Options
+            # =================================================================
+            baseten_api_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--baseten-api-key-env-var",
+                    help="Environment variable name containing a Baseten API key.",
+                    rich_help_panel=PANEL_BASETEN,
+                    hidden=PANEL_BASETEN not in visible_panels,
+                ),
+            ] = None,
+            baseten_skip_cleanup: Annotated[
+                bool,
+                typer.Option(
+                    "--baseten-skip-cleanup",
+                    help="Load Baseten data without removing stale nodes. Use when the API key can't see the full organization.",
+                    rich_help_panel=PANEL_BASETEN,
+                    hidden=PANEL_BASETEN not in visible_panels,
+                ),
+            ] = False,
             # =================================================================
             # Sentry Options
             # =================================================================
@@ -1873,13 +2337,13 @@ class CLI:
                 ),
             ] = "https://sentry.io",
             # =================================================================
-            # SubImage Options
+            # Subimage Options
             # =================================================================
             subimage_client_id_env_var: Annotated[
                 str | None,
                 typer.Option(
                     "--subimage-client-id-env-var",
-                    help="Environment variable name containing SubImage client ID.",
+                    help="Environment variable name containing Subimage client ID.",
                     rich_help_panel=PANEL_SUBIMAGE,
                     hidden=PANEL_SUBIMAGE not in visible_panels,
                 ),
@@ -1888,7 +2352,7 @@ class CLI:
                 str | None,
                 typer.Option(
                     "--subimage-client-secret-env-var",
-                    help="Environment variable name containing SubImage client secret.",
+                    help="Environment variable name containing Subimage client secret.",
                     rich_help_panel=PANEL_SUBIMAGE,
                     hidden=PANEL_SUBIMAGE not in visible_panels,
                 ),
@@ -1897,7 +2361,7 @@ class CLI:
                 str | None,
                 typer.Option(
                     "--subimage-tenant-url",
-                    help="SubImage tenant URL, e.g. https://tenant.subimage.io.",
+                    help="Subimage tenant URL, e.g. https://tenant.subimage.io.",
                     rich_help_panel=PANEL_SUBIMAGE,
                     hidden=PANEL_SUBIMAGE not in visible_panels,
                 ),
@@ -1906,7 +2370,7 @@ class CLI:
                 str,
                 typer.Option(
                     "--subimage-authkit-url",
-                    help="SubImage AuthKit URL for OAuth2 token exchange.",
+                    help="Subimage AuthKit URL for OAuth2 token exchange.",
                     rich_help_panel=PANEL_SUBIMAGE,
                     hidden=PANEL_SUBIMAGE not in visible_panels,
                 ),
@@ -1942,6 +2406,89 @@ class CLI:
                 ),
             ] = "https://api.airbyte.com/v1",
             # =================================================================
+            # LangSmith Options
+            # =================================================================
+            langsmith_pat_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--langsmith-pat-env-var",
+                    help="Environment variable name containing a LangSmith personal access token.",
+                    rich_help_panel=PANEL_LANGSMITH,
+                    hidden=PANEL_LANGSMITH not in visible_panels,
+                ),
+            ] = None,
+            langsmith_api_url: Annotated[
+                str,
+                typer.Option(
+                    "--langsmith-api-url",
+                    help="LangSmith control plane base URL.",
+                    rich_help_panel=PANEL_LANGSMITH,
+                    hidden=PANEL_LANGSMITH not in visible_panels,
+                ),
+            ] = "https://api.smith.langchain.com",
+            langsmith_host_api_url: Annotated[
+                str,
+                typer.Option(
+                    "--langsmith-host-api-url",
+                    help="LangGraph Platform (api-host) base URL.",
+                    rich_help_panel=PANEL_LANGSMITH,
+                    hidden=PANEL_LANGSMITH not in visible_panels,
+                ),
+            ] = "https://api.host.langchain.com",
+            langsmith_org_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--langsmith-org-id",
+                    help=(
+                        "Restrict the LangSmith sync to a single organization UUID. "
+                        "Omit to sync every organization the token can see."
+                    ),
+                    rich_help_panel=PANEL_LANGSMITH,
+                    hidden=PANEL_LANGSMITH not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
+            # Datadog Options
+            # =================================================================
+            datadog_api_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--datadog-api-key-env-var",
+                    help=(
+                        "Environment variable name containing a Datadog API key. "
+                        "Required with an application key; not needed with a "
+                        "service access token."
+                    ),
+                    rich_help_panel=PANEL_DATADOG,
+                    hidden=PANEL_DATADOG not in visible_panels,
+                ),
+            ] = None,
+            datadog_app_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--datadog-app-key-env-var",
+                    help=(
+                        "Environment variable name containing a Datadog application "
+                        "key or service access token. Enables the Datadog module."
+                    ),
+                    rich_help_panel=PANEL_DATADOG,
+                    hidden=PANEL_DATADOG not in visible_panels,
+                ),
+            ] = None,
+            datadog_site: Annotated[
+                str,
+                typer.Option(
+                    "--datadog-site",
+                    help=(
+                        "Datadog site of the organization, for example datadoghq.com, "
+                        "us3.datadoghq.com, us5.datadoghq.com, datadoghq.eu, "
+                        "ap1.datadoghq.com, or ddog-gov.com."
+                    ),
+                    rich_help_panel=PANEL_DATADOG,
+                    hidden=PANEL_DATADOG not in visible_panels,
+                ),
+            ] = "datadoghq.com",
+            # =================================================================
             # Databricks Options
             # =================================================================
             databricks_workspace_url: Annotated[
@@ -1976,6 +2523,33 @@ class CLI:
                 typer.Option(
                     "--databricks-client-secret-env-var",
                     help="Environment variable name containing the Databricks OAuth M2M client secret.",
+                    rich_help_panel=PANEL_DATABRICKS,
+                    hidden=PANEL_DATABRICKS not in visible_panels,
+                ),
+            ] = None,
+            databricks_azure_tenant_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--databricks-azure-tenant-id",
+                    help="Microsoft Entra ID tenant ID of the service principal for an Azure Databricks workspace.",
+                    rich_help_panel=PANEL_DATABRICKS,
+                    hidden=PANEL_DATABRICKS not in visible_panels,
+                ),
+            ] = None,
+            databricks_azure_client_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--databricks-azure-client-id",
+                    help="Microsoft Entra ID service principal client ID for an Azure Databricks workspace.",
+                    rich_help_panel=PANEL_DATABRICKS,
+                    hidden=PANEL_DATABRICKS not in visible_panels,
+                ),
+            ] = None,
+            databricks_azure_client_secret_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--databricks-azure-client-secret-env-var",
+                    help="Environment variable name containing the Microsoft Entra ID service principal client secret.",
                     rich_help_panel=PANEL_DATABRICKS,
                     hidden=PANEL_DATABRICKS not in visible_panels,
                 ),
@@ -2314,6 +2888,18 @@ class CLI:
                 ),
             ] = None,
             # =================================================================
+            # TruffleHog Options
+            # =================================================================
+            trufflehog_source: Annotated[
+                str | None,
+                typer.Option(
+                    "--trufflehog-source",
+                    help="TruffleHog image scan results source. Accepts a local path, s3://bucket/prefix, gs://bucket/prefix, or azblob://account/container/prefix.",
+                    rich_help_panel=PANEL_TRUFFLEHOG,
+                    hidden=PANEL_TRUFFLEHOG not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
             # Zizmor Options
             # =================================================================
             zizmor_source: Annotated[
@@ -2323,6 +2909,18 @@ class CLI:
                     help="Zizmor repository mapping file source. Accepts a local file, s3://bucket/key, gs://bucket/object, or azblob://account/container/blob.",
                     rich_help_panel=PANEL_ZIZMOR,
                     hidden=PANEL_ZIZMOR not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
+            # 1Password Options
+            # =================================================================
+            onepassword_source: Annotated[
+                str | None,
+                typer.Option(
+                    "--onepassword-source",
+                    help="1Password collector snapshot source. Accepts a local file or directory, s3://bucket/prefix, gs://bucket/prefix, or azblob://account/container/prefix.",
+                    rich_help_panel=PANEL_ONEPASSWORD,
+                    hidden=PANEL_ONEPASSWORD not in visible_panels,
                 ),
             ] = None,
             # =================================================================
@@ -2436,6 +3034,27 @@ class CLI:
                     hidden=PANEL_SENTINELONE not in visible_panels,
                 ),
             ] = "SENTINELONE_API_TOKEN",
+            # =================================================================
+            # Sentra Options
+            # =================================================================
+            sentra_api_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--sentra-api-url",
+                    help="Sentra API base URL. Defaults to https://app.sentra.io.",
+                    rich_help_panel=PANEL_SENTRA,
+                    hidden=PANEL_SENTRA not in visible_panels,
+                ),
+            ] = None,
+            sentra_api_key_env_var: Annotated[
+                str,
+                typer.Option(
+                    "--sentra-api-key-env-var",
+                    help="Environment variable name containing the Sentra API key.",
+                    rich_help_panel=PANEL_SENTRA,
+                    hidden=PANEL_SENTRA not in visible_panels,
+                ),
+            ] = "SENTRA_API_KEY",
             # =================================================================
             # Tenable Options
             # =================================================================
@@ -2593,6 +3212,65 @@ class CLI:
                     hidden=PANEL_ORCA not in visible_panels,
                 ),
             ] = "ORCASECURITY_API_TOKEN",
+            # =================================================================
+            # Sweet Security Options
+            # =================================================================
+            sweet_tenant_id: Annotated[
+                str | None,
+                typer.Option(
+                    "--sweet-tenant-id",
+                    help=(
+                        "Stable identifier for the Sweet Security tenant, such as "
+                        "its name. Required to enable the Sweet module."
+                    ),
+                    rich_help_panel=PANEL_SWEET,
+                    hidden=PANEL_SWEET not in visible_panels,
+                ),
+            ] = None,
+            sweet_api_key_env_var: Annotated[
+                str,
+                typer.Option(
+                    "--sweet-api-key-env-var",
+                    help="Environment variable name containing the Sweet Security API key.",
+                    rich_help_panel=PANEL_SWEET,
+                    hidden=PANEL_SWEET not in visible_panels,
+                ),
+            ] = "SWEET_API_KEY",
+            sweet_api_secret_env_var: Annotated[
+                str,
+                typer.Option(
+                    "--sweet-api-secret-env-var",
+                    help="Environment variable name containing the Sweet Security API secret.",
+                    rich_help_panel=PANEL_SWEET,
+                    hidden=PANEL_SWEET not in visible_panels,
+                ),
+            ] = "SWEET_API_SECRET",
+            sweet_api_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--sweet-api-url",
+                    help=(
+                        "Sweet Security API origin. Defaults to "
+                        "https://eapi.sweet.security."
+                    ),
+                    rich_help_panel=PANEL_SWEET,
+                    hidden=PANEL_SWEET not in visible_panels,
+                ),
+            ] = None,
+            sweet_min_score: Annotated[
+                float | None,
+                typer.Option(
+                    "--sweet-min-score",
+                    help=(
+                        "Lowest Sweet score, from 0 to 10, of the vulnerabilities to "
+                        "sync. Defaults to syncing every active vulnerability."
+                    ),
+                    min=0,
+                    max=10,
+                    rich_help_panel=PANEL_SWEET,
+                    hidden=PANEL_SWEET not in visible_panels,
+                ),
+            ] = None,
             # =================================================================
             # Keycloak Options
             # =================================================================
@@ -2798,6 +3476,27 @@ class CLI:
                 ),
             ] = None,
             # =================================================================
+            # ZITADEL Options
+            # =================================================================
+            zitadel_url: Annotated[
+                str | None,
+                typer.Option(
+                    "--zitadel-url",
+                    help="ZITADEL instance base URL, e.g. https://auth.example.com.",
+                    rich_help_panel=PANEL_ZITADEL,
+                    hidden=PANEL_ZITADEL not in visible_panels,
+                ),
+            ] = None,
+            zitadel_token_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--zitadel-token-env-var",
+                    help="Environment variable name containing a ZITADEL service user personal access token.",
+                    rich_help_panel=PANEL_ZITADEL,
+                    hidden=PANEL_ZITADEL not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
             # Vercel Options
             # =================================================================
             vercel_token_env_var: Annotated[
@@ -2860,6 +3559,40 @@ class CLI:
                     hidden=PANEL_SUPABASE not in visible_panels,
                 ),
             ] = "https://api.supabase.com",
+            # =================================================================
+            # Neon Options
+            # =================================================================
+            neon_api_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--neon-api-key-env-var",
+                    help="Environment variable name containing a Neon API key (personal or organization).",
+                    rich_help_panel=PANEL_NEON,
+                    hidden=PANEL_NEON not in visible_panels,
+                ),
+            ] = None,
+            neon_org_ids: Annotated[
+                str | None,
+                typer.Option(
+                    "--neon-org-ids",
+                    help=(
+                        "Comma-separated list of Neon organization IDs to sync. "
+                        "Required with an organization API key. Defaults to every "
+                        "organization a personal API key's user belongs to."
+                    ),
+                    rich_help_panel=PANEL_NEON,
+                    hidden=PANEL_NEON not in visible_panels,
+                ),
+            ] = None,
+            neon_base_url: Annotated[
+                str,
+                typer.Option(
+                    "--neon-base-url",
+                    help="Neon API base URL.",
+                    rich_help_panel=PANEL_NEON,
+                    hidden=PANEL_NEON not in visible_panels,
+                ),
+            ] = "https://console.neon.tech/api/v2",
             # =================================================================
             # Railway Options
             # =================================================================
@@ -3197,6 +3930,21 @@ class CLI:
                     okta_api_key_env_var,
                 )
                 okta_api_key = os.environ.get(okta_api_key_env_var)
+            okta_private_key = None
+            if bool(okta_client_id) != bool(okta_private_key_env_var):
+                raise typer.BadParameter(
+                    "--okta-client-id and --okta-private-key-env-var must be set "
+                    "together.",
+                )
+            if okta_client_id and not okta_org_id:
+                raise typer.BadParameter(
+                    "--okta-client-id requires --okta-org-id.",
+                )
+            if okta_private_key_env_var:
+                okta_private_key = _read_access_token_env_var(
+                    "Okta",
+                    okta_private_key_env_var,
+                )
 
             # Read GitHub config
             github_config = None
@@ -3238,6 +3986,17 @@ class CLI:
                     logger.warning("A Jamf base URI was provided but a user was not.")
                 if jamf_user and not jamf_password:
                     logger.warning("A Jamf password could not be found.")
+
+            # Read OCI registry password
+            oci_registry_password = None
+            if oci_registry_url and oci_registry_password_env_var:
+                logger.debug(
+                    "Reading OCI registry password from environment variable %s",
+                    oci_registry_password_env_var,
+                )
+                oci_registry_password = os.environ.get(oci_registry_password_env_var)
+                if not oci_registry_password:
+                    logger.warning("An OCI registry password could not be found.")
 
             # Read Kandji token
             kandji_token = None
@@ -3438,6 +4197,25 @@ class CLI:
                 )
                 gitlab_token = os.environ.get(gitlab_token_env_var)
 
+            # Read Bitbucket credentials
+            bitbucket_token = None
+            if bitbucket_token_env_var:
+                logger.debug(
+                    "Reading Bitbucket token from environment variable %s",
+                    bitbucket_token_env_var,
+                )
+                bitbucket_token = os.environ.get(bitbucket_token_env_var)
+            bitbucket_oauth_client_secret = None
+            if bitbucket_oauth_client_secret_env_var:
+                bitbucket_oauth_client_secret = os.environ.get(
+                    bitbucket_oauth_client_secret_env_var
+                )
+            bitbucket_oauth_refresh_token = None
+            if bitbucket_oauth_refresh_token_env_var:
+                bitbucket_oauth_refresh_token = os.environ.get(
+                    bitbucket_oauth_refresh_token_env_var
+                )
+
             # Read Workday password
             workday_api_password = None
             if workday_api_url and workday_api_login and workday_api_password_env_var:
@@ -3540,6 +4318,15 @@ class CLI:
                     supabase_access_token_env_var,
                 )
                 supabase_access_token = os.environ.get(supabase_access_token_env_var)
+
+            # Read Neon API key
+            neon_api_key = None
+            if neon_api_key_env_var:
+                logger.debug(
+                    "Reading Neon API key from environment variable %s",
+                    neon_api_key_env_var,
+                )
+                neon_api_key = os.environ.get(neon_api_key_env_var)
             # Read Railway token
             railway_token = None
             if railway_token_env_var:
@@ -3615,6 +4402,58 @@ class CLI:
                     anthropic_apikey_env_var,
                 )
                 anthropic_apikey = os.environ.get(anthropic_apikey_env_var)
+            anthropic_compliance_apikey = None
+            if anthropic_compliance_apikey_env_var:
+                logger.debug(
+                    "Reading Anthropic Compliance Access Key from environment variable %s",
+                    anthropic_compliance_apikey_env_var,
+                )
+                anthropic_compliance_apikey = os.environ.get(
+                    anthropic_compliance_apikey_env_var
+                )
+
+            # Read Fireworks AI API key
+            fireworks_apikey = None
+            if fireworks_apikey_env_var:
+                logger.debug(
+                    "Reading Fireworks AI API key from environment variable %s",
+                    fireworks_apikey_env_var,
+                )
+                fireworks_apikey = os.environ.get(fireworks_apikey_env_var)
+
+            hex_api_token = (
+                _read_access_token_env_var("Hex", hex_api_token_env_var)
+                if hex_api_token_env_var
+                else None
+            )
+            fivetran_api_key = (
+                os.environ.get(fivetran_api_key_env_var)
+                if fivetran_api_key_env_var
+                else None
+            )
+            fivetran_api_secret = (
+                os.environ.get(fivetran_api_secret_env_var)
+                if fivetran_api_secret_env_var
+                else None
+            )
+
+            # Read Pylon API token
+            pylon_api_token = None
+            if pylon_api_token_env_var:
+                logger.debug(
+                    "Reading Pylon API token from environment variable %s",
+                    pylon_api_token_env_var,
+                )
+                pylon_api_token = os.environ.get(pylon_api_token_env_var)
+
+            # Read Baseten API key
+            baseten_api_key = None
+            if baseten_api_key_env_var:
+                logger.debug(
+                    "Reading Baseten API key from environment variable %s",
+                    baseten_api_key_env_var,
+                )
+                baseten_api_key = os.environ.get(baseten_api_key_env_var)
 
             # Read Sentry token
             sentry_token = None
@@ -3625,11 +4464,11 @@ class CLI:
                 )
                 sentry_token = os.environ.get(sentry_token_env_var)
 
-            # Read SubImage credentials
+            # Read Subimage credentials
             subimage_client_id = None
             if subimage_client_id_env_var:
                 logger.debug(
-                    "Reading SubImage client ID from environment variable %s",
+                    "Reading Subimage client ID from environment variable %s",
                     subimage_client_id_env_var,
                 )
                 subimage_client_id = os.environ.get(subimage_client_id_env_var)
@@ -3637,7 +4476,7 @@ class CLI:
             subimage_client_secret = None
             if subimage_client_secret_env_var:
                 logger.debug(
-                    "Reading SubImage client secret from environment variable %s",
+                    "Reading Subimage client secret from environment variable %s",
                     subimage_client_secret_env_var,
                 )
                 subimage_client_secret = os.environ.get(subimage_client_secret_env_var)
@@ -3650,6 +4489,27 @@ class CLI:
                     airbyte_client_secret_env_var,
                 )
                 airbyte_client_secret = os.environ.get(airbyte_client_secret_env_var)
+
+            # Read LangSmith personal access token
+            langsmith_pat = None
+            if langsmith_pat_env_var:
+                logger.debug(
+                    "Reading LangSmith personal access token from environment variable %s",
+                    langsmith_pat_env_var,
+                )
+                langsmith_pat = os.environ.get(langsmith_pat_env_var)
+
+            # Read Datadog credentials
+            datadog_api_key = (
+                _read_access_token_env_var("Datadog", datadog_api_key_env_var)
+                if datadog_api_key_env_var
+                else None
+            )
+            datadog_app_key = (
+                _read_access_token_env_var("Datadog", datadog_app_key_env_var)
+                if datadog_app_key_env_var
+                else None
+            )
 
             # Read Databricks credentials
             databricks_token = None
@@ -3671,6 +4531,15 @@ class CLI:
                 )
                 databricks_client_secret = os.environ.get(
                     databricks_client_secret_env_var,
+                )
+            databricks_azure_client_secret = None
+            if databricks_azure_client_secret_env_var:
+                logger.debug(
+                    "Reading Databricks Entra ID client secret from environment variable %s",
+                    databricks_azure_client_secret_env_var,
+                )
+                databricks_azure_client_secret = os.environ.get(
+                    databricks_azure_client_secret_env_var,
                 )
             databricks_account_client_secret = None
             if databricks_account_client_secret_env_var:
@@ -3811,6 +4680,15 @@ class CLI:
                 )
                 sentinelone_api_token = os.environ.get(sentinelone_api_token_env_var)
 
+            # Read Sentra API key
+            sentra_api_key = None
+            if sentra_api_key_env_var:
+                logger.debug(
+                    "Reading Sentra API key from environment variable %s",
+                    sentra_api_key_env_var,
+                )
+                sentra_api_key = os.environ.get(sentra_api_key_env_var)
+
             # Read Tenable API keys
             tenable_access_key = None
             if tenable_access_key_env_var:
@@ -3863,6 +4741,21 @@ class CLI:
                     orca_api_token_env_var,
                 )
                 orca_api_token = os.environ.get(orca_api_token_env_var)
+
+            # Read Sweet Security API key and secret
+            sweet_api_key = None
+            sweet_api_secret = None
+            if sweet_tenant_id:
+                logger.debug(
+                    "Reading Sweet Security API key from environment variable %s",
+                    sweet_api_key_env_var,
+                )
+                sweet_api_key = os.environ.get(sweet_api_key_env_var)
+                logger.debug(
+                    "Reading Sweet Security API secret from environment variable %s",
+                    sweet_api_secret_env_var,
+                )
+                sweet_api_secret = os.environ.get(sweet_api_secret_env_var)
 
             # Read Keycloak client secret
             keycloak_client_secret = None
@@ -3944,6 +4837,19 @@ class CLI:
                 )
                 workos_api_key = os.environ.get(workos_apikey_env_var)
 
+            zitadel_token = None
+            if zitadel_token_env_var:
+                logger.debug(
+                    "Reading ZITADEL token from environment variable %s",
+                    zitadel_token_env_var,
+                )
+                zitadel_token = os.environ.get(zitadel_token_env_var)
+
+            if gke_endpoint not in ("dns", "private", "public"):
+                raise typer.BadParameter(
+                    "--gke-endpoint must be one of: dns, private, public."
+                )
+
             # Build the Config object
             config = Config(
                 neo4j_uri=neo4j_uri,
@@ -3960,6 +4866,7 @@ class CLI:
                 aws_best_effort_mode=aws_best_effort_mode,
                 aws_cloudtrail_management_events_lookback_hours=aws_cloudtrail_management_events_lookback_hours,
                 experimental_aws_inspector_batch=experimental_aws_inspector_batch,
+                aws_inspector_ecr_in_use_days=aws_inspector_ecr_in_use_days,
                 aws_tagging_api_cleanup_batch=aws_tagging_api_cleanup_batch,
                 aws_ssm_public_parameter_prefix_allowlist=aws_ssm_public_parameter_prefix_allowlist,
                 azure_sync_all_subscriptions=azure_sync_all_subscriptions,
@@ -3982,10 +4889,16 @@ class CLI:
                 oci_sync_all_profiles=oci_sync_all_profiles,
                 okta_org_id=okta_org_id,
                 okta_api_key=okta_api_key,
+                okta_client_id=okta_client_id,
+                okta_private_key=okta_private_key,
+                okta_private_key_id=okta_private_key_id,
+                okta_scopes=okta_scopes,
+                okta_dpop_enabled=not okta_disable_dpop,
                 okta_base_domain=okta_base_domain,
                 okta_saml_role_regex=okta_saml_role_regex,
                 github_config=github_config,
                 github_commit_lookback_days=github_commit_lookback_days,
+                github_enterprise_server_token_source=github_enterprise_server_token_source,
                 notion_config=notion_config,
                 digitalocean_token=digitalocean_token,
                 permission_relationships_file=permission_relationships_file,
@@ -4006,6 +4919,18 @@ class CLI:
                 jamf_base_uri=jamf_base_uri,
                 jamf_user=jamf_user,
                 jamf_password=jamf_password,
+                oci_registry_url=oci_registry_url,
+                oci_registry_username=oci_registry_username,
+                oci_registry_password=oci_registry_password,
+                oci_registry_repositories=(
+                    [
+                        r.strip()
+                        for r in oci_registry_repositories.split(",")
+                        if r.strip()
+                    ]
+                    if oci_registry_repositories
+                    else None
+                ),
                 kandji_base_uri=kandji_base_uri,
                 kandji_tenant_id=kandji_tenant_id,
                 kandji_token=kandji_token,
@@ -4017,6 +4942,9 @@ class CLI:
                 huntress_api_secret=huntress_api_secret,
                 k8s_kubeconfig=k8s_kubeconfig,
                 managed_kubernetes=managed_kubernetes,
+                gke_clusters=gke_clusters,
+                gke_endpoint=gke_endpoint,
+                gke_impersonate_service_account=gke_impersonate_service_account,
                 statsd_enabled=statsd_enabled,
                 statsd_prefix=statsd_prefix,
                 statsd_host=statsd_host,
@@ -4060,6 +4988,7 @@ class CLI:
                 bigfix_username=bigfix_username,
                 bigfix_password=bigfix_password,
                 bigfix_root_url=bigfix_root_url,
+                bigfix_ca_bundle=bigfix_ca_bundle,
                 duo_api_key=duo_api_key,
                 duo_api_secret=duo_api_secret,
                 duo_api_hostname=duo_api_hostname,
@@ -4070,6 +4999,12 @@ class CLI:
                 gitlab_token=gitlab_token,
                 gitlab_organization_id=gitlab_organization_id,
                 gitlab_commits_since_days=gitlab_commits_since_days,
+                bitbucket_workspaces=bitbucket_workspaces,
+                bitbucket_auth_method=bitbucket_auth_method,
+                bitbucket_token=bitbucket_token,
+                bitbucket_oauth_client_id=bitbucket_oauth_client_id,
+                bitbucket_oauth_client_secret=bitbucket_oauth_client_secret,
+                bitbucket_oauth_refresh_token=bitbucket_oauth_refresh_token,
                 semgrep_app_token=semgrep_app_token,
                 semgrep_dependency_ecosystems=semgrep_dependency_ecosystems,
                 semgrep_oss_source=semgrep_oss_source,
@@ -4087,6 +5022,9 @@ class CLI:
                 supabase_access_token=supabase_access_token,
                 supabase_organizations=supabase_organizations,
                 supabase_base_url=supabase_base_url,
+                neon_api_key=neon_api_key,
+                neon_org_ids=neon_org_ids,
+                neon_base_url=neon_base_url,
                 railway_token=railway_token,
                 railway_workspace_id=railway_workspace_id,
                 railway_base_url=railway_base_url,
@@ -4100,9 +5038,34 @@ class CLI:
                 modal_token_secret=modal_token_secret,
                 modal_environments=modal_environment_list,
                 cloudflare_token=cloudflare_token,
+                devin_api_key=(
+                    os.environ.get(devin_api_key_env_var)
+                    if devin_api_key_env_var
+                    else None
+                ),
+                devin_enterprise_id=devin_enterprise_id,
+                devin_api_url=devin_api_url,
                 openai_apikey=openai_apikey,
                 openai_org_id=openai_org_id,
                 anthropic_apikey=anthropic_apikey,
+                anthropic_identity_token_file=anthropic_identity_token_file,
+                anthropic_federation_rule_id=anthropic_federation_rule_id,
+                anthropic_organization_id=anthropic_organization_id,
+                anthropic_service_account_id=anthropic_service_account_id,
+                anthropic_workspace_id=anthropic_workspace_id,
+                anthropic_compliance_apikey=anthropic_compliance_apikey,
+                fireworks_apikey=fireworks_apikey,
+                fireworks_account_id=fireworks_account_id,
+                hex_api_token=hex_api_token,
+                hex_workspace_id=hex_workspace_id,
+                hex_api_url=hex_api_url,
+                fivetran_account_id=fivetran_account_id,
+                fivetran_api_key=fivetran_api_key,
+                fivetran_api_secret=fivetran_api_secret,
+                pylon_api_token=pylon_api_token,
+                pylon_base_url=pylon_base_url,
+                baseten_api_key=baseten_api_key,
+                baseten_skip_cleanup=baseten_skip_cleanup,
                 sentry_token=sentry_token,
                 sentry_org=sentry_org,
                 sentry_host=sentry_host,
@@ -4113,6 +5076,13 @@ class CLI:
                 airbyte_client_id=airbyte_client_id,
                 airbyte_client_secret=airbyte_client_secret,
                 airbyte_api_url=airbyte_api_url,
+                langsmith_pat=langsmith_pat,
+                langsmith_api_url=langsmith_api_url,
+                langsmith_host_api_url=langsmith_host_api_url,
+                langsmith_org_id=langsmith_org_id,
+                datadog_api_key=datadog_api_key,
+                datadog_app_key=datadog_app_key,
+                datadog_site=datadog_site,
                 databricks_workspace_url=databricks_workspace_url,
                 databricks_token=databricks_token,
                 databricks_client_id=databricks_client_id,
@@ -4121,6 +5091,9 @@ class CLI:
                 databricks_account_host=databricks_account_host,
                 databricks_account_client_id=databricks_account_client_id,
                 databricks_account_client_secret=databricks_account_client_secret,
+                databricks_azure_tenant_id=databricks_azure_tenant_id,
+                databricks_azure_client_id=databricks_azure_client_id,
+                databricks_azure_client_secret=databricks_azure_client_secret,
                 bbot_source=bbot_source,
                 bloodhound_source=bloodhound_source,
                 bloodhound_collected_at=bloodhound_collected_at,
@@ -4155,7 +5128,14 @@ class CLI:
                 aibom_results_dir=aibom_results_dir,
                 aibom_s3_bucket=aibom_s3_bucket,
                 aibom_s3_prefix=aibom_s3_prefix,
+                trufflehog_source=trufflehog_source,
                 zizmor_source=zizmor_source,
+                onepassword_source=onepassword_source,
+                sweet_api_key=sweet_api_key,
+                sweet_api_secret=sweet_api_secret,
+                sweet_tenant_id=sweet_tenant_id,
+                sweet_api_url=sweet_api_url,
+                sweet_min_score=sweet_min_score,
                 ontology_users_source=ontology_users_source,
                 ontology_devices_source=ontology_devices_source,
                 scaleway_access_key=scaleway_access_key,
@@ -4165,6 +5145,8 @@ class CLI:
                 sentinelone_api_token=sentinelone_api_token,
                 sentinelone_account_ids=sentinelone_account_ids_list,
                 sentinelone_site_ids=sentinelone_site_ids_list,
+                sentra_api_key=sentra_api_key,
+                sentra_api_url=sentra_api_url,
                 tenable_url=tenable_url,
                 tenable_tenant_id=tenable_tenant_id,
                 tenable_access_key=tenable_access_key,
@@ -4200,6 +5182,8 @@ class CLI:
                 slack_channels_memberships=slack_channels_memberships,
                 workos_api_key=workos_api_key,
                 workos_client_id=workos_client_id,
+                zitadel_url=zitadel_url,
+                zitadel_token=zitadel_token,
                 ubuntu_security_enabled=ubuntu_security_enabled,
                 ubuntu_security_api_url=ubuntu_security_api_url,
                 _warn_on_legacy_report_source=False,

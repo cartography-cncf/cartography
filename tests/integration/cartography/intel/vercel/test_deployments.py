@@ -31,7 +31,9 @@ PRJ_ABC_PROTECTION = {
 
 def _ensure_local_neo4j_has_test_deployments(neo4j_session):
     deployments = copy.deepcopy(tests.data.vercel.deployments.VERCEL_DEPLOYMENTS)
-    cartography.intel.vercel.deployments.transform(deployments, PRJ_ABC_PROTECTION)
+    cartography.intel.vercel.deployments.transform(
+        deployments, TEST_TEAM_ID, PRJ_ABC_PROTECTION
+    )
     cartography.intel.vercel.deployments.load_deployments(
         neo4j_session,
         deployments,
@@ -106,8 +108,8 @@ def test_load_vercel_deployments(mock_api, neo4j_session):
 
     # Assert Deployments are connected to creator User via CREATED_BY
     expected_user_rels = {
-        ("dpl_123", "user_homer"),
-        ("dpl_456", "user_homer"),
+        ("dpl_123", f"{TEST_TEAM_ID}/user_homer"),
+        ("dpl_456", f"{TEST_TEAM_ID}/user_homer"),
     }
     assert (
         check_rels(

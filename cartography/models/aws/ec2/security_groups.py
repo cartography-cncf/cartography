@@ -28,6 +28,10 @@ class EC2SecurityGroupNodeProperties(CartographyNodeProperties):
     description: PropertyRef = PropertyRef(
         "Description", description="A description of the security group"
     )
+    vpcid: PropertyRef = PropertyRef(
+        "VpcId",
+        description="The ID of the VPC that contains the security group. Group names are unique only within a VPC.",
+    )
     region: PropertyRef = PropertyRef(
         "Region",
         set_in_kwargs=True,

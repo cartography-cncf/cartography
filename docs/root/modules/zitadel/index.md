@@ -1,0 +1,6 @@
+# ZITADEL
+
+```{toctree}
+config
+schema
+```

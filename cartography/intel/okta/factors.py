@@ -11,9 +11,10 @@ from okta.models.user_factor import UserFactor
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.okta.common import get_raw_json
 from cartography.intel.okta.common import is_resource_not_found_error
+from cartography.intel.okta.common import is_transient_error
 from cartography.intel.okta.common import OktaApiError
-from cartography.intel.okta.common import raise_for_okta_error
 from cartography.models.okta.factor import OktaUserFactorSchema
 from cartography.util import timeit
 
@@ -38,19 +39,37 @@ def sync_okta_user_factors(
     logger.info("Syncing Okta user factors")
 
     all_factors: list[dict[str, Any]] = []
+    unfetched_users = 0
     for user_id in user_ids:
         try:
             user_factors = asyncio.run(_get_okta_user_factors(okta_client, user_id))
         except OktaApiError as error:
-            if not is_resource_not_found_error(error):
+            if is_resource_not_found_error(error):
+                logger.warning("Skipping factors for deleted Okta user %s", user_id)
+                continue
+            if not is_transient_error(error):
                 raise
-            logger.warning("Skipping factors for deleted Okta user %s", user_id)
+            logger.warning(
+                "Skipping factors for Okta user %s after retries: %r",
+                user_id,
+                error.error,
+            )
+            unfetched_users += 1
             continue
         transformed = _transform_okta_user_factors(user_factors, user_id)
         all_factors.extend(transformed)
 
     logger.info("Total factors to load: %s", len(all_factors))
     _load_okta_user_factors(neo4j_session, all_factors, common_job_parameters)
+    if unfetched_users:
+        # Cleanup would delete the factors of users this run could not read, and
+        # those users would look like they have no MFA until the next sync.
+        logger.warning(
+            "Skipping Okta user factor cleanup: factors for %d user(s) could not "
+            "be fetched",
+            unfetched_users,
+        )
+        return
     _cleanup_okta_user_factors(neo4j_session, common_job_parameters)
 
 
@@ -65,9 +84,11 @@ async def _get_okta_user_factors(
     :param user_id: The user ID to fetch factors for
     :return: List of Okta user factors
     """
-    factors, _, error = await okta_client.list_factors(user_id)
-    raise_for_okta_error(error, f"list_factors(user_id={user_id})")
-    return factors or []
+    # The SDK's list_factors raises AttributeError, and loses the error, when the
+    # request gets no response, such as on a timeout. The request executor returns
+    # that error, so get_raw_json can retry it and report it.
+    factors = await get_raw_json(okta_client, f"/api/v1/users/{user_id}/factors")
+    return [UserFactor.from_dict(factor) for factor in factors or []]
 
 
 @timeit

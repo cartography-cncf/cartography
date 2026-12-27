@@ -789,6 +789,15 @@ EXPECTED_TRANSFORM_RESULTS = [
         "access_key_id": None,
         "principal_user_id": None,
         "principal_role_id": None,
+        "associated_attack_sequence_arn": None,
+        "sequence_tactics": None,
+        "sequence_techniques": None,
+        "_instance_ids": ["i-99999999"],
+        "_s3_bucket_names": [],
+        "_eks_cluster_arns": [],
+        "_access_key_ids": [],
+        "_principal_user_ids": [],
+        "_principal_role_ids": [],
         "service_action_type": "NETWORK_CONNECTION",
         "service_count": 5,
         "service_resource_role": "TARGET",
@@ -834,6 +843,15 @@ EXPECTED_TRANSFORM_RESULTS = [
         "access_key_id": None,
         "principal_user_id": None,
         "principal_role_id": None,
+        "associated_attack_sequence_arn": None,
+        "sequence_tactics": None,
+        "sequence_techniques": None,
+        "_instance_ids": [],
+        "_s3_bucket_names": ["test-bucket"],
+        "_eks_cluster_arns": [],
+        "_access_key_ids": [],
+        "_principal_user_ids": [],
+        "_principal_role_ids": [],
         "service_action_type": "AWS_API_CALL",
         "service_count": 12,
         "service_resource_role": "TARGET",
@@ -879,6 +897,15 @@ EXPECTED_TRANSFORM_RESULTS = [
         "access_key_id": "AKIAIOSFODNN7EXAMPLE",
         "principal_user_id": "AIDACKCEVSQ6C2EXAMPLE",
         "principal_role_id": None,
+        "associated_attack_sequence_arn": None,
+        "sequence_tactics": None,
+        "sequence_techniques": None,
+        "_instance_ids": [],
+        "_s3_bucket_names": [],
+        "_eks_cluster_arns": [],
+        "_access_key_ids": ["AKIAIOSFODNN7EXAMPLE"],
+        "_principal_user_ids": ["AIDACKCEVSQ6C2EXAMPLE"],
+        "_principal_role_ids": [],
         "service_action_type": "AWS_API_CALL",
         "service_count": 3,
         "service_resource_role": "ACTOR",
@@ -924,6 +951,15 @@ EXPECTED_TRANSFORM_RESULTS = [
         "access_key_id": "ASIAEXAMPLEASSUMEDKEY",
         "principal_user_id": None,
         "principal_role_id": "AROAEXAMPLEROLEID",
+        "associated_attack_sequence_arn": None,
+        "sequence_tactics": None,
+        "sequence_techniques": None,
+        "_instance_ids": [],
+        "_s3_bucket_names": [],
+        "_eks_cluster_arns": [],
+        "_access_key_ids": ["ASIAEXAMPLEASSUMEDKEY"],
+        "_principal_user_ids": [],
+        "_principal_role_ids": ["AROAEXAMPLEROLEID"],
         "service_action_type": "AWS_API_CALL",
         "service_count": 4,
         "service_resource_role": "ACTOR",
@@ -969,6 +1005,17 @@ EXPECTED_TRANSFORM_RESULTS = [
         "access_key_id": None,
         "principal_user_id": None,
         "principal_role_id": None,
+        "associated_attack_sequence_arn": None,
+        "sequence_tactics": None,
+        "sequence_techniques": None,
+        "_instance_ids": [],
+        "_s3_bucket_names": [],
+        "_eks_cluster_arns": [
+            "arn:aws:eks:us-east-1:123456789012:cluster/test-cluster"
+        ],
+        "_access_key_ids": [],
+        "_principal_user_ids": [],
+        "_principal_role_ids": [],
         "service_action_type": "AWS_API_CALL",
         "service_count": 3,
         "service_resource_role": "TARGET",
@@ -989,3 +1036,145 @@ EXPECTED_TRANSFORM_RESULTS = [
         "api_call_remote_account_affiliated": None,
     },
 ]
+
+# An Extended Threat Detection attack sequence and one of its signals, shaped like
+# live GetFindings output: the detector id is only under `Service`, the sequence's
+# own Resource is a bare "AttackSequence", and the member finding points back to
+# the sequence through AssociatedAttackSequenceArn, which GuardDuty also sets on
+# the sequence itself.
+ATTACK_SEQUENCE_ARN = "arn:aws:guardduty:us-east-1:123456789012:detector/12abc34d56e78f901234567890abcdef/finding/c9a0attacksequence000000000000000"
+ATTACK_SEQUENCE_MEMBER_ARN = "arn:aws:guardduty:us-east-1:123456789012:detector/12abc34d56e78f901234567890abcdef/finding/d0b1sequencesignal0000000000000000"
+GET_ATTACK_SEQUENCE_FINDINGS = {
+    "Findings": [
+        {
+            "Id": "d0b1sequencesignal0000000000000000",
+            "Arn": ATTACK_SEQUENCE_MEMBER_ARN,
+            "AssociatedAttackSequenceArn": ATTACK_SEQUENCE_ARN,
+            "Type": "Backdoor:EC2/C&CActivity.B!DNS",
+            "Title": "EC2 instance i-0a1b2c3d4e5f60789 is querying a domain name associated with a known Command & Control server.",
+            "Description": "EC2 instance i-0a1b2c3d4e5f60789 is querying a domain name associated with a known Command & Control server.",
+            "Severity": 8.0,
+            "Confidence": 8.0,
+            "CreatedAt": datetime(2026, 11, 1, 10, 0, 0),
+            "UpdatedAt": datetime(2026, 11, 1, 10, 30, 0),
+            "AccountId": "123456789012",
+            "Region": "us-east-1",
+            "Resource": {
+                "ResourceType": "Instance",
+                "InstanceDetails": {"InstanceId": "i-0a1b2c3d4e5f60789"},
+            },
+            "Service": {
+                "Archived": False,
+                "Count": 4,
+                "DetectorId": "12abc34d56e78f901234567890abcdef",
+                "ResourceRole": "TARGET",
+                "ServiceName": "guardduty",
+            },
+        },
+        {
+            "Id": "c9a0attacksequence000000000000000",
+            "Arn": ATTACK_SEQUENCE_ARN,
+            "AssociatedAttackSequenceArn": ATTACK_SEQUENCE_ARN,
+            "Type": "AttackSequence:IAM/CompromisedCredentials",
+            "Title": "Potential credential compromise of IAMUser/build-bot indicated by a sequence of actions.",
+            "Description": "A sequence of actions involving 4 signals indicating a possible credential compromise was observed for IAMUser/build-bot.",
+            "Severity": 9.0,
+            "Confidence": 0.0,
+            "CreatedAt": datetime(2026, 11, 1, 11, 0, 0),
+            "UpdatedAt": datetime(2026, 11, 1, 12, 0, 0),
+            "AccountId": "123456789012",
+            "Region": "us-east-1",
+            "Resource": {"ResourceType": "AttackSequence"},
+            "Service": {
+                "Archived": False,
+                "Count": 1,
+                "DetectorId": "12abc34d56e78f901234567890abcdef",
+                "ServiceName": "guardduty",
+                "FeatureName": "AttackSequence",
+                "Detection": {
+                    "Sequence": {
+                        "Uid": "123456789012-0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0",
+                        "Description": "A sequence of actions involving 4 signals indicating a possible credential compromise was observed for IAMUser/build-bot.",
+                        "Actors": [
+                            {
+                                "Id": "user:IAMUser:AIDAEXAMPLEBUILDBOT01",
+                                "User": {
+                                    "Name": "build-bot",
+                                    "Uid": "AIDAEXAMPLEBUILDBOT01",
+                                    "Type": "IAMUser",
+                                    "CredentialUid": "AKIAEXAMPLEBUILDBOT1",
+                                },
+                            },
+                        ],
+                        "Resources": [
+                            {
+                                "Uid": "AIDAEXAMPLEBUILDBOT01",
+                                "AccountId": "123456789012",
+                                "ResourceType": "ACCESS_KEY",
+                                "Region": "us-east-1",
+                                "CloudPartition": "aws",
+                                "Data": {
+                                    "AccessKey": {
+                                        "PrincipalId": "AIDAEXAMPLEBUILDBOT01",
+                                        "UserName": "build-bot",
+                                        "UserType": "IAMUser",
+                                    },
+                                },
+                            },
+                            {
+                                "Uid": "i-0a1b2c3d4e5f60789",
+                                "AccountId": "123456789012",
+                                "ResourceType": "EC2_INSTANCE",
+                                "Region": "us-east-1",
+                                "CloudPartition": "aws",
+                                "Data": {"Ec2Instance": {"InstanceState": "running"}},
+                            },
+                            {
+                                "Uid": "arn:aws:s3:::sequence-exfil-bucket",
+                                "Name": "sequence-exfil-bucket",
+                                "AccountId": "123456789012",
+                                "ResourceType": "S3_BUCKET",
+                                "Region": "us-east-1",
+                                "CloudPartition": "aws",
+                            },
+                        ],
+                        "Endpoints": [
+                            {"Id": "203.0.113.10:0", "Ip": "203.0.113.10"},
+                        ],
+                        "Signals": [
+                            {
+                                "Uid": ATTACK_SEQUENCE_MEMBER_ARN,
+                                "Type": "FINDING",
+                                "Name": "Backdoor:EC2/C&CActivity.B!DNS",
+                                "Severity": 8.0,
+                                "Count": 4,
+                                "ResourceUids": ["i-0a1b2c3d4e5f60789"],
+                            },
+                            {
+                                "Uid": "2c8985fa-f369-489d-a13e-0a66e3c8fc63",
+                                "Type": "CLOUD_TRAIL",
+                                "Name": "SecretsEnumeration",
+                                "Severity": 5.0,
+                                "Count": 12,
+                                "ResourceUids": ["AIDAEXAMPLEBUILDBOT01"],
+                            },
+                        ],
+                        "SequenceIndicators": [
+                            {
+                                "Key": "ATTACK_TACTIC",
+                                "Values": ["Credential Access", "Exfiltration"],
+                            },
+                            {
+                                "Key": "ATTACK_TECHNIQUE",
+                                "Values": [
+                                    "T1078.004 - Valid Accounts: Cloud Accounts",
+                                    "T1530 - Data from Cloud Storage",
+                                ],
+                            },
+                        ],
+                    },
+                },
+            },
+        },
+    ]
+}

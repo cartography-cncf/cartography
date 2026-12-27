@@ -323,6 +323,8 @@ keycloak_mapping = OntologyMapping(
 
 # LastPass: No field to map in LastpassTenant (minimal properties)
 
+# 1Password: No field to map in OnePasswordAccount (snapshots carry no account name or domain)
+
 
 # Okta
 okta_mapping = OntologyMapping(
@@ -505,6 +507,24 @@ jumpcloud_mapping = OntologyMapping(
 # TailscaleTailnet: No field to map in TailscaleTailnet (minimal properties)
 
 
+# Sentra
+sentra_mapping = OntologyMapping(
+    module_name="sentra",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="SentraTenant",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # status: Sentra exposes no organization lifecycle state.
+                # domain: Not available
+            ],
+        ),
+    ],
+)
+
+
 # Tenable
 tenable_mapping = OntologyMapping(
     module_name="tenable",
@@ -537,7 +557,7 @@ workos_tenants_mapping = OntologyMapping(
 )
 
 
-# SubImage: SubImageTenant has no mappable Tenant fields; the entry exists
+# Subimage: SubImageTenant has no mappable Tenant fields; the entry exists
 # only so _ont_source is written on the node.
 subimage_mapping = OntologyMapping(
     module_name="subimage",
@@ -552,6 +572,15 @@ crowdstrike_mapping = OntologyMapping(
     module_name="crowdstrike",
     nodes=[
         OntologyNodeMapping(node_label="CrowdstrikeTenant", fields=[]),
+    ],
+)
+
+# Sweet: the API returns no tenant name or domain, so SweetTenant has no mappable
+# Tenant fields; the entry exists only so _ont_source is written on the node.
+sweet_mapping = OntologyMapping(
+    module_name="sweet",
+    nodes=[
+        OntologyNodeMapping(node_label="SweetTenant", fields=[]),
     ],
 )
 
@@ -854,7 +883,191 @@ zendesk_mapping = OntologyMapping(
     ],
 )
 
-# BloodHound (Active Directory)
+langsmith_mapping = OntologyMapping(
+    module_name="langsmith",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="LangSmithOrganization",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+            ],
+        ),
+        OntologyNodeMapping(
+            node_label="LangSmithWorkspace",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+            ],
+        ),
+    ],
+)
+
+
+neon_mapping = OntologyMapping(
+    module_name="neon",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="NeonOrganization",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # status: Not available; the organization endpoints expose a plan
+                # but no lifecycle state.
+                # domain: Not available
+            ],
+        ),
+        OntologyNodeMapping(
+            node_label="NeonProject",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # status: Not available. Projects have no lifecycle state; a
+                # deleted project disappears from the listing.
+                # domain: Not available. Connection hostnames are modelled on
+                # NeonEndpoint.host.
+            ],
+        ),
+    ],
+)
+
+
+pylon_mapping = OntologyMapping(
+    module_name="pylon",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="PylonOrganization",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # status: Not available
+                # domain: Not available; the API doesn't expose sign-in domains.
+            ],
+        ),
+    ],
+)
+
+
+# Fireworks AI account suspension state
+_FIREWORKS_ACCOUNT_SUSPEND_STATE = {
+    "UNSUSPENDED": "active",
+    "FAILED_PAYMENTS": "suspended",
+    "CREDIT_DEPLETED": "suspended",
+    "MONTHLY_SPEND_LIMIT_EXCEEDED": "suspended",
+    "BLOCKED_BY_ABUSE_RULE": "suspended",
+}
+
+# Fireworks AI
+fireworks_mapping = OntologyMapping(
+    module_name="fireworks",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="FireworksAccount",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name",
+                    node_field="display_name",
+                    special_handling="coalesce",
+                    extra={"fields": ["id"]},
+                    required=True,
+                ),
+                OntologyFieldMapping(
+                    ontology_field="status",
+                    node_field="suspend_state",
+                    special_handling="mapping",
+                    extra={"map": _FIREWORKS_ACCOUNT_SUSPEND_STATE},
+                ),
+                # domain: Not available
+            ],
+        ),
+    ],
+)
+
+
+baseten_mapping = OntologyMapping(
+    module_name="baseten",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="BasetenOrganization",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # status: Baseten exposes no organization lifecycle state.
+                # domain: Baseten does not report the organization's domains.
+            ],
+        ),
+        OntologyNodeMapping(
+            node_label="BasetenTeam",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # status: Baseten exposes no team lifecycle state.
+            ],
+        ),
+    ],
+)
+
+
+datadog_mapping = OntologyMapping(
+    module_name="datadog",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="DatadogOrganization",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                # status: Not ingested; the current-user response doesn't
+                # reliably include organization state.
+                # domain: Not available
+            ],
+        ),
+    ],
+)
+
+
+fivetran_mapping = OntologyMapping(
+    module_name="fivetran",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="FivetranAccount",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+            ],
+        ),
+    ],
+)
+
+
+# ZITADEL
+zitadel_mapping = OntologyMapping(
+    module_name="zitadel",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="ZitadelInstance",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="domain", node_field="primary_domain"
+                ),
+                # status: Not available
+            ],
+        ),
+    ],
+)
+
+
 bloodhound_mapping = OntologyMapping(
     module_name="bloodhound",
     nodes=[
@@ -873,6 +1086,10 @@ bloodhound_mapping = OntologyMapping(
 
 TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "bloodhound": bloodhound_mapping,
+    "datadog": datadog_mapping,
+    "fivetran": fivetran_mapping,
+    "baseten": baseten_mapping,
+    "fireworks": fireworks_mapping,
     "jira": OntologyMapping(
         module_name="jira",
         nodes=[
@@ -902,11 +1119,16 @@ TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     ),
     "zendesk": zendesk_mapping,
     "airbyte": airbyte_mapping,
+    "hex": OntologyMapping(
+        module_name="hex",
+        nodes=[OntologyNodeMapping(node_label="HexWorkspace", fields=[])],
+    ),
     "aws": aws_mapping,
     "circleci": circleci_mapping,
     "azure": azure_mapping,
     "cloudflare": cloudflare_mapping,
     "crowdstrike": crowdstrike_mapping,
+    "sweet": sweet_mapping,
     "huntress": huntress_mapping,
     "digitalocean": digitalocean_mapping,
     "netlify": netlify_mapping,
@@ -921,6 +1143,7 @@ TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "openai": openai_mapping,
     "scaleway": scaleway_mapping,
     "sentry": sentry_mapping,
+    "pylon": pylon_mapping,
     "sentinelone": sentinelone_mapping,
     "jumpcloud": jumpcloud_mapping,
     "miradore": miradore_mapping,
@@ -930,6 +1153,7 @@ TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "spacelift": spacelift_mapping,
     "subimage": subimage_mapping,
     "socketdev": socketdev_mapping,
+    "sentra": sentra_mapping,
     "tenable": tenable_mapping,
     "workos": workos_tenants_mapping,
     "vercel": vercel_mapping,
@@ -958,6 +1182,7 @@ TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
         ],
     ),
     "supabase": supabase_mapping,
+    "neon": neon_mapping,
     "modal": modal_mapping,
     "snowflake": OntologyMapping(
         module_name="snowflake",
@@ -996,4 +1221,6 @@ TENANTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
             ),
         ],
     ),
+    "langsmith": langsmith_mapping,
+    "zitadel": zitadel_mapping,
 }

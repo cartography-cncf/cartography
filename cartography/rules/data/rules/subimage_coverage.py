@@ -5,15 +5,15 @@ from cartography.rules.spec.model import Module
 from cartography.rules.spec.model import Rule
 
 # =============================================================================
-# Rule 1: SubImage Module Not Configured
-# Detects SubImage modules that are not configured but have internal usage
+# Rule 1: Subimage Module Not Configured
+# Detects Subimage modules that are not configured but have internal usage
 # =============================================================================
 
 _subimage_module_not_configured_fact = Fact(
     id="subimage-module-not-configured",
-    name="SubImage Module Not Configured",
+    name="Subimage Module Not Configured",
     description=(
-        "Detects SubImage modules that are not configured (is_configured=false) "
+        "Detects Subimage modules that are not configured (is_configured=false) "
         "but have a matching ThirdPartyApp in the graph, indicating internal usage "
         "of that service without coverage."
     ),
@@ -22,8 +22,9 @@ _subimage_module_not_configured_fact = Fact(
     WHERE m.is_configured = false
     MATCH (app:ThirdPartyApp)
     WHERE toLower(app._ont_name) = toLower(m.id)
-    RETURN m.id AS module_id, m.name AS module_name, app._ont_name AS app_name, app._ont_source AS app_source
-    ORDER BY m.name
+    // One vendor can have several ThirdPartyApp nodes, such as one per OAuth client.
+    RETURN DISTINCT m.id AS module_id, m.name AS module_name, app._ont_name AS app_name, app._ont_source AS app_source
+    ORDER BY module_id, app_name, app_source
     """,
     cypher_visual_query="""
     MATCH (m:SubImageModule)
@@ -56,9 +57,9 @@ class SubImageModuleNotConfiguredOutput(Finding):
 
 subimage_module_not_configured = Rule(
     id="subimage_module_not_configured",
-    name="SubImage Module Not Configured",
+    name="Subimage Module Not Configured",
     description=(
-        "Detects SubImage modules that are not configured but have matching "
+        "Detects Subimage modules that are not configured but have matching "
         "ThirdPartyApp nodes in the graph, indicating the organization uses "
         "that service without security coverage."
     ),
@@ -69,19 +70,19 @@ subimage_module_not_configured = Rule(
         "misconfiguration",
     ),
     facts=(_subimage_module_not_configured_fact,),
-    version="0.1.0",
+    version="0.1.1",
 )
 
 # =============================================================================
-# Rule 2: SubImage Framework Disabled While Module Enabled
+# Rule 2: Subimage Framework Disabled While Module Enabled
 # Detects frameworks that are disabled while their corresponding module is active
 # =============================================================================
 
 _subimage_framework_disabled_module_enabled_fact = Fact(
     id="subimage-framework-disabled-module-enabled",
-    name="SubImage Framework Disabled While Module Enabled",
+    name="Subimage Framework Disabled While Module Enabled",
     description=(
-        "Detects SubImage frameworks that are disabled while their corresponding "
+        "Detects Subimage frameworks that are disabled while their corresponding "
         "module is configured, indicating a compliance gap."
     ),
     cypher_query="""
@@ -123,9 +124,9 @@ class SubImageFrameworkDisabledModuleEnabledOutput(Finding):
 
 subimage_framework_disabled_module_enabled = Rule(
     id="subimage_framework_disabled_module_enabled",
-    name="SubImage Framework Disabled While Module Enabled",
+    name="Subimage Framework Disabled While Module Enabled",
     description=(
-        "Detects SubImage frameworks that are disabled while their corresponding "
+        "Detects Subimage frameworks that are disabled while their corresponding "
         "module is configured and active, indicating a coverage gap."
     ),
     output_model=SubImageFrameworkDisabledModuleEnabledOutput,

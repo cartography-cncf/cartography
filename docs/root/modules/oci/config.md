@@ -34,6 +34,32 @@ region=us-ashburn-1
 key_file=~/.oci/oci_api_key.pem
 ```
 
+To pass credentials in memory instead, for example when you run Cartography
+as a library, set `oci_sdk_config` on the `Config` object to an OCI SDK config
+dict. Cartography then syncs that one tenancy and doesn't read
+`~/.oci/config`. You can't combine `oci_sdk_config` with
+`--oci-sync-all-profiles`.
+
+```python
+from cartography.config import Config
+
+config = Config(
+    neo4j_uri="bolt://localhost:7687",
+    oci_sdk_config={
+        "tenancy": "ocid1.tenancy.oc1..exampleuniqueID",
+        "user": "ocid1.user.oc1..exampleuniqueID",
+        "fingerprint": "12:34:56:78:90:ab:cd:ef:12:34:56:78:90:ab:cd:ef",
+        "region": "us-ashburn-1",
+        "key_content": PRIVATE_KEY_PEM,
+        "pass_phrase": PRIVATE_KEY_PASSPHRASE,  # Only for an encrypted key.
+    },
+)
+```
+
+Replace `PRIVATE_KEY_PEM` with the PEM-encoded API private key, and
+`PRIVATE_KEY_PASSPHRASE` with its passphrase. Leave out `pass_phrase` if the key
+isn't encrypted.
+
 ## Run Cartography
 
 ```bash

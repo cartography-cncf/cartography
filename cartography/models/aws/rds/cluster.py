@@ -9,6 +9,7 @@ from cartography.models.core.relationships import CartographyRelProperties
 from cartography.models.core.relationships import CartographyRelSchema
 from cartography.models.core.relationships import LinkDirection
 from cartography.models.core.relationships import make_target_node_matcher
+from cartography.models.core.relationships import OtherRelationships
 from cartography.models.core.relationships import TargetNodeMatcher
 
 
@@ -153,6 +154,14 @@ class RDSClusterNodeProperties(CartographyNodeProperties):
         "DeletionProtection",
         description="Indicates if the DB cluster has deletion protection enabled. The database can't be deleted when deletion protection is enabled.",
     )
+    master_user_secret_arn: PropertyRef = PropertyRef(
+        "MasterUserSecretArn",
+        description="The ARN of the Secrets Manager secret that holds the master user password, when RDS manages that password in Secrets Manager.",
+    )
+    master_user_secret_status: PropertyRef = PropertyRef(
+        "MasterUserSecretStatus",
+        description="The status of the RDS-managed master user secret: `creating`, `active`, `rotating`, or `impaired`.",
+    )
     region: PropertyRef = PropertyRef(
         "Region",
         set_in_kwargs=True,
@@ -180,6 +189,27 @@ class RDSClusterToAWSAccountRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class RDSClusterToSecretsManagerSecretRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+# Only created when RDS manages the master user password in Secrets Manager
+# (ManageMasterUserPassword). Anyone who can read the secret can log in as the
+# master user.
+class RDSClusterToSecretsManagerSecretRel(CartographyRelSchema):
+    target_node_label: str = "AWSSecretsManagerSecret"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"arn": PropertyRef("MasterUserSecretArn")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "USES_SECRET"
+    properties: RDSClusterToSecretsManagerSecretRelProperties = (
+        RDSClusterToSecretsManagerSecretRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class RDSClusterSchema(CartographyNodeSchema):
     """Representation of an AWS Relational Database Service [DBCluster](https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_DBCluster.html)"""
 
@@ -188,3 +218,6 @@ class RDSClusterSchema(CartographyNodeSchema):
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([LEGACY_RDS_CLUSTER])
     properties: RDSClusterNodeProperties = RDSClusterNodeProperties()
     sub_resource_relationship: RDSClusterToAWSAccountRel = RDSClusterToAWSAccountRel()
+    other_relationships: OtherRelationships = OtherRelationships(
+        [RDSClusterToSecretsManagerSecretRel()],
+    )

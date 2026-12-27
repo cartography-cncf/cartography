@@ -9,7 +9,6 @@ from cartography.models.core.relationships import CartographyRelProperties
 from cartography.models.core.relationships import CartographyRelSchema
 from cartography.models.core.relationships import LinkDirection
 from cartography.models.core.relationships import make_target_node_matcher
-from cartography.models.core.relationships import OtherRelationships
 from cartography.models.core.relationships import TargetNodeMatcher
 from cartography.models.ontology.labels import PERMISSION_ROLE
 
@@ -47,6 +46,22 @@ class AWSRoleNodeProperties(CartographyNodeProperties):
         description="Creation timestamp for the IAM role normalized as a Neo4j datetime.",
     )
 
+    is_admin: PropertyRef = PropertyRef(
+        "is_admin",
+        set_by_analysis=True,
+        description="True when the identity-based policies of the IAM role grant `*` on every resource with no condition, or attach the AWS managed `AdministratorAccess` policy, and no unconditional `Deny` takes part of it away. Unset when the analysis did not prove the grant, which does not mean that the IAM role lacks it. Never set to false. Statements with `NotAction`, `NotResource`, or a `Condition` never set it. Permissions boundaries and service control policies are not evaluated. Set by the `aws_iam_principal_privileges` analysis job.",
+    )
+    has_high_privileges: PropertyRef = PropertyRef(
+        "has_high_privileges",
+        set_by_analysis=True,
+        description="True when `is_admin` is true, or when the identity-based policies of the IAM role grant `iam:*`, `sts:*`, or `organizations:*` on every resource with no condition (or attach `IAMFullAccess`), and no unconditional `Deny` on that service applies. Unset when the analysis did not prove the grant, which does not mean that the IAM role lacks it. Never set to false. Uses the same limits as `is_admin`. Set by the `aws_iam_principal_privileges` analysis job.",
+    )
+    privileges_checked_at: PropertyRef = PropertyRef(
+        "privileges_checked_at",
+        set_by_analysis=True,
+        description="Update tag of the run of the `aws_iam_principal_privileges` analysis job that last evaluated the principal's `is_admin` and `has_high_privileges` flags.",
+    )
+
 
 @dataclass(frozen=True)
 class AWSRoleToAWSAccountRelProperties(CartographyRelProperties):
@@ -67,41 +82,15 @@ class AWSRoleToAWSAccountRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
-class AWSRoleToAWSPrincipalTrustRelProperties(CartographyRelProperties):
-    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
-
-
-@dataclass(frozen=True)
-class AWSRoleToAWSPrincipalTrustRel(CartographyRelSchema):
-    """
-    Trust relationship with principals of type "AWS".
-    """
-
-    target_node_label: str = "AWSPrincipal"
-    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {
-            "arn": PropertyRef("trusted_aws_principals", one_to_many=True),
-        },
-    )
-    direction: LinkDirection = LinkDirection.OUTWARD
-    rel_label: str = "TRUSTS_AWS_PRINCIPAL"
-    properties: AWSRoleToAWSPrincipalTrustRelProperties = (
-        AWSRoleToAWSPrincipalTrustRelProperties()
-    )
-
-
-@dataclass(frozen=True)
 class AWSRoleSchema(CartographyNodeSchema):
     """Representation of an AWS [IAM Role](https://docs.aws.amazon.com/IAM/latest/APIReference/API_Role.html). An AWS Role is a type of AWS Principal."""
 
+    # The TRUSTS_AWS_PRINCIPAL relationship is deliberately not declared here. It is
+    # loaded as a MatchLink instead (cartography.models.aws.iam.role_trust) so that each
+    # (role, principal) edge can carry its own trust-condition properties.
     label: str = "AWSRole"
     properties: AWSRoleNodeProperties = AWSRoleNodeProperties()
     sub_resource_relationship: AWSRoleToAWSAccountRel = AWSRoleToAWSAccountRel()
-    other_relationships: OtherRelationships = OtherRelationships(
-        [
-            AWSRoleToAWSPrincipalTrustRel(),
-        ]
-    )
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels(
         [AWS_PRINCIPAL, PERMISSION_ROLE]
     )

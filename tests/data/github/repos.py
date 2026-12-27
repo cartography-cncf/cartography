@@ -11,6 +11,7 @@ DEPENDENCY_GRAPH_WITH_MULTIPLE_ECOSYSTEMS = {
     "nodes": [
         {
             "blobPath": "/package.json",
+            "filename": "package.json",
             "dependencies": {
                 "nodes": [
                     {
@@ -30,6 +31,7 @@ DEPENDENCY_GRAPH_WITH_MULTIPLE_ECOSYSTEMS = {
         },
         {
             "blobPath": "/requirements.txt",
+            "filename": "requirements.txt",
             "dependencies": {
                 "nodes": [
                     {
@@ -43,6 +45,7 @@ DEPENDENCY_GRAPH_WITH_MULTIPLE_ECOSYSTEMS = {
         },
         {
             "blobPath": "/pom.xml",
+            "filename": "pom.xml",
             "dependencies": {
                 "nodes": [
                     {
@@ -364,6 +367,39 @@ DIRECT_COLLABORATORS: dict[str, List[UserAffiliationAndRepoPermission]] = {
                 "company": None,
             },
             permission="MAINTAIN",
+            affiliation="DIRECT",
+        ),
+        UserAffiliationAndRepoPermission(
+            user={
+                "url": "https://github.com/direct_moderator",
+                "login": "direct_moderator",
+                "name": "direct_moderator",
+                "email": "",
+                "company": None,
+            },
+            permission="MODERATE",
+            affiliation="DIRECT",
+        ),
+        UserAffiliationAndRepoPermission(
+            user={
+                "url": "https://github.com/direct_triage_plus",
+                "login": "direct_triage_plus",
+                "name": "direct_triage_plus",
+                "email": "",
+                "company": None,
+            },
+            permission="TRIAGE_PLUS",
+            affiliation="DIRECT",
+        ),
+        UserAffiliationAndRepoPermission(
+            user={
+                "url": "https://github.com/direct_unmodeled",
+                "login": "direct_unmodeled",
+                "name": "direct_unmodeled",
+                "email": "",
+                "company": None,
+            },
+            permission="NOT_A_KNOWN_PERMISSION",
             affiliation="DIRECT",
         ),
     ],

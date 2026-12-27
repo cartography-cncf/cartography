@@ -64,11 +64,29 @@ def _meta(
     )
 
 
+def _template(
+    images: list[str], init_images: list[str] | None = None
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        spec=SimpleNamespace(
+            containers=[SimpleNamespace(image=image) for image in images],
+            init_containers=[
+                SimpleNamespace(image=image) for image in init_images or []
+            ],
+        ),
+    )
+
+
 def get_raw_deployments() -> list[SimpleNamespace]:
     return [
         SimpleNamespace(
             metadata=_meta(DEPLOYMENT_UID, "web"),
-            spec=SimpleNamespace(replicas=3),
+            spec=SimpleNamespace(
+                replicas=3,
+                template=_template(
+                    ["web:1.2", "envoy:1.30"], init_images=["migrations:1.2", "web:1.2"]
+                ),
+            ),
             status=SimpleNamespace(ready_replicas=3, available_replicas=3),
         ),
     ]
@@ -82,7 +100,12 @@ def get_raw_replicasets() -> list[SimpleNamespace]:
                 "web-rs",
                 owner_references=[_owner_ref("Deployment", DEPLOYMENT_UID, "web")],
             ),
-            spec=SimpleNamespace(replicas=3),
+            spec=SimpleNamespace(
+                replicas=3,
+                template=_template(
+                    ["web:1.2", "envoy:1.30"], init_images=["migrations:1.2"]
+                ),
+            ),
             status=SimpleNamespace(ready_replicas=3),
         ),
     ]
@@ -92,7 +115,9 @@ def get_raw_statefulsets() -> list[SimpleNamespace]:
     return [
         SimpleNamespace(
             metadata=_meta(STATEFULSET_UID, "db"),
-            spec=SimpleNamespace(replicas=2, service_name="db"),
+            spec=SimpleNamespace(
+                replicas=2, service_name="db", template=_template(["postgres:16"])
+            ),
             status=SimpleNamespace(ready_replicas=2),
         ),
     ]
@@ -102,7 +127,7 @@ def get_raw_daemonsets() -> list[SimpleNamespace]:
     return [
         SimpleNamespace(
             metadata=_meta(DAEMONSET_UID, "agent"),
-            spec=SimpleNamespace(),
+            spec=SimpleNamespace(template=_template(["agent:3"])),
             status=SimpleNamespace(desired_number_scheduled=5, number_ready=5),
         ),
     ]
@@ -112,7 +137,13 @@ def get_raw_cronjobs() -> list[SimpleNamespace]:
     return [
         SimpleNamespace(
             metadata=_meta(CRONJOB_UID, "report"),
-            spec=SimpleNamespace(schedule="*/5 * * * *", suspend=False),
+            spec=SimpleNamespace(
+                schedule="*/5 * * * *",
+                suspend=False,
+                job_template=SimpleNamespace(
+                    spec=SimpleNamespace(template=_template(["report:2"])),
+                ),
+            ),
             status=SimpleNamespace(),
         ),
     ]
@@ -126,12 +157,16 @@ def get_raw_jobs() -> list[SimpleNamespace]:
                 "report-123",
                 owner_references=[_owner_ref("CronJob", CRONJOB_UID, "report")],
             ),
-            spec=SimpleNamespace(completions=1, parallelism=1),
+            spec=SimpleNamespace(
+                completions=1, parallelism=1, template=_template(["report:2"])
+            ),
             status=SimpleNamespace(active=0, succeeded=1, failed=0),
         ),
         SimpleNamespace(
             metadata=_meta(JOB_STANDALONE_UID, "migrate"),
-            spec=SimpleNamespace(completions=1, parallelism=1),
+            spec=SimpleNamespace(
+                completions=1, parallelism=1, template=_template(["migrate:7"])
+            ),
             status=SimpleNamespace(active=1, succeeded=0, failed=0),
         ),
     ]

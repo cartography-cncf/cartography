@@ -249,11 +249,14 @@ def load_gcp_service_account_keys(
 
 def transform_org_roles(
     raw_roles: List[Dict[str, Any]],
+    organization_id: str,
 ) -> List[Dict[str, Any]]:
     """
     Transform raw GCP organization-level roles (predefined + custom org roles) into loader-friendly dicts.
 
-    These roles are sub-resources of the organization.
+    These roles are sub-resources of the organization. Only a custom organization role
+    records the organization: every organization lists the same predefined and basic
+    roles, so naming one organization on them would name whichever synced last.
     """
     result: List[Dict[str, Any]] = []
     for role in raw_roles:
@@ -270,6 +273,9 @@ def transform_org_roles(
                 "includedPermissions": role.get("includedPermissions", []),
                 "roleType": role_type,
                 "scope": scope,
+                "organizationId": (
+                    organization_id if scope == "ORGANIZATION" else None
+                ),
             },
         )
     return result
@@ -487,7 +493,7 @@ def sync_org_iam(
 
     # Combine and transform
     all_org_roles = predefined_roles_raw + org_roles_raw
-    roles = transform_org_roles(all_org_roles)
+    roles = transform_org_roles(all_org_roles, org_id)
 
     # Load roles with organization as parent
     load_org_roles(neo4j_session, roles, org_id, gcp_update_tag)

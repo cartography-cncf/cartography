@@ -153,7 +153,7 @@ GET_AUTO_SCALING_GROUPS = [
             tzinfo=tz.utc,
         ),
         "SuspendedProcesses": [],
-        "VPCZoneIdentifier": "subnet-00000000000000000,subnet-11111111111111111",
+        "VPCZoneIdentifier": "subnet-0773409557644dca4,subnet-020b2f3928f190ce8",
         "NewInstancesProtectedFromScaleIn": False,
         "ServiceLinkedRoleARN": "arn:aws:iam::000000000000:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling",  # noqa:E501
         "MaxInstanceLifetime": 2592000,
@@ -200,7 +200,7 @@ GET_AUTO_SCALING_GROUPS = [
             tzinfo=tz.utc,
         ),
         "SuspendedProcesses": [],
-        "VPCZoneIdentifier": "subnet-00000000000000000,subnet-11111111111111111",
+        "VPCZoneIdentifier": "subnet-0773409557644dca4,subnet-020b2f3928f190ce8",
         "NewInstancesProtectedFromScaleIn": False,
         "ServiceLinkedRoleARN": "arn:aws:iam::000000000000:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling",  # noqa:E501
         "MaxInstanceLifetime": 2592000,

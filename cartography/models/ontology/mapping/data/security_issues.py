@@ -12,9 +12,7 @@ from cartography.models.ontology.mapping.specs import OntologyNodeMapping
 #
 # Pure CVE nodes are intentionally excluded: they are covered by the `CVE`
 # extra label and CVE semantic mapping, which plays the ontology role for
-# CVE-linked detections. The one exception is SemgrepSCAFinding, a hybrid that is
-# :SecurityIssue when advisory-only and :CVE when CVE-backed; its single mapping
-# lives here and additionally carries the CVE fields (see its node mapping below).
+# CVE-linked detections.
 
 # Semgrep severity (transform upper-cases the raw value; supports both the
 # low/medium/high/critical and info/warning/error vocabularies).
@@ -113,6 +111,22 @@ _WIZ_STATUS = {
     "REJECTED": "ignored",
 }
 
+# Sentra alert severity and status. Cartography imports only active alerts, but the
+# map covers every Sentra status so a status added to the sync still maps.
+_SENTRA_SEVERITY = {
+    "low": "low",
+    "medium": "medium",
+    "high": "high",
+    "critical": "critical",
+}
+_SENTRA_STATUS = {
+    "pending": "open",
+    "opened": "open",
+    "in_progress": "open",
+    "resolved": "fixed",
+    "ignored": "ignored",
+}
+
 # Orca alert severity and workflow status. Unknown severities intentionally stay
 # unmapped rather than being presented as informational findings.
 _ORCA_ALERT_SEVERITY = {
@@ -125,15 +139,12 @@ _ORCA_ALERT_SEVERITY = {
     "MEDIUM": "medium",
     "LOW": "low",
 }
+# Closed and dismissed alerts are not ingested.
 _ORCA_ALERT_STATUS = {
     "open": "open",
     "in_progress": "open",
-    "close": "fixed",
-    "dismiss": "ignored",
     "OPEN": "open",
     "IN_PROGRESS": "open",
-    "CLOSE": "fixed",
-    "DISMISS": "ignored",
 }
 
 aws_mapping = OntologyMapping(
@@ -195,16 +206,38 @@ semgrep_mapping = OntologyMapping(
                 ),
             ],
         ),
-        # SemgrepSCAFinding is a hybrid dependency-vulnerability finding: it carries
-        # :CVE when CVE-backed and :SecurityIssue when advisory-only. The resolver
-        # returns a single mapping per primary label regardless of which conditional
-        # label is applied, so this one mapping carries BOTH the SecurityIssue fields
-        # and the CVE fields. Label-gated queries only read the fields relevant to the
-        # label actually present, so the other set is inert.
+        # SemgrepAISASTFinding mirrors SemgrepSASTFinding; `state` shares the same vocabulary.
+        OntologyNodeMapping(
+            node_label="SemgrepAISASTFinding",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="title",
+                    node_field="title",
+                    required=True,
+                ),
+                OntologyFieldMapping(
+                    ontology_field="severity",
+                    node_field="severity",
+                    special_handling="mapping",
+                    extra={"map": _SEMGREP_SEVERITY},
+                ),
+                OntologyFieldMapping(
+                    ontology_field="status",
+                    node_field="state",
+                    special_handling="mapping",
+                    extra={"map": _SEMGREP_SAST_STATUS},
+                ),
+                OntologyFieldMapping(
+                    ontology_field="first_seen",
+                    node_field="opened_at",
+                ),
+            ],
+        ),
+        # SemgrepSCAFinding is :SecurityIssue when advisory-only. A CVE-backed
+        # finding reaches the :CVE family through its SemgrepSCAVulnerability.
         OntologyNodeMapping(
             node_label="SemgrepSCAFinding",
             fields=[
-                # SecurityIssue fields (advisory-only findings)
                 OntologyFieldMapping(
                     ontology_field="title",
                     node_field="summary",
@@ -225,24 +258,6 @@ semgrep_mapping = OntologyMapping(
                 OntologyFieldMapping(
                     ontology_field="first_seen",
                     node_field="scan_time",
-                ),
-                # CVE fields (CVE-backed findings)
-                OntologyFieldMapping(ontology_field="cve_id", node_field="cve_id"),
-                OntologyFieldMapping(
-                    ontology_field="description",
-                    node_field="description",
-                    indexed=False,
-                ),
-                OntologyFieldMapping(
-                    ontology_field="references",
-                    node_field="ref_urls",
-                    indexed=False,
-                ),
-                OntologyFieldMapping(
-                    ontology_field="base_severity",
-                    node_field="severity",
-                    special_handling="mapping",
-                    extra={"map": _SEMGREP_SEVERITY},
                 ),
             ],
         ),
@@ -346,9 +361,6 @@ wiz_mapping = OntologyMapping(
         OntologyNodeMapping(
             node_label="WizFinding",
             fields=[
-                # Wiz findings are either CVE-backed vulnerabilities or non-CVE
-                # security issues. The resolver returns this mapping by primary
-                # label, so it carries fields for both conditional ontology labels.
                 OntologyFieldMapping(
                     ontology_field="title", node_field="name", required=True
                 ),
@@ -370,26 +382,6 @@ wiz_mapping = OntologyMapping(
                     node_field="first_seen_at",
                     special_handling="coalesce",
                     extra={"fields": ["first_detected_at", "created_at"]},
-                ),
-                OntologyFieldMapping(ontology_field="cve_id", node_field="cve_id"),
-                OntologyFieldMapping(
-                    ontology_field="description",
-                    node_field="cve_description",
-                    indexed=False,
-                ),
-                OntologyFieldMapping(ontology_field="base_score", node_field="score"),
-                OntologyFieldMapping(
-                    ontology_field="base_severity",
-                    node_field="cvss_severity",
-                    special_handling="mapping",
-                    extra={"map": _WIZ_SEVERITY},
-                ),
-                OntologyFieldMapping(
-                    ontology_field="exploitability_score",
-                    node_field="exploitability_score",
-                ),
-                OntologyFieldMapping(
-                    ontology_field="impact_score", node_field="impact_score"
                 ),
             ],
         ),
@@ -577,6 +569,104 @@ microsoft_mapping = OntologyMapping(
     ],
 )
 
+sentra_mapping = OntologyMapping(
+    module_name="sentra",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="SentraAlert",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="title", node_field="name", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="severity",
+                    node_field="severity",
+                    special_handling="mapping",
+                    extra={"map": _SENTRA_SEVERITY},
+                ),
+                OntologyFieldMapping(ontology_field="type", node_field="alert_type"),
+                OntologyFieldMapping(
+                    ontology_field="status",
+                    node_field="status",
+                    special_handling="mapping",
+                    extra={"map": _SENTRA_STATUS},
+                ),
+                OntologyFieldMapping(
+                    ontology_field="first_seen", node_field="created_at"
+                ),
+            ],
+        ),
+    ],
+)
+
+# Sweet attack chain severity is already lowercase CVSS-style banding.
+_SWEET_ATTACK_CHAIN_SEVERITY = {
+    "critical": "critical",
+    "high": "high",
+    "medium": "medium",
+    "low": "low",
+}
+# Resolved and Closed chains are not ingested.
+_SWEET_ATTACK_CHAIN_STATUS = {
+    "Open": "open",
+    "In Progress": "open",
+}
+
+sweet_mapping = OntologyMapping(
+    module_name="sweet",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="SweetAttackChain",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="title", node_field="title", required=True
+                ),
+                OntologyFieldMapping(
+                    ontology_field="severity",
+                    node_field="severity",
+                    special_handling="mapping",
+                    extra={"map": _SWEET_ATTACK_CHAIN_SEVERITY},
+                ),
+                OntologyFieldMapping(
+                    ontology_field="type",
+                    node_field="",
+                    special_handling="static_value",
+                    extra={"value": "attack_chain"},
+                ),
+                OntologyFieldMapping(
+                    ontology_field="status",
+                    node_field="status",
+                    special_handling="mapping",
+                    extra={"map": _SWEET_ATTACK_CHAIN_STATUS},
+                ),
+                OntologyFieldMapping(
+                    ontology_field="first_seen",
+                    node_field="first_detected_at",
+                ),
+            ],
+        ),
+    ],
+)
+
+trufflehog_mapping = OntologyMapping(
+    module_name="trufflehog",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="TruffleHogFinding",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="title", node_field="title", required=True
+                ),
+                OntologyFieldMapping(ontology_field="type", node_field="detector_name"),
+                # severity, status, and first_seen: left unmapped. TruffleHog
+                # rates no finding, tracks no resolution, and reports no
+                # detection time; `verified` is the signal a consumer should
+                # rank on instead.
+            ],
+        ),
+    ],
+)
+
 SECURITY_ISSUES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "bbot": bbot_mapping,
     "huntress": huntress_mapping,
@@ -586,6 +676,9 @@ SECURITY_ISSUES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "socketdev": socketdev_mapping,
     "wiz": wiz_mapping,
     "orca": orca_mapping,
+    "sentra": sentra_mapping,
     "azure": azure_mapping,
     "supabase": supabase_mapping,
+    "sweet": sweet_mapping,
+    "trufflehog": trufflehog_mapping,
 }

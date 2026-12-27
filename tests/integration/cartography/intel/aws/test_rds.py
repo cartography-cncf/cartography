@@ -314,6 +314,18 @@ def test_sync_rds_comprehensive(
         key_arn="arn:aws:kms:us-east-1:some-arn:key/some-guid",
         update_tag=TEST_UPDATE_TAG,
     )
+    neo4j_session.run(
+        """
+        UNWIND $arns AS arn
+        MERGE (s:AWSSecretsManagerSecret{id: arn})
+        SET s.arn = arn, s.lastupdated = $update_tag
+        """,
+        arns=[
+            "arn:aws:secretsmanager:us-east-1:000000000000:secret:rds!cluster-abcde-AbCdEf",
+            "arn:aws:secretsmanager:us-east-1:000000000000:secret:rds!db-abcde-GhIjKl",
+        ],
+        update_tag=TEST_UPDATE_TAG,
+    )
 
     # Act
     sync(
@@ -394,6 +406,37 @@ def test_sync_rds_comprehensive(
             "arn:aws:kms:us-east-1:some-arn:key/some-guid",
         ),
     }, "RDS instance is not connected to its KMS key"
+
+    # Canonical ontology edge: (:Database)-[:USES_SECRET]->(:Secret)
+    assert check_rels(
+        neo4j_session,
+        "AWSRDSInstance",
+        "id",
+        "AWSSecretsManagerSecret",
+        "arn",
+        "USES_SECRET",
+        rel_direction_right=True,
+    ) == {
+        (
+            "arn:aws:rds:us-east-1:some-arn:db:some-prod-db-iad-0",
+            "arn:aws:secretsmanager:us-east-1:000000000000:secret:rds!db-abcde-GhIjKl",
+        ),
+    }, "RDS instance is not connected to its master user secret"
+
+    assert check_rels(
+        neo4j_session,
+        "AWSRDSCluster",
+        "id",
+        "AWSSecretsManagerSecret",
+        "arn",
+        "USES_SECRET",
+        rel_direction_right=True,
+    ) == {
+        (
+            "arn:aws:rds:us-east-1:some-arn:cluster:some-prod-db-iad-0",
+            "arn:aws:secretsmanager:us-east-1:000000000000:secret:rds!cluster-abcde-AbCdEf",
+        ),
+    }, "RDS cluster is not connected to its master user secret"
 
     assert check_rels(
         neo4j_session,

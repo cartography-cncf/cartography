@@ -44,3 +44,30 @@ RAILWAY_PROJECT_TOKENS: list[dict[str, Any]] = [
         "createdAt": "2026-07-27T18:05:00.000Z",
     },
 ]
+
+# What the project tokens query gets back, with HTTP 200, for a project Railway has begun
+# deleting, then once it is fully gone. Hand-written in the live error format, not
+# captured from a deleted project.
+RAILWAY_PROJECT_TOKENS_REFUSED: dict[str, Any] = {
+    "data": None,
+    "errors": [
+        {
+            "message": "Not Authorized",
+            "locations": [{"line": 2, "column": 3}],
+            "path": ["projectTokens"],
+            "extensions": {"code": "INTERNAL_SERVER_ERROR"},
+        },
+    ],
+}
+
+RAILWAY_PROJECT_TOKENS_NOT_FOUND: dict[str, Any] = {
+    "data": None,
+    "errors": [
+        {
+            "message": "Project not found",
+            "locations": [{"line": 2, "column": 3}],
+            "path": ["projectTokens"],
+            "extensions": {"code": "INTERNAL_SERVER_ERROR"},
+        },
+    ],
+}

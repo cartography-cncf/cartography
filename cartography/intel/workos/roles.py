@@ -7,7 +7,9 @@ from workos.authorization.models.role import Role
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.workos.util import fetch_per_parent
 from cartography.intel.workos.util import paginated_list
+from cartography.intel.workos.util import truncate_indexed_name
 from cartography.models.workos.role import WorkOSRoleSchema
 from cartography.util import timeit
 
@@ -33,9 +35,9 @@ def sync(
     client_id = common_job_parameters["WORKOS_CLIENT_ID"]
     update_tag = common_job_parameters["UPDATE_TAG"]
 
-    roles: dict[str, list[Role]] = {}
-    for org_id in org_ids:
-        roles[org_id] = get(client, org_id)
+    roles = fetch_per_parent(
+        "organization", org_ids, lambda org_id: get(client, org_id)
+    )
     transformed_roles = transform(roles)
     load_roles(neo4j_session, transformed_roles, client_id, update_tag)
     cleanup(neo4j_session, common_job_parameters)
@@ -78,7 +80,7 @@ def transform(roles_by_org: dict[str, list[Role]]) -> list[dict[str, Any]]:
             role_dict = {
                 "id": role.id,
                 "slug": role.slug,
-                "name": role.name,
+                "name": truncate_indexed_name(role.name),
                 "description": role.description,
                 "type": role.type,
                 "organization_id": org_id if role.type == "OrganizationRole" else None,

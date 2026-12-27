@@ -7,6 +7,7 @@ from workos import WorkOSClient
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.workos.util import paginated_list
+from cartography.intel.workos.util import truncate_indexed_name
 from cartography.models.workos.user import WorkOSUserSchema
 from cartography.util import timeit
 
@@ -62,8 +63,8 @@ def transform(users: list[Any]) -> list[dict[str, Any]]:
         user_dict = {
             "id": user.id,
             "email": user.email,
-            "first_name": user.first_name,
-            "last_name": user.last_name,
+            "first_name": truncate_indexed_name(user.first_name),
+            "last_name": truncate_indexed_name(user.last_name),
             "email_verified": user.email_verified,
             "profile_picture_url": user.profile_picture_url,
             "last_sign_in_at": user.last_sign_in_at,

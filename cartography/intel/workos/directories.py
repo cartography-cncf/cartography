@@ -7,6 +7,7 @@ from workos import WorkOSClient
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.workos.util import paginated_list
+from cartography.intel.workos.util import truncate_indexed_name
 from cartography.models.workos.directory import WorkOSDirectorySchema
 from cartography.util import timeit
 
@@ -64,7 +65,7 @@ def transform(directories: list[Any]) -> list[dict[str, Any]]:
     for directory in directories:
         dir_dict = {
             "id": directory.id,
-            "name": directory.name,
+            "name": truncate_indexed_name(directory.name),
             "domain": directory.domain,
             "state": directory.state,
             "type": directory.type,

@@ -895,10 +895,14 @@ def _module_title(module: str) -> str:
         "aibom": "AIBOM",
         "bloodhound": "BloodHound",
         "aws": "AWS",
+        "fireworks": "Fireworks AI",
         "gcp": "GCP",
         "oci": "OCI",
+        "onepassword": "1Password",
         "sentinelone": "SentinelOne",
         "socketdev": "Socket.dev",
+        "sweet": "Sweet Security",
+        "trufflehog": "TruffleHog",
     }
     return title_overrides.get(module, module.replace("_", " ").title())
 

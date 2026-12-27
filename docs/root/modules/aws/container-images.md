@@ -153,6 +153,30 @@ LIMIT 1
 Layer-prefix inference is a heuristic. Restrict the candidate repository and
 prefer explicit provenance when available.
 
+### Build provenance from OCI labels
+
+The ECR layer sync reads the standard OCI labels `org.opencontainers.image.source`
+and `org.opencontainers.image.revision` (and BuildKit's `vcs.source` and
+`vcs.revision`) from the image config. The GitHub and GitLab supply-chain syncs
+then create `PACKAGED_FROM` with `match_method` `provenance`. SLSA provenance
+attestations and CI labels take precedence when they are present. Images
+inherit labels from their base image, so set the source and revision labels on
+every build (for example with `docker/metadata-action`); otherwise an application
+image built from an in-house base image is linked to the base image's repository
+and commit.
+
+```bash
+docker build \
+  --label org.opencontainers.image.source="https://github.com/example-org/service" \
+  --label org.opencontainers.image.revision="$(git rev-parse HEAD)" \
+  -t "$REPOSITORY_URI:$IMAGE_TAG" .
+```
+
+A monorepo build can set the source label to the component's folder, for
+example `https://github.com/example-org/monorepo/tree/main/services/api`.
+Cartography stores the repository URL in `source_uri`, so the image still
+links to the repository, and keeps the folder URL in `source_path_uri`.
+
 ### Build provenance from CodeBuild
 
 CodeBuild does not write provenance onto the images it builds: no attestations,
@@ -211,9 +235,13 @@ container reference and `image_digest` stores the digest when the URI is
 digest-pinned. `HAS_IMAGE` links the function to the matching registry object.
 
 `RESOLVED_IMAGE` has narrower runtime semantics: it points to the concrete
-single-platform `Image` that the function runs. For a multi-architecture
-manifest list, Cartography uses `architecture_normalized` (`amd64` or `arm64`)
-to select the matching child image.
+single-platform `Image` that the function runs. For a manifest list, Cartography
+selects the child image that matches the function's `architecture_normalized`
+(`amd64` or `arm64`) and `os_normalized` (always `linux`). ECS containers match
+on their task's `os_normalized` too, which comes from the Fargate platform family,
+the container instance, or the task definition. An ECS container whose operating
+system none of them reports is matched on architecture alone. See
+[Image relationships](../ontology/index.md#image-relationships).
 
 ```cypher
 (:AWSLambda)-[:HAS_IMAGE]->(:AWSECRImage)

@@ -6,6 +6,7 @@ from typing import Dict
 from typing import List
 from typing import Optional
 from typing import Set
+from typing import Union
 
 import neo4j
 import requests
@@ -65,11 +66,12 @@ def sync(
     update_tag: int,
     common_job_parameters: Dict[str, Any],
     computer_keys: Optional[Set[str]] = None,
+    ca_bundle: Optional[str] = None,
 ) -> None:
     if not computer_keys:
         computer_keys = DEFAULT_SUPPORTED_KEYS
     headers = _get_headers(bigfix_username, bigfix_password)
-    computers = get(bigfix_root_url, headers, computer_keys)
+    computers = get(bigfix_root_url, headers, computer_keys, ca_bundle)
     load_computers(neo4j_session, computers, bigfix_root_url, update_tag)
     cleanup(neo4j_session, common_job_parameters)
 
@@ -79,9 +81,10 @@ def get(
     bigfix_api_url: str,
     headers: Dict[str, str],
     computer_keys: Set[str],
+    ca_bundle: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     result = []
-    computer_list = get_computer_list(bigfix_api_url, headers)
+    computer_list = get_computer_list(bigfix_api_url, headers, ca_bundle)
     logger.info(f"Retrieving details for {len(computer_list)} BigFix Computers")
     for computer in computer_list:
         details = get_computer_details(
@@ -89,6 +92,7 @@ def get(
             headers,
             computer["ID"],
             computer_keys,
+            ca_bundle,
         )
         processed_comp: Dict[str, Any] = computer.copy()
 
@@ -118,13 +122,14 @@ def get(
 def get_computer_list(
     bigfix_api_url: str,
     headers: Dict[str, str],
+    ca_bundle: Optional[str] = None,
 ) -> List[Dict[str, str]]:
     """
     Returned shape: [
       {'@Resource': 'https://{URI}/api/computer/123', 'LastReportTime': 'Tue, 18 Apr 2023 21:59:44 +0000', 'ID': '123'},
     ]
     """
-    xml_text = _get_computer_list_raw_xml(bigfix_api_url, headers)
+    xml_text = _get_computer_list_raw_xml(bigfix_api_url, headers, ca_bundle)
     as_dict = xmltodict.parse(xml_text)
     return as_dict["BESAPI"]["Computer"]
 
@@ -134,8 +139,14 @@ def get_computer_details(
     headers: Dict[str, str],
     computer_id: str,
     computer_keys: Set[str],
+    ca_bundle: Optional[str] = None,
 ) -> Dict[str, Any]:
-    xml_text = _get_computer_details_raw_xml(bigfix_api_url, headers, computer_id)
+    xml_text = _get_computer_details_raw_xml(
+        bigfix_api_url,
+        headers,
+        computer_id,
+        ca_bundle,
+    )
     as_dict = xmltodict.parse(xml_text)
     processed_computer = {}
     for prop in as_dict["BESAPI"]["Computer"]["Property"]:
@@ -145,9 +156,18 @@ def get_computer_details(
     return processed_computer
 
 
-def _get_computer_list_raw_xml(bigfix_api_url: str, headers: Dict[str, str]) -> str:
+def _get_computer_list_raw_xml(
+    bigfix_api_url: str,
+    headers: Dict[str, str],
+    ca_bundle: Optional[str] = None,
+) -> str:
     list_endpoint = f"{bigfix_api_url}/api/computers"
-    resp = requests.get(list_endpoint, headers=headers, verify=False, timeout=_TIMEOUT)
+    resp = requests.get(
+        list_endpoint,
+        headers=headers,
+        verify=_verify(ca_bundle),
+        timeout=_TIMEOUT,
+    )
     resp.raise_for_status()
     return resp.text
 
@@ -156,12 +176,13 @@ def _get_computer_details_raw_xml(
     bigfix_api_url: str,
     headers: Dict[str, str],
     computer_id: str,
+    ca_bundle: Optional[str] = None,
 ) -> str:
     details_endpoint = f"{bigfix_api_url}/api/computer/{computer_id}"
     resp = requests.get(
         details_endpoint,
         headers=headers,
-        verify=False,
+        verify=_verify(ca_bundle),
         timeout=_TIMEOUT,
     )
     resp.raise_for_status()
@@ -199,6 +220,13 @@ def cleanup(
     GraphJob.from_node_schema(BigfixComputerSchema(), common_job_parameters).run(
         neo4j_session,
     )
+
+
+def _verify(ca_bundle: Optional[str]) -> Union[bool, str]:
+    # The requests carry the BigFix password as HTTP Basic, so the server's
+    # certificate is always checked: against the given CA bundle for a private
+    # CA, otherwise against the default trust store. Never unverified.
+    return ca_bundle or True
 
 
 def _get_headers(bigfix_username: str, bigfix_password: str) -> Dict[str, str]:

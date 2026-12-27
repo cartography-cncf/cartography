@@ -68,8 +68,9 @@ Common primitives:
 The built-in `AWS_EC2_ASSET_EXPOSURE_INSTANCE` job lives in [cartography/analysis/aws/analysis.py](https://github.com/cartography-cncf/cartography/blob/master/cartography/analysis/aws/analysis.py). It marks an instance as internet-exposed when one of these conditions is true:
 
 1. The instance has a public IP and is attached, directly or through a network interface, to a security group that permits `0.0.0.0/0`.
-2. An internet-exposed classic load balancer exposes the instance.
-3. An internet-exposed v2 load balancer exposes the instance.
+2. A network interface of the instance has an IPv6 address and is attached to a security group that permits `::/0`.
+3. An internet-exposed classic load balancer exposes the instance.
+4. An internet-exposed v2 load balancer exposes the instance.
 
 The current typed definition is:
 
@@ -87,6 +88,31 @@ AWS_EC2_ASSET_EXPOSURE_INSTANCE = AnalysisJob(
               <-[:MEMBER_OF_EC2_SECURITY_GROUP|NETWORK_INTERFACE*..2]
               -(instance:AWSEC2Instance)
             WHERE instance.publicipaddress IS NOT NULL
+            """,
+            effects=(
+                SetProperty(
+                    "instance",
+                    "exposed_internet",
+                    True,
+                    label="AWSEC2Instance",
+                ),
+                AddToSet(
+                    "instance",
+                    "exposed_internet_type",
+                    "direct",
+                    label="AWSEC2Instance",
+                ),
+            ),
+        ),
+        AnalysisStatement(
+            match="""
+            MATCH (:AWSIpRange{id: '::/0'})
+              -[:MEMBER_OF_IP_RULE]->(:AWSIpPermissionInbound)
+              -[:MEMBER_OF_EC2_SECURITY_GROUP]->(:AWSEC2SecurityGroup)
+              <-[:MEMBER_OF_EC2_SECURITY_GROUP]-(ni:AWSNetworkInterface)
+              <-[:NETWORK_INTERFACE]-(instance:AWSEC2Instance)
+            MATCH (ni)-[:IPV6_ADDRESS]->(:AWSEC2Ipv6Address)
+            WITH DISTINCT instance
             """,
             effects=(
                 SetProperty(
@@ -149,12 +175,60 @@ AWS_EC2_ASSET_EXPOSURE_INSTANCE = AnalysisJob(
 
 The match clauses only identify the rows to update. The effects describe the graph changes, and the framework generates both the write statements and the corresponding cleanup statements.
 
+### Large matches
+
+By default a statement writes every matched row in one transaction, and Neo4j holds each change in memory until the transaction commits. When the match grows with the number of findings or assets in the graph, set `batched_transactions=True` and an `iterationsize` on the `AnalysisStatement`. The compiler then commits the effects every `iterationsize` rows and skips rows that this run has already linked, so the statement stops when nothing is left to write. Batching supports `AddRelationship` effects that do not specify `properties` or `firstseen`.
+
+```python
+AnalysisStatement(
+    match="MATCH (f:OrcaVulnerabilityFinding)-[:AFFECTS]->(:OrcaPackage)<-[:DETECTED_AS]-(p:PackageVersion)",
+    effects=(
+        AddRelationship(
+            "f",
+            "AFFECTS",
+            "p",
+            source_label="OrcaVulnerabilityFinding",
+            target_label="PackageVersion",
+        ),
+    ),
+    batched_transactions=True,
+    iterationsize=10000,
+)
+```
+
 ### Cleanup ordering
 
 The compiler determines cleanup ordering from the effect type:
 
 - Node-property effects such as `SetProperty` and `AddToSet` remove values left by the previous run before applying current matches.
 - Relationship effects such as `AddRelationship` run their `MERGE` statements first and delete relationships with an old `lastupdated` value afterward. This avoids a window where concurrent readers see all managed relationships disappear.
+- `SetProperties(..., cleanup_stamp="...")` works like a relationship effect. The stamp names one of the properties, and its value must be `Param("UPDATE_TAG")`. The properties are written first, and cleanup afterward removes them only from nodes whose stamp is not the current update tag. Use it when readers must keep seeing the previous value until the run decides, for example a check result that would otherwise disappear while the job runs, or stay missing after a failed run.
+
+For example, a statement that records whether each ECS task runs in `awsvpc` network mode binds the result to `awsvpc` in its match and writes it with the stamp:
+
+```python
+AnalysisStatement(
+    match="""
+    MATCH (task:AWSECSTask)-[:HAS_TASK_DEFINITION]->(definition:AWSECSTaskDefinition)
+    WITH task, coalesce(definition.network_mode, '') = 'awsvpc' AS awsvpc
+    """,
+    effects=(
+        SetProperties(
+            "task",
+            {
+                "uses_awsvpc": Var("awsvpc"),
+                "uses_awsvpc_checked_at": Param("UPDATE_TAG"),
+            },
+            label="AWSECSTask",
+            cleanup_stamp="uses_awsvpc_checked_at",
+        ),
+    ),
+)
+```
+
+`AWS_ECS_NO_MODELED_INTERNET_PATH` in `cartography/analysis/aws/analysis.py` writes its `no_modeled_internet_path` result the same way.
+
+A scoped job can also write on the scope node itself. When the statement matches the `scope_on` variable with the scope label, for example `MATCH (account:AWSAccount)` in a job scoped to `AWSAccount`, the compiler anchors that node by its ID instead of through `RESOURCE`, and cleans up property effects on the scope label on the scope node. Use this for a per-account or per-cluster result that every evaluated owner records, including owners where nothing was found.
 
 Do not add handwritten cleanup statements to a typed job when an existing effect can express the change.
 

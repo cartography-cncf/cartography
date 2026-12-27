@@ -221,6 +221,12 @@ def _get_db_subnet_group_arn(
     return f"arn:{get_partition(region)}:rds:{region}:{current_aws_account_id}:subgrp:{db_subnet_group_name}"
 
 
+def _flatten_master_user_secret(rds: Dict, transformed: Dict) -> None:
+    master_user_secret = rds.get("MasterUserSecret") or {}
+    transformed["MasterUserSecretArn"] = master_user_secret.get("SecretArn")
+    transformed["MasterUserSecretStatus"] = master_user_secret.get("SecretStatus")
+
+
 def transform_rds_clusters(data: List[Dict]) -> List[Dict]:
     """
     Transform RDS cluster data for Neo4j ingestion
@@ -256,6 +262,8 @@ def transform_rds_clusters(data: List[Dict]) -> List[Dict]:
         transformed_cluster["ScalingConfigurationInfoAutoPause"] = scaling_config.get(
             "AutoPause"
         )
+
+        _flatten_master_user_secret(cluster, transformed_cluster)
 
         clusters.append(transformed_cluster)
 
@@ -341,6 +349,8 @@ def transform_rds_instances(
         transformed_instance["LatestRestorableTime"] = dict_value_to_str(
             instance, "LatestRestorableTime"
         )
+
+        _flatten_master_user_secret(instance, transformed_instance)
 
         instances.append(transformed_instance)
 

@@ -36,3 +36,21 @@ def parse_image_uri(raw: str | None) -> tuple[str | None, str | None]:
         digest = digest_candidate or None
 
     return uri, digest
+
+
+def image_tag_uri(image_uri: str | None) -> str | None:
+    """Return the ``registry/repo:tag`` that a tag reference pulls.
+
+    A reference without a tag pulls ``latest``, so it gets an explicit
+    ``:latest``, the form a registry lists its tags in. The name is lowercased
+    because a registry host is case-insensitive and a repository name is
+    lowercase. Returns ``None`` for an empty or digest-pinned reference, which
+    names a digest rather than a tag.
+    """
+    if not image_uri or "@" in image_uri:
+        return None
+    name, _, tag = image_uri.rpartition(":")
+    # No colon, or the last one separates a registry host from its port.
+    if not name or "/" in tag:
+        name, tag = image_uri, "latest"
+    return f"{name.lower()}:{tag}"

@@ -13,6 +13,7 @@ from googleapiclient.discovery import HttpError
 from googleapiclient.discovery import Resource
 
 from cartography.analysis.gcp.analysis import GCP_BUCKET_PUBLIC_PROJECTION
+from cartography.analysis.gcp.analysis import GCP_COMPUTE_CLOUDRUN_EXPOSURE
 from cartography.analysis.gcp.analysis import GCP_COMPUTE_EXPOSURE_JOBS
 from cartography.analysis.gcp.analysis import GCP_COMPUTE_INSTANCE_VPC_ANALYSIS
 from cartography.analysis.gcp.analysis import GCP_GKE_ASSET_EXPOSURE
@@ -290,6 +291,7 @@ def _sync_project_resources(
                 project_id,
                 gcp_update_tag,
                 common_job_parameters,
+                project_number=project.get("projectNumber"),
             )
 
         if service_names.dns in enabled_services:
@@ -359,7 +361,7 @@ def _sync_project_resources(
             except HttpError as e:
                 category = classify_gcp_http_error(e)
                 status = getattr(e.resp, "status", None)
-                if category in ("forbidden", "api_disabled") or (
+                if category in ("forbidden", "api_disabled", "billing_disabled") or (
                     category == "transient" and status == 403
                 ):
                     logger.warning(
@@ -576,6 +578,10 @@ def _sync_project_resources(
                 project_id,
                 gcp_update_tag,
                 common_job_parameters,
+                sync_image_layers=(
+                    requested_syncs is None
+                    or "artifact_registry_image_layers" in requested_syncs
+                ),
             )
 
         if service_names.cloud_run in enabled_services:
@@ -789,9 +795,15 @@ def _sync_project_resources(
         # `gcp_compute_exposure` computes node properties (exposed_internet flags).
         # `gcp_lb_exposure` materializes EXPOSE edges for traversal/explanations.
         # We keep them split because they serve different outputs and cleanup scopes.
-        if requested_syncs is None or "compute" in requested_syncs:
-            for job in GCP_COMPUTE_EXPOSURE_JOBS:
+        for job in GCP_COMPUTE_EXPOSURE_JOBS:
+            # Cloud Run exposure reads only Cloud Run service data, so it follows the
+            # cloud_run sync; gating it on compute would leave its flags stale.
+            required_sync = (
+                "cloud_run" if job is GCP_COMPUTE_CLOUDRUN_EXPOSURE else "compute"
+            )
+            if requested_syncs is None or required_sync in requested_syncs:
                 run_typed_analysis_job(job, neo4j_session, common_job_parameters)
+        if requested_syncs is None or "compute" in requested_syncs:
             run_typed_analysis_job(
                 GCP_LB_EXPOSURE,
                 neo4j_session,
@@ -849,6 +861,7 @@ def start_gcp_ingestion(
             "policy_bindings": ["iam"],
             "permission_relationships": ["iam", "policy_bindings"],
             "bigquery_connection": ["bigquery"],
+            "artifact_registry_image_layers": ["artifact_registry"],
         }
         for module, dependencies in module_dependencies.items():
             if module in requested_syncs:
@@ -1053,6 +1066,16 @@ def start_gcp_ingestion(
     # Note: excluded organizations are deliberately NOT pruned here. An
     # exclusion means the org was never inventoried this run, so its existing
     # data is preserved; callers that want deletion can remove it explicitly.
+
+    # Runs once here, after every project and the org cleanup, because whether a
+    # digest-keyed GAR image or layer is orphaned depends on every project's links.
+    # Running it per project would scan the whole graph once per project.
+    if requested_syncs is None or "artifact_registry" in requested_syncs:
+        run_analysis_job(
+            "gcp_artifact_registry_orphan_cleanup.json",
+            neo4j_session,
+            common_job_parameters,
+        )
 
     if requested_syncs is None or "compute" in requested_syncs:
         run_analysis_job(

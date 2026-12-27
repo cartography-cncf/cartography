@@ -2,12 +2,17 @@ from unittest.mock import Mock
 from unittest.mock import patch
 
 import pytest
+import requests
+import responses
+from responses import matchers
 
 import cartography.intel.railway.iam.tokens
 import cartography.intel.railway.iam.users
 import tests.data.railway.projects
 import tests.data.railway.tokens
 import tests.data.railway.workspaces
+from cartography.intel.railway.queries import API_TOKENS_QUERY
+from cartography.intel.railway.queries import PROJECT_TOKENS_QUERY
 from cartography.intel.railway.utils import RailwayGraphQLError
 from tests.integration.cartography.intel.railway.test_projects import (
     _common_job_parameters,
@@ -26,6 +31,8 @@ WORKSPACE_TOKEN_ID = "a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1"
 PERSONAL_TOKEN_ID = "a2a2a2a2-a2a2-a2a2-a2a2-a2a2a2a2a2a2"
 OTHER_WORKSPACE_TOKEN_ID = "a3a3a3a3-a3a3-a3a3-a3a3-a3a3a3a3a3a3"
 PROJECT_TOKEN_ID = "b1b1b1b1-b1b1-b1b1-b1b1-b1b1b1b1b1b1"
+OTHER_PROJECT_ID = "34343434-3434-3434-3434-343434343434"
+BASE_URL = "https://backboard.railway.com/graphql/v2"
 
 
 def _arrange(neo4j_session):
@@ -277,4 +284,127 @@ def test_get_api_tokens_reraises_other_errors():
                 Mock(),
                 "https://backboard.railway.com/graphql/v2",
                 TEST_WORKSPACE_ID,
+            )
+
+
+def _project_tokens(project_id, body):
+    return dict(
+        url=BASE_URL,
+        json=body,
+        match=[
+            matchers.json_params_matcher(
+                {"query": PROJECT_TOKENS_QUERY, "variables": {"projectId": project_id}},
+                strict_match=False,
+            ),
+        ],
+    )
+
+
+def _api_tokens_none():
+    return dict(
+        url=BASE_URL,
+        json=_connection("apiTokens", []),
+        match=[
+            matchers.json_params_matcher(
+                {"query": API_TOKENS_QUERY}, strict_match=False
+            ),
+        ],
+    )
+
+
+def _connection(field, nodes):
+    return {
+        "data": {
+            field: {
+                "edges": [{"node": node} for node in nodes],
+                "pageInfo": {"hasNextPage": False, "endCursor": None},
+            },
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "gone",
+    [
+        tests.data.railway.tokens.RAILWAY_PROJECT_TOKENS_NOT_FOUND,
+        tests.data.railway.tokens.RAILWAY_PROJECT_TOKENS_REFUSED,
+    ],
+    ids=["not_found", "refused"],
+)
+def test_project_deleted_mid_sync_is_skipped(gone, neo4j_session):
+    # Arrange: a first sync ingests the project's token.
+    neo4j_session.run("MATCH (t:RailwayProjectToken) DETACH DELETE t")
+    _arrange(neo4j_session)
+    with responses.RequestsMock() as railway:
+        railway.post(**_api_tokens_none())
+        railway.post(
+            **_project_tokens(
+                TEST_PROJECT_ID,
+                _connection(
+                    "projectTokens",
+                    tests.data.railway.tokens.RAILWAY_PROJECT_TOKENS,
+                ),
+            ),
+        )
+        railway.post(
+            **_project_tokens(OTHER_PROJECT_ID, _connection("projectTokens", [])),
+        )
+        cartography.intel.railway.iam.tokens.sync(
+            neo4j_session,
+            requests.Session(),
+            _common_job_parameters(),
+            tests.data.railway.projects.RAILWAY_PROJECTS,
+            ALICE_ID,
+            TEST_UPDATE_TAG,
+        )
+
+    # Act: the project was listed but is gone by the time its tokens are read.
+    with responses.RequestsMock() as railway:
+        railway.post(**_api_tokens_none())
+        railway.post(**_project_tokens(TEST_PROJECT_ID, gone))
+        railway.post(
+            **_project_tokens(OTHER_PROJECT_ID, _connection("projectTokens", [])),
+        )
+        cartography.intel.railway.iam.tokens.sync(
+            neo4j_session,
+            requests.Session(),
+            _common_job_parameters(TEST_UPDATE_TAG + 1),
+            tests.data.railway.projects.RAILWAY_PROJECTS,
+            ALICE_ID,
+            TEST_UPDATE_TAG + 1,
+        )
+
+    # Assert the sync finished and the missing project's token was not cleaned up on a
+    # miss: the project's own removal deletes it.
+    assert check_nodes(neo4j_session, "RailwayProjectToken", ["id"]) == {
+        (PROJECT_TOKEN_ID,),
+    }
+
+
+def test_every_project_refused_raises(neo4j_session):
+    # A token that cannot read any project's tokens is a permission gap, not a sync-time
+    # deletion, so it fails rather than quietly ingesting no project tokens.
+    _arrange(neo4j_session)
+    with responses.RequestsMock() as railway:
+        railway.post(**_api_tokens_none())
+        railway.post(
+            **_project_tokens(
+                TEST_PROJECT_ID,
+                tests.data.railway.tokens.RAILWAY_PROJECT_TOKENS_REFUSED,
+            ),
+        )
+        railway.post(
+            **_project_tokens(
+                OTHER_PROJECT_ID,
+                tests.data.railway.tokens.RAILWAY_PROJECT_TOKENS_REFUSED,
+            ),
+        )
+        with pytest.raises(RailwayGraphQLError, match="Not Authorized"):
+            cartography.intel.railway.iam.tokens.sync(
+                neo4j_session,
+                requests.Session(),
+                _common_job_parameters(TEST_UPDATE_TAG + 1),
+                tests.data.railway.projects.RAILWAY_PROJECTS,
+                ALICE_ID,
+                TEST_UPDATE_TAG + 1,
             )

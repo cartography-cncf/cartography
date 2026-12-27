@@ -53,6 +53,33 @@ def test_call_railway_api_raises_on_graphql_errors():
 
     with pytest.raises(RailwayGraphQLError, match="Not Authorized"):
         call_railway_api(session, BASE_URL, "query Me { me { id } }")
+    assert session.post.call_count == 1
+
+
+@patch("backoff._sync.time.sleep")
+def test_call_railway_api_retries_a_transient_graphql_error(mock_sleep):
+    # Railway reports this generic failure with HTTP 200, so the session does not retry it.
+    transient = _response(
+        {"data": None, "errors": [{"message": "Problem processing request"}]},
+    )
+    session = _session(transient, _response({"data": {"me": {"id": "u1"}}}))
+
+    assert call_railway_api(session, BASE_URL, "query Me { me { id } }") == {
+        "me": {"id": "u1"},
+    }
+
+
+@patch("backoff._sync.time.sleep")
+def test_call_railway_api_raises_when_a_transient_error_persists(mock_sleep):
+    # It must still raise in the end: an empty result would let cleanup delete the workspace.
+    transient = _response(
+        {"data": None, "errors": [{"message": "Problem processing request"}]},
+    )
+    session = _session(*[transient] * 10)
+
+    with pytest.raises(RailwayGraphQLError, match="Problem processing request"):
+        call_railway_api(session, BASE_URL, "query Me { me { id } }")
+    assert session.post.call_count == 5
 
 
 def test_railway_graphql_error_detects_authorization_failures():
@@ -65,6 +92,22 @@ def test_railway_graphql_error_detects_authorization_failures():
     assert unauthorized.is_not_authorized is True
     assert other.is_not_authorized is False
     assert mixed.is_not_authorized is False
+
+
+@pytest.mark.parametrize(
+    ("messages", "expected"),
+    [
+        (["Project not found"], True),
+        (["Not Authorized"], True),
+        (["Project not found", "Not Authorized"], True),
+        (["Service not found"], False),
+        (["Project not found", "Problem processing request"], False),
+    ],
+)
+def test_railway_graphql_error_detects_gone_project(messages, expected):
+    err = RailwayGraphQLError([{"message": message} for message in messages])
+
+    assert err.is_project_gone is expected
 
 
 @patch("cartography.intel.railway.utils.time.sleep")

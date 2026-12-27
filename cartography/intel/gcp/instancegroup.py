@@ -28,15 +28,16 @@ def _get_instance_group_members(
     zone: str | None,
     region: str | None,
     compute: Resource,
-) -> list[dict]:
+) -> list[dict] | None:
     """
-    Return list of member instances for a given instance group.
+    Return list of member instances for a given instance group, or None if the
+    group no longer exists.
     :param project_id: The project ID
     :param instance_group_name: The name of the instance group
     :param zone: The zone (for zonal instance groups), or None
     :param region: The region (for regional instance groups), or None
     :param compute: The compute resource object
-    :return: List of member dicts with 'instance' (URL) and 'status' fields
+    :return: List of member dicts with 'instance' (URL) and 'status' fields, or None
     """
     if zone:
         req = compute.instanceGroups().listInstances(
@@ -63,6 +64,15 @@ def _get_instance_group_members(
             res = gcp_api_execute_with_retry(req)
         except HttpError as e:
             category = classify_gcp_http_error(e)
+            if category == "not_found":
+                # Autoscalers such as GKE node auto-provisioning delete groups
+                # between the list call and this one.
+                logger.info(
+                    "Instance group %s in project %s was deleted during the sync; skipping it.",
+                    instance_group_name,
+                    project_id,
+                )
+                return None
             if category == "transient":
                 logger.warning(
                     "Transient error listing members for instance group %s: %s; skipping.",
@@ -131,16 +141,21 @@ def get_gcp_zonal_instance_groups(
         if not items:
             continue
 
+        existing_groups: list[dict] = []
         for ig in items:
-            ig["_members"] = _get_instance_group_members(
+            members = _get_instance_group_members(
                 project_id,
                 ig["name"],
                 zone["name"],
                 None,
                 compute,
             )
-        if items:
-            response_objects.append({"id": response_id, "items": items})
+            if members is None:
+                continue
+            ig["_members"] = members
+            existing_groups.append(ig)
+        if existing_groups:
+            response_objects.append({"id": response_id, "items": existing_groups})
     return response_objects
 
 
@@ -187,16 +202,21 @@ def get_gcp_regional_instance_groups(
         if skip_region:
             continue
 
+        existing_groups: list[dict] = []
         for ig in items:
-            ig["_members"] = _get_instance_group_members(
+            members = _get_instance_group_members(
                 project_id,
                 ig["name"],
                 None,
                 region,
                 compute,
             )
-        if items:
-            response_objects.append({"id": response_id, "items": items})
+            if members is None:
+                continue
+            ig["_members"] = members
+            existing_groups.append(ig)
+        if existing_groups:
+            response_objects.append({"id": response_id, "items": existing_groups})
     return response_objects
 
 

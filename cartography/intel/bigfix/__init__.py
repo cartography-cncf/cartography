@@ -36,4 +36,5 @@ def start_bigfix_ingestion(neo4j_session: neo4j.Session, config: Config) -> None
         config.bigfix_password,
         config.update_tag,
         common_job_parameters,
+        ca_bundle=config.bigfix_ca_bundle,
     )
