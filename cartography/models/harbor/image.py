@@ -78,6 +78,10 @@ class HarborImageNodeProperties(CartographyNodeProperties):
         "child_image_digests",
         description="Digests of the platform images that a manifest list contains, excluding attestation manifests.",
     )
+    child_image_variants: PropertyRef = PropertyRef(
+        "child_image_variants",
+        description="CPU variants in the order of `child_image_digests`. An empty string means the manifest list didn't specify a variant for that digest.",
+    )
     scan_status: PropertyRef = PropertyRef(
         "scan_status",
         description="State of the latest vulnerability scan, such as `Success`, `Running`, or `Error`. Not set when Harbor has not scanned the image.",

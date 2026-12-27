@@ -411,7 +411,7 @@ class KubernetesContainerToHarborImageRel(CartographyRelSchema):
 
     target_node_label: str = "HarborImage"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"digest": PropertyRef("status_image_sha")}
+        {"id": PropertyRef("harbor_image_ids", one_to_many=True)}
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "HAS_IMAGE"

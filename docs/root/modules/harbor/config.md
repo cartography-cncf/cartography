@@ -56,7 +56,7 @@ Replace `ROBOT_SECRET` with the robot account's secret. Quote the username so th
 
 Containers link to the images when their module runs after `harbor`. The default module order runs `harbor` before the AWS, Azure, GCP, Kubernetes, and Railway modules. When you pass `--selected-modules`, list `harbor` before those modules, because stages run in the order you give.
 
-When the `ontology` module resolves a Kubernetes container to a Harbor image, it uses the registry from the runtime image reference if available, then the registry from the pod spec. This lets it pick the image when multiple Harbor registries hold the same digest.
+The `kubernetes` module uses the registry from the runtime image reference if available, then the registry from the pod spec, when it links a container to a Harbor image. This lets the `ontology` module resolve the platform image when multiple Harbor registries hold the same digest.
 
 ## Advanced configuration
 

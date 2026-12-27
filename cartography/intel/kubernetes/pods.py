@@ -1,5 +1,6 @@
 import json
 import logging
+from collections import defaultdict
 from collections.abc import Iterable
 from collections.abc import Iterator
 from typing import Any
@@ -542,6 +543,48 @@ def transform_containers(pods: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return containers
 
 
+def _pull_registry(image_ref: str | None) -> str | None:
+    """Extract an explicit registry from a runtime or pod image reference."""
+    host, _, repository = (image_ref or "").split("://", 1)[-1].partition("/")
+    host = host.lower()
+    # An unqualified image can start with a repository namespace instead.
+    if repository and (host == "localhost" or "." in host or ":" in host):
+        return host
+    return None
+
+
+def _with_harbor_image_ids(
+    session: neo4j.Session,
+    containers: list[dict[str, Any]],
+) -> Iterator[dict[str, Any]]:
+    if not any(container.get("status_image_sha") for container in containers):
+        yield from containers
+        return
+
+    registry_ids = [
+        row["id"] for row in session.run("MATCH (r:HarborRegistry) RETURN r.id AS id")
+    ]
+    registry_ids_by_host: dict[str, list[str]] = defaultdict(list)
+    for registry_id in registry_ids:
+        registry_ids_by_host[registry_id.lower()].append(registry_id)
+
+    for container in containers:
+        digest = container.get("status_image_sha")
+        host = _pull_registry(container.get("status_image_id")) or _pull_registry(
+            container.get("image"),
+        )
+        # An unknown pull registry leaves the digest as the only match key.
+        candidates = registry_ids_by_host.get(host, []) if host else registry_ids
+        yield {
+            **container,
+            "harbor_image_ids": (
+                [f"{registry_id}@{digest}" for registry_id in candidates]
+                if digest
+                else []
+            ),
+        }
+
+
 @timeit
 def load_containers(
     session: neo4j.Session,
@@ -554,7 +597,7 @@ def load_containers(
     load(
         session,
         KubernetesContainerSchema(),
-        containers,
+        _with_harbor_image_ids(session, containers),
         lastupdated=update_tag,
         CLUSTER_ID=cluster_id,
         CLUSTER_NAME=cluster_name,

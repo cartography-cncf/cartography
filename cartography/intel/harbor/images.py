@@ -1,5 +1,4 @@
 import logging
-from collections.abc import Iterable
 from collections.abc import Iterator
 from dataclasses import replace
 from typing import Any
@@ -9,9 +8,8 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.client.core.tx import load_matchlinks
-from cartography.client.core.tx import run_write_query
+from cartography.client.core.tx import run_autocommit_query_with_retry
 from cartography.graph.job import GraphJob
-from cartography.helpers import batch
 from cartography.intel.harbor.client import HarborClient
 from cartography.intel.harbor.sboms import find_sbom_digest
 from cartography.intel.harbor.util import is_not_found
@@ -116,8 +114,8 @@ def _transform_scan_overview(artifact: dict[str, Any]) -> dict[str, Any]:
 def transform_image(
     registry_id: str,
     artifact: dict[str, Any],
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Return an image row and any manifest references that need to be linked later."""
+) -> dict[str, Any]:
+    """Return an image or manifest list row."""
     digest = artifact["digest"]
     image: dict[str, Any] = {
         "id": f"{registry_id}@{digest}",
@@ -134,17 +132,16 @@ def transform_image(
     }
     if _is_manifest_list(artifact):
         references = [
-            {
-                "manifest_id": image["id"],
-                "child_digest": reference["child_digest"],
-                "variant": (reference.get("platform") or {}).get("variant") or None,
-            }
+            reference
             for reference in artifact.get("references") or []
             if not _is_attestation(reference)
         ]
         image["type"] = "manifest_list"
         image["child_image_digests"] = [ref["child_digest"] for ref in references]
-        return image, references
+        image["child_image_variants"] = [
+            (ref.get("platform") or {}).get("variant") or "" for ref in references
+        ]
+        return image
 
     # `extra_attrs` holds the fields that Harbor keeps from the image config.
     config = artifact.get("extra_attrs") or {}
@@ -157,7 +154,7 @@ def transform_image(
             **extract_provenance_from_oci_config(config, artifact.get("annotations")),
         },
     )
-    return image, []
+    return image
 
 
 def transform_tags(
@@ -215,31 +212,36 @@ def load_images(
 @timeit
 def load_manifest_references(
     neo4j_session: neo4j.Session,
-    references: Iterable[dict[str, Any]],
     registry_id: str,
     update_tag: int,
     batch_size: int,
 ) -> None:
     """Link both endpoints after loading the inventory and set platform variants."""
-    for rows in batch(references, size=batch_size):
-        # Harbor reports a platform's variant on the manifest list's reference.
-        run_write_query(
-            neo4j_session,
-            """
-            UNWIND $ROWS AS ref
-            MATCH (manifest:HarborImage {id: ref.manifest_id, lastupdated: $UPDATE_TAG})
-            MATCH (child:HarborImage {id: $REGISTRY_ID + '@' + ref.child_digest,
-                                      lastupdated: $UPDATE_TAG})
+    # Harbor reports a platform's variant on the manifest list's reference.
+    run_autocommit_query_with_retry(
+        neo4j_session,
+        """
+        MATCH (registry:HarborRegistry {id: $REGISTRY_ID})-[:RESOURCE]->
+            (manifest:HarborImage:ImageManifestList {lastupdated: $UPDATE_TAG})
+        UNWIND range(0, size(manifest.child_image_digests) - 1) AS child_index
+        WITH manifest, manifest.child_image_digests[child_index] AS digest,
+            manifest.child_image_variants[child_index] AS reported_variant
+        MATCH (child:HarborImage {id: $REGISTRY_ID + '@' + digest, lastupdated: $UPDATE_TAG})
+        WITH manifest, child, CASE WHEN child:Image AND reported_variant <> '' THEN reported_variant END AS variant
+        CALL (manifest, child, variant) {
             MERGE (manifest)-[r:CONTAINS_IMAGE]->(child)
             ON CREATE SET r.firstseen = timestamp()
             SET r.lastupdated = $UPDATE_TAG,
-                child.variant = coalesce(child.variant, ref.variant),
-                child._ont_variant = coalesce(child._ont_variant, ref.variant)
-            """,
-            ROWS=rows,
-            REGISTRY_ID=registry_id,
-            UPDATE_TAG=update_tag,
-        )
+                child.variant = coalesce(child.variant, variant),
+                child._ont_variant = coalesce(child._ont_variant, variant)
+        } IN TRANSACTIONS OF $BATCH_SIZE ROWS
+        """,
+        {
+            "REGISTRY_ID": registry_id,
+            "UPDATE_TAG": update_tag,
+            "BATCH_SIZE": batch_size,
+        },
+    )
 
 
 @timeit

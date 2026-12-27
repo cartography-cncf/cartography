@@ -591,6 +591,14 @@ def test_kubernetes_container_resolves_to_the_vulnerable_image(
     run_typed_analysis_job(CONTAINER_RESOLVED_IMAGE, graph, {"UPDATE_TAG": FIRST_TAG})
 
     # Assert
+    assert check_rels(
+        graph,
+        "KubernetesContainer",
+        "name",
+        "HarborImage",
+        "id",
+        "HAS_IMAGE",
+    ) == {("my-pod-container", f"{harbor.registry_id}@{digest}")}
     rows = graph.run(
         """
         MATCH (c:Container)-[:RESOLVED_IMAGE]->(i:Image)<-[:AFFECTS]-(f:CVE)
