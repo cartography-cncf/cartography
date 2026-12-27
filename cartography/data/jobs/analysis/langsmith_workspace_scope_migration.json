@@ -12,9 +12,36 @@
       "iterative": false
     },
     {
-      "__comment__": "DEPRECATED: temporary backward-compatibility migration. Remove in v1.0.0. After the backfill, a node of these labels that hangs off the organization but has no workspace RESOURCE edge lost its workspace while an earlier version skipped cleanup: earlier versions always linked these nodes to the workspace they were read in, and deleting the workspace removed that link. No workspace cleanup can reach such a node, so delete it, unless another organization still holds it. Nodes written by this version never hang off the organization, so this matches nothing once the graph is migrated. Scoped by $ORG_ID.",
-      "query": "MATCH (:LangSmithOrganization {id: $ORG_ID})-[r:RESOURCE]->(n) WHERE (n:LangSmithDeployment OR n:LangSmithSecret OR n:LangSmithResourceTag OR n:LangSmithMcpServer OR n:LangSmithWorkspaceMembership) AND NOT EXISTS { MATCH (n)<-[:RESOURCE]-(:LangSmithWorkspace) } DELETE r WITH n WHERE NOT EXISTS { MATCH (n)<-[:RESOURCE]-() } DETACH DELETE n",
+      "__comment__": "DEPRECATED: temporary backward-compatibility migration. Remove in v1.0.0. Earlier versions scoped LangSmithAgent to the organization. An agent's id names its workspace (<organization_id>|<workspace_id>|<agent_id>), so backfill the RESOURCE edge from that workspace. Scoped by $ORG_ID. Idempotent (MERGE).",
+      "query": "MATCH (o:LangSmithOrganization {id: $ORG_ID})-[:RESOURCE]->(a:LangSmithAgent) MATCH (o)-[:RESOURCE]->(w:LangSmithWorkspace {id: split(a.id, '|')[1]}) MERGE (w)-[r:RESOURCE]->(a) ON CREATE SET r.firstseen = timestamp(), r.lastupdated = a.lastupdated",
       "iterative": false
+    },
+    {
+      "__comment__": "DEPRECATED: temporary backward-compatibility migration. Remove in v1.0.0. Before agents came from the registry, an agent's id was <organization_id>|<assistant_id>, which names no workspace, so backfill the RESOURCE edge from the workspace of a deployment that runs it. Runs after the deployment backfill. Scoped by $ORG_ID. Idempotent (MERGE).",
+      "query": "MATCH (o:LangSmithOrganization {id: $ORG_ID})-[:RESOURCE]->(a:LangSmithAgent) WHERE size(split(a.id, '|')) = 2 MATCH (o)-[:RESOURCE]->(w:LangSmithWorkspace)-[:RESOURCE]->(:LangSmithDeployment)-[:RUNS]->(a) MERGE (w)-[r:RESOURCE]->(a) ON CREATE SET r.firstseen = timestamp(), r.lastupdated = a.lastupdated",
+      "iterative": false
+    },
+    {
+      "__comment__": "DEPRECATED: temporary backward-compatibility migration. Remove in v1.0.0. Earlier versions scoped LangSmithAgentCredential to the organization. A credential belongs to its agent's workspace, so this runs after the agent backfill. Scoped by $ORG_ID. Idempotent (MERGE).",
+      "query": "MATCH (:LangSmithOrganization {id: $ORG_ID})-[:RESOURCE]->(w:LangSmithWorkspace)-[:RESOURCE]->(:LangSmithAgent)-[:HAS_CREDENTIAL]->(c:LangSmithAgentCredential) MERGE (w)-[r:RESOURCE]->(c) ON CREATE SET r.firstseen = timestamp(), r.lastupdated = c.lastupdated",
+      "iterative": false
+    },
+    {
+      "__comment__": "DEPRECATED: temporary backward-compatibility migration. Remove in v1.0.0. Earlier versions scoped workspace API keys to the organization and linked them to their workspace with CONTAINS. Replace CONTAINS with RESOURCE. Organization keys keep the CONTAINS edge to their default workspace: this version labels them by the listing that reports them. Iterative because a workspace can hold many expired keys. Scoped by $ORG_ID.",
+      "query": "MATCH (:LangSmithOrganization {id: $ORG_ID})-[:RESOURCE]->(w:LangSmithWorkspace)-[c:CONTAINS]->(k:LangSmithApiKey) WHERE k.key_type = 'workspace_key' AND NOT (k:LangSmithServiceKey OR k:LangSmithPersonalAccessToken OR k:LangSmithScimToken) WITH w, c, k LIMIT $LIMIT_SIZE MERGE (w)-[r:RESOURCE]->(k) ON CREATE SET r.firstseen = timestamp(), r.lastupdated = k.lastupdated DELETE c",
+      "iterative": true,
+      "iterationsize": 1000
+    },
+    {
+      "__comment__": "DEPRECATED: temporary backward-compatibility migration. Remove in v1.0.0. After the backfill, a node of these labels that hangs off the organization but has no workspace RESOURCE edge lost its workspace while an earlier version skipped cleanup: earlier versions linked these nodes to the workspace they were read in, directly or through a deployment, and deleting the workspace removed that link. No workspace cleanup can reach such a node, so delete it, unless another organization still holds it. Nodes written by this version never hang off the organization, so this matches nothing once the graph is migrated. Scoped by $ORG_ID.",
+      "query": "MATCH (:LangSmithOrganization {id: $ORG_ID})-[r:RESOURCE]->(n) WHERE (n:LangSmithDeployment OR n:LangSmithSecret OR n:LangSmithResourceTag OR n:LangSmithMcpServer OR n:LangSmithWorkspaceMembership OR n:LangSmithAgent OR n:LangSmithAgentCredential) AND NOT EXISTS { MATCH (n)<-[:RESOURCE]-(:LangSmithWorkspace) } DELETE r WITH n WHERE NOT EXISTS { MATCH (n)<-[:RESOURCE]-() } DETACH DELETE n",
+      "iterative": false
+    },
+    {
+      "__comment__": "DEPRECATED: temporary backward-compatibility migration. Remove in v1.0.0. Delete workspace API keys stranded the same way: after the backfill they hang off the organization alone, so no workspace cleanup can reach them. Iterative because short-lived keys can accumulate. Scoped by $ORG_ID.",
+      "query": "MATCH (:LangSmithOrganization {id: $ORG_ID})-[:RESOURCE]->(k:LangSmithApiKey) WHERE k.key_type = 'workspace_key' AND NOT (k:LangSmithServiceKey OR k:LangSmithPersonalAccessToken OR k:LangSmithScimToken) AND NOT EXISTS { MATCH (k)<-[:RESOURCE]-(:LangSmithWorkspace) } WITH k LIMIT $LIMIT_SIZE DETACH DELETE k",
+      "iterative": true,
+      "iterationsize": 1000
     },
     {
       "__comment__": "DEPRECATED: temporary backward-compatibility migration. Remove in v1.0.0. Earlier versions scoped the TAGGED edges from projects and deployments to the organization. They are now scoped to the workspace that holds the tagged resource, so per-workspace cleanup can reach them. Runs after the RESOURCE backfill so deployments already hang off their workspace. Scoped by $ORG_ID. Idempotent.",
@@ -22,7 +49,7 @@
       "iterative": false
     },
     {
-      "__comment__": "DEPRECATED: temporary backward-compatibility migration. Remove in v1.0.0. Remove the workspace CONTAINS edges that RESOURCE replaces. LangSmithOAuthClient is included because OAuth clients are registered against the organization, not a workspace. LangSmithApiKey keeps its CONTAINS edges. Scoped by $ORG_ID.",
+      "__comment__": "DEPRECATED: temporary backward-compatibility migration. Remove in v1.0.0. Remove the workspace CONTAINS edges that RESOURCE replaces. LangSmithOAuthClient is included because OAuth clients are registered against the organization, not a workspace. Organization API keys keep their CONTAINS edges. Scoped by $ORG_ID.",
       "query": "MATCH (:LangSmithOrganization {id: $ORG_ID})-[:RESOURCE]->(:LangSmithWorkspace)-[c:CONTAINS]->(n) WHERE n:LangSmithDeployment OR n:LangSmithSecret OR n:LangSmithResourceTag OR n:LangSmithMcpServer OR n:LangSmithOAuthClient DELETE c",
       "iterative": false
     },
@@ -33,8 +60,14 @@
     },
     {
       "__comment__": "DEPRECATED: temporary backward-compatibility migration. Remove in v1.0.0. Remove the organization RESOURCE edges from nodes that now hang off a workspace. Only nodes that already have their workspace RESOURCE edge lose the organization edge, so no node is left unreachable. Scoped by $ORG_ID.",
-      "query": "MATCH (:LangSmithOrganization {id: $ORG_ID})-[r:RESOURCE]->(n) WHERE (n:LangSmithDeployment OR n:LangSmithSecret OR n:LangSmithResourceTag OR n:LangSmithMcpServer OR n:LangSmithWorkspaceMembership) AND EXISTS { MATCH (n)<-[:RESOURCE]-(:LangSmithWorkspace) } DELETE r",
+      "query": "MATCH (:LangSmithOrganization {id: $ORG_ID})-[r:RESOURCE]->(n) WHERE (n:LangSmithDeployment OR n:LangSmithSecret OR n:LangSmithResourceTag OR n:LangSmithMcpServer OR n:LangSmithWorkspaceMembership OR n:LangSmithAgent OR n:LangSmithAgentCredential) AND EXISTS { MATCH (n)<-[:RESOURCE]-(:LangSmithWorkspace) } DELETE r",
       "iterative": false
+    },
+    {
+      "__comment__": "DEPRECATED: temporary backward-compatibility migration. Remove in v1.0.0. Remove the organization RESOURCE edges from workspace API keys that now hang off a workspace. Scoped by $ORG_ID.",
+      "query": "MATCH (:LangSmithOrganization {id: $ORG_ID})-[r:RESOURCE]->(k:LangSmithApiKey) WHERE k.key_type = 'workspace_key' AND NOT (k:LangSmithServiceKey OR k:LangSmithPersonalAccessToken OR k:LangSmithScimToken) AND EXISTS { MATCH (k)<-[:RESOURCE]-(:LangSmithWorkspace) } WITH r LIMIT $LIMIT_SIZE DELETE r",
+      "iterative": true,
+      "iterationsize": 1000
     }
   ]
 }

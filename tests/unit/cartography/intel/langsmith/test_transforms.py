@@ -481,13 +481,13 @@ class TestConnectionLookups:
         agents = [{"agent_id": "support-bot", "workspace_id": "w1"}]
 
         # Act
-        connections, complete = agent_auth.get_connections(
+        connections, unread_workspace_ids = agent_auth.get_connections(
             self._NoCallsClient(), ORG, agents
         )
 
         # Assert
         assert connections == []
-        assert complete is True
+        assert unread_workspace_ids == set()
 
 
 class TestCredentialProviderResolution:

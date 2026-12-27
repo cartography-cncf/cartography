@@ -44,7 +44,7 @@ expires and the sync fails with `401`. Rotate the token before it expires.
 
 | Permission | Enables | If absent |
 | --- | --- | --- |
-| `organization:pats:read` | The organization-wide personal access token inventory | Cartography logs a warning and skips other members' tokens. |
+| `organization:pats:read` | The organization-wide personal access token inventory | Cartography logs a warning and keeps the personal access tokens it already has. Service keys, SCIM tokens, and workspace API keys are still synced and cleaned up. |
 | `deployments:read` | Deployments, agents, OAuth providers, and agent credentials | Cartography logs a warning and skips the agent-to-user OAuth graph for that workspace. |
 | `projects:read` | Tracing projects and the resource tags applied to them | Cartography logs a warning and skips tracing projects for that workspace. |
 | `organization:user-groups:read` | User groups, their members, their roles in each workspace, and the access policies attached to them | Cartography logs a warning and skips user groups. LangSmith also answers this way when the organization doesn't have user groups. |
@@ -55,7 +55,11 @@ LangSmith evaluates permissions per workspace. If the token holds `workspaces:re
 only some workspaces, the graph covers only those workspaces, and Cartography logs a
 warning for each workspace that it skips. Cartography cleans up workspace resources one
 workspace at a time, so a workspace it can't read keeps its existing nodes and every
-other workspace is still cleaned up.
+other workspace is still cleaned up. Workspace resources include workspace API keys, agents,
+and agent credentials.
+
+Cartography reads service keys, personal access tokens, and SCIM tokens from separate
+listings, and cleans up each kind when its own listing answers.
 
 The workspace list itself holds only the workspaces visible to the token. If the token
 loses its role in a workspace entirely, LangSmith stops listing it, and Cartography

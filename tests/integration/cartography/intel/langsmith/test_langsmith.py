@@ -42,6 +42,9 @@ CUSTOM_ROLE = f"{LANGSMITH_ORG_ID}|{CUSTOM_ROLE_ID}"
 SUPPORT_AGENT = f"{LANGSMITH_ORG_ID}|{WORKSPACE_PROD_ID}|{SUPPORT_AGENT_ID}"
 TRIAGE_AGENT = f"{LANGSMITH_ORG_ID}|{WORKSPACE_DEV_ID}|{TRIAGE_AGENT_ID}"
 TRIAGE_CREDENTIAL_ID = "cc11cc11-0003-4003-8003-cc11cc11cc11"
+WORKSPACE_KEY_ID = "9b9b9b9b-0001-4001-8001-9b9b9b9b9b9b"
+PAT_ID = "7a7a7a7a-0001-4001-8001-7a7a7a7a7a7a"
+SERVICE_KEY_ID = "6a6a6a6a-0001-4001-8001-6a6a6a6a6a6a"
 USER_GROUPS_PATH = "/api/v1/platform/orgs/current/user-groups"
 
 
@@ -194,11 +197,17 @@ def test_sync_attributes_every_credential_to_its_owner(neo4j_session):
         "id",
         "LangSmithApiKey",
         "short_key",
+        "RESOURCE",
+    ) == {(WORKSPACE_PROD_ID, "lsv2_ws_prod")}
+    # An organization service key names its default workspace.
+    assert check_rels(
+        neo4j_session,
+        "LangSmithWorkspace",
+        "id",
+        "LangSmithApiKey",
+        "short_key",
         "CONTAINS",
-    ) == {
-        (WORKSPACE_PROD_ID, "lsv2_sk_abcd"),
-        (WORKSPACE_PROD_ID, "lsv2_ws_prod"),
-    }
+    ) == {(WORKSPACE_PROD_ID, "lsv2_sk_abcd")}
     assert check_rels(
         neo4j_session,
         "LangSmithServiceAccount",
@@ -643,8 +652,15 @@ STALE_CASES = [
         ("/api/v1/orgs/current/members/personal-access-tokens", None),
         [],
         "LangSmithApiKey",
-        "7a7a7a7a-0001-4001-8001-7a7a7a7a7a7a",
+        PAT_ID,
         id="personal-access-token",
+    ),
+    pytest.param(
+        ("/api/v1/api-key", WORKSPACE_PROD_ID),
+        [],
+        "LangSmithApiKey",
+        WORKSPACE_KEY_ID,
+        id="workspace-api-key",
     ),
     pytest.param(
         ("/api/v1/service-accounts", None),
@@ -931,6 +947,38 @@ def test_providers_are_cleaned_up_when_one_workspace_answers(neo4j_session):
     assert GOOGLE_PROVIDER_ID not in providers
 
 
+@pytest.mark.parametrize(
+    "deleted_route, removed_id",
+    [
+        pytest.param(
+            ("/api/v1/api-key", WORKSPACE_PROD_ID), WORKSPACE_KEY_ID, id="workspace-key"
+        ),
+        pytest.param(
+            ("/api/v1/orgs/current/service-keys", None),
+            SERVICE_KEY_ID,
+            id="service-key",
+        ),
+    ],
+)
+def test_unreadable_personal_access_tokens_do_not_block_other_key_cleanup(
+    neo4j_session, deleted_route, removed_id
+):
+    # Arrange
+    _sync(neo4j_session, FakeLangSmithClient(), TEST_UPDATE_TAG)
+    pats_hidden = FakeLangSmithClient(
+        routes={**SIMPSON_CORP_ROUTES, deleted_route: []},
+        failures={("/api/v1/orgs/current/members/personal-access-tokens", None): 403},
+    )
+
+    # Act
+    _sync(neo4j_session, pats_hidden, NEXT_UPDATE_TAG)
+
+    # Assert
+    keys = _ids(neo4j_session, "LangSmithApiKey")
+    assert removed_id not in keys
+    assert PAT_ID in keys
+
+
 def test_one_unreadable_workspace_does_not_block_cleanup_in_another(neo4j_session):
     # Arrange
     _sync(neo4j_session, FakeLangSmithClient(), TEST_UPDATE_TAG)
@@ -939,6 +987,7 @@ def test_one_unreadable_workspace_does_not_block_cleanup_in_another(neo4j_sessio
             **SIMPSON_CORP_ROUTES,
             ("/api/v1/workspaces/current/secrets", WORKSPACE_DEV_ID): [],
             ("/v2/deployments", WORKSPACE_DEV_ID): [],
+            ("/api/v1/agents", WORKSPACE_DEV_ID): [],
         },
         failures={
             ("/api/v1/workspaces/current/secrets", WORKSPACE_PROD_ID): 403,
@@ -959,6 +1008,8 @@ def test_one_unreadable_workspace_does_not_block_cleanup_in_another(neo4j_sessio
     deployments = _ids(neo4j_session, "LangSmithDeployment")
     assert TRIAGE_DEPLOYMENT_ID not in deployments
     assert SUPPORT_DEPLOYMENT_ID in deployments
+    assert _ids(neo4j_session, "LangSmithAgent") == {SUPPORT_AGENT}
+    assert TRIAGE_CREDENTIAL_ID not in _ids(neo4j_session, "LangSmithAgentCredential")
 
 
 def test_a_deleted_workspace_takes_what_it_held_with_it(neo4j_session):
@@ -983,6 +1034,8 @@ def test_a_deleted_workspace_takes_what_it_held_with_it(neo4j_session):
         neo4j_session, "LangSmithWorkspaceMembership"
     )
     assert SUPPORT_DEPLOYMENT_ID in _ids(neo4j_session, "LangSmithDeployment")
+    assert _ids(neo4j_session, "LangSmithAgent") == {SUPPORT_AGENT}
+    assert TRIAGE_CREDENTIAL_ID not in _ids(neo4j_session, "LangSmithAgentCredential")
 
 
 def test_the_migration_moves_an_older_graph_onto_its_workspaces(neo4j_session):
@@ -1086,6 +1139,103 @@ def test_the_migration_moves_an_older_graph_onto_its_workspaces(neo4j_session):
         ],
         key=lambda row: row["source"],
     )
+
+
+def test_the_migration_moves_older_agents_and_workspace_keys_onto_their_workspaces(
+    neo4j_session,
+):
+    # Arrange
+    # Earlier versions hung agents, their credentials and every API key off the
+    # organization, and linked workspace keys to their workspace with CONTAINS.
+    _sync(neo4j_session, FakeLangSmithClient(), TEST_UPDATE_TAG)
+    neo4j_session.run(
+        """
+        MATCH (o:LangSmithOrganization {id: $org_id})-[:RESOURCE]->(w:LangSmithWorkspace)
+              -[r:RESOURCE]->(n)
+        WHERE n:LangSmithAgent OR n:LangSmithAgentCredential OR n:LangSmithApiKey
+        DELETE r
+        MERGE (o)-[:RESOURCE]->(n)
+        WITH w, n WHERE n:LangSmithApiKey
+        MERGE (w)-[:CONTAINS]->(n)
+        """,
+        org_id=LANGSMITH_ORG_ID,
+    )
+    # Keys weren't labeled by the listing that reported them.
+    neo4j_session.run(
+        """
+        MATCH (k:LangSmithApiKey)
+        REMOVE k:LangSmithServiceKey:LangSmithPersonalAccessToken:LangSmithScimToken
+        """
+    )
+    # Before agents came from the registry, an agent's id didn't name its workspace.
+    neo4j_session.run(
+        """
+        MATCH (o:LangSmithOrganization {id: $org_id}),
+              (d:LangSmithDeployment {id: $deployment_id})
+        CREATE (o)-[:RESOURCE]->(a:LangSmithAgent {id: $org_id + '|assistant'}),
+               (d)-[:RUNS]->(a),
+               (a)-[:HAS_CREDENTIAL]->(c:LangSmithAgentCredential {id: 'older-grant'}),
+               (o)-[:RESOURCE]->(c)
+        """,
+        org_id=LANGSMITH_ORG_ID,
+        deployment_id=SUPPORT_DEPLOYMENT_ID,
+    )
+    # A key whose workspace was deleted was left hanging off the organization alone.
+    neo4j_session.run(
+        """
+        MATCH (o:LangSmithOrganization {id: $org_id})
+        CREATE (o)-[:RESOURCE]->
+            (:LangSmithApiKey {id: 'stranded-key', key_type: 'workspace_key'})
+        """,
+        org_id=LANGSMITH_ORG_ID,
+    )
+    prod_hidden = FakeLangSmithClient(
+        failures={
+            ("/api/v1/api-key", WORKSPACE_PROD_ID): 403,
+            ("/v2/deployments", WORKSPACE_PROD_ID): 403,
+            ("/api/v1/agents", WORKSPACE_PROD_ID): 403,
+            ("/api/v1/orgs/current/members/personal-access-tokens", None): 403,
+        }
+    )
+
+    # Act
+    _sync(neo4j_session, prod_hidden, NEXT_UPDATE_TAG)
+
+    # Assert
+    # What could not be re-read hangs off its workspace, so a later sync can clean it up.
+    assert {
+        (WORKSPACE_PROD_ID, SUPPORT_AGENT),
+        (WORKSPACE_PROD_ID, f"{LANGSMITH_ORG_ID}|assistant"),
+    } <= check_rels(
+        neo4j_session, "LangSmithWorkspace", "id", "LangSmithAgent", "id", "RESOURCE"
+    )
+    assert check_rels(
+        neo4j_session, "LangSmithWorkspace", "id", "LangSmithApiKey", "id", "RESOURCE"
+    ) == {(WORKSPACE_PROD_ID, WORKSPACE_KEY_ID)}
+    credentials = check_rels(
+        neo4j_session,
+        "LangSmithWorkspace",
+        "id",
+        "LangSmithAgentCredential",
+        "id",
+        "RESOURCE",
+    )
+    assert len(credentials) == 4
+    assert (WORKSPACE_PROD_ID, "older-grant") in credentials
+    # Only organization credentials still hang off the organization.
+    organization_owned = neo4j_session.run(
+        """
+        MATCH (:LangSmithOrganization)-[:RESOURCE]->(n)
+        WHERE n:LangSmithAgent OR n:LangSmithAgentCredential OR n:LangSmithApiKey
+        RETURN n.id AS id
+        """
+    ).value("id")
+    assert set(organization_owned) == {
+        SERVICE_KEY_ID,
+        PAT_ID,
+        "8a8a8a8a-0001-4001-8001-8a8a8a8a8a8a",
+    }
+    assert "stranded-key" not in _ids(neo4j_session, "LangSmithApiKey")
 
 
 def test_syncing_another_organization_keeps_this_organizations_graph(neo4j_session):

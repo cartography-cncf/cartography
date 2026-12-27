@@ -107,7 +107,7 @@ def start_langsmith_ingestion(neo4j_session: neo4j.Session, config: Config) -> N
             neo4j_session, client, org_id, user_lookup, org_common_job_parameters
         )
 
-        agents, agents_complete = cartography.intel.langsmith.deployments.sync(
+        agents, agent_workspace_ids = cartography.intel.langsmith.deployments.sync(
             neo4j_session,
             client,
             org_id,
@@ -123,7 +123,7 @@ def start_langsmith_ingestion(neo4j_session: neo4j.Session, config: Config) -> N
             workspaces,
             agents,
             user_lookup,
-            agents_complete,
+            agent_workspace_ids,
             org_common_job_parameters,
         )
 
