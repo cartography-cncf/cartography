@@ -1,5 +1,8 @@
 import logging
 from typing import Any
+from urllib.parse import SplitResult
+from urllib.parse import urlsplit
+from urllib.parse import urlunsplit
 
 import neo4j
 import requests
@@ -210,24 +213,29 @@ class LangSmithClient:
         self,
         path: str,
         *,
+        key: str = "items",
+        params: dict[str, Any] | None = None,
         org_id: str | None = None,
         tenant_id: str | None = None,
         page_size: int = _CURSOR_PAGE_SIZE,
     ) -> list[dict[str, Any]]:
         """
         Page through an endpoint that returns ``{"items": [...], "next_cursor": ...}``,
-        such as the user group and agent registry listings.
+        such as the user group and agent registry listings. ``key`` names the field that
+        holds the rows when it isn't ``items``.
         """
         results: list[dict[str, Any]] = []
         cursor: str | None = None
         seen: set[str] = set()
         while True:
-            params: dict[str, Any] = {"page_size": page_size}
+            page_params = {**(params or {}), "page_size": page_size}
             if cursor:
-                params["cursor"] = cursor
-            payload = self.get(path, params=params, org_id=org_id, tenant_id=tenant_id)
+                page_params["cursor"] = cursor
+            payload = self.get(
+                path, params=page_params, org_id=org_id, tenant_id=tenant_id
+            )
             # Indexed rather than defaulted, for the same reason as the envelope listing.
-            results.extend(payload["items"])
+            results.extend(payload[key])
             cursor = payload.get("next_cursor")
             if not cursor:
                 return results
@@ -235,6 +243,30 @@ class LangSmithClient:
                 # A repeated cursor would loop forever, so treat the listing as unread.
                 raise LangSmithFetchError(path, None, "repeated pagination cursor")
             seen.add(cursor)
+
+
+def host_of(parts: SplitResult) -> str:
+    """Return a URL's host and port, without any userinfo."""
+    return parts.netloc.rpartition("@")[2].lower()
+
+
+def without_credentials(url: str | None) -> str | None:
+    """
+    Drop the parts of a URL that can carry a credential: userinfo, query and fragment.
+
+    Repository, endpoint and custom domain URLs come from operators, who sometimes embed
+    a token in them. A URL that can't be parsed can't be cleaned, so it is dropped.
+    """
+    if not url:
+        return url
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    if not parts.netloc:
+        # No scheme, such as the scp-style git@host:owner/repo.
+        return url.split("?", 1)[0].split("#", 1)[0].rpartition("@")[2]
+    return urlunsplit((parts.scheme, host_of(parts), parts.path, "", ""))
 
 
 def org_scoped_id(org_id: str, raw_id: str | None) -> str | None:

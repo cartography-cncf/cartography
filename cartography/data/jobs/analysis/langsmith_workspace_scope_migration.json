@@ -28,7 +28,7 @@
     },
     {
       "__comment__": "DEPRECATED: temporary backward-compatibility migration. Remove in v1.0.0. Earlier versions scoped workspace API keys to the organization and linked them to their workspace with CONTAINS. Replace CONTAINS with RESOURCE. Organization keys keep the CONTAINS edge to their default workspace: this version labels them by the listing that reports them. Iterative because a workspace can hold many expired keys. Scoped by $ORG_ID.",
-      "query": "MATCH (:LangSmithOrganization {id: $ORG_ID})-[:RESOURCE]->(w:LangSmithWorkspace)-[c:CONTAINS]->(k:LangSmithApiKey) WHERE k.key_type = 'workspace_key' AND NOT (k:LangSmithServiceKey OR k:LangSmithPersonalAccessToken OR k:LangSmithScimToken) WITH w, c, k LIMIT $LIMIT_SIZE MERGE (w)-[r:RESOURCE]->(k) ON CREATE SET r.firstseen = timestamp(), r.lastupdated = k.lastupdated DELETE c",
+      "query": "MATCH (:LangSmithOrganization {id: $ORG_ID})-[:RESOURCE]->(w:LangSmithWorkspace)-[c:CONTAINS]->(k:LangSmithApiKey) WHERE k.key_type = 'workspace_key' AND NOT (k:LangSmithServiceKey OR k:LangSmithPersonalAccessToken OR k:LangSmithScimToken OR k:LangSmithTracingKey) WITH w, c, k LIMIT $LIMIT_SIZE MERGE (w)-[r:RESOURCE]->(k) ON CREATE SET r.firstseen = timestamp(), r.lastupdated = k.lastupdated DELETE c",
       "iterative": true,
       "iterationsize": 1000
     },
@@ -39,7 +39,7 @@
     },
     {
       "__comment__": "DEPRECATED: temporary backward-compatibility migration. Remove in v1.0.0. Delete workspace API keys stranded the same way: after the backfill they hang off the organization alone, so no workspace cleanup can reach them. Iterative because short-lived keys can accumulate. Scoped by $ORG_ID.",
-      "query": "MATCH (:LangSmithOrganization {id: $ORG_ID})-[:RESOURCE]->(k:LangSmithApiKey) WHERE k.key_type = 'workspace_key' AND NOT (k:LangSmithServiceKey OR k:LangSmithPersonalAccessToken OR k:LangSmithScimToken) AND NOT EXISTS { MATCH (k)<-[:RESOURCE]-(:LangSmithWorkspace) } WITH k LIMIT $LIMIT_SIZE DETACH DELETE k",
+      "query": "MATCH (:LangSmithOrganization {id: $ORG_ID})-[:RESOURCE]->(k:LangSmithApiKey) WHERE k.key_type = 'workspace_key' AND NOT (k:LangSmithServiceKey OR k:LangSmithPersonalAccessToken OR k:LangSmithScimToken OR k:LangSmithTracingKey) AND NOT EXISTS { MATCH (k)<-[:RESOURCE]-(:LangSmithWorkspace) } WITH k LIMIT $LIMIT_SIZE DETACH DELETE k",
       "iterative": true,
       "iterationsize": 1000
     },
@@ -65,7 +65,7 @@
     },
     {
       "__comment__": "DEPRECATED: temporary backward-compatibility migration. Remove in v1.0.0. Remove the organization RESOURCE edges from workspace API keys that now hang off a workspace. Scoped by $ORG_ID.",
-      "query": "MATCH (:LangSmithOrganization {id: $ORG_ID})-[r:RESOURCE]->(k:LangSmithApiKey) WHERE k.key_type = 'workspace_key' AND NOT (k:LangSmithServiceKey OR k:LangSmithPersonalAccessToken OR k:LangSmithScimToken) AND EXISTS { MATCH (k)<-[:RESOURCE]-(:LangSmithWorkspace) } WITH r LIMIT $LIMIT_SIZE DELETE r",
+      "query": "MATCH (:LangSmithOrganization {id: $ORG_ID})-[r:RESOURCE]->(k:LangSmithApiKey) WHERE k.key_type = 'workspace_key' AND NOT (k:LangSmithServiceKey OR k:LangSmithPersonalAccessToken OR k:LangSmithScimToken OR k:LangSmithTracingKey) AND EXISTS { MATCH (k)<-[:RESOURCE]-(:LangSmithWorkspace) } WITH r LIMIT $LIMIT_SIZE DELETE r",
       "iterative": true,
       "iterationsize": 1000
     }

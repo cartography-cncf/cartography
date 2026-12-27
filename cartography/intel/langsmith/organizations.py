@@ -81,6 +81,7 @@ def transform_organization(org_id: str, info: dict[str, Any]) -> dict[str, Any]:
         "max_api_key_expiry_days": info.get("max_api_key_expiry_days"),
         "max_pat_expiry_days": info.get("max_pat_expiry_days"),
         "max_service_key_expiry_days": info.get("max_service_key_expiry_days"),
+        "max_tracing_key_expiry_days": info.get("max_tracing_key_expiry_days"),
         "ip_allowlist_enabled": info.get("ip_allowlist_enabled"),
         "sso_login_slug": info.get("sso_login_slug"),
         "security_contact": info.get("security_contact"),

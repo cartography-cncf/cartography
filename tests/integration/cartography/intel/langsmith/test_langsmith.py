@@ -24,8 +24,13 @@ from tests.data.langsmith.users import HOMER_LS_USER_ID
 from tests.data.langsmith.users import MARGE_LS_USER_ID
 from tests.data.langsmith.workspace_resources import ACCESS_POLICY_ID
 from tests.data.langsmith.workspace_resources import CHECKOUT_PROJECT_ID
+from tests.data.langsmith.workspace_resources import EXPORT_ROLE_ARN
 from tests.data.langsmith.workspace_resources import PROD_TAG_VALUE_ID
+from tests.data.langsmith.workspace_resources import PUBLIC_REPO_ID
+from tests.data.langsmith.workspace_resources import PUBLIC_RUN_ID
 from tests.data.langsmith.workspace_resources import SCRATCH_PROJECT_ID
+from tests.data.langsmith.workspace_resources import SENTINEL
+from tests.data.langsmith.workspace_resources import TRACE_BUCKET
 from tests.data.langsmith.workspaces import LANGSMITH_WORKSPACES
 from tests.data.langsmith.workspaces import WORKSPACE_DEV_ID
 from tests.data.langsmith.workspaces import WORKSPACE_PROD_ID
@@ -45,6 +50,7 @@ TRIAGE_CREDENTIAL_ID = "cc11cc11-0003-4003-8003-cc11cc11cc11"
 WORKSPACE_KEY_ID = "9b9b9b9b-0001-4001-8001-9b9b9b9b9b9b"
 PAT_ID = "7a7a7a7a-0001-4001-8001-7a7a7a7a7a7a"
 SERVICE_KEY_ID = "6a6a6a6a-0001-4001-8001-6a6a6a6a6a6a"
+TRACING_KEY_ID = "8b8b8b8b-0001-4001-8001-8b8b8b8b8b8b"
 USER_GROUPS_PATH = "/api/v1/platform/orgs/current/user-groups"
 
 
@@ -173,6 +179,7 @@ def test_sync_attributes_every_credential_to_its_owner(neo4j_session):
         ("lsv2_sk_abcd", "service_key"),
         ("lsv2_pt_wxyz", "pat"),
         ("lsv2_sc_1234", "scim_token"),
+        ("lsv2_tr_trc1", "tracing_key"),
         ("lsv2_ws_prod", "workspace_key"),
     }
     # created_by holds an identity UUID, an ls_user_id or a bare username depending on
@@ -183,6 +190,7 @@ def test_sync_attributes_every_credential_to_its_owner(neo4j_session):
         ("lsv2_sk_abcd", MARGE_LS_USER_ID),
         ("lsv2_sc_1234", MARGE_LS_USER_ID),
         ("lsv2_pt_wxyz", BART_LS_USER_ID),
+        ("lsv2_tr_trc1", BART_LS_USER_ID),
         ("lsv2_ws_prod", HOMER_LS_USER_ID),
     }
     assert check_rels(
@@ -230,13 +238,17 @@ def test_sync_shows_which_workspaces_a_key_reaches(neo4j_session):
         "LangSmithWorkspace",
         "id",
         "SCOPED_TO",
-    ) == {("lsv2_sk_abcd", WORKSPACE_PROD_ID)}
+    ) == {
+        ("lsv2_sk_abcd", WORKSPACE_PROD_ID),
+        ("lsv2_tr_trc1", WORKSPACE_DEV_ID),
+    }
     assert check_nodes(
         neo4j_session, "LangSmithApiKey", ["short_key", "is_tracing_key"]
     ) == {
         ("lsv2_sk_abcd", None),
         ("lsv2_pt_wxyz", None),
         ("lsv2_sc_1234", None),
+        ("lsv2_tr_trc1", True),
         ("lsv2_ws_prod", True),
     }
 
@@ -395,6 +407,90 @@ def test_deployment_secret_values_never_reach_the_graph(neo4j_session):
         """
     ).data()
     assert leaked == []
+
+
+def test_sync_shows_how_data_leaves_a_workspace(neo4j_session):
+    # Arrange
+    neo4j_session.run(
+        "CREATE (:AWSS3Bucket {id: $bucket}), (:AWSPrincipal:AWSRole {arn: $role})",
+        bucket=TRACE_BUCKET,
+        role=EXPORT_ROLE_ARN,
+    )
+    leaky_urls = FakeLangSmithClient(
+        routes={
+            **SIMPSON_CORP_ROUTES,
+            ("/v2/deployments", WORKSPACE_DEV_ID): [
+                {
+                    **deployment,
+                    "url": f"https://bot.simpson.example/?key={SENTINEL}",
+                    "source_config": {
+                        "repo_url": f"https://x:{SENTINEL}@github.com/simpson/bot?t={SENTINEL}",
+                        "custom_url": f"https://bot.simpson.example/#{SENTINEL}",
+                    },
+                }
+                for deployment in SIMPSON_CORP_ROUTES[
+                    ("/v2/deployments", WORKSPACE_DEV_ID)
+                ]
+            ],
+            ("/api/v1/bulk-exports/destinations", WORKSPACE_DEV_ID): [
+                {
+                    "id": "af11af11-0002-4002-8002-af11af11af11",
+                    "display_name": "On-prem archive",
+                    "destination_type": "s3",
+                    "config": {
+                        "bucket_name": "traces",
+                        "endpoint_url": f"https://k:{SENTINEL}@minio.simpson.internal:9000/?sig={SENTINEL}",
+                    },
+                    "credentials_keys": ["access_key_id", "secret_access_key"],
+                },
+            ],
+        }
+    )
+
+    # Act
+    _sync(neo4j_session, leaky_urls)
+
+    # Assert
+    # The organization disables public sharing, which leaves existing shares in place.
+    # Another organization's public repo appears in the listing but is not ingested.
+    assert check_nodes(
+        neo4j_session, "LangSmithPublicShare", ["share_type", "entity_id"]
+    ) == {("run", PUBLIC_RUN_ID), ("repo", PUBLIC_REPO_ID)}
+    assert check_nodes(
+        neo4j_session, "LangSmithWebhook", ["source", "scheme", "host"]
+    ) == {
+        ("run_rule", "https", "hooks.slack.com"),
+        ("prompt", "http", "ci.simpson.internal:8080"),
+    }
+    assert check_rels(
+        neo4j_session,
+        "LangSmithBulkExportDestination",
+        "name",
+        "AWSS3Bucket",
+        "id",
+        "EXPORTS_TO",
+    ) == {("Trace archive", TRACE_BUCKET)}
+    assert check_rels(
+        neo4j_session,
+        "LangSmithBulkExportDestination",
+        "name",
+        "AWSPrincipal",
+        "arn",
+        "ASSUMES_ROLE",
+    ) == {("Trace archive", EXPORT_ROLE_ARN)}
+    assert check_nodes(
+        neo4j_session, "LangSmithBulkExportDestination", ["endpoint_url"]
+    ) >= {("https://minio.simpson.internal:9000/",)}
+    exposed = neo4j_session.run(
+        """
+        MATCH (n)
+        WHERE n:LangSmithPublicShare OR n:LangSmithWebhook OR n:LangSmithDeployment
+           OR n:LangSmithBulkExportDestination
+        RETURN properties(n) AS properties
+        """
+    ).data()
+    assert exposed
+    assert SENTINEL not in str(exposed)
 
 
 def test_sync_loads_workspace_resources(neo4j_session):
@@ -750,6 +846,20 @@ STALE_CASES = [
         "LangSmithProject",
         SCRATCH_PROJECT_ID,
         id="project",
+    ),
+    pytest.param(
+        ("/api/v1/workspaces/current/shared", WORKSPACE_PROD_ID),
+        [],
+        "LangSmithPublicShare",
+        f"run|{PUBLIC_RUN_ID}",
+        id="public-share",
+    ),
+    pytest.param(
+        ("/api/v1/orgs/current/tracing-keys", None),
+        [],
+        "LangSmithApiKey",
+        TRACING_KEY_ID,
+        id="tracing-key",
     ),
     pytest.param(
         ("/api/v1/platform/oauth/clients", None),
@@ -1192,6 +1302,7 @@ def test_the_migration_moves_older_agents_and_workspace_keys_onto_their_workspac
         """
         MATCH (k:LangSmithApiKey)
         REMOVE k:LangSmithServiceKey:LangSmithPersonalAccessToken:LangSmithScimToken
+                :LangSmithTracingKey
         """
     )
     # Before agents came from the registry, an agent's id didn't name its workspace.
@@ -1260,6 +1371,7 @@ def test_the_migration_moves_older_agents_and_workspace_keys_onto_their_workspac
     assert set(organization_owned) == {
         SERVICE_KEY_ID,
         PAT_ID,
+        TRACING_KEY_ID,
         "8a8a8a8a-0001-4001-8001-8a8a8a8a8a8a",
     }
     assert "stranded-key" not in _ids(neo4j_session, "LangSmithApiKey")

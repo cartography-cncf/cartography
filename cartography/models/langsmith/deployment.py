@@ -29,6 +29,26 @@ class LangSmithDeploymentNodeProperties(CartographyNodeProperties):
         "source",
         description="Where the deployment image comes from, for example github or external_docker.",
     )
+    repo_url: PropertyRef = PropertyRef(
+        "repo_url",
+        description=(
+            "Git repository the deployment builds from. Any embedded credential is removed."
+        ),
+    )
+    build_on_push: PropertyRef = PropertyRef(
+        "build_on_push",
+        description="Whether a push to the repository redeploys automatically.",
+    )
+    custom_url: PropertyRef = PropertyRef(
+        "custom_url",
+        description=(
+            "Custom URL configured for the deployment, rather than one LangSmith assigns."
+        ),
+    )
+    listener_id: PropertyRef = PropertyRef(
+        "listener_id",
+        description="Self-hosted or hybrid listener that runs the deployment, if any.",
+    )
     image_version: PropertyRef = PropertyRef(
         "image_version", description="Image version currently deployed."
     )
