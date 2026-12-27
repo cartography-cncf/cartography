@@ -15,6 +15,7 @@ modules/baseten/index
 modules/bbot/index
 modules/bigfix/index
 modules/bitbucket/index
+modules/bloodhound/index
 modules/circleci/index
 modules/cloudflare/index
 modules/crowdstrike/index
