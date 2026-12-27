@@ -9,6 +9,7 @@ large forest produces millions of ACEs.
 import datetime
 import enum
 import logging
+import math
 import zipfile
 import zlib
 from collections.abc import Iterator
@@ -349,6 +350,29 @@ def merge_domain_row(
     return existing
 
 
+def _validate_property_values(properties: dict[str, Any]) -> None:
+    """Reject values Neo4j cannot store before any part of the import is loaded."""
+    for name, value in properties.items():
+        values = value if isinstance(value, list) else [value]
+        if isinstance(value, list) and (
+            any(item is None for item in value)
+            or len({type(item) for item in value}) > 1
+        ):
+            raise ValueError(
+                f"property {name} must be a homogeneous list without nulls"
+            )
+        for item in values:
+            if item is None or isinstance(item, (str, bool, datetime.datetime)):
+                continue
+            if isinstance(item, int) and -(2**63) <= item < 2**63:
+                continue
+            if isinstance(item, float) and math.isfinite(item):
+                continue
+            raise ValueError(
+                f"property {name} has an unsupported Neo4j value: {item!r}"
+            )
+
+
 def transform_node(
     data_type: str,
     obj: dict[str, Any],
@@ -384,6 +408,7 @@ def transform_node(
         name = node["name"]
         node["hostname"] = name.split(".")[0] if isinstance(name, str) else None
         node["isdc"] = obj.get("IsDC", props.get("isdc"))
+    _validate_property_values(node)
     return node
 
 
@@ -393,12 +418,14 @@ def _edge(
     provenance: Provenance,
     **extra: Any,
 ) -> dict[str, Any]:
-    return {
+    row = {
         "source_id": source_id,
         "target_id": target_id,
         **provenance.as_dict(),
         **extra,
     }
+    _validate_property_values(row)
+    return row
 
 
 def iter_edges(

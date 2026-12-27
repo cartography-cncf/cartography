@@ -558,3 +558,25 @@ def test_collection_methods_are_checked_for_every_declaring_type(tmp_path):
     assert not collection.was_collected(
         fixture.DOMAIN_SID, CollectionMethod.GROUP, ("missing",)
     )
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"nested": "value"},
+        [["nested"]],
+        ["value", None],
+        ["text", 1],
+        2**63,
+        float("inf"),
+        float("nan"),
+    ],
+)
+def test_transform_rejects_values_neo4j_cannot_store(invalid):
+    # Arrange
+    user = fixture.collection()["users"][0]
+    user["Properties"]["email"] = invalid
+
+    # Act and assert
+    with pytest.raises(ValueError, match="property email"):
+        transform_node("users", user, PROVENANCE)
