@@ -17,7 +17,6 @@ from cartography.client.core.tx import load
 from cartography.client.core.tx import run_write_query
 from cartography.graph.job import GraphJob
 from cartography.helpers import batch
-from cartography.intel.container_manifest import classify_manifest
 from cartography.intel.gcp.artifact_registry.util import (
     ARTIFACT_REGISTRY_LOAD_BATCH_SIZE,
 )
@@ -36,6 +35,7 @@ from cartography.intel.gcp.artifact_registry.util import (
     load_nodes_without_relationships,
 )
 from cartography.intel.gcp.util import proto_message_to_dict
+from cartography.intel.registry_manifest import classify_manifest
 from cartography.models.gcp.artifact_registry.artifact import (
     GCPArtifactRegistryGenericArtifactSchema,
 )

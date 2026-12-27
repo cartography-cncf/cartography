@@ -1,13 +1,13 @@
 import pytest
 
-from cartography.intel.container_manifest import ARTIFACT
-from cartography.intel.container_manifest import ATTESTATION
-from cartography.intel.container_manifest import classify_index_entry
-from cartography.intel.container_manifest import classify_manifest
-from cartography.intel.container_manifest import classify_manifest_document
-from cartography.intel.container_manifest import IMAGE
-from cartography.intel.container_manifest import MANIFEST_LIST
-from cartography.intel.container_manifest import ManifestKind
+from cartography.intel.registry_manifest import ARTIFACT
+from cartography.intel.registry_manifest import ATTESTATION
+from cartography.intel.registry_manifest import classify_index_entry
+from cartography.intel.registry_manifest import classify_manifest
+from cartography.intel.registry_manifest import classify_manifest_document
+from cartography.intel.registry_manifest import IMAGE
+from cartography.intel.registry_manifest import MANIFEST_LIST
+from cartography.intel.registry_manifest import ManifestKind
 
 SUBJECT = "sha256:" + "a" * 64
 OCI_MANIFEST = "application/vnd.oci.image.manifest.v1+json"

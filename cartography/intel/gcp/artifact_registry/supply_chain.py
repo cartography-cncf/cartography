@@ -23,8 +23,6 @@ from cartography.intel.container_image_layers import build_next_layer_rows
 from cartography.intel.container_image_layers import ContainerImageLayerGraphShape
 from cartography.intel.container_image_layers import get_complete_layer_digests
 from cartography.intel.container_image_layers import refresh_layer_closures
-from cartography.intel.container_manifest import ATTESTATION_MEDIA_TYPE_FRAGMENTS
-from cartography.intel.container_manifest import is_unknown_platform
 from cartography.intel.gcp.artifact_registry.artifact import repository_image_refs
 from cartography.intel.gcp.artifact_registry.manifest import build_blob_url
 from cartography.intel.gcp.artifact_registry.manifest import build_manifest_url
@@ -37,6 +35,8 @@ from cartography.intel.gcp.artifact_registry.util import (
     load_nodes_without_relationships,
 )
 from cartography.intel.gcp.clients import _resolve_credentials
+from cartography.intel.registry_manifest import ATTESTATION_MEDIA_TYPE_FRAGMENTS
+from cartography.intel.registry_manifest import is_unknown_platform
 from cartography.intel.supply_chain import decode_attestation_blob_to_predicate
 from cartography.intel.supply_chain import extract_image_source_provenance
 from cartography.intel.supply_chain import extract_layers_from_oci_config

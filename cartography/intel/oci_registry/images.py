@@ -10,12 +10,12 @@ from cartography.intel.container_image_layers import build_next_layer_rows
 from cartography.intel.container_image_layers import ContainerImageLayerGraphShape
 from cartography.intel.container_image_layers import get_complete_layer_digests
 from cartography.intel.container_image_layers import refresh_layer_closures
-from cartography.intel.container_manifest import ATTESTATION
-from cartography.intel.container_manifest import classify_index_entry
-from cartography.intel.container_manifest import classify_manifest_document
-from cartography.intel.container_manifest import IMAGE
-from cartography.intel.container_manifest import MANIFEST_LIST_MEDIA_TYPES
 from cartography.intel.oci_registry.client import OCIRegistryClient
+from cartography.intel.registry_manifest import ATTESTATION
+from cartography.intel.registry_manifest import classify_index_entry
+from cartography.intel.registry_manifest import classify_manifest_document
+from cartography.intel.registry_manifest import IMAGE
+from cartography.intel.registry_manifest import MANIFEST_LIST_MEDIA_TYPES
 from cartography.intel.supply_chain import image_config_label_provenance
 from cartography.intel.supply_chain import LABEL_PROVENANCE_VERSION
 from cartography.models.oci_registry.image import OCIRegistryImageSchema

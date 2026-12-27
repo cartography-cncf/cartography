@@ -20,15 +20,15 @@ from cartography.intel.container_image_layers import build_next_layer_rows
 from cartography.intel.container_image_layers import ContainerImageLayerGraphShape
 from cartography.intel.container_image_layers import get_complete_layer_digests
 from cartography.intel.container_image_layers import refresh_layer_closures
-from cartography.intel.container_manifest import ATTESTATION
-from cartography.intel.container_manifest import classify_index_entry
-from cartography.intel.container_manifest import classify_manifest_document
-from cartography.intel.container_manifest import IMAGE
-from cartography.intel.container_manifest import MANIFEST_LIST
-from cartography.intel.container_manifest import MANIFEST_LIST_MEDIA_TYPES
 from cartography.intel.gitlab.util import fetch_registry_blob
 from cartography.intel.gitlab.util import fetch_registry_manifest
 from cartography.intel.gitlab.util import get_paginated
+from cartography.intel.registry_manifest import ATTESTATION
+from cartography.intel.registry_manifest import classify_index_entry
+from cartography.intel.registry_manifest import classify_manifest_document
+from cartography.intel.registry_manifest import IMAGE
+from cartography.intel.registry_manifest import MANIFEST_LIST
+from cartography.intel.registry_manifest import MANIFEST_LIST_MEDIA_TYPES
 from cartography.intel.supply_chain import image_config_label_provenance
 from cartography.intel.supply_chain import LABEL_PROVENANCE_VERSION
 from cartography.models.gitlab.container_image_layers import (
@@ -327,12 +327,8 @@ def get_container_images(
                 ingested_children = 0
 
                 for child in child_manifests:
-                    # Skip buildx attestation entries stored in child manifests - they'll be handled by attestations module
-                    annotations = child.get("annotations", {})
-                    if (
-                        annotations.get("vnd.docker.reference.type")
-                        == "attestation-manifest"
-                    ):
+                    # The attestations module handles BuildKit attestation entries.
+                    if classify_index_entry(child).type == ATTESTATION:
                         continue
 
                     expected_children += 1
@@ -419,6 +415,12 @@ def get_container_images(
     return all_manifests, manifest_lists
 
 
+def _classify(manifest: dict[str, Any]) -> str:
+    # A manifest fetched by tag carries the tag, which names a Cosign signature.
+    reference = manifest.get("_reference")
+    return classify_manifest_document(manifest, [reference] if reference else []).type
+
+
 def transform_container_images(
     raw_manifests: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
@@ -429,7 +431,7 @@ def transform_container_images(
 
     for manifest in raw_manifests:
         media_type = manifest.get("mediaType")
-        image_type = classify_manifest_document(manifest).type
+        image_type = _classify(manifest)
         is_manifest_list = image_type == MANIFEST_LIST
         is_image = image_type == IMAGE
 
@@ -511,7 +513,7 @@ def transform_container_image_layers(
 
     for manifest in raw_manifests:
         # Only images have filesystem layers.
-        if classify_manifest_document(manifest).type != IMAGE:
+        if _classify(manifest) != IMAGE:
             continue
 
         image_digest = manifest.get("_digest")

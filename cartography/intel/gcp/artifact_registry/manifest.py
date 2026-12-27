@@ -13,8 +13,6 @@ from google.auth.transport.requests import Request
 from cartography.client.core.tx import run_write_query
 from cartography.graph.job import GraphJob
 from cartography.helpers import batch
-from cartography.intel.container_manifest import classify_index_entry
-from cartography.intel.container_manifest import MANIFEST_LIST_MEDIA_TYPES
 from cartography.intel.gcp.artifact_registry.util import (
     ARTIFACT_REGISTRY_LOAD_BATCH_SIZE,
 )
@@ -22,6 +20,8 @@ from cartography.intel.gcp.artifact_registry.util import load_matchlinks_with_pr
 from cartography.intel.gcp.artifact_registry.util import (
     load_nodes_without_relationships,
 )
+from cartography.intel.registry_manifest import classify_index_entry
+from cartography.intel.registry_manifest import MANIFEST_LIST_MEDIA_TYPES
 from cartography.models.gcp.artifact_registry.image import (
     GCPArtifactRegistryImageContainsImageMatchLink,
 )

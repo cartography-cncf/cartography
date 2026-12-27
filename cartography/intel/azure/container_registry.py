@@ -23,18 +23,18 @@ from cartography.intel.container_image_layers import ContainerImageLayerGraphSha
 from cartography.intel.container_image_layers import EMPTY_LAYER_DIFF_ID
 from cartography.intel.container_image_layers import get_complete_layer_digests
 from cartography.intel.container_image_layers import refresh_layer_closures
-from cartography.intel.container_manifest import ARTIFACT
-from cartography.intel.container_manifest import ATTESTATION
-from cartography.intel.container_manifest import classify_index_entry
-from cartography.intel.container_manifest import classify_manifest
-from cartography.intel.container_manifest import classify_manifest_document
-from cartography.intel.container_manifest import IMAGE
-from cartography.intel.container_manifest import IN_TOTO_MEDIA_TYPE
-from cartography.intel.container_manifest import is_unknown_platform
-from cartography.intel.container_manifest import MANIFEST_LIST
-from cartography.intel.container_manifest import MANIFEST_LIST_MEDIA_TYPES
-from cartography.intel.container_manifest import ManifestKind
-from cartography.intel.container_manifest import REFERENCE_TYPE_ANNOTATION
+from cartography.intel.registry_manifest import ARTIFACT
+from cartography.intel.registry_manifest import ATTESTATION
+from cartography.intel.registry_manifest import classify_index_entry
+from cartography.intel.registry_manifest import classify_manifest
+from cartography.intel.registry_manifest import classify_manifest_document
+from cartography.intel.registry_manifest import IMAGE
+from cartography.intel.registry_manifest import IN_TOTO_MEDIA_TYPE
+from cartography.intel.registry_manifest import is_unknown_platform
+from cartography.intel.registry_manifest import MANIFEST_LIST
+from cartography.intel.registry_manifest import MANIFEST_LIST_MEDIA_TYPES
+from cartography.intel.registry_manifest import ManifestKind
+from cartography.intel.registry_manifest import REFERENCE_TYPE_ANNOTATION
 from cartography.intel.supply_chain import decode_attestation_blob_to_predicate
 from cartography.intel.supply_chain import extract_container_parent_image
 from cartography.intel.supply_chain import extract_image_invocation_provenance
@@ -462,7 +462,7 @@ def _manifest_kind(
         return ManifestKind(MANIFEST_LIST)
     if list_entry is not None:
         kind = classify_index_entry(list_entry)
-        if kind.type == ATTESTATION:
+        if kind.type != IMAGE:
             return kind
     platform = {
         "architecture": manifest.get("architecture"),
@@ -484,7 +484,7 @@ def _platform_image_digests(manifest: dict[str, Any]) -> list[str]:
     return [
         entry["digest"]
         for entry in (manifest.get("manifest") or {}).get("manifests") or []
-        if classify_index_entry(entry).type != ATTESTATION
+        if classify_index_entry(entry).type == IMAGE
     ]
 
 

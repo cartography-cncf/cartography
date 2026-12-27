@@ -24,15 +24,15 @@ from cartography.intel.container_image_layers import build_next_layer_rows
 from cartography.intel.container_image_layers import ContainerImageLayerGraphShape
 from cartography.intel.container_image_layers import get_complete_layer_digests
 from cartography.intel.container_image_layers import refresh_layer_closures
-from cartography.intel.container_manifest import ATTESTATION
-from cartography.intel.container_manifest import classify_index_entry
-from cartography.intel.container_manifest import classify_manifest_document
-from cartography.intel.container_manifest import IMAGE
-from cartography.intel.container_manifest import MANIFEST_LIST
-from cartography.intel.container_manifest import MANIFEST_LIST_MEDIA_TYPES
 from cartography.intel.github.packages import get_package_versions
 from cartography.intel.github.util import fetch_ghcr_blob
 from cartography.intel.github.util import fetch_ghcr_manifest
+from cartography.intel.registry_manifest import ATTESTATION
+from cartography.intel.registry_manifest import classify_index_entry
+from cartography.intel.registry_manifest import classify_manifest_document
+from cartography.intel.registry_manifest import IMAGE
+from cartography.intel.registry_manifest import MANIFEST_LIST
+from cartography.intel.registry_manifest import MANIFEST_LIST_MEDIA_TYPES
 from cartography.intel.supply_chain import image_config_label_provenance
 from cartography.intel.supply_chain import LABEL_PROVENANCE_VERSION
 from cartography.models.github.container_image_layers import (
@@ -215,16 +215,13 @@ def get_container_images(
             )
             if manifest is None:
                 continue
+            manifest["_tags"] = tag_names
 
             media_type = manifest.get("mediaType")
             if media_type in MANIFEST_LIST_MEDIA_TYPES:
                 manifest_lists.append(manifest)
                 for child in manifest.get("manifests", []) or []:
-                    annotations = child.get("annotations") or {}
-                    if (
-                        annotations.get("vnd.docker.reference.type")
-                        == "attestation-manifest"
-                    ):
+                    if classify_index_entry(child).type == ATTESTATION:
                         continue
                     child_digest = child.get("digest")
                     if not child_digest:
@@ -270,7 +267,9 @@ def transform_container_images(
     transformed: list[dict[str, Any]] = []
     for manifest in raw_manifests:
         media_type = manifest.get("mediaType")
-        image_type = classify_manifest_document(manifest).type
+        image_type = classify_manifest_document(
+            manifest, manifest.get("_tags") or []
+        ).type
         is_manifest_list = image_type == MANIFEST_LIST
         is_image = image_type == IMAGE
 
@@ -332,7 +331,10 @@ def transform_container_image_layers(
     skipped = 0
 
     for manifest in raw_manifests:
-        if classify_manifest_document(manifest).type != IMAGE:
+        if (
+            classify_manifest_document(manifest, manifest.get("_tags") or []).type
+            != IMAGE
+        ):
             continue
 
         layers = manifest.get("layers") or []

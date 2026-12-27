@@ -5,8 +5,8 @@ import neo4j
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
-from cartography.intel.container_manifest import COSIGN_TAG
 from cartography.intel.oci_registry.client import OCIRegistryClient
+from cartography.intel.registry_manifest import COSIGN_TAG
 from cartography.models.oci_registry.tag import OCIRegistryImageTagSchema
 from cartography.util import timeit
 
