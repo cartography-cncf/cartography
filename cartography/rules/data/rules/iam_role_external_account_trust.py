@@ -25,7 +25,8 @@ _aws_role_external_account_trust = Fact(
     MATCH (a:AWSAccount {inscope: true})-[:RESOURCE]->(role:AWSRole)-[:TRUSTS_AWS_PRINCIPAL]->(p:AWSPrincipal)
     MATCH (ext:AWSAccount)-[:RESOURCE]->(p)
     WHERE coalesce(ext.inscope, false) <> true
-    RETURN
+    // A graph can hold two AWSPrincipal nodes with the same ARN.
+    RETURN DISTINCT
         role.arn AS role_arn,
         role.name AS role_name,
         a.id AS account_id,
@@ -77,7 +78,7 @@ iam_role_external_account_trust = Rule(
         "stride:elevation_of_privilege",
         "stride:spoofing",
     ),
-    version="0.1.0",
+    version="0.1.1",
     frameworks=(
         iso27001_annex_a("5.18"),
         iso27001_annex_a("8.2"),
