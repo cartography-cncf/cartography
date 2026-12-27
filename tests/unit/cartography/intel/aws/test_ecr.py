@@ -6,7 +6,7 @@ from botocore.stub import Stubber
 
 import tests.data.aws.ecr as test_data
 from cartography.intel.aws.ecr import get_ecr_repository_images
-from cartography.intel.aws.ecr import MANIFEST_LIST_MEDIA_TYPES
+from cartography.intel.container_manifest import MANIFEST_LIST_MEDIA_TYPES
 
 TEST_REGION = "us-east-1"
 TEST_REPOSITORY = "example-repository"

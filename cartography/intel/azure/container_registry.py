@@ -23,6 +23,18 @@ from cartography.intel.container_image_layers import ContainerImageLayerGraphSha
 from cartography.intel.container_image_layers import EMPTY_LAYER_DIFF_ID
 from cartography.intel.container_image_layers import get_complete_layer_digests
 from cartography.intel.container_image_layers import refresh_layer_closures
+from cartography.intel.container_manifest import ARTIFACT
+from cartography.intel.container_manifest import ATTESTATION
+from cartography.intel.container_manifest import classify_index_entry
+from cartography.intel.container_manifest import classify_manifest
+from cartography.intel.container_manifest import classify_manifest_document
+from cartography.intel.container_manifest import IMAGE
+from cartography.intel.container_manifest import IN_TOTO_MEDIA_TYPE
+from cartography.intel.container_manifest import is_unknown_platform
+from cartography.intel.container_manifest import MANIFEST_LIST
+from cartography.intel.container_manifest import MANIFEST_LIST_MEDIA_TYPES
+from cartography.intel.container_manifest import ManifestKind
+from cartography.intel.container_manifest import REFERENCE_TYPE_ANNOTATION
 from cartography.intel.supply_chain import decode_attestation_blob_to_predicate
 from cartography.intel.supply_chain import extract_container_parent_image
 from cartography.intel.supply_chain import extract_image_invocation_provenance
@@ -73,20 +85,6 @@ REGISTRY_TOKEN_AUDIENCE = "https://containerregistry.azure.net"
 # a registry well below what a dozen concurrent clients send.
 DATA_PLANE_MAX_WORKERS = 8
 
-MANIFEST_LIST_MEDIA_TYPES = frozenset(
-    {
-        "application/vnd.oci.image.index.v1+json",
-        "application/vnd.docker.distribution.manifest.list.v2+json",
-    }
-)
-IMAGE_CONFIG_MEDIA_TYPES = frozenset(
-    {
-        "application/vnd.oci.image.config.v1+json",
-        "application/vnd.docker.container.image.v1+json",
-    }
-)
-IN_TOTO_MEDIA_TYPE = "application/vnd.in-toto+json"
-ATTESTATION_REFERENCE_TYPE = "attestation-manifest"
 SLSA_PROVENANCE_PREDICATE = "slsa.dev/provenance"
 
 ACR_LAYER_GRAPH = ContainerImageLayerGraphShape(
@@ -367,10 +365,9 @@ def _read_supply_chains(
     list_entries = _manifest_list_entries(repositories)
     attestation_digests: dict[str, list[str]] = {}
     for digest, entry in list_entries.items():
-        annotations = entry.get("annotations") or {}
-        attested = annotations.get("vnd.docker.reference.digest")
-        if attested and _is_attestation(entry.get("platform") or {}, annotations):
-            attestation_digests.setdefault(attested, []).append(digest)
+        kind = classify_index_entry(entry)
+        if kind.type == ATTESTATION and kind.attests_digest:
+            attestation_digests.setdefault(kind.attests_digest, []).append(digest)
 
     repository_of: dict[str, str] = {}
     images: dict[str, dict[str, Any]] = {}
@@ -381,7 +378,7 @@ def _read_supply_chains(
             if (
                 digest not in skip_digests
                 and not manifest.get("read_failed")
-                and _image_type(manifest, list_entries.get(digest)) == "image"
+                and _manifest_kind(manifest, list_entries.get(digest)).type == IMAGE
             ):
                 images[digest] = manifest
     return dict(
@@ -439,12 +436,6 @@ def transform_registries(registries: list[dict]) -> list[dict]:
     return transformed
 
 
-def _is_attestation(platform: dict[str, Any], annotations: dict[str, Any]) -> bool:
-    return (
-        platform.get("architecture") == "unknown" and platform.get("os") == "unknown"
-    ) or annotations.get("vnd.docker.reference.type") == ATTESTATION_REFERENCE_TYPE
-
-
 def _manifest_list_entries(
     repositories: list[dict[str, Any]],
 ) -> dict[str, dict[str, Any]]:
@@ -464,46 +455,43 @@ def _manifest_list_entries(
     return entries
 
 
-def _image_type(manifest: dict[str, Any], list_entry: dict[str, Any] | None) -> str:
+def _manifest_kind(
+    manifest: dict[str, Any], list_entry: dict[str, Any] | None
+) -> ManifestKind:
     if manifest.get("media_type") in MANIFEST_LIST_MEDIA_TYPES:
-        return "manifest_list"
-    if list_entry is not None and _is_attestation(
-        list_entry.get("platform") or {}, list_entry.get("annotations") or {}
-    ):
-        return "attestation"
+        return ManifestKind(MANIFEST_LIST)
+    if list_entry is not None:
+        kind = classify_index_entry(list_entry)
+        if kind.type == ATTESTATION:
+            return kind
     platform = {
         "architecture": manifest.get("architecture"),
         "os": manifest.get("operating_system"),
     }
-    if _is_attestation(platform, {}):
-        return "attestation"
+    if is_unknown_platform(platform):
+        return ManifestKind(ATTESTATION)
+    tags = manifest.get("tags") or []
+    if content := manifest.get("manifest"):
+        return classify_manifest_document(content, tags)
+    # The registry reports a platform only for images, so their manifests
+    # aren't read. Anything else whose manifest couldn't be read stays unknown.
     if platform["architecture"] is not None:
-        return "image"
-    content = manifest.get("manifest") or {}
-    if any(
-        layer.get("mediaType") == IN_TOTO_MEDIA_TYPE
-        for layer in content.get("layers") or []
-    ):
-        return "attestation"
-    if (content.get("config") or {}).get("mediaType") in IMAGE_CONFIG_MEDIA_TYPES:
-        return "image"
-    return "artifact"
+        return classify_manifest(tags=tags)
+    return ManifestKind(ARTIFACT)
 
 
 def _platform_image_digests(manifest: dict[str, Any]) -> list[str]:
     return [
         entry["digest"]
         for entry in (manifest.get("manifest") or {}).get("manifests") or []
-        if not _is_attestation(
-            entry.get("platform") or {}, entry.get("annotations") or {}
-        )
+        if classify_index_entry(entry).type != ATTESTATION
     ]
 
 
 # Platform images load before what references them: attestations link to the
 # image they attest and manifest lists to their platform images, so both must
 # find a target that would otherwise land in a later load batch.
-_LOAD_ORDER = {"attestation": 1, "manifest_list": 2}
+_LOAD_ORDER = {ATTESTATION: 1, MANIFEST_LIST: 2}
 
 
 def _image_record(
@@ -512,11 +500,12 @@ def _image_record(
     repository_id: str,
     digest: str,
 ) -> dict[str, Any]:
-    image_type = _image_type(manifest, list_entry)
+    kind = _manifest_kind(manifest, list_entry)
+    image_type = kind.type
     entry_platform = (list_entry or {}).get("platform") or {}
     annotations = (list_entry or {}).get("annotations") or {}
     architecture = manifest.get("architecture") or entry_platform.get("architecture")
-    is_attestation = image_type == "attestation"
+    is_attestation = image_type == ATTESTATION
     return {
         "digest": digest,
         "uri": f"{repository_id}@{digest}",
@@ -528,17 +517,15 @@ def _image_record(
         "os": manifest.get("operating_system") or entry_platform.get("os"),
         "variant": entry_platform.get("variant"),
         "attestation_type": (
-            annotations.get("vnd.docker.reference.type") if is_attestation else None
+            annotations.get(REFERENCE_TYPE_ANNOTATION) if is_attestation else None
         ),
-        "attests_digest": (
-            annotations.get("vnd.docker.reference.digest") if is_attestation else None
-        ),
+        "attests_digest": kind.attests_digest,
         "size_bytes": manifest.get("size"),
         "created_at": manifest.get("created_on"),
         "last_updated_at": manifest.get("last_updated_on"),
         "child_image_digests": (
             _platform_image_digests(manifest) or None
-            if image_type == "manifest_list"
+            if image_type == MANIFEST_LIST
             else None
         ),
         "repository_id": repository_id,

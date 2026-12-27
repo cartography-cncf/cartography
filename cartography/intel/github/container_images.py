@@ -24,6 +24,12 @@ from cartography.intel.container_image_layers import build_next_layer_rows
 from cartography.intel.container_image_layers import ContainerImageLayerGraphShape
 from cartography.intel.container_image_layers import get_complete_layer_digests
 from cartography.intel.container_image_layers import refresh_layer_closures
+from cartography.intel.container_manifest import ATTESTATION
+from cartography.intel.container_manifest import classify_index_entry
+from cartography.intel.container_manifest import classify_manifest_document
+from cartography.intel.container_manifest import IMAGE
+from cartography.intel.container_manifest import MANIFEST_LIST
+from cartography.intel.container_manifest import MANIFEST_LIST_MEDIA_TYPES
 from cartography.intel.github.packages import get_package_versions
 from cartography.intel.github.util import fetch_ghcr_blob
 from cartography.intel.github.util import fetch_ghcr_manifest
@@ -48,10 +54,6 @@ CONTAINER_IMAGE_BATCH_SIZE = 500
 CONTAINER_IMAGE_LAYER_BATCH_SIZE = 200
 CONTAINER_IMAGE_LAYER_REL_BATCH_SIZE = 1000
 
-MANIFEST_LIST_MEDIA_TYPES = {
-    "application/vnd.docker.distribution.manifest.list.v2+json",
-    "application/vnd.oci.image.index.v1+json",
-}
 
 GHCR_LAYER_GRAPH = ContainerImageLayerGraphShape(
     image_label="GitHubContainerImage",
@@ -268,7 +270,9 @@ def transform_container_images(
     transformed: list[dict[str, Any]] = []
     for manifest in raw_manifests:
         media_type = manifest.get("mediaType")
-        is_manifest_list = media_type in MANIFEST_LIST_MEDIA_TYPES
+        image_type = classify_manifest_document(manifest).type
+        is_manifest_list = image_type == MANIFEST_LIST
+        is_image = image_type == IMAGE
 
         child_image_digests: list[str] | None = None
         if is_manifest_list:
@@ -276,9 +280,7 @@ def transform_container_images(
             child_image_digests = [
                 c.get("digest")
                 for c in children
-                if c.get("digest")
-                and (c.get("annotations") or {}).get("vnd.docker.reference.type")
-                != "attestation-manifest"
+                if c.get("digest") and classify_index_entry(c).type != ATTESTATION
             ]
 
         config = manifest.get("_config") or {}
@@ -286,7 +288,7 @@ def transform_container_images(
         layer_diff_ids: list[str] | None = None
         head_layer_diff_id: str | None = None
         tail_layer_diff_id: str | None = None
-        if not is_manifest_list:
+        if is_image:
             diff_ids = (config.get("rootfs") or {}).get("diff_ids")
             if isinstance(diff_ids, list):
                 layer_diff_ids = diff_ids
@@ -304,7 +306,7 @@ def transform_container_images(
                 "uri": uri,
                 "media_type": media_type,
                 "schema_version": manifest.get("schemaVersion"),
-                "type": "manifest_list" if is_manifest_list else "image",
+                "type": image_type,
                 "architecture": config.get("architecture"),
                 "os": config.get("os"),
                 "variant": config.get("variant"),
@@ -313,7 +315,7 @@ def transform_container_images(
                 "head_layer_diff_id": head_layer_diff_id,
                 "tail_layer_diff_id": tail_layer_diff_id,
                 "package_id": manifest.get("_package_id"),
-                **({} if is_manifest_list else image_config_label_provenance(config)),
+                **(image_config_label_provenance(config) if is_image else {}),
             },
         )
     return transformed
@@ -330,7 +332,7 @@ def transform_container_image_layers(
     skipped = 0
 
     for manifest in raw_manifests:
-        if manifest.get("mediaType") in MANIFEST_LIST_MEDIA_TYPES:
+        if classify_manifest_document(manifest).type != IMAGE:
             continue
 
         layers = manifest.get("layers") or []

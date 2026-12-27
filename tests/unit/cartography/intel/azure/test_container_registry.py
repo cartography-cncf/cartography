@@ -246,8 +246,10 @@ def test_attested_source_replaces_label_source(label, path_uri):
         (True, "application/vnd.oci.image.layer.v1.tar+gzip", AMD64_IMAGE),
         # No index lists it, but its in-toto layer marks it an attestation.
         (False, "application/vnd.in-toto+json", None),
+        # A Cosign signature stored as an image is set apart by its layer.
+        (False, "application/vnd.dev.cosign.simplesigning.v1+json", None),
     ],
-    ids=["index-annotation", "in-toto-layer"],
+    ids=["index-annotation", "in-toto-layer", "cosign-layer"],
 )
 def test_transform_types_a_platformless_manifest_as_an_attestation(
     index_lists_it, layer_media_type, expected_attests

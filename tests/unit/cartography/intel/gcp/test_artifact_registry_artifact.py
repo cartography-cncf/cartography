@@ -13,6 +13,9 @@ from cartography.intel.gcp.artifact_registry.artifact import (
     sync_artifact_registry_artifacts,
 )
 from cartography.intel.gcp.artifact_registry.artifact import transform_docker_images
+from cartography.intel.gcp.artifact_registry.artifact import (
+    transform_docker_images_to_canonical_images,
+)
 from cartography.intel.gcp.artifact_registry.util import _load_with_progress
 from cartography.intel.gcp.artifact_registry.util import ARTIFACT_REGISTRY_LIST_TIMEOUT
 from cartography.intel.gcp.artifact_registry.util import (
@@ -230,3 +233,29 @@ def test_artifact_listing_asks_for_full_pages(get_artifacts, list_method):
         },
         timeout=ARTIFACT_REGISTRY_LIST_TIMEOUT,
     )
+
+
+@pytest.mark.parametrize(
+    ("tags", "artifact_type", "expected_type"),
+    [
+        ([f"sha256-{'a' * 64}.sig"], None, "attestation"),
+        ([], "application/vnd.dev.sigstore.bundle.v0.3+json", "attestation"),
+        ([], "application/vnd.cncf.helm.config.v1+json", "artifact"),
+        (["v1"], None, "image"),
+    ],
+    ids=["cosign-tag", "sigstore-bundle", "helm-chart", "image"],
+)
+def test_canonical_images_set_signatures_and_artifacts_apart(
+    tags, artifact_type, expected_type
+):
+    [image] = transform_docker_images_to_canonical_images(
+        [
+            {
+                "digest": "sha256:" + "b" * 64,
+                "media_type": "application/vnd.oci.image.manifest.v1+json",
+                "artifact_type": artifact_type,
+                "tags": tags,
+            },
+        ],
+    )
+    assert image["type"] == expected_type

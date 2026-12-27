@@ -22,6 +22,7 @@ from cartography.models.core.relationships import make_target_node_matcher
 from cartography.models.core.relationships import OtherRelationships
 from cartography.models.core.relationships import TargetNodeMatcher
 from cartography.models.ontology.labels import IMAGE
+from cartography.models.ontology.labels import IMAGE_ATTESTATION
 from cartography.models.ontology.labels import IMAGE_MANIFEST_LIST
 
 
@@ -45,7 +46,9 @@ class GitHubContainerImageNodeProperties(CartographyNodeProperties):
         "schema_version", description="Container manifest schema version."
     )
     type: PropertyRef = PropertyRef(
-        "type", extra_index=True, description="Image kind: `image` or `manifest_list`."
+        "type",
+        extra_index=True,
+        description="Image kind: `image`, `manifest_list`, `attestation`, or `artifact` (such as a Helm chart).",
     )
     architecture: PropertyRef = PropertyRef(
         "architecture", description="CPU architecture for a single-platform image."
@@ -253,6 +256,7 @@ class GitHubContainerImageSchema(CartographyNodeSchema):
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels(
         [
             IMAGE.when(type="image"),
+            IMAGE_ATTESTATION.when(type="attestation"),
             IMAGE_MANIFEST_LIST.when(type="manifest_list"),
         ],
     )

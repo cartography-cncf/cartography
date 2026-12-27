@@ -23,15 +23,14 @@ from cartography.intel.container_image_layers import build_next_layer_rows
 from cartography.intel.container_image_layers import ContainerImageLayerGraphShape
 from cartography.intel.container_image_layers import get_complete_layer_digests
 from cartography.intel.container_image_layers import refresh_layer_closures
+from cartography.intel.container_manifest import ATTESTATION_MEDIA_TYPE_FRAGMENTS
+from cartography.intel.container_manifest import is_unknown_platform
 from cartography.intel.gcp.artifact_registry.artifact import repository_image_refs
 from cartography.intel.gcp.artifact_registry.manifest import build_blob_url
 from cartography.intel.gcp.artifact_registry.manifest import build_manifest_url
 from cartography.intel.gcp.artifact_registry.manifest import parse_docker_image_uri
 from cartography.intel.gcp.artifact_registry.util import (
     ARTIFACT_REGISTRY_LOAD_BATCH_SIZE,
-)
-from cartography.intel.gcp.artifact_registry.util import (
-    is_buildkit_attestation_platform,
 )
 from cartography.intel.gcp.artifact_registry.util import load_matchlinks_with_progress
 from cartography.intel.gcp.artifact_registry.util import (
@@ -111,7 +110,6 @@ ALL_MANIFEST_ACCEPT = ", ".join(
     ]
 )
 
-ATTESTATION_MEDIA_TYPE_FRAGMENTS = {"attestation", "in-toto"}
 SLSA_PROVENANCE_PREDICATE_PREFIX = "https://slsa.dev/provenance/"
 SPDX_MEDIA_TYPE_FRAGMENTS = {"spdx+json", "spdx.json"}
 GITHUB_URL_PREFIXES = (
@@ -339,8 +337,7 @@ def _embedded_attestation_digests(
         image_manifest["digest"]
         for artifact in docker_artifacts_raw
         for image_manifest in artifact.get("imageManifests") or []
-        if image_manifest.get("digest")
-        and is_buildkit_attestation_platform(image_manifest)
+        if image_manifest.get("digest") and is_unknown_platform(image_manifest)
     }
 
 
@@ -349,8 +346,7 @@ def _platform_image_digests(docker_artifacts_raw: list[dict[str, Any]]) -> set[s
         image_manifest["digest"]
         for artifact in docker_artifacts_raw
         for image_manifest in artifact.get("imageManifests") or []
-        if image_manifest.get("digest")
-        and not is_buildkit_attestation_platform(image_manifest)
+        if image_manifest.get("digest") and not is_unknown_platform(image_manifest)
     }
 
 
@@ -366,16 +362,14 @@ def _embedded_attestation_refs(
         attestation_digests = [
             image_manifest["digest"]
             for image_manifest in image_manifests
-            if image_manifest.get("digest")
-            and is_buildkit_attestation_platform(image_manifest)
+            if image_manifest.get("digest") and is_unknown_platform(image_manifest)
         ]
         if not attestation_digests:
             continue
         platform_digests = {
             image_manifest["digest"]
             for image_manifest in image_manifests
-            if image_manifest.get("digest")
-            and not is_buildkit_attestation_platform(image_manifest)
+            if image_manifest.get("digest") and not is_unknown_platform(image_manifest)
         }
         if platform_digests and platform_digests <= skip_subject_digests:
             continue

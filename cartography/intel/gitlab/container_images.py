@@ -20,6 +20,12 @@ from cartography.intel.container_image_layers import build_next_layer_rows
 from cartography.intel.container_image_layers import ContainerImageLayerGraphShape
 from cartography.intel.container_image_layers import get_complete_layer_digests
 from cartography.intel.container_image_layers import refresh_layer_closures
+from cartography.intel.container_manifest import ATTESTATION
+from cartography.intel.container_manifest import classify_index_entry
+from cartography.intel.container_manifest import classify_manifest_document
+from cartography.intel.container_manifest import IMAGE
+from cartography.intel.container_manifest import MANIFEST_LIST
+from cartography.intel.container_manifest import MANIFEST_LIST_MEDIA_TYPES
 from cartography.intel.gitlab.util import fetch_registry_blob
 from cartography.intel.gitlab.util import fetch_registry_manifest
 from cartography.intel.gitlab.util import get_paginated
@@ -50,11 +56,6 @@ MANIFEST_ACCEPT_HEADER = ", ".join(
     ]
 )
 
-# Media types that indicate a manifest list (multi-arch image)
-MANIFEST_LIST_MEDIA_TYPES = {
-    "application/vnd.docker.distribution.manifest.list.v2+json",
-    "application/vnd.oci.image.index.v1+json",
-}
 
 # Container image registries can produce very large layer/image payloads for a
 # single org. Use conservative load batch sizes so Neo4j transactions stay
@@ -428,7 +429,9 @@ def transform_container_images(
 
     for manifest in raw_manifests:
         media_type = manifest.get("mediaType")
-        is_manifest_list = media_type in MANIFEST_LIST_MEDIA_TYPES
+        image_type = classify_manifest_document(manifest).type
+        is_manifest_list = image_type == MANIFEST_LIST
+        is_image = image_type == IMAGE
 
         # Extract child image digests for manifest lists
         # Filter out attestation-manifest entries to match the ingestion logic
@@ -438,9 +441,7 @@ def transform_container_images(
             child_image_digests = [
                 m.get("digest")
                 for m in manifests_array
-                if m.get("digest")
-                and m.get("annotations", {}).get("vnd.docker.reference.type")
-                != "attestation-manifest"
+                if m.get("digest") and classify_index_entry(m).type != ATTESTATION
             ]
 
         # Extract architecture, os, variant and layer diff IDs from config blob (for regular images)
@@ -450,7 +451,7 @@ def transform_container_images(
         layer_diff_ids = None
         head_layer_diff_id = None
         tail_layer_diff_id = None
-        if not is_manifest_list:
+        if is_image:
             rootfs = config.get("rootfs") or {}
             diff_ids = rootfs.get("diff_ids")
             if isinstance(diff_ids, list):
@@ -476,7 +477,7 @@ def transform_container_images(
                 "uri": uri,
                 "media_type": media_type,
                 "schema_version": manifest.get("schemaVersion"),
-                "type": "manifest_list" if is_manifest_list else "image",
+                "type": image_type,
                 "architecture": config.get("architecture"),
                 "os": config.get("os"),
                 "variant": config.get("variant"),
@@ -484,7 +485,7 @@ def transform_container_images(
                 "layer_diff_ids": layer_diff_ids,
                 "head_layer_diff_id": head_layer_diff_id,
                 "tail_layer_diff_id": tail_layer_diff_id,
-                **({} if is_manifest_list else image_config_label_provenance(config)),
+                **(image_config_label_provenance(config) if is_image else {}),
             }
         )
 
@@ -509,11 +510,8 @@ def transform_container_image_layers(
     skipped_layers_count = 0
 
     for manifest in raw_manifests:
-        media_type = manifest.get("mediaType")
-        is_manifest_list = media_type in MANIFEST_LIST_MEDIA_TYPES
-
-        # Skip manifest lists - they don't have layers
-        if is_manifest_list:
+        # Only images have filesystem layers.
+        if classify_manifest_document(manifest).type != IMAGE:
             continue
 
         image_digest = manifest.get("_digest")

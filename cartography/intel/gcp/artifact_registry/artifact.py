@@ -17,6 +17,7 @@ from cartography.client.core.tx import load
 from cartography.client.core.tx import run_write_query
 from cartography.graph.job import GraphJob
 from cartography.helpers import batch
+from cartography.intel.container_manifest import classify_manifest
 from cartography.intel.gcp.artifact_registry.util import (
     ARTIFACT_REGISTRY_LOAD_BATCH_SIZE,
 )
@@ -34,7 +35,6 @@ from cartography.intel.gcp.artifact_registry.util import load_matchlinks_with_pr
 from cartography.intel.gcp.artifact_registry.util import (
     load_nodes_without_relationships,
 )
-from cartography.intel.gcp.artifact_registry.util import MANIFEST_LIST_MEDIA_TYPES
 from cartography.intel.gcp.util import proto_message_to_dict
 from cartography.models.gcp.artifact_registry.artifact import (
     GCPArtifactRegistryGenericArtifactSchema,
@@ -424,13 +424,6 @@ def transform_docker_images(
     return transformed
 
 
-def _image_type_from_media_type(media_type: str | None) -> str:
-    normalized = (media_type or "").lower()
-    if normalized in MANIFEST_LIST_MEDIA_TYPES:
-        return "manifest_list"
-    return "image"
-
-
 def transform_docker_images_to_canonical_images(
     repository_images: list[dict],
 ) -> list[dict]:
@@ -447,7 +440,11 @@ def transform_docker_images_to_canonical_images(
         media_type = repository_image.get("media_type")
         images_by_digest[digest] = {
             "digest": digest,
-            "type": _image_type_from_media_type(media_type),
+            "type": classify_manifest(
+                media_type=media_type,
+                artifact_type=repository_image.get("artifact_type"),
+                tags=repository_image.get("tags") or [],
+            ).type,
             "media_type": media_type,
             "child_image_digests": [],
         }

@@ -21,6 +21,7 @@ from cartography.models.core.relationships import make_target_node_matcher
 from cartography.models.core.relationships import OtherRelationships
 from cartography.models.core.relationships import TargetNodeMatcher
 from cartography.models.ontology.labels import IMAGE
+from cartography.models.ontology.labels import IMAGE_ATTESTATION
 from cartography.models.ontology.labels import IMAGE_MANIFEST_LIST
 
 
@@ -51,7 +52,7 @@ class GitLabContainerImageNodeProperties(CartographyNodeProperties):
     type: PropertyRef = PropertyRef(
         "type",
         extra_index=True,
-        description="Image type: image or manifest_list.",
+        description="Image type: image, manifest_list, attestation, or artifact (such as a Helm chart).",
     )
     architecture: PropertyRef = PropertyRef(
         "architecture",
@@ -291,6 +292,7 @@ class GitLabContainerImageSchema(CartographyNodeSchema):
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels(
         [
             IMAGE.when(type="image"),
+            IMAGE_ATTESTATION.when(type="attestation"),
             IMAGE_MANIFEST_LIST.when(type="manifest_list"),
         ],
     )

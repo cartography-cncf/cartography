@@ -27,12 +27,6 @@ MANIFEST_ACCEPT = ", ".join(
         "application/vnd.docker.distribution.manifest.v2+json",
     ],
 )
-MANIFEST_LIST_MEDIA_TYPES = frozenset(
-    [
-        "application/vnd.oci.image.index.v1+json",
-        "application/vnd.docker.distribution.manifest.list.v2+json",
-    ],
-)
 
 
 def registry_id_from_url(url: str) -> str:
