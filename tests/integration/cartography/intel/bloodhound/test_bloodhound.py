@@ -570,3 +570,35 @@ def test_sid_filtering_aliases_refresh_together(neo4j_session, tmp_path, sid_fil
     assert trust["tgt_delegation"] is True
     assert trust["trust_attributes_inbound"] == 32
     assert trust["trust_attributes_outbound"] == 8
+
+
+def test_missing_group_collection_on_one_input_does_not_delete_membership(
+    neo4j_session, tmp_path
+):
+    # Arrange
+    data = fixture.collection()
+    _sync(
+        neo4j_session,
+        fixture.write_zip(tmp_path / "initial.zip", data),
+        TEST_UPDATE_TAG,
+    )
+    # The users/computers files collected Group, but the groups file collected
+    # only ObjectProps. Its absent membership data is not a deletion report.
+    data["groups"][2]["Members"] = []
+    groups = fixture.document("groups", data.pop("groups"), methods=512)
+    archive = fixture.write_zip(
+        tmp_path / "mixed-methods" / "collection.zip",
+        data,
+        raw_members={"20261012143015_groups.json": json.dumps(groups).encode()},
+    )
+    # Act
+    sync(neo4j_session, LocalReportReader(str(archive)), NEXT_UPDATE_TAG)
+    # Assert
+    count = neo4j_session.run(
+        "MATCH (:ADUser {id:$user})-[:MEMBER_OF]->(:ADGroup {id:$group}) RETURN count(*) AS n",
+        user=fixture.ALICE_SID,
+        group=fixture.HELPDESK_SID,
+    ).single()["n"]
+    assert (
+        count == 1
+    ), "GROUP from unrelated files authorized cleanup of uncollected group members"

@@ -331,6 +331,7 @@ def cleanup(
             if missing_types or not collection.was_collected(
                 domain_sid,
                 edge_kind.methods,
+                edge_kind.source_types,
             ):
                 logger.info(
                     "Keeping existing %s edges of %s: not fully collected in this import.",

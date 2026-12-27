@@ -531,3 +531,30 @@ def test_membership_identifies_primary_groups(data_type, index, target, primary)
     assert len(memberships) == 1
     assert memberships[0]["target_id"] == target
     assert memberships[0]["is_primary_group"] is primary
+
+
+def test_collection_methods_are_checked_for_every_declaring_type(tmp_path):
+    # Arrange
+    data = fixture.collection()
+    groups = fixture.document(
+        "groups", data.pop("groups"), methods=int(CollectionMethod.OBJECT_PROPS)
+    )
+    archive = fixture.write_zip(
+        tmp_path / "collection.zip",
+        data,
+        raw_members={"20261012143015_groups.json": json.dumps(groups).encode()},
+    )
+
+    # Act
+    collection = _validate(archive)
+
+    # Assert
+    assert collection.was_collected(
+        fixture.DOMAIN_SID, CollectionMethod.GROUP, ("users", "computers")
+    )
+    assert not collection.was_collected(
+        fixture.DOMAIN_SID, CollectionMethod.GROUP, ("users", "groups", "computers")
+    )
+    assert not collection.was_collected(
+        fixture.DOMAIN_SID, CollectionMethod.GROUP, ("missing",)
+    )

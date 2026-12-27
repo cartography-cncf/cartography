@@ -172,20 +172,37 @@ class ValidatedCollection:
     # (data type, domain SID) pairs with at least one object, live or deleted, in
     # the import.
     collected_types: set[tuple[str, str]] = field(default_factory=set)
-    # Domain SID -> OR of meta.methods over the files holding its objects.
-    domain_methods: dict[str, int] = field(default_factory=dict)
+    # (data type, domain SID) -> meta.methods of the file holding its objects.
+    collected_methods: dict[tuple[str, str], int] = field(default_factory=dict)
 
     def files_of(self, *data_types: str) -> list[ValidatedFile]:
         return [f for f in self.files if f.data_type in data_types]
 
-    def was_collected(self, domain_sid: str, methods: CollectionMethod) -> bool:
-        """Whether any of ``methods`` ran for the domain.
+    def was_collected(
+        self,
+        domain_sid: str,
+        methods: CollectionMethod,
+        data_types: tuple[str, ...] = (),
+    ) -> bool:
+        """Whether the methods ran for every declaring input type.
 
-        A zero bitmask means the collector did not report its methods, which is
-        treated as a full collection.
+        A zero mask is an unreported mask, treated as a full collection. Without
+        data_types, report whether any input for the domain collected the method.
         """
-        mask = self.domain_methods.get(domain_sid, 0)
-        return mask == 0 or bool(mask & methods)
+        if data_types:
+            return all(
+                (data_type, domain_sid) in self.collected_methods
+                and (
+                    self.collected_methods[data_type, domain_sid] == 0
+                    or bool(self.collected_methods[data_type, domain_sid] & methods)
+                )
+                for data_type in data_types
+            )
+        return any(
+            mask == 0 or bool(mask & methods)
+            for (_, sid), mask in self.collected_methods.items()
+            if sid == domain_sid
+        )
 
 
 @contextmanager
@@ -555,9 +572,7 @@ def validate_collection(
             type_sources[key] = file.source_uri
             referenced_domains.setdefault(domain_sid, file.source_uri)
             collection.collected_types.add(key)
-            collection.domain_methods[domain_sid] = (
-                collection.domain_methods.get(domain_sid, 0) | result.methods
-            )
+            collection.collected_methods[key] = result.methods
 
     # An empty file names no domain. With a single domain in the import it can
     # only describe that domain, so it marks the type as collected and lets
@@ -567,9 +582,15 @@ def validate_collection(
         (only_domain,) = collection.domains
         for result in empty_files:
             collection.collected_types.add((result.file.data_type, only_domain))
-            collection.domain_methods[only_domain] = (
-                collection.domain_methods.get(only_domain, 0) | result.methods
-            )
+            key = (result.file.data_type, only_domain)
+            if key in type_sources:
+                raise BloodHoundImportError(
+                    f"Domain {only_domain} has {result.file.data_type} in both "
+                    f"{type_sources[key]} and {result.file.file.source_uri}. "
+                    "Import one collection per domain.",
+                )
+            type_sources[key] = result.file.file.source_uri
+            collection.collected_methods[key] = result.methods
     elif empty_files:
         logger.warning(
             "Keeping existing data for empty BloodHound files in a multi-domain "
