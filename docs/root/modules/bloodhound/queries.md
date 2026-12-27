@@ -35,7 +35,7 @@ tags (`system_tags`, `highvalue`).
 
 Example queries, BloodHound first, then Cartography:
 
-Kerberoastable users:
+Enabled users with a service principal name:
 
 ```cypher
 MATCH (u:User {hasspn: true, enabled: true}) RETURN u
@@ -55,13 +55,16 @@ MATCH p = (n)-[:MemberOf*1..]->(g:Group) WHERE g.objectid ENDS WITH '-512' RETUR
 MATCH p = (n:ADObject)-[:MEMBER_OF*1..]->(g:ADGroup) WHERE g.objectid ENDS WITH '-512' RETURN p
 ```
 
-Computers a GPO applies to:
+Computers under a domain or OU linked to a GPO
 
-```cypher
+Set `$gpo` to the policy name. These paths show directory placement and
+policy links. Effective policy can also depend on inheritance and filtering.
+
+```text
 MATCH p = (:GPO {name: $gpo})-[:GPLink]->()-[:Contains*1..]->(:Computer) RETURN p
 ```
 
-```cypher
+```text
 MATCH p = (:ADGPO {name: $gpo})-[:GP_LINK]->()-[:CONTAINS*1..]->(:ADComputer) RETURN p
 ```
 
@@ -75,17 +78,29 @@ MATCH p = (:Domain)-[:SameForestTrust|CrossForestTrust]->(:Domain) RETURN p
 MATCH p = (:ADDomain)-[:SAME_FOREST_TRUST|CROSS_FOREST_TRUST]->(:ADDomain) RETURN p
 ```
 
-Enabled users whose password is over a year old (times are datetimes, not
-epoch seconds):
+Enabled users whose password is over a year old
 
-```cypher
+```text
 MATCH (u:User {enabled: true})
 WHERE u.pwdlastset < (datetime().epochSeconds - 365 * 86400)
 RETURN u
 ```
 
-```cypher
+```text
 MATCH (u:ADUser {enabled: true})
 WHERE u.pwdlastset < datetime() - duration('P365D')
 RETURN u
+```
+
+## Find cross-domain group memberships
+
+The member and group each belong to one domain. For an explicit membership,
+the domain that reports the group's member list is the sub-resource for
+cleanup. Both endpoints must exist when Cartography loads the membership.
+
+```cypher
+MATCH path = (a:ADDomain)-[:RESOURCE]->(:ADObject)
+             -[:MEMBER_OF]->(:ADGroup)<-[:RESOURCE]-(b:ADDomain)
+WHERE a.id <> b.id
+RETURN path
 ```
