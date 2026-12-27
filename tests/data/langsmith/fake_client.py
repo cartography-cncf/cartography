@@ -87,6 +87,7 @@ SIMPSON_CORP_ROUTES: dict[Route, Any] = {
     ("/orgs/current/data-planes", None): workspace_resources.LANGSMITH_DATA_PLANES,
     **_user_group_routes(),
     **_per_workspace("/v2/deployments", deployments.LANGSMITH_DEPLOYMENTS),
+    **_per_workspace("/api/v1/agents", deployments.LANGSMITH_AGENT_LISTINGS),
     **_same_in_every_workspace(
         "/v2/auth/providers", agent_auth.LANGSMITH_OAUTH_PROVIDERS
     ),
@@ -139,21 +140,17 @@ class FakeLangSmithClient:
 
     Unknown routes answer 404, as the real API does. Routes in ``failures`` fail with the
     given status, or with a timeout when the status is None, the way the real client
-    reports them. Deployments in ``cold_deployment_urls`` fail their assistant search,
-    the way a scaled-to-zero deployment times out. A ``view`` query parameter is part of
-    the route: ``("/orgs/current/data-planes?view=SUMMARY", None)`` answers the summary
-    view only.
+    reports them. A ``view`` query parameter is part of the route:
+    ``("/orgs/current/data-planes?view=SUMMARY", None)`` answers the summary view only.
     """
 
     def __init__(
         self,
         routes: dict[Route, Any] | None = None,
         failures: dict[Route, int | None] | None = None,
-        cold_deployment_urls: frozenset[str] = frozenset(),
     ) -> None:
         self.routes = SIMPSON_CORP_ROUTES if routes is None else routes
         self.failures = {**USER_GROUP_FAILURES, **(failures or {})}
-        self.cold_deployment_urls = cold_deployment_urls
 
     def get(
         self,
@@ -179,13 +176,3 @@ class FakeLangSmithClient:
     get_paginated = get
     get_paginated_envelope = get
     get_cursor_paginated = get
-
-    def search_assistants(
-        self, deployment_url: str, tenant_id: str
-    ) -> tuple[list[dict[str, Any]], str | None]:
-        if deployment_url in self.cold_deployment_urls:
-            return [], "ReadTimeout"
-        return (
-            copy.deepcopy(deployments.LANGSMITH_ASSISTANTS.get(deployment_url, [])),
-            None,
-        )
