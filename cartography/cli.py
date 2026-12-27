@@ -89,6 +89,7 @@ PANEL_LANGSMITH = "LangSmith Options"
 PANEL_DATADOG = "Datadog Options"
 PANEL_DATABRICKS = "Databricks Options"
 PANEL_BBOT = "BBOT Options"
+PANEL_BLOODHOUND = "BloodHound Options"
 PANEL_DOCKER_SCOUT = "Docker Scout Options"
 PANEL_TRIVY = "Trivy Options"
 PANEL_SYFT = "Syft Options"
@@ -180,6 +181,7 @@ MODULE_PANELS = {
     "datadog": PANEL_DATADOG,
     "databricks": PANEL_DATABRICKS,
     "bbot": PANEL_BBOT,
+    "bloodhound": PANEL_BLOODHOUND,
     "docker_scout": PANEL_DOCKER_SCOUT,
     "trivy": PANEL_TRIVY,
     "syft": PANEL_SYFT,
@@ -2598,6 +2600,27 @@ class CLI:
                     help="BBOT report source. Accepts a local file or directory, s3://bucket/prefix, gs://bucket/prefix, or azblob://account/container/prefix.",
                     rich_help_panel=PANEL_BBOT,
                     hidden=PANEL_BBOT not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
+            # BloodHound Options
+            # =================================================================
+            bloodhound_source: Annotated[
+                str | None,
+                typer.Option(
+                    "--bloodhound-source",
+                    help="Local SharpHound CE ZIP or directory of ZIP and JSON files.",
+                    rich_help_panel=PANEL_BLOODHOUND,
+                    hidden=PANEL_BLOODHOUND not in visible_panels,
+                ),
+            ] = None,
+            bloodhound_collected_at: Annotated[
+                str | None,
+                typer.Option(
+                    "--bloodhound-collected-at",
+                    help="Override the collection time in SharpHound filenames with an ISO 8601 timestamp.",
+                    rich_help_panel=PANEL_BLOODHOUND,
+                    hidden=PANEL_BLOODHOUND not in visible_panels,
                 ),
             ] = None,
             # =================================================================
@@ -5063,6 +5086,8 @@ class CLI:
                 databricks_azure_client_id=databricks_azure_client_id,
                 databricks_azure_client_secret=databricks_azure_client_secret,
                 bbot_source=bbot_source,
+                bloodhound_source=bloodhound_source,
+                bloodhound_collected_at=bloodhound_collected_at,
                 zendesk_subdomain=zendesk_subdomain,
                 zendesk_oauth_token=zendesk_oauth_token,
                 snowflake_account=snowflake_account,

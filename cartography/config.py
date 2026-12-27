@@ -738,6 +738,10 @@ class Config:
     :param zendesk_subdomain: Zendesk account subdomain, e.g. acme. Optional.
     :type zendesk_oauth_token: str
     :param zendesk_oauth_token: OAuth access token used to authenticate Zendesk ingestion. Optional.
+    :type bloodhound_source: str
+    :param bloodhound_source: Local SharpHound CE ZIP or directory.
+    :type bloodhound_collected_at: str
+    :param bloodhound_collected_at: Optional ISO 8601 collection timestamp override.
     """
 
     def __init__(
@@ -1058,6 +1062,8 @@ class Config:
         devin_enterprise_id: str | None = None,
         devin_api_url: str | None = None,
         bigfix_ca_bundle: str | None = None,
+        bloodhound_source: str | None = None,
+        bloodhound_collected_at: str | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1447,6 +1453,8 @@ class Config:
         self.orca_api_token = orca_api_token
         self.zendesk_subdomain = zendesk_subdomain
         self.zendesk_oauth_token = zendesk_oauth_token
+        self.bloodhound_source = bloodhound_source
+        self.bloodhound_collected_at = bloodhound_collected_at
         self.opsgenie_api_key = opsgenie_api_key
         self.opsgenie_api_url = opsgenie_api_url
         self.opsgenie_request_timeout = opsgenie_request_timeout
