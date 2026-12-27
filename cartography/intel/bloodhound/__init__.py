@@ -42,50 +42,48 @@ def sync(neo4j_session: neo4j.Session, source: str, update_tag: int) -> None:
             source_uri=f"{source}!{files['domains']}",
         )
         for sid in domains:
-            sync_domain(neo4j_session, archive, files, sid, update_tag)
+            logger.info("Importing SharpHound objects for domain %s", sid)
+            for kind, schema in SCHEMAS.items():
+                rows = (node(obj, sid) for obj in objects(archive, files[kind], sid))
+                load(
+                    neo4j_session,
+                    schema,
+                    rows,
+                    lastupdated=update_tag,
+                    DOMAIN_SID=sid,
+                    source_uri=f"{archive.filename}!{files[kind]}",
+                )
 
+        # A member can belong to a different domain. Load all endpoints first.
+        for sid in domains:
+            for kind in SCHEMAS:
+                edges = (
+                    edge
+                    for obj in objects(archive, files[kind], sid)
+                    for edge in memberships(kind, obj)
+                )
+                load_matchlinks(
+                    neo4j_session,
+                    ADMemberOfMatchLink(),
+                    edges,
+                    lastupdated=update_tag,
+                    _sub_resource_label="ADDomain",
+                    _sub_resource_id=sid,
+                )
 
-def sync_domain(
-    neo4j_session: neo4j.Session,
-    archive: ZipFile,
-    files: dict[str, str],
-    sid: str,
-    update_tag: int,
-) -> None:
-    logger.info("Importing SharpHound membership for domain %s", sid)
-
-    def objects(kind: str) -> Iterator[dict[str, Any]]:
-        for obj in records(archive, files[kind]):
-            if not obj.get("IsDeleted") and object_domain(obj) == sid:
-                yield obj
-
-    for kind, schema in SCHEMAS.items():
-        rows = (node(obj, sid) for obj in objects(kind))
-        load(
-            neo4j_session,
-            schema,
-            rows,
-            lastupdated=update_tag,
-            DOMAIN_SID=sid,
-            source_uri=f"{archive.filename}!{files[kind]}",
+    for sid in domains:
+        GraphJob.from_matchlink(ADMemberOfMatchLink(), "ADDomain", sid, update_tag).run(
+            neo4j_session
         )
-    # All endpoints now exist. Primary group rows run last so they win ties.
-    for kind in SCHEMAS:
-        edges = (edge for obj in objects(kind) for edge in memberships(kind, obj, sid))
-        load_matchlinks(
-            neo4j_session,
-            ADMemberOfMatchLink(),
-            edges,
-            lastupdated=update_tag,
-            _sub_resource_label="ADDomain",
-            _sub_resource_id=sid,
-        )
-    GraphJob.from_matchlink(ADMemberOfMatchLink(), "ADDomain", sid, update_tag).run(
-        neo4j_session
-    )
-    parameters = {"UPDATE_TAG": update_tag, "DOMAIN_SID": sid}
-    for schema in SCHEMAS.values():
-        GraphJob.from_node_schema(schema, parameters).run(neo4j_session)
+        parameters = {"UPDATE_TAG": update_tag, "DOMAIN_SID": sid}
+        for schema in SCHEMAS.values():
+            GraphJob.from_node_schema(schema, parameters).run(neo4j_session)
+
+
+def objects(archive: ZipFile, filename: str, sid: str) -> Iterator[dict[str, Any]]:
+    for obj in records(archive, filename):
+        if not obj.get("IsDeleted") and object_domain(obj) == sid:
+            yield obj
 
 
 @timeit

@@ -11,4 +11,4 @@ ORDER BY p.name
 ```
 
 This query includes direct, nested, and primary group membership.
-Only principals and groups present in the same domain snapshot can match.
+Membership can cross domains. Both endpoints must exist in the graph when Cartography loads the membership.

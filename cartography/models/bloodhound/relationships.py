@@ -34,11 +34,11 @@ class ADMemberOfMatchLink(CartographyRelSchema):
 
     source_node_label: str = "ADObject"
     source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
-        {"id": PropertyRef("source_id"), "domainsid": PropertyRef("domainsid")},
+        {"id": PropertyRef("source_id")},
     )
     target_node_label: str = "ADGroup"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
-        {"id": PropertyRef("target_id"), "domainsid": PropertyRef("domainsid")},
+        {"id": PropertyRef("target_id")},
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "MEMBER_OF"

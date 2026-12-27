@@ -124,7 +124,7 @@ def test_invalid_last_file_leaves_previous_snapshot(neo4j_session, tmp_path):
     ).value() == [5]
 
 
-def test_foreign_member_does_not_link_to_another_snapshot(neo4j_session, tmp_path):
+def test_member_from_previously_imported_domain(neo4j_session, tmp_path):
     # Arrange
     path = tmp_path / "ad.zip"
     sync(neo4j_session, write_zip(path, snapshot(OTHER)), 1)
@@ -139,6 +139,7 @@ def test_foreign_member_does_not_link_to_another_snapshot(neo4j_session, tmp_pat
     # Assert
     assert check_rels(neo4j_session, "ADUser", "id", "ADGroup", "id", "MEMBER_OF") == {
         (f"{SID}-1100", f"{SID}-513"),
+        (f"{OTHER}-1100", f"{SID}-1200"),
         (f"{OTHER}-1100", f"{OTHER}-1200"),
         (f"{OTHER}-1100", f"{OTHER}-513"),
     }
@@ -190,3 +191,33 @@ def test_uncollected_domain_is_not_cleaned(neo4j_session, tmp_path):
         (f"{SID}-1100", 2),
         (f"{OTHER}-1100", 1),
     }
+
+
+@pytest.mark.parametrize("member_first", [False, True])
+def test_cross_domain_membership_cleanup(neo4j_session, tmp_path, member_first):
+    # Arrange
+    path = tmp_path / "domains.zip"
+    data = snapshot()
+    data["groups"][1]["Members"] = [
+        {"ObjectIdentifier": f"{OTHER}-1100", "ObjectType": "User"}
+    ]
+    for kind, rows in snapshot(OTHER).items():
+        data[kind].extend(rows)
+    if member_first:
+        data["domains"].reverse()
+    query = """
+        MATCH (:ADUser {id: $user})-[r:MEMBER_OF]->(:ADGroup {id: $group})
+        RETURN r._sub_resource_label, r._sub_resource_id, r.is_primary_group
+    """
+    params = {"user": f"{OTHER}-1100", "group": f"{SID}-1200"}
+
+    # Act
+    sync(neo4j_session, write_zip(path, data), 1)
+    sync(neo4j_session, write_zip(path, snapshot(OTHER)), 2)
+
+    # Assert
+    assert neo4j_session.run(query, params).values() == [["ADDomain", SID, False]]
+
+    # Only the sub-resource reporting the membership can expire the edge.
+    sync(neo4j_session, write_zip(path, snapshot()), 3)
+    assert neo4j_session.run(query, params).values() == []

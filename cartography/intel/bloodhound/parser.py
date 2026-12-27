@@ -70,9 +70,7 @@ def node(obj: dict[str, Any], domain_sid: str) -> dict[str, Any]:
     return {**row, "enabled": enabled}
 
 
-def memberships(
-    kind: str, obj: dict[str, Any], domain_sid: str
-) -> Iterator[dict[str, Any]]:
+def memberships(kind: str, obj: dict[str, Any]) -> Iterator[dict[str, Any]]:
     oid = identifier(obj)
     if kind == "groups":
         members = obj["Members"]
@@ -82,7 +80,6 @@ def memberships(
             yield {
                 "source_id": identifier(member),
                 "target_id": oid,
-                "domainsid": domain_sid,
                 "is_primary_group": False,
             }
     elif kind in ("users", "computers") and obj["PrimaryGroupSID"] is not None:
@@ -92,7 +89,6 @@ def memberships(
         yield {
             "source_id": oid,
             "target_id": primary,
-            "domainsid": domain_sid,
             "is_primary_group": True,
         }
 
@@ -173,7 +169,7 @@ def validate(archive: ZipFile) -> tuple[dict[str, dict[str, Any]], dict[str, str
                 if sid not in domains:
                     raise ValueError(f"Uncollected domain {sid}")
                 node(obj, sid)
-                for _ in memberships(kind, obj, sid):
+                for _ in memberships(kind, obj):
                     pass
             except (AttributeError, KeyError, TypeError, ValueError) as exc:
                 raise ValueError(f"{filename} record {count}: {exc}") from exc
