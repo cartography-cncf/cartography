@@ -66,7 +66,7 @@ class ADMemberOfMatchLink(CartographyRelSchema):
 @dataclass(frozen=True)
 # (:ADObject)-[:CONTAINS]->(:ADObject)
 class ADContainsMatchLink(CartographyRelSchema):
-    """A domain, OU or container directly holds the child object in the directory tree."""
+    """The parent directly holds the child in the directory tree (domain → OU or container → child), as in BloodHound's `Contains`. Follow it to find which OU an object is in, which objects a linked GPO applies to (`GP_LINK` then `CONTAINS*`), and which objects inherit control over an OU. Unlike `RESOURCE`, which links the domain to every object directly, this follows the nesting."""
 
     source_node_label: str = "ADObject"
     source_node_matcher: SourceNodeMatcher = make_source_node_matcher(
