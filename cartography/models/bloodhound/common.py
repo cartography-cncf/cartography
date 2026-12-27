@@ -91,7 +91,7 @@ class ADDomainToObjectRelProperties(CartographyRelProperties):
 @dataclass(frozen=True)
 # (:ADDomain)-[:RESOURCE]->(:ADObject)
 class ADDomainToObjectRel(CartographyRelSchema):
-    """Scopes an AD object to the domain that holds it."""
+    """Links the domain to every object it holds, however deeply nested, so each import can be cleaned up per domain. This is flat: it does not show which OU or container an object sits in. For the directory tree, use `CONTAINS`."""
 
     target_node_label: str = "ADDomain"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
