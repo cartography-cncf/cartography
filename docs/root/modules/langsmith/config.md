@@ -153,6 +153,30 @@ to `--langsmith-host-api-url`.
 when `public_sharing_disabled` is true on the organization. LangSmith documents that
 setting as stopping new shares. To withdraw existing ones, unshare them in LangSmith.
 
+## Security rules
+
+Run the LangSmith rules against the ingested graph with `cartography-rules run`. See
+[Running Rules](../../usage/rules.md) for connection options. All of them are
+experimental.
+
+| Rule | Flags |
+| --- | --- |
+| `langsmith_api_key_never_expires` | Unrevoked keys with no expiry. |
+| `langsmith_api_key_unused` | Live keys and SCIM tokens unused for 90 days, or never used 30 days after creation. |
+| `langsmith_key_lifetime_uncapped` | Organizations with no maximum lifetime for personal access tokens, service keys, API keys, or tracing keys. Skips personal organizations, and skips the personal access token check when the organization disables creating them. Plans without the setting also report no cap. |
+| `langsmith_sso_not_enforced` | Organizations with SSO configured that still accept other logins. |
+| `langsmith_sso_default_role_can_deploy` | Just-in-time provisioning whose default role can deploy code, manage members, keys, or secrets, or send data out. |
+| `langsmith_public_share` | Runs, datasets, threads, and repos readable without an account, including ones shared before the organization disabled public sharing. |
+| `langsmith_shareable_deployment` | Deployments that can be shared with LangSmith users outside the organization. |
+| `langsmith_deployment_static_cloud_credentials` | Deployments whose environment holds long-lived cloud credentials, judged by secret name. |
+| `langsmith_webhook_plaintext` | Enabled webhooks that deliver over `http`. |
+| `langsmith_oauth_client_insecure_redirect` | Enabled OAuth clients that accept an `http` redirect URI: any for a confidential client, or a non-loopback one for a public client. |
+| `langsmith_bulk_export_static_credentials` | Bulk export destinations that authenticate with a stored access key instead of an AWS role or Google Cloud workload identity. |
+| `langsmith_disabled_member_credentials` | Agent OAuth tokens and tracing keys that keep working after their member is deactivated. |
+
+A rule that evaluated no assets had nothing to test, which doesn't mean the organization
+is secure. For example, the agent-credential check needs `deployments:read`.
+
 ## References
 
 - [LangSmith API reference](https://docs.langchain.com/langsmith/smith-api-ref)

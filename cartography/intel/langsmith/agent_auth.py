@@ -285,6 +285,7 @@ def transform_credentials(
                 "provider_account_label": connection.get("provider_account_label"),
                 "scopes": connection.get("scopes") or [],
                 "expires_at": connection.get("expires_at"),
+                "status": connection.get("status"),
                 "oauth_token_id": connection.get("oauth_token_id"),
                 "created_at": connection.get("created_at"),
                 "owner_ls_user_id": resolve_ls_user_id(

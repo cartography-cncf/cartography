@@ -25,6 +25,10 @@ class LangSmithAgentCredentialNodeProperties(CartographyNodeProperties):
         "expires_at",
         description="Timestamp when the stored token expires, or null if it does not expire.",
     )
+    status: PropertyRef = PropertyRef(
+        "status",
+        description="Whether the connection can be used, for example active.",
+    )
     oauth_token_id: PropertyRef = PropertyRef(
         "oauth_token_id",
         description=(
