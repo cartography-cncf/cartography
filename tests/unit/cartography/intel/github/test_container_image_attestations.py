@@ -1,5 +1,12 @@
-import pytest
+import base64
+import json
+from unittest.mock import patch
 
+import cramjam
+import pytest
+import requests
+
+import cartography.intel.github.container_image_attestations as attestations_module
 from cartography.intel.github.container_image_attestations import _extract_provenance
 
 REPO_URL = "https://github.com/simpsoncorp/sample_repo"
@@ -42,3 +49,60 @@ def test_extract_provenance_normalizes_source_uri(
 ):
     provenance = _extract_provenance(_statement(workflow_repository, dependency_uri))
     assert provenance["source_uri"] == expected
+
+
+def _attestation_served_by_url() -> dict:
+    return {"bundle": None, "bundle_url": "https://storage.example/bundle.json.sn"}
+
+
+def _bundle_response(content: bytes, status: int = 200) -> requests.Response:
+    response = requests.Response()
+    response.status_code = status
+    response._content = content
+    return response
+
+
+@patch.object(attestations_module, "fetch_all_rest_api_pages")
+@patch("requests.get")
+def test_bundle_url_attestation_yields_provenance(mock_get, mock_pages):
+    statement = _statement(REPO_URL, None)
+    payload = base64.b64encode(json.dumps(statement).encode()).decode()
+    bundle = {"dsseEnvelope": {"payload": payload}}
+    mock_get.return_value = _bundle_response(
+        bytes(cramjam.snappy.compress_raw(json.dumps(bundle).encode())),
+    )
+    mock_pages.return_value = [_attestation_served_by_url()]
+
+    fetched = attestations_module.get_attestations_for_digest(
+        "token", "https://api.github.com/graphql", "simpsoncorp", "sha256:abc"
+    )
+    rows, provenance = attestations_module.transform_attestations(
+        "simpsoncorp", {"sha256:abc": fetched}
+    )
+
+    assert "headers" not in mock_get.call_args.kwargs
+    assert [row["source_uri"] for row in rows] == [REPO_URL]
+    assert [row["source_uri"] for row in provenance] == [REPO_URL]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        _bundle_response(b"", status=403),
+        _bundle_response(b"not snappy"),
+        _bundle_response(bytes(cramjam.snappy.compress_raw(b"not json"))),
+    ],
+)
+@patch.object(attestations_module, "fetch_all_rest_api_pages")
+@patch("requests.get")
+def test_unreadable_bundle_url_is_skipped(mock_get, mock_pages, response):
+    mock_get.return_value = response
+    mock_pages.return_value = [_attestation_served_by_url()]
+
+    fetched = attestations_module.get_attestations_for_digest(
+        "token", "https://api.github.com/graphql", "simpsoncorp", "sha256:abc"
+    )
+
+    assert attestations_module.transform_attestations(
+        "simpsoncorp", {"sha256:abc": fetched}
+    ) == ([], [])

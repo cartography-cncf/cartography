@@ -19,7 +19,9 @@ from typing import Any
 from urllib.parse import quote
 from urllib.parse import urlsplit
 
+import cramjam
 import neo4j
+import requests
 
 from cartography.client.core.tx import load
 from cartography.client.github.container_images import get_ghcr_enriched_attestations
@@ -36,6 +38,8 @@ from cartography.models.github.container_images import (
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
+
+_BUNDLE_TIMEOUT = (60, 60)
 
 
 def _digests_from_manifests(raw_manifests: list[dict[str, Any]]) -> list[str]:
@@ -65,6 +69,26 @@ def _decode_dsse_payload(envelope: dict[str, Any]) -> dict[str, Any] | None:
         logger.debug("Failed to JSON-decode DSSE payload: %s", exc)
         return None
     return result if isinstance(result, dict) else None
+
+
+def _fetch_bundle(bundle_url: str) -> dict[str, Any] | None:
+    """
+    Download the snappy-compressed sigstore bundle GitHub serves at
+    ``bundle_url``. The URL is pre-signed storage, so it gets no GitHub token,
+    and it is never logged because its query string is the signature.
+    """
+    try:
+        response = requests.get(bundle_url, timeout=_BUNDLE_TIMEOUT)
+        response.raise_for_status()
+        bundle = json.loads(bytes(cramjam.snappy.decompress_raw(response.content)))
+    except (requests.RequestException, cramjam.DecompressionError, ValueError) as exc:
+        logger.warning(
+            "Skipping a GitHub attestation whose bundle could not be fetched "
+            "or decoded: %s",
+            type(exc).__name__,
+        )
+        return None
+    return bundle if isinstance(bundle, dict) else None
 
 
 def _normalize_source_uri(uri: str | None) -> str | None:
@@ -167,12 +191,16 @@ def get_attestations_for_digest(
     """
     base_url = rest_api_base_url(api_url)
     endpoint = _attestations_endpoint(organization, digest)
-    return fetch_all_rest_api_pages(
+    attestations = fetch_all_rest_api_pages(
         token,
         base_url,
         endpoint,
         result_key="attestations",
     )
+    for attestation in attestations:
+        if not attestation.get("bundle") and attestation.get("bundle_url"):
+            attestation["bundle"] = _fetch_bundle(attestation["bundle_url"])
+    return attestations
 
 
 def transform_attestations(
@@ -185,25 +213,16 @@ def transform_attestations(
     digest also populates the provenance enrichment row used by
     ``GitHubContainerImageProvenanceSchema``.
 
-    The GitHub Attestations API increasingly returns ``bundle: null`` with a
-    short-lived signed ``bundle_url`` pointing at the actual sigstore bundle
-    (snappy-compressed ``.json.sn``). Following that URL is a follow-up; for
-    now we skip attestations without an inline bundle so we do not pollute
-    the graph with rows that have no extractable provenance.
+    An attestation without a bundle, inline or fetched from ``bundle_url``, is
+    skipped so the graph holds no row without extractable provenance.
     """
     attestation_rows: list[dict[str, Any]] = []
     provenance_by_digest: dict[str, dict[str, Any]] = {}
-    skipped_lazy = 0
 
     for digest, attestations in attestations_by_digest.items():
         for idx, attestation in enumerate(attestations):
             bundle = attestation.get("bundle")
             if not bundle:
-                # bundle_url is lazy-served (snappy-compressed sigstore bundle).
-                # Until we add bundle_url support, skip rather than create an
-                # empty row.
-                if attestation.get("bundle_url"):
-                    skipped_lazy += 1
                 continue
             envelope = bundle.get("dsseEnvelope") or {}
             statement = _decode_dsse_payload(envelope) or {}
@@ -238,14 +257,6 @@ def transform_attestations(
                     "parent_image_uri": None,
                     "parent_image_digest": None,
                 }
-
-    if skipped_lazy:
-        logger.warning(
-            "Skipped %d GitHub attestation(s) served via bundle_url; inline "
-            "bundle ingestion only — bundle_url follow-up needed for full "
-            "provenance coverage.",
-            skipped_lazy,
-        )
 
     # A row without a source would null the source an image label already set.
     return attestation_rows, [
