@@ -18,8 +18,10 @@ def get_ghcr_enriched_attestations(
     The image has to hold its attestation's source, not just any source: an OCI label
     sets source_uri first, and the higher-priority attestation must still be read.
 
-    A source stored before source URIs were normalized matches no repository, so its
-    image is left out and read again.
+    If an image's source_uri isn't a plain repository URL, such as
+    "git+https://github.com/acme/api.git" instead of "https://github.com/acme/api",
+    it matches no repository. This query leaves that image out, so the sync reads
+    its attestations again and stores the normalized URL.
 
     :param neo4j_session: The neo4j session object.
     :param org_url: The GitHub organization URL that scopes the attestations.
