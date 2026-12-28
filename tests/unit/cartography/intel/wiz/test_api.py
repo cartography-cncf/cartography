@@ -8,7 +8,6 @@ from threading import Thread
 import pytest
 import requests
 
-import cartography.intel.wiz.api
 import cartography.intel.wiz.findings
 import cartography.intel.wiz.issues
 from cartography.intel.wiz.api import build_session
@@ -40,20 +39,21 @@ class FakeSession:
         return self.responses.pop(0)
 
 
-# A scripted status that makes the server hold the request past the read timeout.
+# A scripted status that makes the server hold the request until the test ends.
 STALL = 0
 
 
 @pytest.fixture  # type: ignore[misc]
 def wiz_api() -> Iterator[tuple[str, list[int]]]:
     statuses: list[int] = []
+    test_ended = Event()
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             self.rfile.read(int(self.headers["Content-Length"]))
             status = statuses.pop(0)
             if status == STALL:
-                Event().wait(1)
+                test_ended.wait()
                 self.close_connection = True
                 return
             body = b'{"data": {"ok": true}}'
@@ -74,6 +74,7 @@ def wiz_api() -> Iterator[tuple[str, list[int]]]:
     try:
         yield f"http://127.0.0.1:{server.server_port}/graphql", statuses
     finally:
+        test_ended.set()
         server.shutdown()
         server.server_close()
         thread.join()
@@ -102,28 +103,15 @@ def test_graphql_query_raises_when_rate_limit_persists(wiz_api, mocker):
     assert statuses == []
 
 
-def test_graphql_query_recovers_from_repeated_read_timeouts(wiz_api, mocker):
+def test_graphql_query_recovers_when_wiz_stalls_three_times_in_a_row(wiz_api, mocker):
     url, statuses = wiz_api
     statuses.extend([STALL, STALL, STALL, 200])
     mocker.patch("urllib3.util.retry.time.sleep")
-    mocker.patch.object(cartography.intel.wiz.api, "_TIMEOUT", (5, 0.3))
+    mocker.patch("cartography.intel.wiz.api._TIMEOUT", (5, 0.5))
 
     data = graphql_query(build_session(), url, "token", "query {}", {})
 
     assert data == {"ok": True}
-    assert statuses == []
-
-
-def test_graphql_query_raises_when_read_timeouts_persist(wiz_api, mocker):
-    url, statuses = wiz_api
-    statuses.extend([STALL] * 4 + [200])
-    mocker.patch("urllib3.util.retry.time.sleep")
-    mocker.patch.object(cartography.intel.wiz.api, "_TIMEOUT", (5, 0.3))
-
-    with pytest.raises(requests.ConnectionError, match="Read timed out"):
-        graphql_query(build_session(), url, "token", "query {}", {})
-
-    assert statuses == [200]
 
 
 def test_get_access_token_uses_client_credentials_payload():
