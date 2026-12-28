@@ -1,6 +1,8 @@
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+from azure.core.exceptions import HttpResponseError
+
 import cartography.intel.azure.aks as aks
 from tests.data.azure.aks import MOCK_AGENT_POOLS
 from tests.data.azure.aks import MOCK_CLUSTERS
@@ -101,6 +103,46 @@ def test_sync_aks(mock_get_clusters, mock_get_pools, neo4j_session):
         "HAS_AGENT_POOL",
     )
     assert actual_pool_rels == expected_pool_rels
+
+
+@patch("cartography.intel.azure.aks.ContainerServiceClient")
+def test_sync_aks_preserves_clusters_and_pools_azure_did_not_list(
+    mock_client, neo4j_session
+):
+    # Arrange: a sync that lists everything
+    neo4j_session.run("MATCH (n:AzureKubernetesCluster) DETACH DELETE n")
+    neo4j_session.run(
+        "MERGE (:AzureSubscription{id: $sub_id})", sub_id=TEST_SUBSCRIPTION_ID
+    )
+    clusters = [MagicMock(**{"as_dict.return_value": c}) for c in MOCK_CLUSTERS]
+    pools = [MagicMock(**{"as_dict.return_value": p}) for p in MOCK_AGENT_POOLS]
+    client = mock_client.return_value
+
+    def sync(update_tag, cluster_list, pool_list):
+        client.managed_clusters.list.side_effect = cluster_list
+        client.agent_pools.list.side_effect = pool_list
+        aks.sync(
+            neo4j_session,
+            MagicMock(),
+            TEST_SUBSCRIPTION_ID,
+            update_tag,
+            {
+                "UPDATE_TAG": update_tag,
+                "AZURE_SUBSCRIPTION_ID": TEST_SUBSCRIPTION_ID,
+            },
+        )
+        return (
+            check_nodes(neo4j_session, "AzureKubernetesCluster", ["id"]),
+            check_nodes(neo4j_session, "AzureKubernetesAgentPool", ["id"]),
+        )
+
+    listed = sync(TEST_UPDATE_TAG, lambda: iter(clusters), lambda *_args: iter(pools))
+    refused = HttpResponseError("503")
+
+    # Act and assert: neither failure deletes what the first sync found
+    assert listed[0] and listed[1]
+    assert sync(TEST_UPDATE_TAG + 1, refused, refused) == listed
+    assert sync(TEST_UPDATE_TAG + 2, lambda: iter(clusters), refused) == listed
 
 
 def test_load_aks_tags(neo4j_session):

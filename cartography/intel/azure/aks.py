@@ -39,14 +39,15 @@ def _get_resource_group_from_id(resource_id: str) -> str:
 @timeit
 def get_aks_clusters(
     client: ContainerServiceClient, subscription_id: str
-) -> list[dict]:
+) -> list[dict] | None:
+    """Return the subscription's clusters, or None if Azure did not list them."""
     try:
         return [cluster.as_dict() for cluster in client.managed_clusters.list()]
     except (ClientAuthenticationError, HttpResponseError) as e:
         logger.warning(
             f"Failed to get AKS clusters for subscription {subscription_id}: {str(e)}"
         )
-        return []
+        return None
 
 
 @timeit
@@ -54,7 +55,8 @@ def get_agent_pools(
     client: ContainerServiceClient,
     cluster_name: str,
     resource_group_name: str,
-) -> list[dict]:
+) -> list[dict] | None:
+    """Return the cluster's agent pools, or None if Azure did not list them."""
     try:
         return [
             pool.as_dict()
@@ -64,7 +66,7 @@ def get_agent_pools(
         logger.warning(
             f"Failed to get agent pools for cluster {cluster_name}: {str(e)}"
         )
-        return []
+        return None
 
 
 @timeit
@@ -203,6 +205,13 @@ def sync(
     client = ContainerServiceClient(credentials.credential, subscription_id)
 
     clusters = get_aks_clusters(client, subscription_id)
+    if clusters is None:
+        # An unanswered list is not an empty one: cleaning up after it would delete
+        # every cluster of the subscription.
+        logger.warning(
+            f"Preserving existing AKS clusters for subscription {subscription_id}."
+        )
+        return
     transformed_clusters = transform_aks_clusters(clusters)
     load_aks_clusters(neo4j_session, transformed_clusters, subscription_id, update_tag)
     load_aks_tags(neo4j_session, subscription_id, clusters, update_tag)
@@ -215,6 +224,8 @@ def sync(
         resource_group_name = _get_resource_group_from_id(cluster_id)
         if resource_group_name:
             agent_pools = get_agent_pools(client, cluster["name"], resource_group_name)
+            if agent_pools is None:
+                continue
             transformed_pools = transform_agent_pools(agent_pools)
             load_agent_pools(
                 neo4j_session,
