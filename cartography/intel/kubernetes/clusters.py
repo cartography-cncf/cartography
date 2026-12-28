@@ -9,6 +9,7 @@ from kubernetes.client.models import V1Namespace
 from kubernetes.client.models import VersionInfo
 
 from cartography.client.core.tx import load
+from cartography.intel.kubernetes.nodes import get_azure_scope
 from cartography.intel.kubernetes.util import get_epoch
 from cartography.intel.kubernetes.util import get_kubeconfig_tls_diagnostics
 from cartography.intel.kubernetes.util import K8sClient
@@ -138,5 +139,10 @@ def sync_kubernetes_cluster(
                 client.name,
                 err.status,
             )
+    else:
+        (
+            cluster_info[0]["azure_subscription_id"],
+            cluster_info[0]["azure_resource_group"],
+        ) = get_azure_scope(client)
     load_kubernetes_cluster(neo4j_session, cluster_info, update_tag)
     return cluster_info[0]

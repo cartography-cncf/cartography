@@ -2,7 +2,6 @@ from cartography.graph.analysis import AddRelationship
 from cartography.graph.analysis import AddToSet
 from cartography.graph.analysis import AnalysisJob
 from cartography.graph.analysis import AnalysisStatement
-from cartography.graph.analysis import IncrementalMatch
 from cartography.graph.analysis import ScopeById
 from cartography.graph.analysis import SetProperty
 from cartography.graph.analysis import Var
@@ -329,58 +328,6 @@ K8S_GKE_WORKLOAD_IDENTITY_BINDING = AnalysisJob(
 K8S_GKE_JOBS = (K8S_GKE_WORKLOAD_IDENTITY_POLICY, K8S_GKE_WORKLOAD_IDENTITY_BINDING)
 
 
-# AKS: the Kubernetes API doesn't report the cluster's Azure resource ID, but AKS puts
-# each cluster's nodes in a resource group that no other cluster can use, and the
-# nodes' providerIDs carry it.
-K8S_AKS_CLUSTER = AnalysisJob(
-    name="AKS Kubernetes cluster and agent pool links",
-    short_name="k8s_aks_cluster",
-    scope=ScopeById("KubernetesCluster", "CLUSTER_ID", scope_on=("k", "n")),
-    statements=(
-        AnalysisStatement(
-            match="""
-            MATCH (k:KubernetesCluster)-[:RESOURCE]->(n:KubernetesNode)
-            WHERE n.azure_subscription_id IS NOT NULL AND n.azure_resource_group IS NOT NULL
-            WITH DISTINCT k, n.azure_subscription_id AS subscription, n.azure_resource_group AS node_resource_group
-            MATCH (sub:AzureSubscription)-[:RESOURCE]->(aks:AzureKubernetesCluster)
-            WHERE toLower(sub.id) = subscription
-              AND toLower(aks.node_resource_group) = node_resource_group
-            WITH DISTINCT k, aks
-            """,
-            effects=(
-                AddRelationship(
-                    "aks",
-                    "MAPS_TO",
-                    "k",
-                    source_label="AzureKubernetesCluster",
-                    target_label="KubernetesCluster",
-                    scoped_to="target",
-                ),
-            ),
-        ),
-        # Stale MAPS_TO edges are deleted after the statements, so read only current ones.
-        AnalysisStatement(
-            match="""
-            MATCH (n:KubernetesNode)<-[:RESOURCE]-(:KubernetesCluster)<-[m:MAPS_TO]-(aks:AzureKubernetesCluster)
-            MATCH (aks)-[:HAS_AGENT_POOL]->(pool:AzureKubernetesAgentPool)
-            WHERE pool.name = n.aks_agent_pool
-            WITH DISTINCT n, pool
-            """,
-            incremental_on=IncrementalMatch("m", relationship=True),
-            effects=(
-                AddRelationship(
-                    "n",
-                    "MEMBER_OF",
-                    "pool",
-                    source_label="KubernetesNode",
-                    target_label="AzureKubernetesAgentPool",
-                ),
-            ),
-        ),
-    ),
-)
-
-
 # AKS: neither the Service nor the Ingress references the Azure load balancer or
 # Application Gateway (AGIC) that fronts it, so match `status.loadBalancer` addresses
 # against frontend IPs. The cluster's subscription and node resource group come from
@@ -481,4 +428,3 @@ K8S_AKS_LOAD_BALANCER = AnalysisJob(
         _aks_private_frontend_link("gw", "KubernetesGateway"),
     ),
 )
-K8S_AKS_JOBS = (K8S_AKS_CLUSTER, K8S_AKS_LOAD_BALANCER)

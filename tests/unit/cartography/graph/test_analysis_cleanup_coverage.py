@@ -541,21 +541,6 @@ CLEANUP_CASES = [
         id="k8s_lb_container_exposure",
     ),
     pytest.param(
-        RelationshipEffect(
-            "AzureKubernetesCluster",
-            "MAPS_TO",
-            "KubernetesCluster",
-            scoped_to="target",
-        ),
-        K8S,
-        "MATCH (target:KubernetesCluster {id: $CLUSTER_ID})\n"
-        "MATCH (source:AzureKubernetesCluster)-[r:MAPS_TO]->(target:KubernetesCluster)\n"
-        "WHERE r.lastupdated <> $UPDATE_TAG\n"
-        "WITH r LIMIT $LIMIT_SIZE\n"
-        "DELETE r",
-        id="k8s_aks_cluster",
-    ),
-    pytest.param(
         PropertyEffect(
             "ScalewayInstance", ("exposed_internet", "exposed_internet_type")
         ),

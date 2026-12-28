@@ -63,6 +63,29 @@ def _azure_scope_from_provider_id(
     return match.group(1).lower(), match.group(2).lower()
 
 
+def get_azure_scope(client: K8sClient) -> tuple[str | None, str | None]:
+    """Return an AKS cluster's subscription and node resource group, lowercased.
+
+    The Kubernetes API reports them only in the nodes' providerIDs.
+    """
+    try:
+        for node in get_nodes(client):
+            provider_id = node.spec.provider_id if node.spec else None
+            # Virtual nodes and nodes that are still joining have no providerID.
+            if provider_id:
+                return _azure_scope_from_provider_id(provider_id)
+    except ApiException as err:
+        if err.status not in (401, 403):
+            raise
+        logger.warning(
+            "Cartography lacks permission to list nodes on cluster %s (status %s). "
+            "Skipping the link to its AKS cluster.",
+            client.name,
+            err.status,
+        )
+    return None, None
+
+
 def transform_nodes(
     nodes: Iterable[V1Node],
     cluster_name: str,

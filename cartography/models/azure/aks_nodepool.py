@@ -21,6 +21,16 @@ class AzureKubernetesNodePoolProperties(CartographyNodeProperties):
         "id", description="Full Azure resource ID of the agent pool."
     )
     name: PropertyRef = PropertyRef("name", description="Name of the agent pool.")
+    subscription_id: PropertyRef = PropertyRef(
+        "AZURE_SUBSCRIPTION_ID",
+        set_in_kwargs=True,
+        description="ID of the Azure subscription that contains the agent pool.",
+    )
+    node_resource_group: PropertyRef = PropertyRef(
+        "NODE_RESOURCE_GROUP",
+        set_in_kwargs=True,
+        description="Name of the resource group that holds the nodes of the agent pool's cluster.",
+    )
     provisioning_state: PropertyRef = PropertyRef(
         "provisioning_state",
         description="Current provisioning state of the agent pool.",

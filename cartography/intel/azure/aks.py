@@ -159,6 +159,7 @@ def load_agent_pools(
     data: list[dict[str, Any]],
     subscription_id: str,
     cluster_id: str,
+    node_resource_group: str | None,
     update_tag: int,
 ) -> None:
     load(
@@ -168,6 +169,7 @@ def load_agent_pools(
         lastupdated=update_tag,
         AZURE_SUBSCRIPTION_ID=subscription_id,
         CLUSTER_ID=cluster_id,
+        NODE_RESOURCE_GROUP=node_resource_group,
     )
 
 
@@ -237,6 +239,7 @@ def sync(
                 transformed_pools,
                 subscription_id,
                 cluster_id,
+                (cluster.get("properties") or {}).get("nodeResourceGroup"),
                 update_tag,
             )
 

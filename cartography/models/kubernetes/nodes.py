@@ -199,6 +199,34 @@ class KubernetesNodeToGKENodePoolRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class KubernetesNodeToAKSAgentPoolRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+# (:KubernetesNode)-[:MEMBER_OF]->(:AzureKubernetesAgentPool)
+class KubernetesNodeToAKSAgentPoolRel(CartographyRelSchema):
+    """Links a node to the AKS agent pool named by its `kubernetes.azure.com/agentpool` or `agentpool` label, within the cluster that owns the node resource group."""
+
+    target_node_label: str = "AzureKubernetesAgentPool"
+    # Azure and the kubelet report the first two with different casing.
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {
+            "subscription_id": PropertyRef("azure_subscription_id", ignore_case=True),
+            "node_resource_group": PropertyRef(
+                "azure_resource_group", ignore_case=True
+            ),
+            "name": PropertyRef("aks_agent_pool"),
+        }
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "MEMBER_OF"
+    properties: KubernetesNodeToAKSAgentPoolRelProperties = (
+        KubernetesNodeToAKSAgentPoolRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class KubernetesNodeSchema(CartographyNodeSchema):
     "A worker node registered with a Kubernetes cluster."
 
@@ -212,5 +240,6 @@ class KubernetesNodeSchema(CartographyNodeSchema):
             KubernetesNodeToEC2InstanceRel(),
             KubernetesNodeToGCPInstanceRel(),
             KubernetesNodeToGKENodePoolRel(),
+            KubernetesNodeToAKSAgentPoolRel(),
         ]
     )

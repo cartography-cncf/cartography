@@ -22,6 +22,11 @@ class AzureKubernetesClusterProperties(CartographyNodeProperties):
         "id", description="Full Azure resource ID of the AKS cluster."
     )
     name: PropertyRef = PropertyRef("name", description="Name of the AKS cluster.")
+    subscription_id: PropertyRef = PropertyRef(
+        "AZURE_SUBSCRIPTION_ID",
+        set_in_kwargs=True,
+        description="ID of the Azure subscription that contains the cluster.",
+    )
     location: PropertyRef = PropertyRef(
         "location", description="Azure region where the cluster is deployed."
     )

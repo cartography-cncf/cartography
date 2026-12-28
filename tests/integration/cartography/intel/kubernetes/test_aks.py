@@ -1,14 +1,19 @@
+from datetime import datetime
+from datetime import timezone
+from types import SimpleNamespace
+from typing import Any
+
+from kubernetes.client.models import V1ListMeta
+from kubernetes.client.models import V1Namespace
 from kubernetes.client.models import V1Node
+from kubernetes.client.models import V1NodeList
 from kubernetes.client.models import V1NodeSpec
 from kubernetes.client.models import V1ObjectMeta
+from kubernetes.client.models import VersionInfo
 
 import cartography.intel.azure.aks as aks
-from cartography.analysis.kubernetes.analysis import K8S_AKS_CLUSTER
-from cartography.intel.kubernetes.clusters import load_kubernetes_cluster
-from cartography.intel.kubernetes.nodes import cleanup
-from cartography.intel.kubernetes.nodes import load_nodes
-from cartography.intel.kubernetes.nodes import transform_nodes
-from cartography.util import run_typed_analysis_job
+from cartography.intel.kubernetes.clusters import sync_kubernetes_cluster
+from cartography.intel.kubernetes.nodes import sync_nodes
 
 SUBSCRIPTION_ID = "00000000-0000-0000-0000-0000000000AA"
 OTHER_SUBSCRIPTION_ID = "00000000-0000-0000-0000-0000000000BB"
@@ -56,6 +61,7 @@ def _load_azure(neo4j_session) -> None:
                 aks.transform_agent_pools(pools),
                 subscription_id,
                 cluster["id"],
+                cluster["properties"]["nodeResourceGroup"],
                 TAG,
             )
 
@@ -77,15 +83,43 @@ def _sync_cluster(neo4j_session, cluster_id: str, node_rg: str, tag: int) -> Non
             ("agentpool", "user"),
         )
     ]
-    load_kubernetes_cluster(
-        neo4j_session, [{"id": cluster_id, "name": cluster_id}], tag
-    )
-    load_nodes(
-        neo4j_session, transform_nodes(nodes, cluster_id), tag, cluster_id, cluster_id
+    # A virtual node has no providerID, so it can't identify the cluster.
+    nodes.insert(0, V1Node(metadata=V1ObjectMeta(name="virtual-node")))
+
+    def list_node(limit):
+        return V1NodeList(items=nodes, metadata=V1ListMeta())
+
+    client: Any = SimpleNamespace(
+        name=cluster_id,
+        external_id=cluster_id,
+        gke_cluster=None,
+        tls_diagnostics={},
+        core=SimpleNamespace(
+            list_node=list_node,
+            read_namespace=lambda _: V1Namespace(
+                metadata=V1ObjectMeta(
+                    uid=cluster_id,
+                    creation_timestamp=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                )
+            ),
+        ),
+        version=SimpleNamespace(
+            get_code=lambda: VersionInfo(
+                build_date="",
+                compiler="gc",
+                git_commit="",
+                git_tree_state="",
+                git_version="v1.33.0",
+                go_version="go1.24",
+                major="1",
+                minor="33",
+                platform="linux/amd64",
+            )
+        ),
     )
     params = {"UPDATE_TAG": tag, "CLUSTER_ID": cluster_id}
-    cleanup(neo4j_session, params)
-    run_typed_analysis_job(K8S_AKS_CLUSTER, neo4j_session, params)
+    sync_kubernetes_cluster(neo4j_session, client, tag, params)
+    sync_nodes(neo4j_session, client, tag, params)
 
 
 def _mapped(neo4j_session) -> set[tuple[str, str]]:
@@ -121,13 +155,12 @@ def test_aks_cluster_and_agent_pools_link(neo4j_session):
     }
 
 
-def test_stale_aks_links_are_removed_only_for_the_synced_cluster(neo4j_session):
+def test_node_leaves_agent_pool_that_no_longer_matches(neo4j_session):
     _load_azure(neo4j_session)
     _sync_cluster(neo4j_session, CLUSTER_ID, NODE_RG, TAG)
     _sync_cluster(neo4j_session, OTHER_CLUSTER_ID, OTHER_NODE_RG, TAG)
 
     _sync_cluster(neo4j_session, CLUSTER_ID, "MC_not-in-azure_eastus", TAG + 1)
 
-    assert _mapped(neo4j_session) == {(DEV["id"], OTHER_CLUSTER_ID)}
     assert _pools(neo4j_session, CLUSTER_ID) == set()
     assert len(_pools(neo4j_session, OTHER_CLUSTER_ID)) == 2
