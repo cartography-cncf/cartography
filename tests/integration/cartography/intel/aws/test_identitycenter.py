@@ -901,11 +901,17 @@ def test_sync_keeps_multi_region_instance_when_primary_region_fails(
 
     _sync_regions(neo4j_session, regions, 456)
 
+    assert check_nodes(neo4j_session, "AWSIdentityCenter", ["id"]) == {
+        (multi_region_instance["InstanceArn"],)
+    }
     assert check_nodes(neo4j_session, "AWSPermissionSet", ["region"]) == {
         ("us-east-1",)
     }
     assert check_nodes(neo4j_session, "AWSSSOUser", ["id"]) == {
         (user["UserId"],) for user in tests.data.aws.identitycenter.LIST_USERS
+    }
+    assert check_nodes(neo4j_session, "AWSSSOGroup", ["id"]) == {
+        (group["GroupId"],) for group in tests.data.aws.identitycenter.LIST_GROUPS
     }
 
 
