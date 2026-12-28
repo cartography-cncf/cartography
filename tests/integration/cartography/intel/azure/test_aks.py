@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+import pytest
 from azure.core.exceptions import HttpResponseError
 
 import cartography.intel.azure.aks as aks
@@ -111,12 +112,19 @@ def test_sync_aks_preserves_clusters_and_pools_azure_did_not_list(
 ):
     # Arrange: a sync that lists everything
     neo4j_session.run("MATCH (n:AzureKubernetesCluster) DETACH DELETE n")
+    neo4j_session.run("MATCH (n:AzureKubernetesAgentPool) DETACH DELETE n")
     neo4j_session.run(
         "MERGE (:AzureSubscription{id: $sub_id})", sub_id=TEST_SUBSCRIPTION_ID
     )
     clusters = [MagicMock(**{"as_dict.return_value": c}) for c in MOCK_CLUSTERS]
     pools = [MagicMock(**{"as_dict.return_value": p}) for p in MOCK_AGENT_POOLS]
     client = mock_client.return_value
+
+    def found():
+        return (
+            check_nodes(neo4j_session, "AzureKubernetesCluster", ["id"]),
+            check_nodes(neo4j_session, "AzureKubernetesAgentPool", ["id"]),
+        )
 
     def sync(update_tag, cluster_list, pool_list):
         client.managed_clusters.list.side_effect = cluster_list
@@ -131,18 +139,23 @@ def test_sync_aks_preserves_clusters_and_pools_azure_did_not_list(
                 "AZURE_SUBSCRIPTION_ID": TEST_SUBSCRIPTION_ID,
             },
         )
-        return (
-            check_nodes(neo4j_session, "AzureKubernetesCluster", ["id"]),
-            check_nodes(neo4j_session, "AzureKubernetesAgentPool", ["id"]),
-        )
+        return found()
 
     listed = sync(TEST_UPDATE_TAG, lambda: iter(clusters), lambda *_args: iter(pools))
-    refused = HttpResponseError("503")
+    outage = HttpResponseError("503")
+    unavailable = HttpResponseError("AKS is not registered")
+    unavailable.error = MagicMock(code="MissingSubscriptionRegistration")
 
-    # Act and assert: neither failure deletes what the first sync found
-    assert listed[0] and listed[1]
-    assert sync(TEST_UPDATE_TAG + 1, refused, refused) == listed
-    assert sync(TEST_UPDATE_TAG + 2, lambda: iter(clusters), refused) == listed
+    # Act and assert: no failure deletes what the first sync found
+    assert listed == (
+        {(c["id"],) for c in MOCK_CLUSTERS},
+        {(p["id"],) for p in MOCK_AGENT_POOLS},
+    )
+    with pytest.raises(HttpResponseError):
+        sync(TEST_UPDATE_TAG + 1, outage, outage)
+    assert found() == listed
+    assert sync(TEST_UPDATE_TAG + 2, unavailable, outage) == listed
+    assert sync(TEST_UPDATE_TAG + 3, lambda: iter(clusters), outage) == listed
 
 
 def test_load_aks_tags(neo4j_session):

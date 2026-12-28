@@ -18,6 +18,12 @@ from .util.credentials import Credentials
 
 logger = logging.getLogger(__name__)
 
+# AKS is blocked by policy or not registered in the subscription. Any
+# other error means the listing is incomplete, so it must not reach cleanup.
+_PROVIDER_UNAVAILABLE_CODES = frozenset(
+    {"DisallowedProvider", "MissingSubscriptionRegistration"},
+)
+
 
 def _get_resource_group_from_id(resource_id: str) -> str:
     """
@@ -40,12 +46,16 @@ def _get_resource_group_from_id(resource_id: str) -> str:
 def get_aks_clusters(
     client: ContainerServiceClient, subscription_id: str
 ) -> list[dict] | None:
-    """Return the subscription's clusters, or None if Azure did not list them."""
+    """Return the subscription's clusters, or None if AKS is unavailable in it."""
     try:
         return [cluster.as_dict() for cluster in client.managed_clusters.list()]
-    except (ClientAuthenticationError, HttpResponseError) as e:
+    except HttpResponseError as error:
+        if error.error is None or error.error.code not in _PROVIDER_UNAVAILABLE_CODES:
+            raise
         logger.warning(
-            f"Failed to get AKS clusters for subscription {subscription_id}: {str(e)}"
+            "Skipping AKS for subscription %s: %s",
+            subscription_id,
+            error,
         )
         return None
 
@@ -206,11 +216,6 @@ def sync(
 
     clusters = get_aks_clusters(client, subscription_id)
     if clusters is None:
-        # An unanswered list is not an empty one: cleaning up after it would delete
-        # every cluster of the subscription.
-        logger.warning(
-            f"Preserving existing AKS clusters for subscription {subscription_id}."
-        )
         return
     transformed_clusters = transform_aks_clusters(clusters)
     load_aks_clusters(neo4j_session, transformed_clusters, subscription_id, update_tag)
