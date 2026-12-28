@@ -808,75 +808,104 @@ def test_sync_skips_instance_owned_by_other_account(
     assert check_nodes(neo4j_session, "AWSSSOGroup", ["id"]) == set()
 
 
-@patch.object(
-    cartography.intel.aws.identitycenter, "get_user_group_memberships", return_value={}
-)
-@patch.object(
-    cartography.intel.aws.identitycenter, "get_group_permissionsets", return_value=[]
-)
-@patch.object(
-    cartography.intel.aws.identitycenter, "get_user_permissionsets", return_value=[]
-)
-@patch.object(cartography.intel.aws.identitycenter, "get_sso_groups", return_value=[])
-@patch.object(
-    cartography.intel.aws.identitycenter,
-    "get_sso_users",
-    return_value=tests.data.aws.identitycenter.LIST_USERS,
-)
-@patch.object(cartography.intel.aws.identitycenter, "get_permission_sets")
-@patch.object(
-    cartography.intel.aws.identitycenter,
-    "get_identity_center_instances",
-    return_value=[
-        {
-            **tests.data.aws.identitycenter.LIST_INSTANCES[0],
-            "OwnerAccountId": TEST_ACCOUNT_ID,
-            "PrimaryRegion": "us-east-1",
-        }
-    ],
-)
-def test_sync_multi_region_instance_from_its_primary_region(
-    mock_instances,
-    mock_permission_sets,
-    mock_users,
-    mock_groups,
-    mock_user_permissionsets,
-    mock_group_permissionsets,
-    mock_memberships,
-    neo4j_session,
-):
-    """
-    A replica region returns the same instance as the primary region. It must not
-    overwrite the region that the primary region wrote.
-    """
+@pytest.fixture
+def multi_region_instance(neo4j_session, monkeypatch):
+    """An instance with primary region us-east-1 that every region returns."""
     neo4j_session.run("MATCH (n) DETACH DELETE n")
     neo4j_session.run("MERGE (:AWSAccount {id: $id})", id=TEST_ACCOUNT_ID)
+    data = tests.data.aws.identitycenter
+    instance = {**data.LIST_INSTANCES[0], "PrimaryRegion": "us-east-1"}
 
-    def permission_sets(_session, _instance_arn, region):
+    def get_permission_sets(_session, _instance_arn, region):
         if region != "us-east-1":
             raise PermissionSetSyncNotSupported("primary region only")
-        return tests.data.aws.identitycenter.LIST_PERMISSION_SETS
+        return data.LIST_PERMISSION_SETS
 
-    mock_permission_sets.side_effect = permission_sets
+    module = cartography.intel.aws.identitycenter
+    monkeypatch.setattr(
+        module, "get_identity_center_instances", lambda *_args: [instance]
+    )
+    monkeypatch.setattr(module, "get_permission_sets", get_permission_sets)
+    monkeypatch.setattr(module, "get_sso_users", lambda *_args: data.LIST_USERS)
+    monkeypatch.setattr(module, "get_sso_groups", lambda *_args: data.LIST_GROUPS)
+    monkeypatch.setattr(module, "get_user_permissionsets", lambda *_args: [])
+    monkeypatch.setattr(module, "get_group_permissionsets", lambda *_args: [])
+    monkeypatch.setattr(module, "get_user_group_memberships", lambda *_args: {})
+    return instance
 
+
+def _sync_regions(neo4j_session, regions, update_tag):
     cartography.intel.aws.identitycenter.sync_identity_center_instances(
         neo4j_session,
         boto3_session=None,
-        regions=["us-east-1", "us-west-2"],
+        regions=regions,
         current_aws_account_id=TEST_ACCOUNT_ID,
-        update_tag=123,
-        common_job_parameters={"AWS_ID": TEST_ACCOUNT_ID, "UPDATE_TAG": 123},
+        update_tag=update_tag,
+        common_job_parameters={"AWS_ID": TEST_ACCOUNT_ID, "UPDATE_TAG": update_tag},
     )
 
+
+@pytest.mark.parametrize(
+    ("regions", "expected_region", "expected_permission_set_regions"),
+    [
+        pytest.param(
+            ["us-east-1", "us-west-2"],
+            "us-east-1",
+            {("us-east-1",)},
+            id="replica-does-not-overwrite-primary",
+        ),
+        pytest.param(
+            ["us-west-2"], "us-west-2", set(), id="replica-when-primary-is-not-synced"
+        ),
+    ],
+)
+def test_sync_multi_region_instance(
+    multi_region_instance,
+    neo4j_session,
+    regions,
+    expected_region,
+    expected_permission_set_regions,
+):
+    _sync_regions(neo4j_session, regions, 123)
+
     assert check_nodes(neo4j_session, "AWSIdentityCenter", ["region"]) == {
-        ("us-east-1",)
+        (expected_region,)
     }
+    assert (
+        check_nodes(neo4j_session, "AWSPermissionSet", ["region"])
+        == expected_permission_set_regions
+    )
+    assert check_nodes(neo4j_session, "AWSSSOUser", ["id", "region"]) == {
+        (user["UserId"], expected_region)
+        for user in tests.data.aws.identitycenter.LIST_USERS
+    }
+    assert check_nodes(neo4j_session, "AWSSSOGroup", ["id", "region"]) == {
+        (group["GroupId"], expected_region)
+        for group in tests.data.aws.identitycenter.LIST_GROUPS
+    }
+
+
+def test_sync_keeps_multi_region_instance_when_primary_region_fails(
+    multi_region_instance, neo4j_session, monkeypatch
+):
+    regions = ["us-east-1", "us-west-2"]
+    _sync_regions(neo4j_session, regions, 123)
+    # aws_handle_regions returns an empty list for a region that times out.
+    monkeypatch.setattr(
+        cartography.intel.aws.identitycenter,
+        "get_identity_center_instances",
+        lambda _session, region: (
+            [] if region == "us-east-1" else [multi_region_instance]
+        ),
+    )
+
+    _sync_regions(neo4j_session, regions, 456)
+
     assert check_nodes(neo4j_session, "AWSPermissionSet", ["region"]) == {
         ("us-east-1",)
     }
-    assert check_nodes(neo4j_session, "AWSSSOUser", ["id", "region"]) == {
-        (user["UserId"], "us-east-1")
-        for user in tests.data.aws.identitycenter.LIST_USERS
+    assert check_nodes(neo4j_session, "AWSSSOUser", ["id"]) == {
+        (user["UserId"],) for user in tests.data.aws.identitycenter.LIST_USERS
     }
 
 

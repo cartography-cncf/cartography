@@ -850,6 +850,8 @@ def sync_identity_center_instances(
     operations, so it is used only when the primary region is not synced.
     """
     logger.info(f"Syncing Identity Center instances for regions {regions}")
+    synced_instance_arns: set[str] = set()
+    skipped_replica_arns: set[str] = set()
     for region in regions:
         logger.info(f"Syncing Identity Center instances for region {region}")
         instances = get_identity_center_instances(boto3_session, region)
@@ -876,6 +878,7 @@ def sync_identity_center_instances(
                     region,
                     primary_region,
                 )
+                skipped_replica_arns.add(inst["InstanceArn"])
                 continue
             owned_instances.append(inst)
 
@@ -896,5 +899,15 @@ def sync_identity_center_instances(
                 current_aws_account_id,
                 update_tag,
             )
+            synced_instance_arns.add(instance["InstanceArn"])
 
-    cleanup(neo4j_session, common_job_parameters)
+    # A replica proves that the instance still exists, so when its primary region
+    # did not return it, that region failed and cleanup would delete current data.
+    cleanup_safe = skipped_replica_arns <= synced_instance_arns
+    if cleanup_safe:
+        cleanup(neo4j_session, common_job_parameters)
+    else:
+        logger.warning(
+            "Skipping Identity Center cleanup for account %s because the primary region of an instance could not be read. Preserving last-known-good Identity Center state.",
+            current_aws_account_id,
+        )
