@@ -19,6 +19,7 @@ from cartography.intel.kubernetes.util import format_resource_quantities
 from cartography.intel.kubernetes.util import get_gke_cluster_ref
 from cartography.intel.kubernetes.util import get_gpu_quantity
 from cartography.intel.kubernetes.util import k8s_paginate
+from cartography.intel.kubernetes.util import k8s_paginate_pages
 from cartography.intel.kubernetes.util import K8sClient
 from cartography.models.kubernetes.nodes import KubernetesNodeSchema
 from cartography.util import timeit
@@ -66,10 +67,11 @@ def _azure_scope_from_provider_id(
 def get_azure_scope(client: K8sClient) -> tuple[str | None, str | None]:
     """Return an AKS cluster's subscription and node resource group, lowercased.
 
-    The Kubernetes API reports them only in the nodes' providerIDs.
+    The Kubernetes API reports them only in the nodes' providerIDs. One small page is
+    enough, and it bounds the cost on clusters whose nodes have no providerID.
     """
     try:
-        for node in get_nodes(client):
+        for node in next(k8s_paginate_pages(client.core.list_node, limit=10), []):
             provider_id = node.spec.provider_id if node.spec else None
             # Virtual nodes and nodes that are still joining have no providerID.
             if provider_id:
