@@ -733,3 +733,140 @@ def test_sync_ghcr_links_image_by_oci_source_label(
     # Assert
     assert image_sources() == expected_images
     assert packaged_from() == expected_packaged_from
+
+
+@patch.object(
+    cartography.intel.github.supply_chain,
+    "get_dockerfiles_for_repos",
+    return_value=[],
+)
+@patch.object(
+    cartography.intel.github.container_image_attestations,
+    "fetch_all_rest_api_pages",
+)
+@patch.object(
+    cartography.intel.github.container_images,
+    "fetch_ghcr_blob",
+    side_effect=_blob_side_effect,
+)
+@patch.object(
+    cartography.intel.github.container_images,
+    "fetch_ghcr_manifest",
+    side_effect=_manifest_side_effect,
+)
+@patch(
+    "cartography.intel.github.packages.fetch_all_rest_api_pages",
+    side_effect=_packages_pagination_side_effect,
+)
+def test_supply_chain_provenance_matches_a_dependency_uri(
+    mock_pages,
+    mock_manifest,
+    mock_blob,
+    mock_attestations,
+    mock_dockerfiles,
+    neo4j_session,
+):
+    """
+    Without ``workflow.repository`` the attestation names its source only by a
+    SLSA dependency URI, ``git+<repo>.git@<ref>``. It must still match the
+    ``GitHubRepository`` by provenance.
+    """
+    neo4j_session.run("MATCH (n) DETACH DELETE n").consume()
+    _seed_org_and_repo(neo4j_session)
+    statement = json.loads(json.dumps(SLSA_STATEMENT_API_LATEST))
+    build_definition = statement["predicate"]["buildDefinition"]
+    del build_definition["externalParameters"]["workflow"]["repository"]
+    build_definition["resolvedDependencies"][0][
+        "uri"
+    ] = f"git+{REPO_URL}.git@refs/heads/main"
+    payload = base64.b64encode(json.dumps(statement).encode("utf-8")).decode("ascii")
+
+    def attestations(token, base_url, endpoint, result_key):
+        if DIGEST_API_LATEST.replace(":", "%3A") not in endpoint:
+            return []
+        return [
+            {
+                "id": 9001,
+                "predicate_type": statement["predicateType"],
+                "bundle": {"dsseEnvelope": {"payload": payload}},
+            },
+        ]
+
+    mock_attestations.side_effect = attestations
+
+    def sync() -> None:
+        fetch_result = cartography.intel.github.packages.sync_packages(
+            neo4j_session,
+            FAKE_TOKEN,
+            TEST_GITHUB_URL,
+            TEST_ORG,
+            TEST_UPDATE_TAG,
+            TEST_JOB_PARAMS,
+        )
+        raw_manifests, _, tag_rows, observed_skipped = (
+            cartography.intel.github.container_images.sync_container_images(
+                neo4j_session,
+                FAKE_TOKEN,
+                TEST_GITHUB_URL,
+                TEST_ORG,
+                fetch_result.packages,
+                TEST_UPDATE_TAG,
+                TEST_JOB_PARAMS,
+            )
+        )
+        cartography.intel.github.container_image_tags.sync_container_image_tags(
+            neo4j_session,
+            TEST_ORG,
+            tag_rows,
+            TEST_UPDATE_TAG,
+            TEST_JOB_PARAMS,
+        )
+        cartography.intel.github.container_image_attestations.sync_container_image_attestations(
+            neo4j_session,
+            FAKE_TOKEN,
+            TEST_GITHUB_URL,
+            TEST_ORG,
+            raw_manifests,
+            TEST_UPDATE_TAG,
+            TEST_JOB_PARAMS,
+            additional_observed_digests=observed_skipped,
+        )
+        cartography.intel.github.supply_chain.sync(
+            neo4j_session,
+            FAKE_TOKEN,
+            TEST_GITHUB_URL,
+            TEST_ORG,
+            TEST_UPDATE_TAG,
+            TEST_JOB_PARAMS,
+            [{"url": REPO_URL}],
+            workflows=None,
+        )
+
+    def packaged_from() -> list[dict]:
+        return neo4j_session.run(
+            """
+            MATCH (:GitHubContainerImage {digest: $digest})-[r:PACKAGED_FROM]->(repo)
+            RETURN repo.id AS repo, r.match_method AS method
+            """,
+            digest=DIGEST_API_LATEST,
+        ).data()
+
+    expected = [{"repo": REPO_URL, "method": "provenance"}]
+    sync()
+    assert packaged_from() == expected
+
+    # Put back what earlier versions stored: the raw URI, which matched no repository.
+    neo4j_session.run(
+        """
+        MATCH (image:GitHubContainerImage {digest: $digest})
+        MATCH (attestation:GitHubContainerImageAttestation {attests_digest: $digest})
+        SET image.source_uri = $raw_uri, attestation.source_uri = $raw_uri
+        WITH image
+        MATCH (image)-[r:PACKAGED_FROM]->()
+        DELETE r
+        """,
+        digest=DIGEST_API_LATEST,
+        raw_uri=f"git+{REPO_URL}.git@refs/heads/main",
+    ).consume()
+    sync()
+    assert packaged_from() == expected
