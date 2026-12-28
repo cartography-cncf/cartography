@@ -70,9 +70,10 @@ def _decode_dsse_payload(envelope: dict[str, Any]) -> dict[str, Any] | None:
 def _normalize_source_uri(uri: str | None) -> str | None:
     """
     Return the repository URL a SLSA source URI names, so it can equal
-    ``GitHubRepository.id``. A ``git+https://host/org/repo@ref`` dependency URI
-    loses its ``git+`` prefix and its ``@ref``. A URI that is not repo-shaped
-    is returned as-is and stays unmatched.
+    ``GitHubRepository.id``. ``git+https://github.com/acme/api.git@refs/heads/main``
+    and ``git+ssh://git@github.com/acme/api.git@refs/heads/main`` both become
+    ``https://github.com/acme/api``. A URI that names no repository, such as
+    ``pkg:docker/python@3.12``, is returned as-is.
     """
     if not uri:
         return uri
