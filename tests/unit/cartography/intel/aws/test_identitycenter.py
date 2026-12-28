@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock
 
 import botocore.exceptions
+import pytest
 
 from cartography.intel.aws.identitycenter import (
     _is_permission_set_sync_unsupported_error,
@@ -95,28 +96,21 @@ def test_get_role_assignments_access_denied():
     )
 
 
-def test_is_permission_set_sync_unsupported_error():
-    """Test that we correctly identify the ValidationException for unsupported instances."""
+@pytest.mark.parametrize(
+    "message",
+    [
+        "The operation is not supported for this Identity Center instance",
+        "This operation is not supported for account instances of IAM Identity Center.",
+        "This operation is supported only in the primary Region of the IAM Identity Center instance.",
+    ],
+)
+def test_is_permission_set_sync_unsupported_error(message):
+    """Test that we correctly identify the ValidationException for unsupported calls."""
     error = botocore.exceptions.ClientError(
         error_response={
             "Error": {
                 "Code": "ValidationException",
-                "Message": "The operation is not supported for this Identity Center instance",
-            },
-        },
-        operation_name="ListPermissionSets",
-    )
-
-    assert _is_permission_set_sync_unsupported_error(error)
-
-
-def test_is_permission_set_sync_unsupported_error_for_account_instance_message():
-    """Test support for AWS account-instance specific unsupported error wording."""
-    error = botocore.exceptions.ClientError(
-        error_response={
-            "Error": {
-                "Code": "ValidationException",
-                "Message": "This operation is not supported for account instances of IAM Identity Center.",
+                "Message": message,
             },
         },
         operation_name="ListPermissionSets",

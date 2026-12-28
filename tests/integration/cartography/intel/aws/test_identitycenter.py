@@ -809,6 +809,78 @@ def test_sync_skips_instance_owned_by_other_account(
 
 
 @patch.object(
+    cartography.intel.aws.identitycenter, "get_user_group_memberships", return_value={}
+)
+@patch.object(
+    cartography.intel.aws.identitycenter, "get_group_permissionsets", return_value=[]
+)
+@patch.object(
+    cartography.intel.aws.identitycenter, "get_user_permissionsets", return_value=[]
+)
+@patch.object(cartography.intel.aws.identitycenter, "get_sso_groups", return_value=[])
+@patch.object(
+    cartography.intel.aws.identitycenter,
+    "get_sso_users",
+    return_value=tests.data.aws.identitycenter.LIST_USERS,
+)
+@patch.object(cartography.intel.aws.identitycenter, "get_permission_sets")
+@patch.object(
+    cartography.intel.aws.identitycenter,
+    "get_identity_center_instances",
+    return_value=[
+        {
+            **tests.data.aws.identitycenter.LIST_INSTANCES[0],
+            "OwnerAccountId": TEST_ACCOUNT_ID,
+            "PrimaryRegion": "us-east-1",
+        }
+    ],
+)
+def test_sync_multi_region_instance_from_its_primary_region(
+    mock_instances,
+    mock_permission_sets,
+    mock_users,
+    mock_groups,
+    mock_user_permissionsets,
+    mock_group_permissionsets,
+    mock_memberships,
+    neo4j_session,
+):
+    """
+    A replica region returns the same instance as the primary region. It must not
+    overwrite the region that the primary region wrote.
+    """
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    neo4j_session.run("MERGE (:AWSAccount {id: $id})", id=TEST_ACCOUNT_ID)
+
+    def permission_sets(_session, _instance_arn, region):
+        if region != "us-east-1":
+            raise PermissionSetSyncNotSupported("primary region only")
+        return tests.data.aws.identitycenter.LIST_PERMISSION_SETS
+
+    mock_permission_sets.side_effect = permission_sets
+
+    cartography.intel.aws.identitycenter.sync_identity_center_instances(
+        neo4j_session,
+        boto3_session=None,
+        regions=["us-east-1", "us-west-2"],
+        current_aws_account_id=TEST_ACCOUNT_ID,
+        update_tag=123,
+        common_job_parameters={"AWS_ID": TEST_ACCOUNT_ID, "UPDATE_TAG": 123},
+    )
+
+    assert check_nodes(neo4j_session, "AWSIdentityCenter", ["region"]) == {
+        ("us-east-1",)
+    }
+    assert check_nodes(neo4j_session, "AWSPermissionSet", ["region"]) == {
+        ("us-east-1",)
+    }
+    assert check_nodes(neo4j_session, "AWSSSOUser", ["id", "region"]) == {
+        (user["UserId"], "us-east-1")
+        for user in tests.data.aws.identitycenter.LIST_USERS
+    }
+
+
+@patch.object(
     cartography.intel.aws.identitycenter,
     "get_user_group_memberships",
     return_value={},
