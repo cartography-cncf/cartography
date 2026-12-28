@@ -17,6 +17,7 @@ import json
 import logging
 from typing import Any
 from urllib.parse import quote
+from urllib.parse import urlsplit
 
 import neo4j
 
@@ -25,6 +26,7 @@ from cartography.client.github.container_images import get_ghcr_enriched_attesta
 from cartography.graph.job import GraphJob
 from cartography.intel.github.util import fetch_all_rest_api_pages
 from cartography.intel.github.util import rest_api_base_url
+from cartography.intel.supply_chain import normalize_vcs_url
 from cartography.models.github.container_image_attestations import (
     GitHubContainerImageAttestationSchema,
 )
@@ -63,6 +65,23 @@ def _decode_dsse_payload(envelope: dict[str, Any]) -> dict[str, Any] | None:
         logger.debug("Failed to JSON-decode DSSE payload: %s", exc)
         return None
     return result if isinstance(result, dict) else None
+
+
+def _normalize_source_uri(uri: str | None) -> str | None:
+    """
+    Return the repository URL a SLSA source URI names, so it can equal
+    ``GitHubRepository.id``. A ``git+https://host/org/repo@ref`` dependency URI
+    loses its ``git+`` prefix and its ``@ref``. A URI that is not repo-shaped
+    is returned as-is and stays unmatched.
+    """
+    if not uri:
+        return uri
+    if uri.startswith("git+"):
+        parts = urlsplit(uri[len("git+") :])
+        uri = parts._replace(path=parts.path.partition("@")[0]).geturl()
+    if uri.startswith(("https://", "http://", "git@")):
+        return normalize_vcs_url(uri)
+    return uri
 
 
 def _extract_provenance(statement: dict[str, Any]) -> dict[str, str | None]:
@@ -112,7 +131,7 @@ def _extract_provenance(statement: dict[str, Any]) -> dict[str, str | None]:
             source_file = source_file or config_source.get("entryPoint")
 
     return {
-        "source_uri": source_uri,
+        "source_uri": _normalize_source_uri(source_uri),
         "source_revision": source_revision,
         "source_file": source_file,
     }
