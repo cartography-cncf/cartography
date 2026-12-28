@@ -12,6 +12,7 @@ def test_transform_aks_clusters_handles_hybrid_model_dicts() -> None:
                     "provisioningState": "Succeeded",
                     "kubernetesVersion": "1.28.5",
                     "fqdn": "cluster-1.example",
+                    "privateFQDN": "cluster-1.private.example",
                     "nodeResourceGroup": "MC_rg-1_cluster-1_eastus",
                     "oidcIssuerProfile": {
                         "enabled": True,
@@ -38,7 +39,7 @@ def test_transform_aks_clusters_handles_hybrid_model_dicts() -> None:
             "provisioning_state": "Succeeded",
             "kubernetes_version": "1.28.5",
             "fqdn": "cluster-1.example",
-            "private_fqdn": None,
+            "private_fqdn": "cluster-1.private.example",
             "node_resource_group": "MC_rg-1_cluster-1_eastus",
             "oidc_issuer_url": "https://eastus.oic.example/tenant/issuer/",
             "entra_integration_enabled": True,

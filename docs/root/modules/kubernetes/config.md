@@ -370,7 +370,8 @@ The cluster's subscription and node resource group are read from each node's
   and the node resource group. Azure requires a separate node resource group for each
   cluster, so clusters that share a name don't collide.
 - `KubernetesNode -[:MEMBER_OF]-> AzureKubernetesAgentPool`, matched on the node's
-  `kubernetes.azure.com/agentpool` label within the mapped cluster.
+  `kubernetes.azure.com/agentpool` label, or the older `agentpool` label, within the
+  mapped cluster.
 - `KubernetesService`, `KubernetesIngress`, and `KubernetesGateway -[:USES_LOAD_BALANCER]->
   AzureLoadBalancer`, matched on the status IP address. Public addresses match the
   `AzurePublicIPAddress` of a frontend IP configuration, only for load balancers in the
