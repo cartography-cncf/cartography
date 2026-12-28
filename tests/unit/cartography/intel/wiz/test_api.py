@@ -2,11 +2,13 @@ import logging
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler
 from http.server import ThreadingHTTPServer
+from threading import Event
 from threading import Thread
 
 import pytest
 import requests
 
+import cartography.intel.wiz.api
 import cartography.intel.wiz.findings
 import cartography.intel.wiz.issues
 from cartography.intel.wiz.api import build_session
@@ -38,6 +40,10 @@ class FakeSession:
         return self.responses.pop(0)
 
 
+# A scripted status that makes the server hold the request past the read timeout.
+STALL = 0
+
+
 @pytest.fixture  # type: ignore[misc]
 def wiz_api() -> Iterator[tuple[str, list[int]]]:
     statuses: list[int] = []
@@ -46,6 +52,10 @@ def wiz_api() -> Iterator[tuple[str, list[int]]]:
         def do_POST(self) -> None:
             self.rfile.read(int(self.headers["Content-Length"]))
             status = statuses.pop(0)
+            if status == STALL:
+                Event().wait(1)
+                self.close_connection = True
+                return
             body = b'{"data": {"ok": true}}'
             self.send_response(status)
             if status == 429:
@@ -90,6 +100,30 @@ def test_graphql_query_raises_when_rate_limit_persists(wiz_api, mocker):
         graphql_query(build_session(), url, "token", "query {}", {})
 
     assert statuses == []
+
+
+def test_graphql_query_recovers_from_repeated_read_timeouts(wiz_api, mocker):
+    url, statuses = wiz_api
+    statuses.extend([STALL, STALL, STALL, 200])
+    mocker.patch("urllib3.util.retry.time.sleep")
+    mocker.patch.object(cartography.intel.wiz.api, "_TIMEOUT", (5, 0.3))
+
+    data = graphql_query(build_session(), url, "token", "query {}", {})
+
+    assert data == {"ok": True}
+    assert statuses == []
+
+
+def test_graphql_query_raises_when_read_timeouts_persist(wiz_api, mocker):
+    url, statuses = wiz_api
+    statuses.extend([STALL] * 4 + [200])
+    mocker.patch("urllib3.util.retry.time.sleep")
+    mocker.patch.object(cartography.intel.wiz.api, "_TIMEOUT", (5, 0.3))
+
+    with pytest.raises(requests.ConnectionError, match="Read timed out"):
+        graphql_query(build_session(), url, "token", "query {}", {})
+
+    assert statuses == [200]
 
 
 def test_get_access_token_uses_client_credentials_payload():
