@@ -75,6 +75,10 @@ class KubernetesNodeNodeProperties(CartographyNodeProperties):
         "azure_resource_group",
         description="Lowercased node resource group parsed from an AKS node's `provider_id`; null for non-Azure providers. AKS creates the cluster's Azure load balancers in this resource group.",
     )
+    aks_agent_pool: PropertyRef = PropertyRef(
+        "aks_agent_pool",
+        description='AKS agent pool name from the Kubernetes `Node.metadata.labels["kubernetes.azure.com/agentpool"]` label, or the older `agentpool` label; null for non-AKS nodes.',
+    )
     gke_node_pool: PropertyRef = PropertyRef(
         "gke_node_pool",
         description='GKE node pool name from the Kubernetes `Node.metadata.labels["cloud.google.com/gke-nodepool"]` label; null for non-GKE nodes.',

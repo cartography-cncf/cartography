@@ -554,10 +554,17 @@ def _(effect: RelationshipEffect, scope: ScopeById | None) -> str:
     match = f"MATCH {pattern}"
     if scope:
         scoped_alias = effect.scoped_to
-        match = (
-            f"MATCH {_scope_match(scope, 'scope')}-[:{scope.rel_label}]->"
-            f"({scoped_alias})\n{match}"
+        scoped_label = (
+            effect.source_label if scoped_alias == "source" else effect.target_label
         )
+        if scoped_label == scope.label:
+            # A relationship on the scope node itself, which is not a RESOURCE of itself.
+            match = f"MATCH {_scope_match(scope, scoped_alias)}\n{match}"
+        else:
+            match = (
+                f"MATCH {_scope_match(scope, 'scope')}-[:{scope.rel_label}]->"
+                f"({scoped_alias})\n{match}"
+            )
 
     filters = ["r.lastupdated <> $UPDATE_TAG"]
     if effect.cleanup_where:

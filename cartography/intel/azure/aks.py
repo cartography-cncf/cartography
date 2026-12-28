@@ -82,6 +82,8 @@ def transform_aks_clusters(clusters: list[dict]) -> list[dict]:
         )
         public_network_access = properties.get("publicNetworkAccess")
         public_network_disabled = public_network_access == "Disabled"
+        # Azure omits aadProfile when Microsoft Entra integration is off.
+        aad_profile = properties.get("aadProfile")
         transformed_cluster = {
             "id": cluster.get("id"),
             "name": cluster.get("name"),
@@ -89,6 +91,16 @@ def transform_aks_clusters(clusters: list[dict]) -> list[dict]:
             "provisioning_state": properties.get("provisioningState"),
             "kubernetes_version": properties.get("kubernetesVersion"),
             "fqdn": properties.get("fqdn"),
+            "private_fqdn": properties.get("privateFQDN"),
+            "node_resource_group": properties.get("nodeResourceGroup"),
+            "oidc_issuer_url": (properties.get("oidcIssuerProfile") or {}).get(
+                "issuerURL"
+            ),
+            "entra_integration_enabled": aad_profile is not None,
+            "azure_rbac_enabled": bool((aad_profile or {}).get("enableAzureRBAC")),
+            "local_accounts_disabled": bool(properties.get("disableLocalAccounts")),
+            "power_state": (properties.get("powerState") or {}).get("code"),
+            "authorized_ip_ranges": api_server_access_profile.get("authorizedIPRanges"),
             "api_server_public_access": not is_private_cluster
             and not public_network_disabled,
         }

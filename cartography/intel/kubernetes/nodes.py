@@ -79,6 +79,11 @@ def transform_nodes(
         azure_subscription_id, azure_resource_group = _azure_scope_from_provider_id(
             provider_id
         )
+        aks_agent_pool = None
+        if azure_subscription_id:
+            aks_agent_pool = labels.get("kubernetes.azure.com/agentpool") or labels.get(
+                "agentpool"
+            )
         transformed.append(
             {
                 "id": f"{cluster_name}/{node.metadata.name}",
@@ -88,6 +93,7 @@ def transform_nodes(
                 "gcp_instance_id": instance_id_from_provider_id(provider_id),
                 "azure_subscription_id": azure_subscription_id,
                 "azure_resource_group": azure_resource_group,
+                "aks_agent_pool": aks_agent_pool,
                 "gke_node_pool": gke_node_pool,
                 "gke_node_pool_id": (
                     f"{gke_resource_name}/nodePools/{gke_node_pool}"

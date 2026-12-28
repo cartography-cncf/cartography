@@ -142,6 +142,16 @@ RETURN cloud.name, cloud.autopilot_enabled, node.name,
 
 Node pools in `GCE_METADATA` mode expose the node service account to pods.
 
+## AKS clusters without Kubernetes data
+
+AKS clusters that the Azure module found and the Kubernetes module doesn't cover:
+
+```cypher
+MATCH (sub:AzureSubscription)-[:RESOURCE]->(aks:AzureKubernetesCluster)
+WHERE NOT (aks)-[:MAPS_TO]->(:KubernetesCluster)
+RETURN sub.name, aks.name, aks.api_server_public_access, aks.power_state
+```
+
 ## AKS load balancer paths
 
 From an internet-facing Azure load balancer or Application Gateway to the pods behind it:
