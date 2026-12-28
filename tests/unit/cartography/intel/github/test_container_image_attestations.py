@@ -28,6 +28,11 @@ def _statement(workflow_repository: str | None, dependency_uri: str | None) -> d
         (None, f"git+{REPO_URL}@refs/heads/main", REPO_URL),
         (None, f"git+{REPO_URL}.git@refs/tags/v1.2.3", REPO_URL),
         (None, f"git+{REPO_URL}", REPO_URL),
+        (
+            None,
+            "git+ssh://git@github.com/simpsoncorp/sample_repo.git@refs/heads/main",
+            REPO_URL,
+        ),
         (None, "pkg:docker/library/python@3.12", "pkg:docker/library/python@3.12"),
         (None, None, None),
     ],

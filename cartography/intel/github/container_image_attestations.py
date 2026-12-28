@@ -79,6 +79,9 @@ def _normalize_source_uri(uri: str | None) -> str | None:
     if uri.startswith("git+"):
         parts = urlsplit(uri[len("git+") :])
         uri = parts._replace(path=parts.path.partition("@")[0]).geturl()
+    if uri.startswith("ssh://"):
+        parts = urlsplit(uri)
+        uri = f"https://{parts.hostname}{parts.path}"
     if uri.startswith(("https://", "http://", "git@")):
         return normalize_vcs_url(uri)
     return uri
