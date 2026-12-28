@@ -91,6 +91,9 @@ def test_bundle_url_attestation_yields_provenance(mock_get, mock_pages):
         _bundle_response(b"", status=403),
         _bundle_response(b"not snappy"),
         _bundle_response(bytes(cramjam.snappy.compress_raw(b"not json"))),
+        _bundle_response(
+            bytes(cramjam.snappy.compress_raw(b'{"dsseEnvelope": "not a dict"}')),
+        ),
     ],
 )
 @patch.object(attestations_module, "fetch_all_rest_api_pages")
@@ -106,3 +109,40 @@ def test_unreadable_bundle_url_is_skipped(mock_get, mock_pages, response):
     assert attestations_module.transform_attestations(
         "simpsoncorp", {"sha256:abc": fetched}
     ) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "response, cleaned_up",
+    [
+        (_bundle_response(b"", status=503), False),
+        (
+            _bundle_response(
+                bytes(cramjam.snappy.compress_raw(b'{"dsseEnvelope": {}}')),
+            ),
+            True,
+        ),
+    ],
+)
+@patch.object(attestations_module, "cleanup_attestations")
+@patch.object(attestations_module, "load_attestations")
+@patch.object(attestations_module, "get_ghcr_enriched_attestations", return_value=[])
+@patch.object(attestations_module, "fetch_all_rest_api_pages")
+@patch("requests.get")
+def test_failed_bundle_download_skips_cleanup(
+    mock_get, mock_pages, mock_enriched, mock_load, mock_cleanup, response, cleaned_up
+):
+    mock_get.return_value = response
+    mock_pages.return_value = [_attestation_served_by_url()]
+
+    attestations_module.sync_container_image_attestations(
+        None,
+        "token",
+        "https://api.github.com/graphql",
+        "simpsoncorp",
+        [],
+        1,
+        {"UPDATE_TAG": 1},
+        additional_observed_digests={"sha256:abc"},
+    )
+
+    assert mock_cleanup.called is cleaned_up

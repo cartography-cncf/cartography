@@ -40,6 +40,9 @@ from cartography.util import timeit
 logger = logging.getLogger(__name__)
 
 _BUNDLE_TIMEOUT = (60, 60)
+# A sigstore bundle is a few KB; the cap stops a corrupt length header from
+# allocating gigabytes.
+_BUNDLE_MAX_BYTES = 16 * 1024 * 1024
 
 
 def _digests_from_manifests(raw_manifests: list[dict[str, Any]]) -> list[str]:
@@ -80,7 +83,14 @@ def _fetch_bundle(bundle_url: str) -> dict[str, Any] | None:
     try:
         response = requests.get(bundle_url, timeout=_BUNDLE_TIMEOUT)
         response.raise_for_status()
-        bundle = json.loads(bytes(cramjam.snappy.decompress_raw(response.content)))
+        bundle = json.loads(
+            bytes(
+                cramjam.snappy.decompress_raw(
+                    response.content,
+                    max_output_size=_BUNDLE_MAX_BYTES,
+                ),
+            ),
+        )
     except (requests.RequestException, cramjam.DecompressionError, ValueError) as exc:
         logger.warning(
             "Skipping a GitHub attestation whose bundle could not be fetched "
@@ -225,6 +235,8 @@ def transform_attestations(
             if not bundle:
                 continue
             envelope = bundle.get("dsseEnvelope") or {}
+            if not isinstance(envelope, dict):
+                continue
             statement = _decode_dsse_payload(envelope) or {}
             predicate_type = statement.get("predicateType") or attestation.get(
                 "predicate_type",
@@ -343,6 +355,7 @@ def sync_container_image_attestations(
 
     attestations_by_digest: dict[str, list[dict[str, Any]]] = {}
     observed_and_skipped: set[str] = set()
+    bundle_fetch_failed = False
     for digest in digests:
         if digest in skip:
             observed_and_skipped.add(digest)
@@ -355,6 +368,9 @@ def sync_container_image_attestations(
         )
         if attestations:
             attestations_by_digest[digest] = attestations
+        bundle_fetch_failed |= any(
+            not att.get("bundle") and att.get("bundle_url") for att in attestations
+        )
 
     attestation_rows, provenance_rows = transform_attestations(
         organization,
@@ -383,6 +399,14 @@ def sync_container_image_attestations(
         update_tag,
     )
 
+    if bundle_fetch_failed:
+        # The attestations behind a failed download may still be stored, and
+        # cleanup would delete them as if GitHub no longer served them.
+        logger.warning(
+            "Skipping GHCR attestation cleanup for %s: a bundle download failed.",
+            organization,
+        )
+        return
     cleanup_params = dict(common_job_parameters)
     cleanup_params["org_url"] = org_url
     cleanup_attestations(neo4j_session, cleanup_params)
