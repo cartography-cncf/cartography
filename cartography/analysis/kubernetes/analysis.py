@@ -2,6 +2,7 @@ from cartography.graph.analysis import AddRelationship
 from cartography.graph.analysis import AddToSet
 from cartography.graph.analysis import AnalysisJob
 from cartography.graph.analysis import AnalysisStatement
+from cartography.graph.analysis import IncrementalMatch
 from cartography.graph.analysis import ScopeById
 from cartography.graph.analysis import SetProperty
 from cartography.graph.analysis import Var
@@ -357,13 +358,15 @@ K8S_AKS_CLUSTER = AnalysisJob(
                 ),
             ),
         ),
+        # Stale MAPS_TO edges are deleted after the statements, so read only current ones.
         AnalysisStatement(
             match="""
-            MATCH (n:KubernetesNode)<-[:RESOURCE]-(:KubernetesCluster)<-[:MAPS_TO]-(aks:AzureKubernetesCluster)
+            MATCH (n:KubernetesNode)<-[:RESOURCE]-(:KubernetesCluster)<-[m:MAPS_TO]-(aks:AzureKubernetesCluster)
             MATCH (aks)-[:HAS_AGENT_POOL]->(pool:AzureKubernetesAgentPool)
             WHERE pool.name = n.aks_agent_pool
             WITH DISTINCT n, pool
             """,
+            incremental_on=IncrementalMatch("m", relationship=True),
             effects=(
                 AddRelationship(
                     "n",

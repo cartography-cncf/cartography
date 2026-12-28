@@ -97,6 +97,15 @@ def _mapped(neo4j_session) -> set[tuple[str, str]]:
     return {(r["aks"], r["k"]) for r in result}
 
 
+def _pools(neo4j_session, cluster_name: str) -> set[tuple[str, str]]:
+    result = neo4j_session.run(
+        "MATCH (n:KubernetesNode{cluster_name: $name})-[:MEMBER_OF]->"
+        "(p:AzureKubernetesAgentPool) RETURN n.name AS node, p.id AS pool",
+        name=cluster_name,
+    )
+    return {(r["node"], r["pool"]) for r in result}
+
+
 def test_aks_cluster_and_agent_pools_link(neo4j_session):
     _load_azure(neo4j_session)
     _sync_cluster(neo4j_session, CLUSTER_ID, NODE_RG, TAG)
@@ -106,18 +115,13 @@ def test_aks_cluster_and_agent_pools_link(neo4j_session):
         (PROD["id"], CLUSTER_ID),
         (DEV["id"], OTHER_CLUSTER_ID),
     }
-    result = neo4j_session.run(
-        "MATCH (n:KubernetesNode{cluster_name: $name})-[:MEMBER_OF]->"
-        "(p:AzureKubernetesAgentPool) RETURN n.name AS node, p.id AS pool",
-        name=CLUSTER_ID,
-    )
-    assert {(r["node"], r["pool"]) for r in result} == {
+    assert _pools(neo4j_session, CLUSTER_ID) == {
         ("aks-system-0", f"{PROD['id']}/agentPools/system"),
         ("aks-user-0", f"{PROD['id']}/agentPools/user"),
     }
 
 
-def test_stale_aks_cluster_link_is_removed_only_for_the_synced_cluster(neo4j_session):
+def test_stale_aks_links_are_removed_only_for_the_synced_cluster(neo4j_session):
     _load_azure(neo4j_session)
     _sync_cluster(neo4j_session, CLUSTER_ID, NODE_RG, TAG)
     _sync_cluster(neo4j_session, OTHER_CLUSTER_ID, OTHER_NODE_RG, TAG)
@@ -125,3 +129,5 @@ def test_stale_aks_cluster_link_is_removed_only_for_the_synced_cluster(neo4j_ses
     _sync_cluster(neo4j_session, CLUSTER_ID, "MC_not-in-azure_eastus", TAG + 1)
 
     assert _mapped(neo4j_session) == {(DEV["id"], OTHER_CLUSTER_ID)}
+    assert _pools(neo4j_session, CLUSTER_ID) == set()
+    assert len(_pools(neo4j_session, OTHER_CLUSTER_ID)) == 2
