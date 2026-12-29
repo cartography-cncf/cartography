@@ -83,6 +83,13 @@ class GitHubRepositoryNodeProperties(CartographyNodeProperties):
     updatedat: PropertyRef = PropertyRef(
         "updatedat", description="Timestamp when the repository was last updated."
     )
+    pushedat: PropertyRef = PropertyRef(
+        "pushedat",
+        description=(
+            "Timestamp when the repository was last pushed to. Null when GitHub "
+            "doesn't report one."
+        ),
+    )
     fork: PropertyRef = PropertyRef(
         "fork", description="Whether the repository is a fork."
     )
