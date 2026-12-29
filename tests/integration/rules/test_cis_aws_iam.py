@@ -140,6 +140,47 @@ def test_root_mfa_flags_accounts_without_root_mfa(neo4j_session) -> None:
     assert count_rows[0]["count"] == 2
 
 
+def test_root_mfa_skips_only_accounts_without_root_credentials(neo4j_session) -> None:
+    # Arrange
+    _reset_graph(neo4j_session)
+    neo4j_session.run(
+        """
+        UNWIND [
+            {id: '111111111111', password: 0, keys: 0, certs: 0},
+            {id: '222222222222', password: 1, keys: 0, certs: 0},
+            {id: '333333333333', password: 0, keys: 1, certs: 0},
+            {id: '444444444444', password: 0, keys: 0, certs: 1},
+            {id: '555555555555', password: null, keys: 0, certs: 0}
+        ] AS row
+        CREATE (:AWSAccount {
+            id: row.id,
+            account_mfa_enabled: 0,
+            account_password_present: row.password,
+            account_access_keys_present: row.keys,
+            account_signing_certificates_present: row.certs
+        })
+        """
+    )
+    fact = _get_fact(aws_root_user_mfa_disabled)
+
+    # Act
+    findings = neo4j_session.execute_read(read_list_of_dicts_tx, fact.cypher_query)
+    visual_rows = list(neo4j_session.run(fact.cypher_visual_query))
+    count_rows = list(neo4j_session.run(fact.cypher_count_query))
+
+    # Assert
+    # 555555555555 was synced before the password signal existed, so it stays flagged.
+    assert {row["account_id"] for row in findings} == {
+        "222222222222",
+        "333333333333",
+        "444444444444",
+        "555555555555",
+    }
+    assert len(visual_rows) == 4
+    # The account without root credentials was evaluated and passes.
+    assert count_rows[0]["count"] == 5
+
+
 def test_admin_policy_flags_attached_full_admin_policies(neo4j_session) -> None:
     # Arrange
     _reset_graph(neo4j_session)

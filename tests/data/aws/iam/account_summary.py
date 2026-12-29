@@ -3,6 +3,7 @@ GET_ACCOUNT_SUMMARY_RESPONSE = {
     "MFADevices": 3,
     "MFADevicesInUse": 2,
     "AccountAccessKeysPresent": 0,
+    "AccountPasswordPresent": 1,
     "AccountSigningCertificatesPresent": 0,
     "Users": 5,
     "Groups": 3,
