@@ -1,0 +1,10 @@
+{
+  "name": "AWS Organizations account status property migration",
+  "statements": [
+    {
+      "__comment__": "DEPRECATED: AWS retired the Organizations account Status field on 2026-09-09. Lifecycle is stored on `state`. Clear the legacy `status` property left by older syncs. Idempotent. Remove in v1.0.0.",
+      "query": "MATCH (account:AWSAccount) WHERE account.status IS NOT NULL REMOVE account.status",
+      "iterative": false
+    }
+  ]
+}

@@ -25,6 +25,7 @@ from cartography.models.aws.service_control_policy import AWSServiceControlPolic
 from cartography.models.aws.service_control_policy import (
     AWSServiceControlPolicyStatementSchema,
 )
+from cartography.util import run_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -220,8 +221,6 @@ def transform_aws_organization_accounts(
                 "email": account.get("Email"),
                 "name": account.get("Name"),
                 "state": _get_account_state(account),
-                # TODO: Remove status after AWS retires it on 2026-09-09.
-                "status": account.get("Status"),
                 "joined_method": account.get("JoinedMethod"),
                 "joined_timestamp": account.get("JoinedTimestamp"),
                 "org_id": organization_id,
@@ -518,6 +517,14 @@ def load_aws_account_nodes_from_organization(
         AWSOrganizationAccountSchema(),
         list(aws_accounts),
         lastupdated=aws_update_tag,
+    )
+    # Older syncs wrote the retired Organizations `Status` field onto AWSAccount.
+    # `state` is the replacement. The job is idempotent and only removes the
+    # property; it does not touch `state`.
+    run_analysis_job(
+        "aws_organization_account_status_migration.json",
+        neo4j_session,
+        {"UPDATE_TAG": aws_update_tag},
     )
 
 

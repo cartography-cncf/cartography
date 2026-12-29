@@ -50,10 +50,6 @@ class AWSOrganizationAccountNodeProperties(CartographyNodeProperties):
     state: PropertyRef = PropertyRef(
         "state", description="The AWS Organizations account lifecycle state."
     )
-    status: PropertyRef = PropertyRef(
-        "status",
-        description="The legacy AWS Organizations account status. AWS recommends using `state` instead.",
-    )
     joined_method: PropertyRef = PropertyRef(
         "joined_method",
         description="The method by which the account joined the organization.",

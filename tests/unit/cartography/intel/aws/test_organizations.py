@@ -96,7 +96,6 @@ def test_transform_aws_organization_accounts_preserves_boto3_account_fields():
             "email": "management@example.com",
             "name": "management-account",
             "state": "ACTIVE",
-            "status": "ACTIVE",
             "joined_method": "CREATED",
             "joined_timestamp": datetime(2020, 1, 1, tzinfo=timezone.utc),
             "org_id": "o-exampleorgid",
@@ -120,7 +119,7 @@ def test_transform_aws_organization_accounts_falls_back_to_legacy_status():
 
     # Assert
     assert result[0]["state"] == "ACTIVE"
-    assert result[0]["status"] == "ACTIVE"
+    assert "status" not in result[0]
 
 
 def test_transform_aws_organization_accounts_preserves_suspended_state():
