@@ -23,6 +23,7 @@ import neo4j
 import requests
 
 from cartography.client.core.tx import load
+from cartography.client.github.container_images import get_ghcr_attestations_for_digests
 from cartography.client.github.container_images import get_ghcr_enriched_attestations
 from cartography.graph.job import GraphJob
 from cartography.intel.github.util import fetch_all_rest_api_pages
@@ -402,7 +403,7 @@ def sync_container_image_attestations(
 
     attestations_by_digest: dict[str, list[dict[str, Any]]] = {}
     observed_and_skipped: set[str] = set()
-    bundle_fetch_failed = False
+    failed_digests: list[str] = []
     for digest in digests:
         if digest in skip:
             observed_and_skipped.add(digest)
@@ -415,9 +416,8 @@ def sync_container_image_attestations(
         )
         if attestations:
             attestations_by_digest[digest] = attestations
-        bundle_fetch_failed |= any(
-            not att.get("bundle") and att.get("bundle_url") for att in attestations
-        )
+        if any(not att.get("bundle") and att.get("bundle_url") for att in attestations):
+            failed_digests.append(digest)
 
     attestation_rows, provenance_rows = transform_attestations(
         organization,
@@ -446,13 +446,29 @@ def sync_container_image_attestations(
         update_tag,
     )
 
-    if bundle_fetch_failed:
-        # Cleanup would delete stored attestations that a failed download hid.
+    if failed_digests:
+        # Reload the stored attestations that a failed bundle download hid, so
+        # cleanup spares them without skipping the rest of the organization.
         logger.warning(
-            "Skipping GHCR attestation cleanup for %s: a bundle download failed.",
+            "Keeping stored GHCR attestations for %d digests in %s: "
+            "a bundle download failed.",
+            len(failed_digests),
             organization,
         )
-        return
+        loaded_ids = {row["id"] for row in attestation_rows}
+        load_attestations(
+            neo4j_session,
+            [
+                row
+                for row in get_ghcr_attestations_for_digests(
+                    neo4j_session, org_url, failed_digests
+                )
+                if row["id"] not in loaded_ids
+            ],
+            org_url,
+            update_tag,
+        )
+
     cleanup_params = dict(common_job_parameters)
     cleanup_params["org_url"] = org_url
     cleanup_attestations(neo4j_session, cleanup_params)

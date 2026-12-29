@@ -198,20 +198,35 @@ def test_unreadable_bundle_url_is_skipped(mock_get, mock_pages, response):
     ) == ([], [])
 
 
+STORED_ROW = {"id": "simpsoncorp:sha256:abc:provenance:0"}
+
+
 @pytest.mark.parametrize(
-    "response, cleaned_up",
+    "response, reloaded",
     [
-        (_bundle_response(b"", status=503), False),
-        (_bundle_response(_literal(b'{"dsseEnvelope": {}}')), True),
+        (_bundle_response(b"", status=503), [STORED_ROW]),
+        (_bundle_response(_literal(b'{"dsseEnvelope": {}}')), None),
     ],
 )
 @patch.object(attestations_module, "cleanup_attestations")
 @patch.object(attestations_module, "load_attestations")
+@patch.object(
+    attestations_module,
+    "get_ghcr_attestations_for_digests",
+    return_value=[STORED_ROW],
+)
 @patch.object(attestations_module, "get_ghcr_enriched_attestations", return_value=[])
 @patch.object(attestations_module, "fetch_all_rest_api_pages")
 @patch("requests.get")
-def test_failed_bundle_download_skips_cleanup(
-    mock_get, mock_pages, mock_enriched, mock_load, mock_cleanup, response, cleaned_up
+def test_failed_bundle_download_keeps_stored_attestations(
+    mock_get,
+    mock_pages,
+    mock_enriched,
+    mock_stored,
+    mock_load,
+    mock_cleanup,
+    response,
+    reloaded,
 ):
     # Arrange
     mock_get.return_value = response
@@ -230,4 +245,12 @@ def test_failed_bundle_download_skips_cleanup(
     )
 
     # Assert
-    assert mock_cleanup.called is cleaned_up
+    loaded = [call.args[1] for call in mock_load.call_args_list]
+    assert (reloaded in loaded) is (reloaded is not None)
+    if reloaded:
+        mock_stored.assert_called_once_with(
+            None, "https://github.com/simpsoncorp", ["sha256:abc"]
+        )
+    else:
+        mock_stored.assert_not_called()
+    mock_cleanup.assert_called_once()
