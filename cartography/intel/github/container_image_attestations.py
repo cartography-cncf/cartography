@@ -19,7 +19,6 @@ from typing import Any
 from urllib.parse import quote
 from urllib.parse import urlsplit
 
-import cramjam
 import neo4j
 import requests
 
@@ -74,6 +73,76 @@ def _decode_dsse_payload(envelope: dict[str, Any]) -> dict[str, Any] | None:
     return result if isinstance(result, dict) else None
 
 
+def _snappy_decompress(data: bytes) -> bytes:
+    """
+    Decode raw Snappy, the format of the bundles GitHub serves at
+    ``bundle_url``. The format is described at
+    https://github.com/google/snappy/blob/main/format_description.txt.
+    Raise ``ValueError`` if the data is malformed or the output would exceed
+    ``_BUNDLE_MAX_BYTES``.
+    """
+    # The header is the output length as a little-endian base-128 varint.
+    length = 0
+    pos = 0
+    for shift in range(0, 35, 7):
+        if pos >= len(data):
+            raise ValueError("Snappy data ends inside its length header")
+        byte = data[pos]
+        pos += 1
+        length |= (byte & 0x7F) << shift
+        if byte < 0x80:
+            break
+    else:
+        raise ValueError("Snappy length header is longer than 5 bytes")
+    if length > _BUNDLE_MAX_BYTES:
+        raise ValueError("Snappy output would exceed the bundle size cap")
+
+    out = bytearray()
+    while pos < len(data):
+        tag = data[pos]
+        pos += 1
+        kind = tag & 0x03
+        # A literal of 61 or more bytes stores its length in 1 to 4 extra
+        # bytes. A copy stores its offset in 1, 2, or 4 extra bytes.
+        if kind == 0:
+            extra = max((tag >> 2) - 59, 0)
+        else:
+            extra = (0, 1, 2, 4)[kind]
+        if pos + extra > len(data):
+            raise ValueError("Snappy data ends inside an element")
+        value = int.from_bytes(data[pos : pos + extra], "little")
+        pos += extra
+
+        if kind == 0:
+            size = (value if extra else tag >> 2) + 1
+            if pos + size > len(data):
+                raise ValueError("Snappy data ends inside a literal")
+            out += data[pos : pos + size]
+            pos += size
+        else:
+            if kind == 1:
+                size = 4 + ((tag >> 2) & 0x07)
+                offset = ((tag >> 5) << 8) | value
+            else:
+                size = (tag >> 2) + 1
+                offset = value
+            if not 0 < offset <= len(out):
+                raise ValueError("Snappy copy points outside the output")
+            start = len(out) - offset
+            if size <= offset:
+                out += out[start : start + size]
+            else:
+                # The copy overlaps its own output, which repeats the last
+                # `offset` bytes.
+                out += (out[start:] * (size // offset + 1))[:size]
+        if len(out) > length:
+            raise ValueError("Snappy output is longer than its header says")
+
+    if len(out) != length:
+        raise ValueError("Snappy output is shorter than its header says")
+    return bytes(out)
+
+
 def _fetch_bundle(bundle_url: str) -> dict[str, Any] | None:
     """
     Download the snappy-compressed sigstore bundle GitHub serves at
@@ -83,15 +152,8 @@ def _fetch_bundle(bundle_url: str) -> dict[str, Any] | None:
     try:
         response = requests.get(bundle_url, timeout=_BUNDLE_TIMEOUT)
         response.raise_for_status()
-        bundle = json.loads(
-            bytes(
-                cramjam.snappy.decompress_raw(
-                    response.content,
-                    max_output_size=_BUNDLE_MAX_BYTES,
-                ),
-            ),
-        )
-    except (requests.RequestException, cramjam.DecompressionError, ValueError) as exc:
+        bundle = json.loads(_snappy_decompress(response.content))
+    except (requests.RequestException, ValueError) as exc:
         logger.warning(
             "Skipping a GitHub attestation whose bundle could not be fetched "
             "or decoded: %s",
