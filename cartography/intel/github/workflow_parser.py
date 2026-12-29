@@ -210,6 +210,58 @@ def parse_permissions(permissions: Any) -> dict[str, str]:
     return {}
 
 
+# Declared access only. GitHub's runtime default for a workflow that omits
+# `permissions` entirely is not invented here.
+_PERMISSION_RANK = {
+    "none": 0,
+    "read": 1,
+    "write": 2,
+}
+
+
+def _higher_permission(current: str | None, candidate: str) -> str:
+    """Return the more privileged declared level. Equal ranks keep ``current``."""
+    if current is None:
+        return candidate
+    if _PERMISSION_RANK.get(candidate, -1) > _PERMISSION_RANK.get(current, -1):
+        return candidate
+    return current
+
+
+def _summarize_declared_permissions(
+    workflow: dict[str, Any],
+    jobs: dict[str, Any],
+) -> dict[str, str]:
+    """Inventory declared token access without depending on job order.
+
+    A missing job ``permissions`` key inherits the workflow default. An explicit
+    job block, including ``permissions: {}``, replaces that default for the job
+    and does not keep scopes the job left out. The stored map is the highest
+    level declared for each scope across those jobs. Jobs are visited by name so
+    two files that differ only by YAML order produce the same summary.
+    """
+    workflow_permissions = (
+        parse_permissions(workflow.get("permissions"))
+        if "permissions" in workflow
+        else {}
+    )
+    job_items = [
+        (str(name), job) for name, job in jobs.items() if isinstance(job, dict)
+    ]
+    if not job_items:
+        return workflow_permissions
+
+    summary: dict[str, str] = {}
+    for _, job in sorted(job_items, key=lambda item: item[0]):
+        if "permissions" not in job:
+            effective = workflow_permissions
+        else:
+            effective = parse_permissions(job.get("permissions"))
+        for scope, level in effective.items():
+            summary[scope] = _higher_permission(summary.get(scope), level)
+    return summary
+
+
 def parse_workflow_yaml(content: str) -> ParsedWorkflow | None:
     """
     Parse a GitHub Actions workflow YAML file.
@@ -239,9 +291,6 @@ def parse_workflow_yaml(content: str) -> ParsedWorkflow | None:
     elif isinstance(on_triggers, dict):
         result.trigger_events = list(on_triggers.keys())
 
-    # Extract top-level permissions
-    result.permissions = parse_permissions(workflow.get("permissions"))
-
     # Extract top-level env vars
     env = workflow.get("env", {})
     if isinstance(env, dict):
@@ -252,47 +301,45 @@ def parse_workflow_yaml(content: str) -> ParsedWorkflow | None:
     # traversal, catching secrets in env, with, run, if, outputs, strategy, etc.
     all_secrets = extract_secrets_from_string(content)
 
-    # Process jobs
+    # Process jobs. Permission summary is computed up front so a later job
+    # cannot be dropped, and so a workflow-level read cannot hide a job write.
     jobs = workflow.get("jobs", {})
-    if isinstance(jobs, dict):
-        result.job_count = len(jobs)
+    if not isinstance(jobs, dict):
+        jobs = {}
+    result.permissions = _summarize_declared_permissions(workflow, jobs)
+    result.job_count = len(jobs)
 
-        for job_name, job in jobs.items():
-            if not isinstance(job, dict):
-                continue
+    for job_name, job in jobs.items():
+        if not isinstance(job, dict):
+            continue
 
-            # Check for reusable workflow calls
-            uses = job.get("uses")
-            if uses:
-                action = parse_action_reference(uses)
-                if action:
-                    # Reusable workflow call
-                    if (
-                        ".github/workflows/" in uses
-                        or uses.endswith(".yml")
-                        or uses.endswith(".yaml")
-                    ):
-                        result.reusable_workflow_calls.append(uses)
-                    result.actions.append(action)
+        # Check for reusable workflow calls
+        uses = job.get("uses")
+        if uses:
+            action = parse_action_reference(uses)
+            if action:
+                # Reusable workflow call
+                if (
+                    ".github/workflows/" in uses
+                    or uses.endswith(".yml")
+                    or uses.endswith(".yaml")
+                ):
+                    result.reusable_workflow_calls.append(uses)
+                result.actions.append(action)
 
-            # Merge job-level permissions (not stored separately, just for completeness)
-            job_permissions = parse_permissions(job.get("permissions"))
-            if job_permissions and not result.permissions:
-                result.permissions = job_permissions
+        # Process steps
+        steps = job.get("steps", [])
+        if isinstance(steps, list):
+            for step in steps:
+                if not isinstance(step, dict):
+                    continue
 
-            # Process steps
-            steps = job.get("steps", [])
-            if isinstance(steps, list):
-                for step in steps:
-                    if not isinstance(step, dict):
-                        continue
-
-                    # Extract action references
-                    step_uses = step.get("uses")
-                    if step_uses:
-                        action = parse_action_reference(step_uses)
-                        if action:
-                            result.actions.append(action)
+                # Extract action references
+                step_uses = step.get("uses")
+                if step_uses:
+                    action = parse_action_reference(step_uses)
+                    if action:
+                        result.actions.append(action)
 
     result.secret_refs = sorted(all_secrets)
 
