@@ -54,6 +54,14 @@ class KubernetesClusterNodeProperties(CartographyNodeProperties):
         "workload_pool",
         description="GKE API `Cluster.workloadIdentityConfig.workloadPool` (e.g. `PROJECT_ID.svc.id.goog`); null when Workload Identity Federation for GKE is disabled.",
     )
+    azure_subscription_id: PropertyRef = PropertyRef(
+        "azure_subscription_id",
+        description="Lowercased Azure subscription ID from the `spec.providerID` of an AKS cluster's nodes; null for non-AKS clusters.",
+    )
+    azure_resource_group: PropertyRef = PropertyRef(
+        "azure_resource_group",
+        description="Lowercased node resource group from the `spec.providerID` of an AKS cluster's nodes; null for non-AKS clusters.",
+    )
     version: PropertyRef = PropertyRef(
         "git_version",
         description="Git version of the Kubernetes cluster (e.g. v1.27.3).",
@@ -154,6 +162,33 @@ class KubernetesClusterToGKEClusterRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class KubernetesClusterToAKSClusterRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+# (:AzureKubernetesCluster)-[:MAPS_TO]->(:KubernetesCluster)
+class KubernetesClusterToAKSClusterRel(CartographyRelSchema):
+    """Links an AKS cluster to the Kubernetes cluster it hosts. The Kubernetes API doesn't report the Azure resource ID, so the link matches on the subscription and the node resource group, which no two AKS clusters share."""
+
+    target_node_label: str = "AzureKubernetesCluster"
+    # Azure and the kubelet report these with different casing.
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {
+            "subscription_id": PropertyRef("azure_subscription_id", ignore_case=True),
+            "node_resource_group": PropertyRef(
+                "azure_resource_group", ignore_case=True
+            ),
+        }
+    )
+    direction: LinkDirection = LinkDirection.INWARD
+    rel_label: str = "MAPS_TO"
+    properties: KubernetesClusterToAKSClusterRelProperties = (
+        KubernetesClusterToAKSClusterRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class KubernetesClusterSchema(CartographyNodeSchema):
     "A Kubernetes cluster discovered from a kubeconfig context."
 
@@ -164,5 +199,6 @@ class KubernetesClusterSchema(CartographyNodeSchema):
         [
             KubernetesClusterToEKSClusterRel(),
             KubernetesClusterToGKEClusterRel(),
+            KubernetesClusterToAKSClusterRel(),
         ]
     )

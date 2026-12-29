@@ -358,14 +358,20 @@ edges are removed on the next Kubernetes sync.
 ## AKS
 
 AKS clusters connect with a kubeconfig; no extra flags are needed. Run the Azure module
-before the Kubernetes module, with load balancers, application gateways, and network
-(public IP addresses) enabled. The links below match against Azure nodes that already
-exist in the graph.
+before the Kubernetes module, with AKS, load balancers, application gateways, and
+network (public IP addresses) enabled. The links below match against Azure nodes that
+already exist in the graph.
 
 The cluster's subscription and node resource group are read from each node's
-`spec.providerID` and stored on `KubernetesNode` as `azure_subscription_id` and
-`azure_resource_group`.
+`spec.providerID` and stored on `KubernetesCluster` and `KubernetesNode` as
+`azure_subscription_id` and `azure_resource_group`.
 
+- `AzureKubernetesCluster -[:MAPS_TO]-> KubernetesCluster`, matched on the subscription
+  and the node resource group. Azure requires a separate node resource group for each
+  cluster, so clusters that share a name don't collide.
+- `KubernetesNode -[:MEMBER_OF]-> AzureKubernetesAgentPool`, matched on the node's
+  `kubernetes.azure.com/agentpool` label, or the older `agentpool` label, within the
+  cluster that owns the node resource group.
 - `KubernetesService`, `KubernetesIngress`, and `KubernetesGateway -[:USES_LOAD_BALANCER]->
   AzureLoadBalancer`, matched on the status IP address. Public addresses match the
   `AzurePublicIPAddress` of a frontend IP configuration, only for load balancers in the

@@ -18,6 +18,12 @@ from .util.credentials import Credentials
 
 logger = logging.getLogger(__name__)
 
+# AKS is blocked by policy or not registered in the subscription. Any
+# other error means the listing is incomplete, so it must not reach cleanup.
+_PROVIDER_UNAVAILABLE_CODES = frozenset(
+    {"DisallowedProvider", "MissingSubscriptionRegistration"},
+)
+
 
 def _get_resource_group_from_id(resource_id: str) -> str:
     """
@@ -39,14 +45,19 @@ def _get_resource_group_from_id(resource_id: str) -> str:
 @timeit
 def get_aks_clusters(
     client: ContainerServiceClient, subscription_id: str
-) -> list[dict]:
+) -> list[dict] | None:
+    """Return the subscription's clusters, or None if AKS is unavailable in it."""
     try:
         return [cluster.as_dict() for cluster in client.managed_clusters.list()]
-    except (ClientAuthenticationError, HttpResponseError) as e:
+    except HttpResponseError as error:
+        if error.error is None or error.error.code not in _PROVIDER_UNAVAILABLE_CODES:
+            raise
         logger.warning(
-            f"Failed to get AKS clusters for subscription {subscription_id}: {str(e)}"
+            "Skipping AKS for subscription %s: %s",
+            subscription_id,
+            error,
         )
-        return []
+        return None
 
 
 @timeit
@@ -54,7 +65,8 @@ def get_agent_pools(
     client: ContainerServiceClient,
     cluster_name: str,
     resource_group_name: str,
-) -> list[dict]:
+) -> list[dict] | None:
+    """Return the cluster's agent pools, or None if Azure did not list them."""
     try:
         return [
             pool.as_dict()
@@ -64,7 +76,7 @@ def get_agent_pools(
         logger.warning(
             f"Failed to get agent pools for cluster {cluster_name}: {str(e)}"
         )
-        return []
+        return None
 
 
 @timeit
@@ -82,6 +94,8 @@ def transform_aks_clusters(clusters: list[dict]) -> list[dict]:
         )
         public_network_access = properties.get("publicNetworkAccess")
         public_network_disabled = public_network_access == "Disabled"
+        # Azure omits aadProfile when Microsoft Entra integration is off.
+        aad_profile = properties.get("aadProfile")
         transformed_cluster = {
             "id": cluster.get("id"),
             "name": cluster.get("name"),
@@ -89,6 +103,16 @@ def transform_aks_clusters(clusters: list[dict]) -> list[dict]:
             "provisioning_state": properties.get("provisioningState"),
             "kubernetes_version": properties.get("kubernetesVersion"),
             "fqdn": properties.get("fqdn"),
+            "private_fqdn": properties.get("privateFQDN"),
+            "node_resource_group": properties.get("nodeResourceGroup"),
+            "oidc_issuer_url": (properties.get("oidcIssuerProfile") or {}).get(
+                "issuerURL"
+            ),
+            "entra_integration_enabled": aad_profile is not None,
+            "azure_rbac_enabled": bool((aad_profile or {}).get("enableAzureRBAC")),
+            "local_accounts_disabled": bool(properties.get("disableLocalAccounts")),
+            "power_state": (properties.get("powerState") or {}).get("code"),
+            "authorized_ip_ranges": api_server_access_profile.get("authorizedIPRanges"),
             "api_server_public_access": not is_private_cluster
             and not public_network_disabled,
         }
@@ -135,6 +159,7 @@ def load_agent_pools(
     data: list[dict[str, Any]],
     subscription_id: str,
     cluster_id: str,
+    node_resource_group: str | None,
     update_tag: int,
 ) -> None:
     load(
@@ -144,6 +169,7 @@ def load_agent_pools(
         lastupdated=update_tag,
         AZURE_SUBSCRIPTION_ID=subscription_id,
         CLUSTER_ID=cluster_id,
+        NODE_RESOURCE_GROUP=node_resource_group,
     )
 
 
@@ -191,6 +217,8 @@ def sync(
     client = ContainerServiceClient(credentials.credential, subscription_id)
 
     clusters = get_aks_clusters(client, subscription_id)
+    if clusters is None:
+        return
     transformed_clusters = transform_aks_clusters(clusters)
     load_aks_clusters(neo4j_session, transformed_clusters, subscription_id, update_tag)
     load_aks_tags(neo4j_session, subscription_id, clusters, update_tag)
@@ -203,12 +231,15 @@ def sync(
         resource_group_name = _get_resource_group_from_id(cluster_id)
         if resource_group_name:
             agent_pools = get_agent_pools(client, cluster["name"], resource_group_name)
+            if agent_pools is None:
+                continue
             transformed_pools = transform_agent_pools(agent_pools)
             load_agent_pools(
                 neo4j_session,
                 transformed_pools,
                 subscription_id,
                 cluster_id,
+                (cluster.get("properties") or {}).get("nodeResourceGroup"),
                 update_tag,
             )
 

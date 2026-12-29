@@ -19,6 +19,7 @@ from cartography.intel.kubernetes.util import format_resource_quantities
 from cartography.intel.kubernetes.util import get_gke_cluster_ref
 from cartography.intel.kubernetes.util import get_gpu_quantity
 from cartography.intel.kubernetes.util import k8s_paginate
+from cartography.intel.kubernetes.util import k8s_paginate_pages
 from cartography.intel.kubernetes.util import K8sClient
 from cartography.models.kubernetes.nodes import KubernetesNodeSchema
 from cartography.util import timeit
@@ -63,6 +64,30 @@ def _azure_scope_from_provider_id(
     return match.group(1).lower(), match.group(2).lower()
 
 
+def get_azure_scope(client: K8sClient) -> tuple[str | None, str | None]:
+    """Return an AKS cluster's subscription and node resource group, lowercased.
+
+    The Kubernetes API reports them only in the nodes' providerIDs. One small page is
+    enough, and it bounds the cost on clusters whose nodes have no providerID.
+    """
+    try:
+        for node in next(k8s_paginate_pages(client.core.list_node, limit=10), []):
+            provider_id = node.spec.provider_id if node.spec else None
+            # Virtual nodes and nodes that are still joining have no providerID.
+            if provider_id:
+                return _azure_scope_from_provider_id(provider_id)
+    except ApiException as err:
+        if err.status not in (401, 403):
+            raise
+        logger.warning(
+            "Cartography lacks permission to list nodes on cluster %s (status %s). "
+            "Skipping the link to its AKS cluster.",
+            client.name,
+            err.status,
+        )
+    return None, None
+
+
 def transform_nodes(
     nodes: Iterable[V1Node],
     cluster_name: str,
@@ -79,6 +104,11 @@ def transform_nodes(
         azure_subscription_id, azure_resource_group = _azure_scope_from_provider_id(
             provider_id
         )
+        aks_agent_pool = None
+        if azure_subscription_id:
+            aks_agent_pool = labels.get("kubernetes.azure.com/agentpool") or labels.get(
+                "agentpool"
+            )
         transformed.append(
             {
                 "id": f"{cluster_name}/{node.metadata.name}",
@@ -88,6 +118,7 @@ def transform_nodes(
                 "gcp_instance_id": instance_id_from_provider_id(provider_id),
                 "azure_subscription_id": azure_subscription_id,
                 "azure_resource_group": azure_resource_group,
+                "aks_agent_pool": aks_agent_pool,
                 "gke_node_pool": gke_node_pool,
                 "gke_node_pool_id": (
                     f"{gke_resource_name}/nodePools/{gke_node_pool}"

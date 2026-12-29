@@ -22,6 +22,11 @@ class AzureKubernetesClusterProperties(CartographyNodeProperties):
         "id", description="Full Azure resource ID of the AKS cluster."
     )
     name: PropertyRef = PropertyRef("name", description="Name of the AKS cluster.")
+    subscription_id: PropertyRef = PropertyRef(
+        "AZURE_SUBSCRIPTION_ID",
+        set_in_kwargs=True,
+        description="ID of the Azure subscription that contains the cluster.",
+    )
     location: PropertyRef = PropertyRef(
         "location", description="Azure region where the cluster is deployed."
     )
@@ -35,6 +40,38 @@ class AzureKubernetesClusterProperties(CartographyNodeProperties):
     )
     fqdn: PropertyRef = PropertyRef(
         "fqdn", description="Fully qualified domain name of the API server."
+    )
+    private_fqdn: PropertyRef = PropertyRef(
+        "private_fqdn",
+        description="Fully qualified domain name of the API server's private endpoint; null when the cluster isn't a private cluster.",
+    )
+    node_resource_group: PropertyRef = PropertyRef(
+        "node_resource_group",
+        description="Name of the resource group that holds the cluster's nodes and load balancers. Azure requires a separate one for each cluster, so the name and the subscription identify the cluster.",
+    )
+    oidc_issuer_url: PropertyRef = PropertyRef(
+        "oidc_issuer_url",
+        description="Issuer URL of the cluster's ServiceAccount tokens; null when the cluster's OIDC issuer is disabled.",
+    )
+    entra_integration_enabled: PropertyRef = PropertyRef(
+        "entra_integration_enabled",
+        description="Whether the API server accepts Microsoft Entra ID tokens.",
+    )
+    azure_rbac_enabled: PropertyRef = PropertyRef(
+        "azure_rbac_enabled",
+        description="Whether Azure role assignments authorize requests to the Kubernetes API, in addition to Kubernetes RBAC.",
+    )
+    local_accounts_disabled: PropertyRef = PropertyRef(
+        "local_accounts_disabled",
+        description="Whether the cluster's static, non-Entra credentials are disabled.",
+    )
+    power_state: PropertyRef = PropertyRef(
+        "power_state",
+        description="Whether the cluster is running (`Running` or `Stopped`).",
+    )
+    authorized_ip_ranges: PropertyRef = PropertyRef(
+        "authorized_ip_ranges",
+        description="CIDR ranges that can reach the public API server; null or empty when any address can.",
     )
     api_server_public_access: PropertyRef = PropertyRef(
         "api_server_public_access",
