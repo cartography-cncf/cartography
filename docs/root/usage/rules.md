@@ -131,7 +131,23 @@ Each rule has a semantic version number (e.g., `0.1.0`, `1.0.0`) that helps trac
 1.0.0 → Promoted to stable, all facts tested in production
 ```
 
+Raise the version whenever you change a rule's facts: a query, an identity field, the asset label or ID field, or the set of facts. Tools that store findings between runs use the version to tell a changed rule from a changed environment. CI compares each rule with the base branch and fails when a rule changed but its version didn't go up. To run the same check locally, use `uv run python -m tests.check_rule_versions origin/master`.
+
 When a rule's version changes, you can review the changes in the git history to understand what was modified and assess impact on your existing workflows.
+
+### Renaming a Rule
+
+Avoid renaming a rule, because its ID is how other tools refer to it. If you must, add the old ID to the new rule's `previous_ids`:
+
+```python
+object_storage_public = Rule(
+    id="object_storage_public",
+    previous_ids=("public_object_storage",),
+    ...
+)
+```
+
+Tools that store settings or findings by rule ID can then carry them over. Keep every entry, even after several releases, and use `previous_ids` only when the rule kept its facts and their identity fields. A rule that you split or merge is a new rule.
 
 ### Fact Maturity Levels
 
@@ -260,7 +276,7 @@ object_storage_public = Rule(
 )
 
 # Version 0.2.1 - Bug fix
-# AWS query fixed, no version bump for facts themselves
+# AWS query fixed. Facts have no version of their own, so the rule's version goes up
 
 # Version 1.0.0 - Production ready
 object_storage_public = Rule(
