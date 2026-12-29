@@ -989,7 +989,7 @@ requires-dist = [
     { name = "boto3", specifier = ">=1.40.68" },
     { name = "botocore", specifier = ">=1.40.68" },
     { name = "cloudflare", specifier = ">=4.1.0" },
-    { name = "cramjam", specifier = ">=2.8.0" },
+    { name = "cramjam", specifier = ">=2.15.0" },
     { name = "crowdstrike-falconpy", specifier = ">=0.5.1" },
     { name = "cryptography", specifier = ">=45.0.0" },
     { name = "dnspython", specifier = ">=2.0.0" },
