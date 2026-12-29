@@ -34,11 +34,11 @@ from cartography.models.github.container_image_attestations import (
 from cartography.models.github.container_images import (
     GitHubContainerImageProvenanceSchema,
 )
+from cartography.util import DEFAULT_HTTP_TIMEOUT
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
 
-_BUNDLE_TIMEOUT = (60, 60)
 # A sigstore bundle is a few KB; the cap stops a corrupt length header from
 # allocating gigabytes.
 _BUNDLE_MAX_BYTES = 16 * 1024 * 1024
@@ -150,10 +150,10 @@ def _fetch_bundle(bundle_url: str) -> dict[str, Any] | None:
     and it is never logged because its query string is the signature.
     """
     try:
-        response = requests.get(bundle_url, timeout=_BUNDLE_TIMEOUT)
+        response = requests.get(bundle_url, timeout=DEFAULT_HTTP_TIMEOUT)
         response.raise_for_status()
         bundle = json.loads(_snappy_decompress(response.content))
-    except (requests.RequestException, ValueError) as exc:
+    except (requests.RequestException, ValueError, RecursionError) as exc:
         logger.warning(
             "Skipping a GitHub attestation whose bundle could not be fetched "
             "or decoded: %s",

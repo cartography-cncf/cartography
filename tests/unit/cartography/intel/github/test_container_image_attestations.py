@@ -13,9 +13,7 @@ REPO_URL = "https://github.com/simpsoncorp/sample_repo"
 # The SLSA provenance bundle GitHub served for gh_2.108.0_linux_amd64.tar.gz
 # from cli/cli, with its SHA-256 after decoding by the reference decoder,
 # cramjam 2.15.1.
-REAL_BUNDLE = (
-    Path(__file__).parents[4] / "data" / "github" / "attestation_bundle.json.sn"
-).read_bytes()
+REAL_BUNDLE = Path("tests/data/github/attestation_bundle.json.sn").read_bytes()
 REAL_BUNDLE_SHA256 = "9aad07b8a2fcd6cd69b72da8a24446ba1cb8648fdcb7b251b1ea096273b1ca00"
 
 
@@ -64,13 +62,15 @@ def _literal(raw: bytes) -> bytes:
 
 
 TEXT_300 = bytes(range(256)) + b"x" * 44
+TEXT_65540 = bytes(range(256)) * 256 + b"abcd"
 
 
 @pytest.mark.parametrize(
     "data, expected",
     [
-        # No elements.
+        # No elements, with the shortest and the longest length header.
         pytest.param(b"\x00", b"", id="empty"),
+        pytest.param(b"\x80\x80\x80\x80\x00", b"", id="empty 5-byte header"),
         # Literal with its length in the tag.
         pytest.param(b"\x05\x10hello", b"hello", id="literal"),
         # Literals with their length in 1 to 4 extra bytes. The 300-byte case
@@ -106,13 +106,22 @@ TEXT_300 = bytes(range(256)) + b"x" * 44
         pytest.param(b"\x08\x00a\x0d\x01", b"a" * 8, id="overlap offset 1"),
         pytest.param(b"\x07\x04ab\x05\x02", b"abababa", id="overlap offset 2"),
         pytest.param(b"\x41\x00a\xfe\x01\x00", b"a" * 65, id="overlap length 65"),
+        # Output over 64 KB, which real encoders split into blocks, with a
+        # 4-byte-offset copy reaching back to the first byte.
+        pytest.param(
+            b"\x88\x80\x04\xf8\x03\x00\x01" + TEXT_65540 + b"\x0f\x04\x00\x01\x00",
+            TEXT_65540 + TEXT_65540[:4],
+            id="over 64 KB",
+        ),
     ],
 )
 def test_snappy_decompress(data, expected):
+    # Act and assert
     assert _snappy_decompress(data) == expected
 
 
 def test_snappy_decompress_real_bundle():
+    # Act and assert
     assert hashlib.sha256(_snappy_decompress(REAL_BUNDLE)).hexdigest() == (
         REAL_BUNDLE_SHA256
     )
@@ -129,13 +138,14 @@ def test_snappy_decompress_real_bundle():
         pytest.param(b"\x05\x10hel", id="literal ends early"),
         pytest.param(b"\x08\x0cabcd\x0e\x04", id="copy offset ends early"),
         pytest.param(b"\x08\x0cabcd\x01\x00", id="copy offset is zero"),
-        pytest.param(b"\x09\x0cabcd\x01\x05", id="copy offset before start"),
+        pytest.param(b"\x08\x0cabcd\x01\x05", id="copy offset before start"),
         pytest.param(b"\x04\x01\x01", id="copy before any output"),
         pytest.param(b"\x02\x10hello", id="output over header length"),
         pytest.param(b"\x06\x10hello", id="output under header length"),
     ],
 )
 def test_snappy_decompress_rejects_malformed_data(data):
+    # Act and assert
     with pytest.raises(ValueError):
         _snappy_decompress(data)
 
@@ -154,9 +164,11 @@ def _bundle_response(content: bytes, status: int = 200) -> requests.Response:
 @patch.object(attestations_module, "fetch_all_rest_api_pages")
 @patch("requests.get")
 def test_bundle_url_attestation_yields_provenance(mock_get, mock_pages):
+    # Arrange
     mock_get.return_value = _bundle_response(REAL_BUNDLE)
     mock_pages.return_value = [_attestation_served_by_url()]
 
+    # Act
     fetched = attestations_module.get_attestations_for_digest(
         "token", "https://api.github.com/graphql", "simpsoncorp", "sha256:abc"
     )
@@ -164,6 +176,7 @@ def test_bundle_url_attestation_yields_provenance(mock_get, mock_pages):
         "simpsoncorp", {"sha256:abc": fetched}
     )
 
+    # Assert
     assert "headers" not in mock_get.call_args.kwargs
     assert [row["source_uri"] for row in rows] == ["https://github.com/cli/cli"]
     assert [row["source_uri"] for row in provenance] == ["https://github.com/cli/cli"]
@@ -176,18 +189,23 @@ def test_bundle_url_attestation_yields_provenance(mock_get, mock_pages):
         _bundle_response(b"not snappy"),
         _bundle_response(_literal(b"not json")),
         _bundle_response(_literal(b'{"dsseEnvelope": "not a dict"}')),
+        # JSON nested too deeply for the parser.
+        _bundle_response(b"\xc0\x9a\x0c\xf8\x3f\x0d\x03" + b"[" * 200_000),
     ],
 )
 @patch.object(attestations_module, "fetch_all_rest_api_pages")
 @patch("requests.get")
 def test_unreadable_bundle_url_is_skipped(mock_get, mock_pages, response):
+    # Arrange
     mock_get.return_value = response
     mock_pages.return_value = [_attestation_served_by_url()]
 
+    # Act
     fetched = attestations_module.get_attestations_for_digest(
         "token", "https://api.github.com/graphql", "simpsoncorp", "sha256:abc"
     )
 
+    # Assert
     assert attestations_module.transform_attestations(
         "simpsoncorp", {"sha256:abc": fetched}
     ) == ([], [])
@@ -208,9 +226,11 @@ def test_unreadable_bundle_url_is_skipped(mock_get, mock_pages, response):
 def test_failed_bundle_download_skips_cleanup(
     mock_get, mock_pages, mock_enriched, mock_load, mock_cleanup, response, cleaned_up
 ):
+    # Arrange
     mock_get.return_value = response
     mock_pages.return_value = [_attestation_served_by_url()]
 
+    # Act
     attestations_module.sync_container_image_attestations(
         None,
         "token",
@@ -222,4 +242,5 @@ def test_failed_bundle_download_skips_cleanup(
         additional_observed_digests={"sha256:abc"},
     )
 
+    # Assert
     assert mock_cleanup.called is cleaned_up
