@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 from unittest.mock import MagicMock
 
 import httpx
+import pytest
 from msgraph.generated.models.group import Group
 from msgraph.generated.models.group_collection_response import GroupCollectionResponse
 from msgraph.generated.models.o_data_errors.main_error import MainError
@@ -204,10 +205,18 @@ def test_group_listing_survives_a_dropped_connection_between_pages(
     assert _list_group_ids(client) == ["g1", "g2"]
 
 
-def test_group_listing_yields_each_group_once_when_a_page_token_expires() -> None:
-    expired_page_token = ODataError(
-        error=MainError(code="Directory_ExpiredPageToken"),
-    )
+@pytest.mark.parametrize(
+    "graph_error",
+    [
+        MainError(code="Directory_ExpiredPageToken"),
+        MainError(code="Request_BadRequest", message="The page token is not valid."),
+    ],
+    ids=["expired", "invalid"],
+)
+def test_group_listing_yields_each_group_once_when_a_page_token_is_refused(
+    graph_error,
+):
+    expired_page_token = ODataError(error=graph_error)
     expired_page_token.response_status_code = 400
     client = _graph_client_serving(
         _page("g1", next_link="page-2"),
@@ -217,3 +226,16 @@ def test_group_listing_yields_each_group_once_when_a_page_token_expires() -> Non
     )
 
     assert _list_group_ids(client) == ["g1", "g2"]
+
+
+def test_group_listing_does_not_restart_on_other_bad_requests() -> None:
+    bad_request = ODataError(
+        error=MainError(code="Request_BadRequest", message="Invalid filter clause."),
+    )
+    bad_request.response_status_code = 400
+    client = _graph_client_serving(_page("g1", next_link="page-2"), bad_request)
+
+    with pytest.raises(ODataError) as raised:
+        _list_group_ids(client)
+
+    assert raised.value is bad_request

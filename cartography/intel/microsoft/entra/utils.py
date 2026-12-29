@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 TRANSIENT_EXCEPTIONS = (httpx.ReadError, httpx.ConnectError, httpx.RemoteProtocolError)
 MAX_RETRIES = 3
 DIRECTORY_EXPIRED_PAGE_TOKEN = "Directory_ExpiredPageToken"
+REQUEST_BAD_REQUEST = "Request_BadRequest"
+INVALID_PAGE_TOKEN_MESSAGE = "page token is not valid"
 MAX_EXPIRED_PAGE_TOKEN_RESTARTS = 5
 # Extra waits for an optional report page once the Graph SDK's own 429 retries
 # are spent, shared by every page of one report so a throttled report adds at
@@ -59,11 +61,12 @@ async def call_with_retries(
 
 def is_directory_expired_page_token_error(error: Exception) -> bool:
     """
-    Return whether a Microsoft Graph error is an expired pagination token.
+    Return whether Microsoft Graph refused a pagination token it issued earlier.
 
-    Microsoft Graph returns this as a 400 ODataError. Other 400s, including
-    authorization/configuration problems expressed through Graph, must continue
-    to fail fast.
+    Microsoft Graph returns this as a 400 ODataError, either with its own
+    Directory_ExpiredPageToken code or as a generic Request_BadRequest that only
+    the message tells apart. Other 400s, including authorization/configuration
+    problems expressed through Graph, must continue to fail fast.
     """
     if not isinstance(error, APIError):
         return False
@@ -73,7 +76,12 @@ def is_directory_expired_page_token_error(error: Exception) -> bool:
     graph_error = error.error
     if graph_error is None:
         return False
-    return graph_error.code == DIRECTORY_EXPIRED_PAGE_TOKEN
+    if graph_error.code == DIRECTORY_EXPIRED_PAGE_TOKEN:
+        return True
+    return (
+        graph_error.code == REQUEST_BAD_REQUEST
+        and INVALID_PAGE_TOKEN_MESSAGE in (graph_error.message or "").lower()
+    )
 
 
 async def iter_paginated_values_with_expired_page_retry(
@@ -89,8 +97,8 @@ async def iter_paginated_values_with_expired_page_retry(
     Only one page is held at a time, so memory stays bounded however large the
     collection is.
 
-    If a next-link fails with Directory_ExpiredPageToken, restart the whole
-    request from the first page. Retrying the same expired next-link cannot
+    If Graph refuses a next-link's page token as expired or invalid, restart the
+    whole request from the first page. Retrying the same next-link cannot
     succeed. A restart re-yields pages the caller has already seen, so callers
     must either tolerate duplicates (idempotent loads) or discard what they have
     accumulated in ``on_restart``.
@@ -118,7 +126,7 @@ async def iter_paginated_values_with_expired_page_retry(
             ):
                 restart_count += 1
                 logger.warning(
-                    "Microsoft Graph pagination token expired for %s; "
+                    "Microsoft Graph pagination token expired or invalid for %s; "
                     "restarting paginated request from the first page "
                     "(restart %d/%d).",
                     resource_description,
