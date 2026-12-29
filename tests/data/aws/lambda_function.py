@@ -407,6 +407,15 @@ GET_FUNCTION_CONTAINER_IMAGE = {
 }
 
 
+FUNCTION_URL_CONFIG = {
+    "FunctionUrl": "https://sample-function-1.lambda-url.us-west-2.on.aws/",
+    "AuthType": "AWS_IAM",
+    "CreationTime": "2026-01-02T03:04:05.000+0000",
+    "LastModifiedTime": "2026-01-02T03:04:05.000+0000",
+    "FunctionArn": "arn:aws:lambda:us-west-2:000000000000:function:sample-function-1",
+    "InvokeMode": "BUFFERED",
+}
+
 LIST_LAMBDA_PERMISSIONS = {
     "arn:aws:lambda:us-west-2:000000000000:function:sample-function-1": {
         "AnonymousAccess": False,
