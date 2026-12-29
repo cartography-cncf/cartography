@@ -20,13 +20,19 @@ from typing import Any
 _SNAPSHOT = """
 import json
 from cartography.rules.data.rules import RULES
+
+def lines(query):
+    # Reindenting isn't a change, but spacing inside a string literal is.
+    return [line.strip() for line in query.splitlines() if line.strip()]
+
 print(json.dumps({
     rule.id: {
         "version": rule.version,
         "previous_ids": list(getattr(rule, "previous_ids", ())),
         "facts": {
             fact.id: [
-                " ".join(fact.cypher_query.split()),
+                lines(fact.cypher_query),
+                lines(fact.cypher_count_query),
                 list(fact.identity_fields),
                 fact.asset_label,
                 fact.asset_id_field,

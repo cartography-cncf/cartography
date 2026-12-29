@@ -131,7 +131,7 @@ Each rule has a semantic version number (e.g., `0.1.0`, `1.0.0`) that helps trac
 1.0.0 → Promoted to stable, all facts tested in production
 ```
 
-Raise the version whenever you change a rule's facts: a query, an identity field, the asset label or ID field, or the set of facts. Tools that store findings between runs use the version to tell a changed rule from a changed environment. CI compares each rule with the base branch and fails when a rule changed but its version didn't go up. To run the same check locally, use `uv run python -m tests.check_rule_versions origin/master`.
+Raise the version whenever you change a rule's facts: a query, a count query, an identity field, the asset label or ID field, or the set of facts. Tools that store findings between runs use the version to tell a changed rule from a changed environment. CI compares each rule with the base branch and fails when a rule's facts changed but its version didn't go up. A new name or description doesn't need a new version. To run the same check locally, use `uv run python -m tests.check_rule_versions origin/master`.
 
 When a rule's version changes, you can review the changes in the git history to understand what was modified and assess impact on your existing workflows.
 
