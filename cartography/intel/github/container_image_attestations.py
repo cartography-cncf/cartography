@@ -39,8 +39,7 @@ from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
 
-# A sigstore bundle is a few KB; the cap stops a corrupt length header from
-# allocating gigabytes.
+# Bundles are a few KB; the cap guards against a corrupt length header.
 _BUNDLE_MAX_BYTES = 16 * 1024 * 1024
 
 
@@ -74,14 +73,7 @@ def _decode_dsse_payload(envelope: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _snappy_decompress(data: bytes) -> bytes:
-    """
-    Decode raw Snappy, the format of the bundles GitHub serves at
-    ``bundle_url``. The format is described at
-    https://github.com/google/snappy/blob/main/format_description.txt.
-    Raise ``ValueError`` if the data is malformed or the output would exceed
-    ``_BUNDLE_MAX_BYTES``.
-    """
-    # The header is the output length as a little-endian base-128 varint.
+    """Decode raw Snappy: https://github.com/google/snappy/blob/main/format_description.txt"""
     length = 0
     pos = 0
     for shift in range(0, 35, 7):
@@ -102,8 +94,6 @@ def _snappy_decompress(data: bytes) -> bytes:
         tag = data[pos]
         pos += 1
         kind = tag & 0x03
-        # A literal of 61 or more bytes stores its length in 1 to 4 extra
-        # bytes. A copy stores its offset in 1, 2, or 4 extra bytes.
         if kind == 0:
             extra = max((tag >> 2) - 59, 0)
         else:
@@ -132,8 +122,7 @@ def _snappy_decompress(data: bytes) -> bytes:
             if size <= offset:
                 out += out[start : start + size]
             else:
-                # The copy overlaps its own output, which repeats the last
-                # `offset` bytes.
+                # The copy overlaps its own output, so repeat the pattern.
                 out += (out[start:] * (size // offset + 1))[:size]
         if len(out) > length:
             raise ValueError("Snappy output is longer than its header says")
@@ -144,11 +133,7 @@ def _snappy_decompress(data: bytes) -> bytes:
 
 
 def _fetch_bundle(bundle_url: str) -> dict[str, Any] | None:
-    """
-    Download the snappy-compressed sigstore bundle GitHub serves at
-    ``bundle_url``. The URL is pre-signed storage, so it gets no GitHub token,
-    and it is never logged because its query string is the signature.
-    """
+    """The URL is pre-signed, so send no GitHub token and never log it."""
     try:
         response = requests.get(bundle_url, timeout=DEFAULT_HTTP_TIMEOUT)
         response.raise_for_status()
@@ -462,8 +447,7 @@ def sync_container_image_attestations(
     )
 
     if bundle_fetch_failed:
-        # The attestations behind a failed download may still be stored, and
-        # cleanup would delete them as if GitHub no longer served them.
+        # Cleanup would delete stored attestations that a failed download hid.
         logger.warning(
             "Skipping GHCR attestation cleanup for %s: a bundle download failed.",
             organization,
