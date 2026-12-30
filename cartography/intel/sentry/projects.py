@@ -5,6 +5,7 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.sentry.util import call_sentry_api
 from cartography.intel.sentry.util import get_paginated_results
 from cartography.models.sentry.project import SentryProjectSchema
 from cartography.util import timeit
@@ -33,10 +34,19 @@ def get(
     base_url: str,
     org_slug: str,
 ) -> list[dict[str, Any]]:
-    return get_paginated_results(
+    projects = get_paginated_results(
         api_session,
         f"{base_url}/organizations/{org_slug}/projects/",
     )
+    # The list endpoint omits the data-scrubbing settings, so read each
+    # project's detail.
+    return [
+        call_sentry_api(
+            api_session,
+            f"{base_url}/projects/{org_slug}/{project['slug']}/",
+        ).json()
+        for project in projects
+    ]
 
 
 @timeit

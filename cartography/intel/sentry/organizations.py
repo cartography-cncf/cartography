@@ -30,10 +30,20 @@ def get(
     base_url: str,
     org_slug: str | None = None,
 ) -> list[dict[str, Any]]:
-    if org_slug:
-        response = call_sentry_api(api_session, f"{base_url}/organizations/{org_slug}/")
-        return [response.json()]
-    return get_paginated_results(api_session, f"{base_url}/organizations/")
+    # The list endpoint omits the data-scrubbing settings, so read each
+    # organization's detail.
+    slugs = (
+        [org_slug]
+        if org_slug
+        else [
+            org["slug"]
+            for org in get_paginated_results(api_session, f"{base_url}/organizations/")
+        ]
+    )
+    return [
+        call_sentry_api(api_session, f"{base_url}/organizations/{slug}/").json()
+        for slug in slugs
+    ]
 
 
 @timeit
