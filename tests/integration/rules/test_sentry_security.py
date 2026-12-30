@@ -39,22 +39,30 @@ def _sync(neo4j_session, org_settings, project_settings):
 
 
 @pytest.mark.parametrize(
-    ("org_settings", "project_settings", "expected"),
+    ("org_settings", "project_settings", "expected", "evaluated"),
     [
-        pytest.param({}, {}, {"401"}, id="project-scrubbing-off"),
+        pytest.param({}, {}, {"401"}, 2, id="project-scrubbing-off"),
         pytest.param(
-            {"dataScrubber": True}, {}, set(), id="organization-setting-overrides"
+            {"dataScrubber": True}, {}, set(), 2, id="organization-setting-overrides"
         ),
         pytest.param(
             {"dataScrubber": True, "dataScrubberDefaults": False},
             {"401": {"dataScrubberDefaults": False}},
             {"401"},
+            2,
             id="default-scrubbers-off",
+        ),
+        pytest.param(
+            {},
+            {"401": {"dataScrubber": None, "dataScrubberDefaults": None}},
+            set(),
+            1,
+            id="settings-not-synced-yet",
         ),
     ],
 )
 def test_flags_projects_that_store_events_unscrubbed(
-    neo4j_session, org_settings, project_settings, expected
+    neo4j_session, org_settings, project_settings, expected, evaluated
 ):
     # Arrange
     neo4j_session.run("MATCH (n) DETACH DELETE n")
@@ -70,4 +78,4 @@ def test_flags_projects_that_store_events_unscrubbed(
     assert {
         node["id"] for node in visual.nodes if FACT.asset_label in node.labels
     } == expected
-    assert count == 2
+    assert count == evaluated

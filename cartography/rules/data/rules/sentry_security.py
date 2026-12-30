@@ -14,7 +14,8 @@ from cartography.rules.spec.model import Rule
 # A project scrubs when either it or its organization turns the setting on: the
 # organization setting overrides the project's. Sentry SDKs send request data,
 # headers, and stack frame variables, so a project without scrubbing stores any
-# credential those carry.
+# credential those carry. A project synced before Cartography read these
+# settings has none, so it is left out rather than reported as failing.
 _data_scrubbing_disabled = Fact(
     id="sentry_project_data_scrubbing_disabled",
     name="Sentry Projects Without Server-Side Data Scrubbing",
@@ -25,30 +26,34 @@ _data_scrubbing_disabled = Fact(
     ),
     cypher_query="""
     MATCH (o:SentryOrganization)-[:RESOURCE]->(p:SentryProject)
+    WHERE p.data_scrubber IS NOT NULL
     WITH o, p,
-         coalesce(p.data_scrubber, false) OR coalesce(o.data_scrubber, false)
-             AS data_scrubber,
+         p.data_scrubber OR coalesce(o.data_scrubber, false) AS data_scrubber,
          coalesce(p.data_scrubber_defaults, false)
              OR coalesce(o.data_scrubber_defaults, false) AS data_scrubber_defaults
     WHERE NOT data_scrubber OR NOT data_scrubber_defaults
     RETURN
         p.id AS id,
-        p.slug AS name,
+        p.name AS name,
         o.slug AS organization,
         data_scrubber,
         data_scrubber_defaults
     """,
     cypher_visual_query="""
     MATCH path=(o:SentryOrganization)-[:RESOURCE]->(p:SentryProject)
-    WHERE NOT (coalesce(p.data_scrubber, false) OR coalesce(o.data_scrubber, false))
-       OR NOT (
-           coalesce(p.data_scrubber_defaults, false)
-           OR coalesce(o.data_scrubber_defaults, false)
-       )
+    WHERE p.data_scrubber IS NOT NULL
+      AND (
+          NOT (p.data_scrubber OR coalesce(o.data_scrubber, false))
+          OR NOT (
+              coalesce(p.data_scrubber_defaults, false)
+              OR coalesce(o.data_scrubber_defaults, false)
+          )
+      )
     RETURN *
     """,
     cypher_count_query="""
     MATCH (p:SentryProject)
+    WHERE p.data_scrubber IS NOT NULL
     RETURN COUNT(p) AS count
     """,
     asset_label="SentryProject",
