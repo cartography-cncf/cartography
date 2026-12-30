@@ -33,6 +33,26 @@ class SentryProjectNodeProperties(CartographyNodeProperties):
         "first_event",
         description="ISO 8601 timestamp when the first event was received.",
     )
+    data_scrubber: PropertyRef = PropertyRef(
+        "dataScrubber",
+        description="Whether server-side data scrubbing is on for this project. The organization's setting applies when it is on.",
+    )
+    data_scrubber_defaults: PropertyRef = PropertyRef(
+        "dataScrubberDefaults",
+        description="Whether the default scrubbers, which remove values such as passwords, tokens, and credit card numbers, are on for this project. The organization's setting applies when it is on.",
+    )
+    sensitive_fields: PropertyRef = PropertyRef(
+        "sensitiveFields",
+        description="Additional field names that the data scrubber removes for this project. The organization's setting applies when it is on.",
+    )
+    safe_fields: PropertyRef = PropertyRef(
+        "safeFields",
+        description="Field names that the data scrubber leaves in place for this project. The organization's setting applies when it is on.",
+    )
+    scrub_ip_addresses: PropertyRef = PropertyRef(
+        "scrubIPAddresses",
+        description="Whether Sentry drops IP addresses from new events for this project. The organization's setting applies when it is on.",
+    )
 
 
 @dataclass(frozen=True)

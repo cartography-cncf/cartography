@@ -80,6 +80,7 @@ EXPECTED_ISO27001_REQUIREMENTS = {
     "aws_security_hub_configuration_gaps": {"8.8", "8.16"},
     "database_instance_exposed": {"8.20"},
     "databricks_ip_access_list_allows_all": {"8.20"},
+    "sentry_data_scrubbing_disabled": {"8.12"},
     "databricks_pat_never_expires": {"5.17"},
     "databricks_public_delta_sharing_recipient": {"8.3"},
     "langsmith_api_key_never_expires": {"5.17"},

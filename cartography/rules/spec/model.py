@@ -829,6 +829,9 @@ class Module(str, Enum):
     SENTINELONE = "SentinelOne"
     """SentinelOne endpoint security"""
 
+    SENTRY = "Sentry"
+    """Sentry error monitoring"""
+
     SNIPEIT = "snipeit"
     """Snipe-IT asset management"""
 
@@ -899,6 +902,7 @@ MODULE_TO_CARTOGRAPHY_INTEL = {
     Module.NEON: "neon",
     Module.SEMGREP: "semgrep",
     Module.SENTINELONE: "sentinelone",
+    Module.SENTRY: "sentry",
     Module.SNIPEIT: "snipeit",
     Module.SPACELIFT: "spacelift",
     Module.TAILSCALE: "tailscale",

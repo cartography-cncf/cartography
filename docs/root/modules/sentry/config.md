@@ -39,3 +39,14 @@ cartography \
 ## Advanced Configuration
 
 For a self-hosted instance, set `--sentry-host` to its host URL. The default is `https://sentry.io`.
+
+## Security rules
+
+Run the Sentry rule against the ingested graph with
+`cartography-rules run sentry_data_scrubbing_disabled`. See
+[Running Rules](../../usage/rules.md) for connection options. The rule is
+experimental.
+
+| Rule | Flags |
+| --- | --- |
+| `sentry_data_scrubbing_disabled` | Projects where server-side data scrubbing, the default scrubbers, or both are off in the project and in its organization. Sentry then stores passwords, tokens, and other credentials in events as sent. Projects synced before Cartography read these settings are skipped until the next sync. |

@@ -8,5 +8,10 @@ SENTRY_ORGANIZATIONS = [
         "require2FA": True,
         "isEarlyAdopter": False,
         "features": ["sso-basic"],
+        "dataScrubber": False,
+        "dataScrubberDefaults": True,
+        "sensitiveFields": [],
+        "safeFields": [],
+        "scrubIPAddresses": False,
     },
 ]

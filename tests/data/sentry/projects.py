@@ -6,6 +6,11 @@ SENTRY_PROJECTS = [
         "platform": "python",
         "dateCreated": "2024-02-01T10:00:00.000Z",
         "firstEvent": "2024-02-02T08:30:00.000Z",
+        "dataScrubber": True,
+        "dataScrubberDefaults": True,
+        "sensitiveFields": ["sig"],
+        "safeFields": [],
+        "scrubIPAddresses": False,
         "teams": [
             {"id": "200", "name": "Backend Team", "slug": "backend-team"},
         ],
@@ -17,6 +22,11 @@ SENTRY_PROJECTS = [
         "platform": "javascript",
         "dateCreated": "2024-02-01T11:00:00.000Z",
         "firstEvent": None,
+        "dataScrubber": False,
+        "dataScrubberDefaults": True,
+        "sensitiveFields": [],
+        "safeFields": [],
+        "scrubIPAddresses": False,
         "teams": [
             {"id": "201", "name": "Frontend Team", "slug": "frontend-team"},
         ],

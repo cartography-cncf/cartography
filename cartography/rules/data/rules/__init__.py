@@ -393,6 +393,7 @@ from cartography.rules.data.rules.pylon_admin_service_accounts import (
 from cartography.rules.data.rules.security_monitoring_gaps import (
     aws_security_hub_configuration_gaps,
 )
+from cartography.rules.data.rules.sentry_security import sentry_data_scrubbing_disabled
 from cartography.rules.data.rules.serverless_workload_exposed import (
     serverless_workload_exposed,
 )
@@ -450,6 +451,8 @@ RULES = {
     github_default_branch_protection.id: github_default_branch_protection,
     github_codeowners_coverage.id: github_codeowners_coverage,
     github_personal_access_token_hygiene.id: github_personal_access_token_hygiene,
+    # Sentry Rules
+    sentry_data_scrubbing_disabled.id: sentry_data_scrubbing_disabled,
     # Databricks Rules
     databricks_pat_never_expires.id: databricks_pat_never_expires,
     databricks_ip_access_list_allows_all.id: databricks_ip_access_list_allows_all,
