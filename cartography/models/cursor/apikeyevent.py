@@ -104,7 +104,7 @@ class CursorAPIKeyEventToUserRelProperties(CartographyRelProperties):
 class CursorAPIKeyEventToUserRel(CartographyRelSchema):
     """
     The user performed the action. Cartography matches the event's actor to the
-    team's users by email, and prefers a current member over a removed one.
+    team's users by email. An event has no user when two users share that email.
     """
 
     target_node_label: str = "CursorUser"

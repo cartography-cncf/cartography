@@ -109,9 +109,8 @@ def test_sync_cursor(neo4j_session):
         "id",
         "PERFORMED",
     ) == {
+        # Two members share marge@example.com, so their events have no user.
         ("1/user_homer", "1/oldest"),
-        ("1/user_marge", "1/revoked"),
-        ("1/user_marge", "1/service-key"),
     }
 
 
@@ -132,19 +131,23 @@ def test_each_team_keeps_its_own_users_and_events(neo4j_session):
     _sync(neo4j_session, FakeCursorAPI(10, [], []), update_tag=3)
 
     # Assert
-    assert ("10", "10/user_lisa") not in check_rels(
-        neo4j_session, "CursorTeam", "id", "CursorUser", "id", "RESOURCE"
-    )
-    events = check_rels(
-        neo4j_session, "CursorTeam", "id", "CursorAPIKeyEvent", "id", "RESOURCE"
-    )
-    assert ("10", "10/shared") not in events
-    assert ("20", "20/shared") in events
-    assert ("20/user_lisa", "20/shared") in check_rels(
-        neo4j_session,
-        "CursorUser",
-        "id",
-        "CursorAPIKeyEvent",
-        "id",
-        "PERFORMED",
-    )
+    def rels_of_team(team_id, label):
+        return {
+            rel
+            for rel in check_rels(
+                neo4j_session, "CursorTeam", "id", label, "id", "RESOURCE"
+            )
+            if rel[0] == team_id
+        }
+
+    assert rels_of_team("10", "CursorUser") == set()
+    assert rels_of_team("10", "CursorAPIKeyEvent") == set()
+    assert rels_of_team("20", "CursorUser") == {("20", "20/user_lisa")}
+    assert rels_of_team("20", "CursorAPIKeyEvent") == {("20", "20/shared")}
+    assert {
+        rel
+        for rel in check_rels(
+            neo4j_session, "CursorUser", "id", "CursorAPIKeyEvent", "id", "PERFORMED"
+        )
+        if rel[0].endswith("/user_lisa")
+    } == {("20/user_lisa", "20/shared")}

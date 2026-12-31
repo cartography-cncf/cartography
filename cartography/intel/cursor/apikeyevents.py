@@ -1,4 +1,5 @@
 import logging
+from collections import Counter
 from collections.abc import Generator
 from collections.abc import Iterable
 from datetime import datetime
@@ -64,11 +65,13 @@ def get(
 
 
 def map_user_ids_by_email(users: list[dict[str, Any]]) -> dict[str, str]:
-    # A removed member can share an email with a current one. Sorting puts current
-    # members last, so they win.
+    # An event names its actor only by email, and a new member can take over the
+    # email of a removed one. An email that two members share identifies neither.
+    counts = Counter(user["email"].lower() for user in users)
     return {
         user["email"].lower(): user["id"]
-        for user in sorted(users, key=lambda user: not user["is_removed"])
+        for user in users
+        if counts[user["email"].lower()] == 1
     }
 
 

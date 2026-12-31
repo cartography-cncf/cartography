@@ -23,11 +23,15 @@ class FakeCursorAPI:
     def get(
         self, url: str, params: dict[str, Any] | None = None, **_: Any
     ) -> MagicMock:
-        body = (
-            {"teamMembers": self.members}
-            if url.endswith("/teams/members")
-            else self._audit_logs(params or {})
-        )
+        responses = {
+            "https://api.cursor.com/teams/members": lambda: {
+                "teamMembers": self.members
+            },
+            "https://api.cursor.com/teams/audit-logs": lambda: self._audit_logs(
+                params or {}
+            ),
+        }
+        body = responses[url]()
         return MagicMock(json=MagicMock(return_value=body))
 
     def _audit_logs(self, params: dict[str, Any]) -> dict[str, Any]:
