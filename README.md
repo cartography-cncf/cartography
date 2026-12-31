@@ -100,6 +100,7 @@ password options in [the rules docs](https://docs.cartography.dev/usage/rules.ht
 - [Anthropic](https://docs.cartography.dev/modules/anthropic/index.html) - Organization, ApiKey, User, Workspace
 - [Baseten](https://docs.cartography.dev/modules/baseten/index.html) - Organization, Team, User, ApiKey, Secret, Model, EnvironmentGroup
 - [BigFix](https://docs.cartography.dev/modules/bigfix/index.html) - Computers
+- [BloodHound](https://docs.cartography.dev/modules/bloodhound/index.html) - Active Directory domains, users, groups, computers, OUs, GPOs, containers and attack-path edges imported from SharpHound CE output
 - [Cloudflare](https://docs.cartography.dev/modules/cloudflare/index.html) - Account, Role, Member, Zone, DNSRecord
 - [Crowdstrike Falcon](https://docs.cartography.dev/modules/crowdstrike/index.html) - Hosts, Spotlight vulnerabilities, CVEs
 - [Datadog](https://docs.cartography.dev/modules/datadog/index.html) - Organization, users, service accounts, roles, permissions, teams, AuthN mappings, API and application keys, access tokens, AWS, Google Cloud, and Azure integrations
