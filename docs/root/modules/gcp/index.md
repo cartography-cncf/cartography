@@ -36,10 +36,12 @@ it is removed automatically on the next sync.
 
 ## Network endpoint groups
 
-Network endpoint groups (`GCPNetworkEndpointGroup`) are fetched with
-`networkEndpointGroups.aggregatedList` (IAM permission
-`compute.networkEndpointGroups.list`), with partial success enabled; cleanup is skipped whenever any scope returns an error. They are
-synced before backend services, so `GCPBackendService -[:ROUTES_TO]->
+Cartography fetches zonal, regional, and global network endpoint groups
+(`GCPNetworkEndpointGroup`) with `networkEndpointGroups.aggregatedList` and
+`includeAllScopes=true`. This includes regional serverless groups and requires
+the `compute.networkEndpointGroups.list` IAM permission. Cartography enables
+partial success and skips cleanup if any scope returns an error.
+Cartography syncs groups before backend services, so `GCPBackendService -[:ROUTES_TO]->
 GCPNetworkEndpointGroup` resolves from `backends[].group` in the same sync cycle,
 alongside the existing `ROUTES_TO` edges to instance groups. The Kubernetes module
 links the zonal NEGs GKE creates to the Services behind them.
