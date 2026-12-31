@@ -123,15 +123,25 @@ class _SharedTrustProperties(ADEdgeMatchLinkProperties):
 class ADOutboundTrustProperties(_SharedTrustProperties):
     sid_filtering_enabled: PropertyRef = PropertyRef(
         "sid_filtering_enabled",
-        description="Whether the trusting domain enables SID filtering.",
+        description=(
+            "Whether the trusting domain filters security identifiers (SIDs) in "
+            "authorization data from the trusted domain to guard against spoofed SID history. "
+            "If the trusting domain has not reported this setting, its value is unknown."
+        ),
     )
     spoof_sid_history_blocked: PropertyRef = PropertyRef(
         "spoof_sid_history_blocked",
-        description="SID filtering by the trusting domain, also called sid_filtering_enabled.",
+        description=(
+            "BloodHound alias for `sid_filtering_enabled`. Both are true when the "
+            "trusting domain enables SID filtering."
+        ),
     )
     trust_attributes_outbound: PropertyRef = PropertyRef(
         "trust_attributes_outbound",
-        description="Trusting domain’s `trustAttributes` bitmask.",
+        description=(
+            "Raw AD `trustAttributes` flags from the trusting domain’s outbound record. "
+            "Each bit represents a trust setting and can differ from the corresponding inbound bit."
+        ),
     )
 
 
@@ -139,11 +149,18 @@ class ADOutboundTrustProperties(_SharedTrustProperties):
 class ADInboundTrustProperties(_SharedTrustProperties):
     tgt_delegation: PropertyRef = PropertyRef(
         "tgt_delegation",
-        description="Whether TGT delegation is allowed by the trusted domain.",
+        description=(
+            "Whether the trusted domain allows its users’ Kerberos ticket-granting tickets "
+            "(TGTs) to be forwarded to services in the trusting domain for unconstrained delegation. "
+            "Only the trusted domain reports this setting."
+        ),
     )
     trust_attributes_inbound: PropertyRef = PropertyRef(
         "trust_attributes_inbound",
-        description="Trusted domain’s `trustAttributes` bitmask.",
+        description=(
+            "Raw AD `trustAttributes` flags from the trusted domain’s inbound record. "
+            "Each bit represents a trust setting and can differ from the corresponding outbound bit."
+        ),
     )
 
 
