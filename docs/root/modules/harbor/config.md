@@ -70,7 +70,7 @@ This option needs Harbor 2.11 or later and SBOMs that Harbor generated:
 2. Next to **SBOM generation**, select **Automatically generate SBOM on push**, and save.
 3. For images that are already in the project, select them in the repository, and click **Generate SBOM**.
 
-Cartography makes one more request for each image that has an SBOM, and the graph grows by one `DEPLOYED` relationship for each package in each image. If Harbor lists an SBOM but its download returns 404, Cartography uses the packages from the last successful SBOM sync for that image. If Harbor stops listing the SBOM, Cartography syncs new vulnerability reports for that image without SBOM package data.
+Cartography makes one more request for each image that has an SBOM, and the graph grows by one `DEPLOYED` relationship for each package in each image. If Harbor lists an SBOM but its download returns 404, Cartography uses the packages from the last successful SBOM sync for that image. If Harbor stops listing the SBOM, the next vulnerability report that Cartography syncs for that image has no SBOM package data. Cartography syncs a report only after a successful scan. Until then, it keeps the findings and packages from the last report.
 
 Cartography doesn't read SBOMs that other tools attach to an image, such as those that `cosign` attaches, because Harbor doesn't return their content through its API.
 

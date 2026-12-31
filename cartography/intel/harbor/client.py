@@ -1,4 +1,5 @@
 import logging
+import threading
 from collections.abc import Iterator
 from typing import Any
 from urllib.parse import quote
@@ -59,10 +60,21 @@ class HarborClient:
             )
         self.registry_id = parsed.netloc
         self.base_url = f"{parsed.scheme}://{parsed.netloc}"
-        self._session = requests.Session()
-        if username and password:
-            self._session.auth = (username, password)
-        self._session.headers["X-Accept-Vulnerabilities"] = _VULNERABILITY_REPORT_TYPES
+        self._auth = (username, password) if username and password else None
+        # Reports are fetched in threads, and a requests session isn't guaranteed
+        # to be thread-safe, so each thread gets its own.
+        self._local = threading.local()
+
+    @property
+    def _session(self) -> requests.Session:
+        if not hasattr(self._local, "session"):
+            self._local.session = self._new_session()
+        return self._local.session
+
+    def _new_session(self) -> requests.Session:
+        session = requests.Session()
+        session.auth = self._auth
+        session.headers["X-Accept-Vulnerabilities"] = _VULNERABILITY_REPORT_TYPES
         adapter = HTTPAdapter(
             max_retries=CappedRetry(
                 total=5,
@@ -72,8 +84,9 @@ class HarborClient:
                 respect_retry_after_header=True,
             ),
         )
-        self._session.mount("https://", adapter)
-        self._session.mount("http://", adapter)
+        session.mount("https://", adapter)
+        session.mount("http://", adapter)
+        return session
 
     def _get(
         self,
@@ -117,7 +130,7 @@ class HarborClient:
         `current_time` only to authenticated callers, which tells them apart.
         """
         info = self._get(f"{self.base_url}/api/v2.0/systeminfo").json()
-        if self._session.auth and not info.get("current_time"):
+        if self._auth and not info.get("current_time"):
             raise PermissionError(
                 f"Harbor {self.registry_id} did not accept the configured credentials. "
                 "Check the username and password, and whether the robot account is "
