@@ -274,8 +274,7 @@ def test_partial_collection_keeps_uncollected_edges(neo4j_session, tmp_path):
     ) == {(fixture.DOMAIN_SID, fixture.PARTNER_SID)}
 
 
-def test_placeholder_does_not_overwrite_imported_domain(neo4j_session, tmp_path):
-    # Arrange: import the partner domain first, as a real collection.
+def _partner_collection():
     partner = fixture.collection()
     partner_domain = partner["domains"][0]
     partner_domain["ObjectIdentifier"] = fixture.PARTNER_SID
@@ -314,6 +313,12 @@ def test_placeholder_does_not_overwrite_imported_domain(neo4j_session, tmp_path)
             "PrimaryGroupSID": None,
         },
     ]
+    return partner
+
+
+def test_placeholder_does_not_overwrite_imported_domain(neo4j_session, tmp_path):
+    # Arrange: import the partner domain first, as a real collection.
+    partner = _partner_collection()
     _sync(
         neo4j_session,
         fixture.write_zip(
@@ -449,3 +454,43 @@ def test_duplicate_domain_records_are_merged(neo4j_session, tmp_path):
         fixture.DOMAIN_NAME,
         "2016",
     ) in check_nodes(neo4j_session, "ADDomain", ["id", "name", "functionallevel"])
+
+
+@pytest.mark.parametrize("inbound_first", [False, True])
+def test_trust_settings_come_from_each_domain(neo4j_session, tmp_path, inbound_first):
+    for index, inbound in enumerate((inbound_first, not inbound_first)):
+        data = _partner_collection() if inbound else fixture.collection()
+        domain = data["domains"][0]
+        domain["Trusts"] = [
+            {
+                "TargetDomainSid": (
+                    fixture.DOMAIN_SID if inbound else fixture.PARTNER_SID
+                ),
+                "TargetDomainName": (
+                    fixture.DOMAIN_NAME if inbound else fixture.PARTNER_NAME
+                ),
+                "TrustDirection": "Inbound" if inbound else "Outbound",
+                "TrustType": "Forest",
+                "IsTransitive": True,
+                "SidFilteringEnabled": inbound,
+                "TGTDelegationEnabled": inbound,
+                "TrustAttributes": 12 if inbound else 8,
+            }
+        ]
+        archive = fixture.write_zip(tmp_path / f"{index}.zip", data)
+        _sync(neo4j_session, archive, TEST_UPDATE_TAG + index)
+
+    record = neo4j_session.run(
+        "MATCH (a:ADDomain)-[t:CROSS_FOREST_TRUST]->(b:ADDomain) "
+        "RETURN a.id, b.id, properties(t) AS trust"
+    ).single(strict=True)
+    assert record["a.id"] == fixture.DOMAIN_SID
+    assert record["b.id"] == fixture.PARTNER_SID
+    trust = record["trust"]
+    assert trust["trust_type"] == "Forest"
+    assert trust["transitive"] is True
+    assert trust["sid_filtering_enabled"] is False
+    assert trust["spoof_sid_history_blocked"] is False
+    assert trust["trust_attributes_outbound"] == 8
+    assert trust["tgt_delegation"] is True
+    assert trust["trust_attributes_inbound"] == 12

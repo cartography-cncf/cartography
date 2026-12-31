@@ -22,6 +22,7 @@ import logging
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
+from dataclasses import replace
 from typing import Any
 
 import neo4j
@@ -67,6 +68,8 @@ from cartography.models.bloodhound.relationships import ADContainsMatchLink
 from cartography.models.bloodhound.relationships import ADCrossForestTrustMatchLink
 from cartography.models.bloodhound.relationships import ADGPLinkMatchLink
 from cartography.models.bloodhound.relationships import ADMemberOfMatchLink
+from cartography.models.bloodhound.relationships import ADInboundTrustProperties
+from cartography.models.bloodhound.relationships import ADOutboundTrustProperties
 from cartography.models.bloodhound.relationships import ADSameForestTrustMatchLink
 from cartography.models.bloodhound.user import ADUserSchema
 from cartography.models.core.nodes import CartographyNodeSchema
@@ -256,14 +259,30 @@ def load_edges(
     update_tag: int,
 ) -> None:
     def flush(kind: str, domain_sid: str, rows: list[dict[str, Any]]) -> None:
-        load_matchlinks(
-            neo4j_session,
-            EDGE_KINDS[kind].schema,
-            rows,
+        schema = EDGE_KINDS[kind].schema
+        kwargs = dict(
             lastupdated=update_tag,
             _sub_resource_label=_SUB_RESOURCE_LABEL,
             _sub_resource_id=domain_sid,
         )
+        if kind not in (SAME_FOREST_TRUST, CROSS_FOREST_TRUST):
+            load_matchlinks(neo4j_session, schema, rows, **kwargs)
+            return
+
+        # MatchLink SETs every schema property. Missing keys would erase the
+        # other domain's settings, even when it was imported in a previous run.
+        for properties, key in (
+            (ADOutboundTrustProperties(), "trust_attributes_outbound"),
+            (ADInboundTrustProperties(), "trust_attributes_inbound"),
+        ):
+            side = [row for row in rows if key in row]
+            if side:
+                load_matchlinks(
+                    neo4j_session,
+                    replace(schema, properties=properties),
+                    side,
+                    **kwargs,
+                )
 
     batcher = _Batcher(flush)
     for validated in collection.files:

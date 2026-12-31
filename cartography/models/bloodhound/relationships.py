@@ -108,31 +108,48 @@ class ADGPLinkMatchLink(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
-class ADTrustMatchLinkProperties(ADEdgeMatchLinkProperties):
+class _SharedTrustProperties(ADEdgeMatchLinkProperties):
     trust_type: PropertyRef = PropertyRef(
         "trust_type",
         description="Trust type as SharpHound reports it, such as `ParentChild`, `TreeRoot`, `Shortcut`, `External`, `Forest`, `Realm` or `Unknown`.",
     )
-    is_transitive: PropertyRef = PropertyRef(
-        "is_transitive",
+    transitive: PropertyRef = PropertyRef(
+        "transitive",
         description="Whether the trust is transitive.",
     )
+
+
+@dataclass(frozen=True)
+class ADOutboundTrustProperties(_SharedTrustProperties):
     sid_filtering_enabled: PropertyRef = PropertyRef(
         "sid_filtering_enabled",
-        description="Whether SID filtering is enforced on the trust.",
+        description="Whether the trusting domain enables SID filtering.",
     )
     spoof_sid_history_blocked: PropertyRef = PropertyRef(
         "spoof_sid_history_blocked",
-        description="BloodHound alias for sid_filtering_enabled.",
+        description="SID filtering by the trusting domain, also called sid_filtering_enabled.",
     )
-    tgt_delegation_enabled: PropertyRef = PropertyRef(
-        "tgt_delegation_enabled",
-        description="Whether TGT delegation is allowed across the trust.",
+    trust_attributes_outbound: PropertyRef = PropertyRef(
+        "trust_attributes_outbound",
+        description="Trusting domain’s `trustAttributes` bitmask.",
     )
-    trust_attributes: PropertyRef = PropertyRef(
-        "trust_attributes",
-        description="Raw `trustAttributes` bitmask.",
+
+
+@dataclass(frozen=True)
+class ADInboundTrustProperties(_SharedTrustProperties):
+    tgt_delegation: PropertyRef = PropertyRef(
+        "tgt_delegation",
+        description="Whether TGT delegation is allowed by the trusted domain.",
     )
+    trust_attributes_inbound: PropertyRef = PropertyRef(
+        "trust_attributes_inbound",
+        description="Trusted domain’s `trustAttributes` bitmask.",
+    )
+
+
+@dataclass(frozen=True)
+class ADTrustMatchLinkProperties(ADOutboundTrustProperties, ADInboundTrustProperties):
+    """Full schema for a trust reported by both domains."""
 
 
 @dataclass(frozen=True)

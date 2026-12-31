@@ -454,19 +454,32 @@ def _trust_edges(
     )
     props = {
         "trust_type": trust_type,
-        "is_transitive": trust.get("IsTransitive"),
-        "sid_filtering_enabled": trust.get("SidFilteringEnabled"),
-        "spoof_sid_history_blocked": trust.get("SidFilteringEnabled"),
-        "tgt_delegation_enabled": trust.get("TGTDelegationEnabled"),
-        "trust_attributes": _optional_int(trust.get("TrustAttributes")),
+        "transitive": trust.get("IsTransitive"),
     }
+    attributes = _optional_int(trust.get("TrustAttributes"))
     # An inbound trust means the target domain trusts this one; an outbound
     # trust means this domain trusts the target. As in BloodHound CE, trust
     # edges run from the trusting domain to the trusted one.
     if direction in ("Inbound", "Bidirectional"):
-        yield kind, _edge(target_id, domain_id, provenance, **props)
+        yield kind, _edge(
+            target_id,
+            domain_id,
+            provenance,
+            tgt_delegation=trust.get("TGTDelegationEnabled"),
+            trust_attributes_inbound=attributes,
+            **props,
+        )
     if direction in ("Outbound", "Bidirectional"):
-        yield kind, _edge(domain_id, target_id, provenance, **props)
+        filtering = trust.get("SidFilteringEnabled")
+        yield kind, _edge(
+            domain_id,
+            target_id,
+            provenance,
+            sid_filtering_enabled=filtering,
+            spoof_sid_history_blocked=filtering,
+            trust_attributes_outbound=attributes,
+            **props,
+        )
 
 
 def trust_targets(obj: dict[str, Any]) -> dict[str, str | None]:
