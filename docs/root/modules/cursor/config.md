@@ -44,6 +44,17 @@ cartography \
   --cursor-api-key-env-var CURSOR_API_KEY
 ```
 
+## Security rules
+
+Run the Cursor rule against the ingested graph with
+`cartography-rules run cursor_api_key_created_recently`. See
+[Running Rules](../../usage/rules.md) for connection options. The rule is
+experimental.
+
+| Rule | Flags |
+| --- | --- |
+| `cursor_api_key_created_recently` | Personal, team, and service account keys created in the last 30 days. A finding closes when the creation is 30 days old, not when the key is revoked, because Cursor doesn't report which personal or team key a revocation is about. |
+
 ## Troubleshooting
 
 - **`401` or `403`**: The key is invalid, expired, or missing a permission, or

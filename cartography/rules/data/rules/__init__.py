@@ -231,6 +231,7 @@ from cartography.rules.data.rules.cloud_security_product_deactivated import (
 from cartography.rules.data.rules.compute_instance_exposed import (
     compute_instance_exposed,
 )
+from cartography.rules.data.rules.cursor_security import cursor_api_key_created_recently
 from cartography.rules.data.rules.database_backup_gaps import (
     aws_rds_automated_backups_disabled,
 )
@@ -453,6 +454,8 @@ RULES = {
     github_personal_access_token_hygiene.id: github_personal_access_token_hygiene,
     # Sentry Rules
     sentry_data_scrubbing_disabled.id: sentry_data_scrubbing_disabled,
+    # Cursor Rules
+    cursor_api_key_created_recently.id: cursor_api_key_created_recently,
     # Databricks Rules
     databricks_pat_never_expires.id: databricks_pat_never_expires,
     databricks_ip_access_list_allows_all.id: databricks_ip_access_list_allows_all,

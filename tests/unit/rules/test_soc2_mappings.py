@@ -55,6 +55,7 @@ EXPECTED_SOC2_REQUIREMENTS = {
     "database_instance_exposed": {"CC6.6"},
     "databricks_ip_access_list_allows_all": {"CC6.6"},
     "sentry_data_scrubbing_disabled": {"CC6.7"},
+    "cursor_api_key_created_recently": {"CC6.1"},
     "databricks_pat_never_expires": {"CC6.1"},
     "databricks_public_delta_sharing_recipient": {"CC6.1", "CC6.7"},
     "langsmith_api_key_never_expires": {"CC6.1"},
