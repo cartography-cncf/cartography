@@ -77,9 +77,9 @@ DESCRIBE_CLUSTERS = [
             "securityGroupIds": ["sg-1111"],
             "clusterSecurityGroupId": "sg-1111",
             "vpcId": "vpc-1111",
-            "endpointPublicAccess": False,
+            "endpointPublicAccess": True,
             "endpointPrivateAccess": True,
-            "publicAccessCidrs": [],
+            "publicAccessCidrs": ["203.0.113.0/24", "198.51.100.7/32"],
         },
         "logging": {
             "clusterLogging": [

@@ -77,6 +77,16 @@ def test_sync_eks_clusters(
             "CONFIG_MAP",
         ),
     }
+    cidrs = neo4j_session.run(
+        """
+        MATCH (cluster:AWSEKSCluster)
+        RETURN cluster.name AS name, cluster.endpoint_public_access_cidrs AS cidrs
+        """,
+    )
+    assert {row["name"]: row["cidrs"] for row in cidrs} == {
+        "cluster_1": ["203.0.113.0/24", "198.51.100.7/32"],
+        "cluster_2": [],
+    }
     assert check_nodes(
         neo4j_session,
         "AWSEKSAccessEntry",
