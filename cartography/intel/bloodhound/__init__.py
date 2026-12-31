@@ -67,9 +67,13 @@ from cartography.models.bloodhound.ou import ADOUSchema
 from cartography.models.bloodhound.relationships import ADContainsMatchLink
 from cartography.models.bloodhound.relationships import ADCrossForestTrustMatchLink
 from cartography.models.bloodhound.relationships import ADGPLinkMatchLink
+from cartography.models.bloodhound.relationships import (
+    ADInboundTrustMatchLinkProperties,
+)
 from cartography.models.bloodhound.relationships import ADMemberOfMatchLink
-from cartography.models.bloodhound.relationships import ADInboundTrustProperties
-from cartography.models.bloodhound.relationships import ADOutboundTrustProperties
+from cartography.models.bloodhound.relationships import (
+    ADOutboundTrustMatchLinkProperties,
+)
 from cartography.models.bloodhound.relationships import ADSameForestTrustMatchLink
 from cartography.models.bloodhound.user import ADUserSchema
 from cartography.models.core.nodes import CartographyNodeSchema
@@ -280,8 +284,8 @@ def load_edges(
         # MatchLink SETs every schema property. Missing keys would erase the
         # other domain's settings, even when it was imported in a previous run.
         for properties, key in (
-            (ADOutboundTrustProperties(), "trust_attributes_outbound"),
-            (ADInboundTrustProperties(), "trust_attributes_inbound"),
+            (ADOutboundTrustMatchLinkProperties(), "trust_attributes_outbound"),
+            (ADInboundTrustMatchLinkProperties(), "trust_attributes_inbound"),
         ):
             side = [row for row in rows if key in row]
             if side:

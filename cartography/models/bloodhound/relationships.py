@@ -108,7 +108,7 @@ class ADGPLinkMatchLink(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
-class _SharedTrustProperties(ADEdgeMatchLinkProperties):
+class _SharedTrustMatchLinkProperties(ADEdgeMatchLinkProperties):
     trust_type: PropertyRef = PropertyRef(
         "trust_type",
         description="Trust type as SharpHound reports it, such as `ParentChild`, `TreeRoot`, `Shortcut`, `External`, `Forest`, `Realm` or `Unknown`.",
@@ -120,7 +120,7 @@ class _SharedTrustProperties(ADEdgeMatchLinkProperties):
 
 
 @dataclass(frozen=True)
-class ADOutboundTrustProperties(_SharedTrustProperties):
+class ADOutboundTrustMatchLinkProperties(_SharedTrustMatchLinkProperties):
     sid_filtering_enabled: PropertyRef = PropertyRef(
         "sid_filtering_enabled",
         description=(
@@ -146,7 +146,7 @@ class ADOutboundTrustProperties(_SharedTrustProperties):
 
 
 @dataclass(frozen=True)
-class ADInboundTrustProperties(_SharedTrustProperties):
+class ADInboundTrustMatchLinkProperties(_SharedTrustMatchLinkProperties):
     tgt_delegation: PropertyRef = PropertyRef(
         "tgt_delegation",
         description=(
@@ -165,7 +165,9 @@ class ADInboundTrustProperties(_SharedTrustProperties):
 
 
 @dataclass(frozen=True)
-class ADTrustMatchLinkProperties(ADOutboundTrustProperties, ADInboundTrustProperties):
+class ADTrustMatchLinkProperties(
+    ADOutboundTrustMatchLinkProperties, ADInboundTrustMatchLinkProperties
+):
     """Full schema for a trust reported by both domains."""
 
 
@@ -184,7 +186,7 @@ class ADSameForestTrustMatchLink(CartographyRelSchema):
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "SAME_FOREST_TRUST"
-    properties: _SharedTrustProperties = ADTrustMatchLinkProperties()
+    properties: _SharedTrustMatchLinkProperties = ADTrustMatchLinkProperties()
 
 
 @dataclass(frozen=True)
@@ -202,4 +204,4 @@ class ADCrossForestTrustMatchLink(CartographyRelSchema):
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "CROSS_FOREST_TRUST"
-    properties: _SharedTrustProperties = ADTrustMatchLinkProperties()
+    properties: _SharedTrustMatchLinkProperties = ADTrustMatchLinkProperties()
