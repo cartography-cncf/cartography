@@ -57,7 +57,8 @@ conventions, so BloodHound queries translate mechanically:
 - **Relationship types** are the BloodHound edge name in UPPER_SNAKE, with
   acronyms kept whole: `MemberOf` becomes `MEMBER_OF` and `GPLink` becomes
   `GP_LINK`. Directions match BloodHound CE.
-- **Properties** keep BloodHound's lowercase names (`objectid`, `name`,
+- **Edge properties** use snake_case, such as `trust_type` and `source_uri`.
+- **Node properties** keep BloodHound's lowercase names (`objectid`, `name`,
   `domainsid`, `samaccountname`, `hasspn`, `enabled`, ...), except that times
   are datetimes rather than epoch seconds.
 
