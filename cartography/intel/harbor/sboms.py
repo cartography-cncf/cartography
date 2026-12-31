@@ -1,6 +1,7 @@
 import logging
 from typing import Any
 
+import neo4j
 import requests
 
 from cartography.intel.harbor.client import HarborClient
@@ -45,6 +46,22 @@ def get(
         if not is_not_found(e):
             raise
         return None
+
+
+def get_last_known_packages(
+    neo4j_session: neo4j.Session,
+    image_id: str,
+) -> list[dict[str, Any]]:
+    """Read the installed packages from the image's previous SBOM sync."""
+    return neo4j_session.run(
+        """
+        MATCH (package:HarborPackage)-[:DEPLOYED]->(:HarborImage {id: $IMAGE_ID})
+        WHERE package.normalized_id IS NOT NULL
+        RETURN package.id AS id, package.name AS name, package.version AS version,
+            package.type AS type, package.purl AS purl, package.normalized_id AS normalized_id
+        """,
+        IMAGE_ID=image_id,
+    ).data()
 
 
 def transform(registry_id: str, sbom: dict[str, Any]) -> list[dict[str, Any]]:

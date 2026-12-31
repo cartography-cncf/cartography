@@ -133,9 +133,10 @@ class HarborImageFindingSchema(CartographyNodeSchema):
     in at least one image. One node represents the vulnerability in every image
     of the registry that has it.
 
-    When Harbor is rescanning an image, or its latest scan failed, Harbor has no
-    report to return. Cartography then keeps the findings, packages, and fixes
-    from the last report instead of removing them.
+    For an image that Harbor still lists, Cartography keeps the findings,
+    packages, and fixes from its last report while the scan overview or report
+    is unavailable. Read the severity and fix status for each image on its
+    `AFFECTS` relationship.
     """
 
     label: str = "HarborImageFinding"

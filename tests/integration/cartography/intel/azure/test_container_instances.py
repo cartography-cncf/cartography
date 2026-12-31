@@ -6,17 +6,26 @@ import responses
 from azure.core.exceptions import HttpResponseError
 
 import cartography.intel.azure.container_instances as container_instances
+from cartography.analysis.ontology.analysis import CONTAINER_RESOLVED_IMAGE
+from cartography.intel.harbor import sync as sync_harbor
+from cartography.intel.harbor.client import HarborClient
+from cartography.util import run_typed_analysis_job
 from tests.data.azure.container_instances import MOCK_CONTAINER_GROUP_WITH_CONTAINERS
 from tests.data.azure.container_instances import REST_CONTAINER_GROUP_GET
 from tests.data.azure.container_instances import REST_CONTAINER_GROUP_ID
 from tests.data.azure.container_instances import REST_CONTAINER_GROUPS_LIST
 from tests.data.azure.container_instances import TEST_CONTAINER_GROUP_ID
 from tests.data.azure.container_instances import TEST_GROUP_CONTAINER_DIGEST
+from tests.data.harbor.registry import AMD64
+from tests.data.harbor.registry import INDEX
 from tests.integration.cartography.intel.azure.common import ARM
 from tests.integration.cartography.intel.azure.common import (
     create_test_azure_subscription,
 )
 from tests.integration.cartography.intel.azure.common import recorded_api_credentials
+from tests.integration.cartography.intel.harbor.fake_harbor import FakeHarbor
+from tests.integration.cartography.intel.harbor.fake_harbor import PASSWORD
+from tests.integration.cartography.intel.harbor.fake_harbor import USERNAME
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
@@ -113,6 +122,64 @@ def test_has_image_rel(mock_get, neo4j_session):
         "digest",
         "HAS_IMAGE",
     ) == {(TEST_CONTAINER_ID, TEST_GROUP_CONTAINER_DIGEST)}
+
+
+@pytest.mark.parametrize("pull_digest", [AMD64, INDEX])
+@patch.object(container_instances, "get_container_instances")
+def test_container_instance_resolves_harbor_platform_image(
+    mock_get,
+    neo4j_session,
+    pull_digest,
+):
+    # Arrange
+    neo4j_session.run("MATCH (n) DETACH DELETE n").consume()
+    create_test_azure_subscription(neo4j_session, TEST_SUBSCRIPTION_ID, TEST_UPDATE_TAG)
+    with FakeHarbor() as harbor:
+        client = HarborClient(harbor.url, USERNAME, PASSWORD)
+        sync_harbor(
+            neo4j_session,
+            client,
+            TEST_UPDATE_TAG,
+            {"UPDATE_TAG": TEST_UPDATE_TAG, "REGISTRY_ID": harbor.registry_id},
+        )
+    group = MOCK_CONTAINER_GROUP_WITH_CONTAINERS[0]
+    container = {
+        **group["containers"][0],
+        "image": f"{harbor.registry_id}/library/nginx@{pull_digest}",
+    }
+    mock_get.return_value = ([{**group, "containers": [container]}], True)
+
+    # Act
+    container_instances.sync(
+        neo4j_session,
+        MagicMock(),
+        TEST_SUBSCRIPTION_ID,
+        TEST_UPDATE_TAG,
+        {"UPDATE_TAG": TEST_UPDATE_TAG, "AZURE_SUBSCRIPTION_ID": TEST_SUBSCRIPTION_ID},
+    )
+    run_typed_analysis_job(
+        CONTAINER_RESOLVED_IMAGE,
+        neo4j_session,
+        {"UPDATE_TAG": TEST_UPDATE_TAG},
+    )
+
+    # Assert: HAS_IMAGE follows the declared digest and RESOLVED_IMAGE selects amd64.
+    assert check_rels(
+        neo4j_session,
+        "AzureContainerInstance",
+        "id",
+        "HarborImage",
+        "digest",
+        "HAS_IMAGE",
+    ) == {(TEST_CONTAINER_ID, pull_digest)}
+    assert check_rels(
+        neo4j_session,
+        "AzureContainerInstance",
+        "id",
+        "HarborImage",
+        "digest",
+        "RESOLVED_IMAGE",
+    ) == {(TEST_CONTAINER_ID, AMD64)}
 
 
 @patch("cartography.intel.azure.container_instances.get_container_instances")

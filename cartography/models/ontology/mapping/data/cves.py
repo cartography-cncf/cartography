@@ -547,17 +547,8 @@ sweet_mapping = OntologyMapping(
     ],
 )
 
-# Harbor uses its own severity scale, whatever scanner it runs. Unknown means that
-# the scanner gave no rating, so it maps to no severity.
-_HARBOR_SEVERITY = {
-    "Negligible": "info",
-    "Low": "low",
-    "Medium": "medium",
-    "High": "high",
-    "Critical": "critical",
-}
-
-# Harbor passes the scanner's status through, and its default scanner is Trivy.
+# A Harbor finding can affect several images with different ratings. Use the
+# severity and status on its AFFECTS relationship to each image.
 harbor_mapping = OntologyMapping(
     module_name="harbor",
     nodes=[
@@ -581,18 +572,6 @@ harbor_mapping = OntologyMapping(
                 ),
                 OntologyFieldMapping(
                     ontology_field="base_score", node_field="cvss_v3_score"
-                ),
-                OntologyFieldMapping(
-                    ontology_field="base_severity",
-                    node_field="severity",
-                    special_handling="mapping",
-                    extra={"map": _HARBOR_SEVERITY},
-                ),
-                OntologyFieldMapping(
-                    ontology_field="vuln_status",
-                    node_field="status",
-                    special_handling="mapping",
-                    extra={"map": _TRIVY_VULN_STATUS},
                 ),
             ],
         ),

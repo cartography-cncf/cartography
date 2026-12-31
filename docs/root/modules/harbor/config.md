@@ -56,7 +56,7 @@ Replace `ROBOT_SECRET` with the robot account's secret. Quote the username so th
 
 Containers link to the images when their module runs after `harbor`. The default module order runs `harbor` before the AWS, Azure, GCP, Kubernetes, and Railway modules. When you pass `--selected-modules`, list `harbor` before those modules, because stages run in the order you give.
 
-The `kubernetes` module uses the registry from the runtime image reference if available, then the registry from the pod spec, when it links a container to a Harbor image. This lets the `ontology` module resolve the platform image when multiple Harbor registries hold the same digest.
+The `kubernetes` module uses the registry from the runtime image reference if available, then the registry from the pod spec, when it links a container to a Harbor image. If that registry isn't a synced Harbor instance, such as when the cluster pulls through a mirror or an alias, the module matches by digest alone. This lets the `ontology` module resolve the platform image when multiple Harbor registries hold the same digest.
 
 ## Advanced configuration
 
@@ -70,7 +70,7 @@ This option needs Harbor 2.11 or later and SBOMs that Harbor generated:
 2. Next to **SBOM generation**, select **Automatically generate SBOM on push**, and save.
 3. For images that are already in the project, select them in the repository, and click **Generate SBOM**.
 
-Cartography makes one more request for each image that has an SBOM, and the graph grows by one `DEPLOYED` relationship for each package in each image. Images without an SBOM sync as they do without the option. While Harbor regenerates an image's SBOM, or if that fails, the image's packages lose their `PackageVersion` links until a new SBOM exists. Its findings stay.
+Cartography makes one more request for each image that has an SBOM, and the graph grows by one `DEPLOYED` relationship for each package in each image. If Harbor lists an SBOM but its download returns 404, Cartography uses the packages from the last successful SBOM sync for that image. If Harbor stops listing the SBOM, Cartography syncs new vulnerability reports for that image without SBOM package data.
 
 Cartography doesn't read SBOMs that other tools attach to an image, such as those that `cosign` attaches, because Harbor doesn't return their content through its API.
 

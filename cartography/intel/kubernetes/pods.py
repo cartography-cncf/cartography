@@ -573,8 +573,9 @@ def _with_harbor_image_ids(
         host = _pull_registry(container.get("status_image_id")) or _pull_registry(
             container.get("image"),
         )
-        # An unknown pull registry leaves the digest as the only match key.
-        candidates = registry_ids_by_host.get(host, []) if host else registry_ids
+        # A missing host, or one that isn't a synced registry, such as a mirror or
+        # an alias, leaves the digest as the only match key.
+        candidates = registry_ids_by_host.get(host or "") or registry_ids
         yield {
             **container,
             "harbor_image_ids": (

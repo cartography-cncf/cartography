@@ -31,6 +31,7 @@ _SEVERITY_RANK = {
 }
 
 
+@timeit
 def get(
     client: HarborClient,
     project_name: str,

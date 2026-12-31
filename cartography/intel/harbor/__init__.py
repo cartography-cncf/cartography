@@ -1,4 +1,5 @@
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import neo4j
@@ -12,12 +13,17 @@ from cartography.intel.harbor import sboms
 from cartography.intel.harbor import vulnerabilities
 from cartography.intel.harbor.client import HarborClient
 from cartography.models.harbor.registry import HarborRegistrySchema
+from cartography.util import batch
+from cartography.util import run_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
 
 # Bound inventory writes and flush report rows between individual reports.
 WRITE_BATCH_SIZE = 5000
+# Images whose SBOM and report are fetched at the same time, and so the number of
+# images whose documents are held in memory.
+FETCH_WORKERS = 5
 
 
 @timeit
@@ -80,6 +86,12 @@ def sync(
         repository_names,
         update_tag,
         sync_sboms,
+    )
+
+    run_analysis_job(
+        "harbor_finding_ontology_rating_migration.json",
+        neo4j_session,
+        common_job_parameters,
     )
 
     # Every read succeeded, so what was not seen is gone from Harbor.
@@ -152,7 +164,7 @@ def _sync_images(
             digest = image["digest"]
             if image.get("scan_status") == images.SCAN_SUCCEEDED:
                 report_sources.setdefault(digest, (project_name, repository_name))
-            elif image.get("scan_status"):
+            else:
                 pending_digests.add(digest)
             if image["sbom_digest"]:
                 sbom_sources.setdefault(
@@ -212,32 +224,47 @@ def _sync_reports(
         for rows in (findings, packages, fixes):
             rows.clear()
 
-    # A dict keeps the order and drops the duplicates.
-    for digest in {**report_sources, **sbom_sources}:
-        image_id = f"{client.registry_id}@{digest}"
-        sbom_packages: list[dict[str, Any]] = []
+    def fetch(digest: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        sbom = report = None
         if digest in sbom_sources:
             sbom = sboms.get(client, *sbom_sources[digest])
-            if sbom:
-                sbom_packages = sboms.transform(client.registry_id, sbom)
+        if digest in report_sources:
+            report = vulnerabilities.get(client, *report_sources[digest], digest)
+        return sbom, report
+
+    # A dict keeps the order and drops the duplicates.
+    all_digests = {**report_sources, **sbom_sources}
+    with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as executor:
+        for digests in batch(all_digests, size=FETCH_WORKERS):
+            # Only the requests run in threads. The Neo4j session isn't thread-safe.
+            for digest, (sbom, report) in zip(digests, executor.map(fetch, digests)):
+                image_id = f"{client.registry_id}@{digest}"
+                sbom_packages: list[dict[str, Any]] = []
+                if sbom is not None:
+                    sbom_packages = sboms.transform(client.registry_id, sbom)
+                elif digest in sbom_sources:
+                    sbom_packages = sboms.get_last_known_packages(
+                        neo4j_session,
+                        image_id,
+                    )
                 packages.extend(
                     {**package, "image_id": image_id} for package in sbom_packages
                 )
-        if digest in report_sources:
-            report = vulnerabilities.get(client, *report_sources[digest], digest)
-            if report is None:
-                missing_reports.add(digest)
-            else:
-                image_findings, image_packages, image_fixes = vulnerabilities.transform(
-                    client.registry_id,
-                    image_id,
-                    report,
-                    sboms.index_by_name_and_version(sbom_packages),
-                )
-                findings.extend(image_findings)
-                packages.extend(image_packages)
-                fixes.extend(image_fixes)
-        if len(packages) >= WRITE_BATCH_SIZE:
-            flush()
+                if report is not None:
+                    image_findings, image_packages, image_fixes = (
+                        vulnerabilities.transform(
+                            client.registry_id,
+                            image_id,
+                            report,
+                            sboms.index_by_name_and_version(sbom_packages),
+                        )
+                    )
+                    findings.extend(image_findings)
+                    packages.extend(image_packages)
+                    fixes.extend(image_fixes)
+                elif digest in report_sources:
+                    missing_reports.add(digest)
+                if len(packages) >= WRITE_BATCH_SIZE:
+                    flush()
     flush()
     return missing_reports

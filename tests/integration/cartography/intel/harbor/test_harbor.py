@@ -219,7 +219,7 @@ def test_sync_records_vulnerabilities(graph):
         (f"{host}|CVE-2024-0001",),
         (f"{host}|GHSA-aaaa-bbbb-cccc",),
     }
-    # Only a CVE identifier earns the CVE label.
+    # Only a CVE identifier earns the CVE label. Ratings belong to each image.
     assert check_nodes(
         graph,
         "CVE",
@@ -230,7 +230,7 @@ def test_sync_records_vulnerabilities(graph):
             "_ont_base_score",
             "_ont_vector_string",
         ],
-    ) == {("CVE-2024-0001", "high", "fixed", 7.5, "CVSS:3.1/NVD")}
+    ) == {("CVE-2024-0001", None, None, 7.5, "CVSS:3.1/NVD")}
     # Each image keeps its own rating: the worst of the packages that carry it.
     ratings = graph.run(
         """
@@ -296,7 +296,7 @@ def _vulnerability_graph(neo4j_session) -> set[tuple[str, str, str]]:
     return {tuple(row.values()) for row in rows}
 
 
-@pytest.mark.parametrize("status", ["Running", "Error"])
+@pytest.mark.parametrize("status", [None, "Running", "Error"])
 def test_findings_survive_a_scan_without_a_report(graph, status):
     with FakeHarbor() as harbor:
         # Arrange
@@ -307,7 +307,9 @@ def test_findings_survive_a_scan_without_a_report(graph, status):
             ("library/nginx", AMD64),
             ("team/backend/api", UNTAGGED),
         ):
-            harbor.artifact(repository, digest)["scan_overview"] = scan_overview(status)
+            harbor.artifact(repository, digest)["scan_overview"] = (
+                scan_overview(status) if status else None
+            )
 
         # Act
         _sync(graph, harbor, SECOND_TAG)
@@ -319,6 +321,46 @@ def test_findings_survive_a_scan_without_a_report(graph, status):
         "HarborImage",
         ["digest", "scan_status"],
     )
+
+
+def test_sync_removes_legacy_ontology_ratings_from_retained_findings(graph):
+    with FakeHarbor() as harbor:
+        # Arrange: an earlier sync exported an image's ratings onto shared findings.
+        _sync(graph, harbor)
+        graph.run(
+            "MATCH (f:HarborImageFinding) "
+            "SET f._ont_base_severity = 'high', f._ont_vuln_status = 'fixed'",
+        ).consume()
+        harbor.reports.clear()
+
+        # Act
+        _sync(graph, harbor, SECOND_TAG)
+
+    # Assert: the migration also clears ratings on findings that weren't reloaded.
+    assert check_nodes(
+        graph,
+        "HarborImageFinding",
+        ["name", "_ont_base_severity", "_ont_vuln_status"],
+    ) == {
+        ("CVE-2024-0001", None, None),
+        ("GHSA-aaaa-bbbb-cccc", None, None),
+    }
+
+
+def test_fetching_in_several_batches_gives_the_same_graph(graph, monkeypatch):
+    with FakeHarbor() as harbor:
+        # Arrange
+        _sync(graph, harbor, sync_sboms=True)
+        expected = _vulnerability_graph(graph)
+        graph.run("MATCH (n) DETACH DELETE n").consume()
+        monkeypatch.setattr("cartography.intel.harbor.FETCH_WORKERS", 1)
+
+        # Act
+        _sync(graph, harbor, sync_sboms=True)
+
+    # Assert
+    assert expected
+    assert _vulnerability_graph(graph) == expected
 
 
 def test_fixed_vulnerabilities_are_removed(graph):
@@ -466,12 +508,12 @@ def test_sbom_does_not_guess_between_ecosystems(graph):
     )
 
 
-def test_missing_sbom_keeps_vulnerabilities_and_removes_package_versions(graph):
+def test_unlisted_sbom_keeps_vulnerabilities_and_removes_package_versions(graph):
     with FakeHarbor() as harbor:
         # Arrange
         _sync(graph, harbor, sync_sboms=True)
         assert _package_version_rels(graph, FIRST_TAG)
-        harbor.sboms.clear()
+        harbor.artifact("team/backend/api", AMD64)["accessories"] = []
 
         # Act
         _sync(graph, harbor, SECOND_TAG, sync_sboms=True)
@@ -483,6 +525,35 @@ def test_missing_sbom_keeps_vulnerabilities_and_removes_package_versions(graph):
         ("libssl", None),
         ("openssl", None),
         ("requests", None),
+    }
+
+
+def test_unavailable_listed_sbom_preserves_packages_and_refreshes_findings(graph):
+    with FakeHarbor() as harbor:
+        # Arrange: the listing still advertises the SBOM, but the download returns 404.
+        _sync(graph, harbor, sync_sboms=True)
+        previous = _package_version_rels(graph, FIRST_TAG)
+        del harbor.sboms[AMD64_SBOM]
+        vulnerabilities = harbor.reports[AMD64]["vulnerabilities"]
+        harbor.reports[AMD64] = report(*vulnerabilities[:2])
+
+        # Act
+        _sync(graph, harbor, SECOND_TAG, sync_sboms=True)
+
+    # Assert: the SBOM-only packages and current findings keep their links.
+    assert _package_version_rels(graph, SECOND_TAG) == previous - {
+        ("pypi|requests|1.0", "AFFECTS", "GHSA-aaaa-bbbb-cccc"),
+        ("pypi|requests|1.0", "SHOULD_UPDATE_TO", "2.0"),
+    }
+    assert check_nodes(graph, "HarborImageFinding", ["name"]) == {
+        ("CVE-2024-0001",),
+    }
+    assert check_nodes(graph, "HarborPackage", ["name", "normalized_id"]) == {
+        ("bash", "deb|debian/bash|5.1-2"),
+        ("libssl", "deb|debian/libssl|1.0"),
+        ("openssl", "deb|debian/openssl|1.0"),
+        ("requests", "pypi|requests|1.0"),
+        ("libssl", None),
     }
 
 
@@ -542,27 +613,44 @@ def test_each_registry_keeps_its_own_nodes(graph):
     assert check_nodes(graph, "HarborFix", ["registry_id", "version"]) == {
         (second.registry_id, version) for version in ("1.1", "1.2", "2.0")
     }
-    assert len(check_nodes(graph, "HarborProject", ["id"])) == 4
+    assert check_nodes(graph, "HarborProject", ["id"]) == {
+        (f"{registry_id}/{project_name}",)
+        for registry_id in (first.registry_id, second.registry_id)
+        for project_name in ("library", "team")
+    }
 
 
 @pytest.mark.parametrize(
-    ("digest", "registry_source"),
-    [(INDEX, None), (INDEX, "runtime"), (INDEX, "spec"), (AMD64, "runtime")],
+    ("digest", "registry_source", "architecture", "platform_digest"),
+    [
+        (INDEX, None, "amd64", AMD64),
+        (INDEX, "runtime", "amd64", AMD64),
+        (INDEX, "spec", "arm64", ARM64),
+        (AMD64, "runtime", "amd64", AMD64),
+        (ARM64, "runtime", "arm64", ARM64),
+        (INDEX, "alias", "amd64", AMD64),
+    ],
 )
 def test_kubernetes_container_resolves_to_the_vulnerable_image(
-    graph, digest, registry_source
+    graph, digest, registry_source, architecture, platform_digest
 ):
     # Arrange
     with FakeHarbor() as harbor, FakeHarbor() as mirror:
+        harbor.artifact("library/nginx", ARM64)["scan_overview"] = scan_overview(
+            "Success",
+            total=1,
+            fixable=1,
+        )
+        harbor.reports[ARM64] = report(harbor.reports[AMD64]["vulnerabilities"][0])
         _sync(graph, harbor)
-        if registry_source:
+        if registry_source in ("runtime", "spec"):
             _sync(graph, mirror)
     containers = deepcopy(KUBERNETES_CONTAINER_DATA)[:1]
     container = containers[0]
     container["status_image_sha"] = digest
     container["status_image_id"] = f"docker-pullable://library/nginx@{digest}"
     container["image"] = "library/nginx:1.27"
-    container["architecture_normalized"] = "amd64"
+    container["architecture_normalized"] = architecture
     if registry_source == "runtime":
         container["status_image_id"] = (
             f"docker-pullable://{harbor.registry_id}/library/nginx@{digest}"
@@ -570,6 +658,12 @@ def test_kubernetes_container_resolves_to_the_vulnerable_image(
         container["image"] = f"{mirror.registry_id}/library/nginx:1.27"
     elif registry_source == "spec":
         container["image"] = f"{harbor.registry_id}/library/nginx:1.27"
+    elif registry_source == "alias":
+        # A pull-through host that no HarborRegistry has as its ID.
+        container["status_image_id"] = (
+            f"docker-pullable://mirror.example.com/library/nginx@{digest}"
+        )
+        container["image"] = "mirror.example.com/library/nginx:1.27"
     pods = deepcopy(KUBERNETES_PODS_DATA)[:1]
     pods[0]["containers"] = containers
     cluster = {
@@ -606,7 +700,7 @@ def test_kubernetes_container_resolves_to_the_vulnerable_image(
         """,
     )
     assert {tuple(row.values()) for row in rows} == {
-        ("my-pod-container", harbor.registry_id, AMD64, "CVE-2024-0001"),
+        ("my-pod-container", harbor.registry_id, platform_digest, "CVE-2024-0001"),
     }
 
 
