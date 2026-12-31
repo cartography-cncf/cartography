@@ -456,6 +456,7 @@ def _trust_edges(
         "trust_type": trust_type,
         "is_transitive": trust.get("IsTransitive"),
         "sid_filtering_enabled": trust.get("SidFilteringEnabled"),
+        "spoof_sid_history_blocked": trust.get("SidFilteringEnabled"),
         "tgt_delegation_enabled": trust.get("TGTDelegationEnabled"),
         "trust_attributes": _optional_int(trust.get("TrustAttributes")),
     }

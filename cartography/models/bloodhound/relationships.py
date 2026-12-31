@@ -121,6 +121,10 @@ class ADTrustMatchLinkProperties(ADEdgeMatchLinkProperties):
         "sid_filtering_enabled",
         description="Whether SID filtering is enforced on the trust.",
     )
+    spoof_sid_history_blocked: PropertyRef = PropertyRef(
+        "spoof_sid_history_blocked",
+        description="BloodHound alias for sid_filtering_enabled.",
+    )
     tgt_delegation_enabled: PropertyRef = PropertyRef(
         "tgt_delegation_enabled",
         description="Whether TGT delegation is allowed across the trust.",

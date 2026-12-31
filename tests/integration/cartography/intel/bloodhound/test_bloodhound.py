@@ -172,6 +172,7 @@ def test_sync_imports_structural_edges(neo4j_session, tmp_path):
     ).single()["r"]
     assert trust["trust_type"] == "External"
     assert trust["sid_filtering_enabled"] is True
+    assert trust["spoof_sid_history_blocked"] is True
 
 
 def test_reimport_keeps_identity_and_removes_stale_objects(neo4j_session, tmp_path):
