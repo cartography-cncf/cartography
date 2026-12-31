@@ -323,30 +323,6 @@ def test_findings_survive_a_scan_without_a_report(graph, status):
     )
 
 
-def test_sync_removes_legacy_ontology_ratings_from_retained_findings(graph):
-    with FakeHarbor() as harbor:
-        # Arrange: an earlier sync exported an image's ratings onto shared findings.
-        _sync(graph, harbor)
-        graph.run(
-            "MATCH (f:HarborImageFinding) "
-            "SET f._ont_base_severity = 'high', f._ont_vuln_status = 'fixed'",
-        ).consume()
-        harbor.reports.clear()
-
-        # Act
-        _sync(graph, harbor, SECOND_TAG)
-
-    # Assert: the migration also clears ratings on findings that weren't reloaded.
-    assert check_nodes(
-        graph,
-        "HarborImageFinding",
-        ["name", "_ont_base_severity", "_ont_vuln_status"],
-    ) == {
-        ("CVE-2024-0001", None, None),
-        ("GHSA-aaaa-bbbb-cccc", None, None),
-    }
-
-
 def test_fetching_in_several_batches_gives_the_same_graph(graph, monkeypatch):
     with FakeHarbor() as harbor:
         # Arrange

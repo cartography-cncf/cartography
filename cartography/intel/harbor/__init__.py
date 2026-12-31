@@ -14,7 +14,6 @@ from cartography.intel.harbor import vulnerabilities
 from cartography.intel.harbor.client import HarborClient
 from cartography.models.harbor.registry import HarborRegistrySchema
 from cartography.util import batch
-from cartography.util import run_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -86,12 +85,6 @@ def sync(
         repository_names,
         update_tag,
         sync_sboms,
-    )
-
-    run_analysis_job(
-        "harbor_finding_ontology_rating_migration.json",
-        neo4j_session,
-        common_job_parameters,
     )
 
     # Every read succeeded, so what was not seen is gone from Harbor.
