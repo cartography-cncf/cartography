@@ -65,9 +65,9 @@ def test_flags_api_keys_created_in_the_last_30_days(neo4j_session):
         ("1/team", "team", "reporting", None),
         ("1/service-key", "service account", None, "deploy"),
     }
-    assert {(f.actor, f.team_id, f.created_at.date()) for f in findings} == {
-        (homer, "1", recent.date())
-    }
+    assert {
+        (f.actor, f.ip_address, f.team_id, f.created_at.date()) for f in findings
+    } == {(homer, "203.0.113.42", "1", recent.date())}
     assert {f.id: f.expires_at and f.expires_at.date() for f in findings} == {
         "1/personal": None,
         "1/team": datetime(2027, 1, 30).date(),
