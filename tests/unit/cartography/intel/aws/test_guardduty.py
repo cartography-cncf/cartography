@@ -2,6 +2,7 @@ from datetime import datetime
 
 import pytest
 
+from cartography.intel.aws.guardduty import _attack_sequence_fields
 from cartography.intel.aws.guardduty import _severity_label
 from cartography.intel.aws.guardduty import transform_findings
 from tests.data.aws.guardduty import EXPECTED_TRANSFORM_RESULTS
@@ -155,3 +156,18 @@ def test_transform_findings_falls_back_to_top_level_event_fields():
 def test_severity_label_buckets(severity, expected):
     """GuardDuty numeric severity is bucketed into the normalized ontology band."""
     assert _severity_label(severity) == expected
+
+
+@pytest.mark.parametrize(
+    "uid",
+    [
+        "arn:aws:s3:::exfil-bucket",
+        "arn:aws-us-gov:s3:::exfil-bucket",
+        "arn:aws-cn:s3:::exfil-bucket",
+    ],
+)
+def test_attack_sequence_s3_bucket_name_in_every_partition(uid):
+    fields = _attack_sequence_fields(
+        {"Resources": [{"Uid": uid, "ResourceType": "S3_BUCKET"}]},
+    )
+    assert fields["_s3_bucket_names"] == ["exfil-bucket"]

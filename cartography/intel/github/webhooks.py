@@ -199,12 +199,14 @@ def sync(
     organization: str,
     repos: list[dict[str, Any]],
     repos_complete: bool = True,
+    *,
+    org_url: str | None = None,
 ) -> None:
     """
     :param repos_complete: Whether `repos` is the organization's full repository
         list. A listing GitHub truncated must not drive organization-wide cleanup.
     """
-    org_url = github_org_url(api_url, organization)
+    org_url = org_url or github_org_url(api_url, organization)
     update_tag = common_job_parameters["UPDATE_TAG"]
     org_hooks, repo_hooks, complete = get(token, api_url, organization, repos)
     webhooks = transform_webhooks(org_hooks, repo_hooks, org_url)

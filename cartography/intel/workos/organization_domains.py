@@ -6,6 +6,7 @@ from workos import WorkOSClient
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.workos.util import fetch_per_parent
 from cartography.models.workos.organization_domain import WorkOSOrganizationDomainSchema
 from cartography.util import timeit
 
@@ -47,14 +48,13 @@ def get(client: WorkOSClient, organization_ids: list[str]) -> list[dict[str, Any
     :return: List of organization domain dicts
     """
     logger.debug("Fetching WorkOS organization domains")
-    domains = []
-
     # v6: domains are embedded in the Organization model, not a dedicated list endpoint.
-    for org_id in organization_ids:
-        org = client.organizations.get_organization(id=org_id)
-        domains.extend(org.domains)
-
-    return domains
+    orgs = fetch_per_parent(
+        "organization",
+        organization_ids,
+        lambda org_id: client.organizations.get_organization(id=org_id),
+    )
+    return [domain for org in orgs.values() for domain in org.domains]
 
 
 def transform(domains: list[Any]) -> list[dict[str, Any]]:

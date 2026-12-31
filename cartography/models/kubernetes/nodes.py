@@ -63,6 +63,26 @@ class KubernetesNodeNodeProperties(CartographyNodeProperties):
         extra_index=True,
         description="EC2 instance id parsed from `provider_id` for EKS nodes (e.g. `i-0123456789abcdef0`); null for non-AWS providers.",
     )
+    gcp_instance_id: PropertyRef = PropertyRef(
+        "gcp_instance_id",
+        description="Compute Engine instance partial URI (`projects/{project}/zones/{zone}/instances/{name}`) parsed from the Kubernetes `Node.spec.providerID` (`gce://{project}/{zone}/{name}`); null for non-GCE providers.",
+    )
+    azure_subscription_id: PropertyRef = PropertyRef(
+        "azure_subscription_id",
+        description="Lowercased Azure subscription ID parsed from an AKS node's `provider_id` (`azure:///subscriptions/{subscription}/resourceGroups/{resource group}/...`); null for non-Azure providers. Scopes matching of AKS load balancers.",
+    )
+    azure_resource_group: PropertyRef = PropertyRef(
+        "azure_resource_group",
+        description="Lowercased node resource group parsed from an AKS node's `provider_id`; null for non-Azure providers. AKS creates the cluster's Azure load balancers in this resource group.",
+    )
+    aks_agent_pool: PropertyRef = PropertyRef(
+        "aks_agent_pool",
+        description='AKS agent pool name from the Kubernetes `Node.metadata.labels["kubernetes.azure.com/agentpool"]` label, or the older `agentpool` label; null for non-AKS nodes.',
+    )
+    gke_node_pool: PropertyRef = PropertyRef(
+        "gke_node_pool",
+        description='GKE node pool name from the Kubernetes `Node.metadata.labels["cloud.google.com/gke-nodepool"]` label; null for non-GKE nodes.',
+    )
     labels: PropertyRef = PropertyRef(
         "labels",
         description="Node metadata labels stored as a JSON-encoded object.",
@@ -135,6 +155,78 @@ class KubernetesNodeToEC2InstanceRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class KubernetesNodeToGCPInstanceRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+# (:KubernetesNode)-[:IS_INSTANCE]->(:GCPInstance)
+# Only created for GKE nodes whose providerID resolves to a Compute Engine instance.
+class KubernetesNodeToGCPInstanceRel(CartographyRelSchema):
+    """Links a node to the Compute Engine instance backing it. Autopilot VMs are not visible to the Compute API, so this edge is absent for Autopilot clusters."""
+
+    target_node_label: str = "GCPInstance"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("gcp_instance_id")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "IS_INSTANCE"
+    properties: KubernetesNodeToGCPInstanceRelProperties = (
+        KubernetesNodeToGCPInstanceRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class KubernetesNodeToGKENodePoolRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+# (:KubernetesNode)-[:MEMBER_OF]->(:GKENodePool)
+# Only created for clusters ingested with GKE metadata (`--gke-cluster` or `--managed-kubernetes gke`).
+class KubernetesNodeToGKENodePoolRel(CartographyRelSchema):
+    """Links a node to the GKE node pool named by its `cloud.google.com/gke-nodepool` label."""
+
+    target_node_label: str = "GKENodePool"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("gke_node_pool_id")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "MEMBER_OF"
+    properties: KubernetesNodeToGKENodePoolRelProperties = (
+        KubernetesNodeToGKENodePoolRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class KubernetesNodeToAKSAgentPoolRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+# (:KubernetesNode)-[:MEMBER_OF]->(:AzureKubernetesAgentPool)
+class KubernetesNodeToAKSAgentPoolRel(CartographyRelSchema):
+    """Links a node to the AKS agent pool named by its `kubernetes.azure.com/agentpool` or `agentpool` label, within the cluster that owns the node resource group."""
+
+    target_node_label: str = "AzureKubernetesAgentPool"
+    # Azure and the kubelet report the first two with different casing.
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {
+            "subscription_id": PropertyRef("azure_subscription_id", ignore_case=True),
+            "node_resource_group": PropertyRef(
+                "azure_resource_group", ignore_case=True
+            ),
+            "name": PropertyRef("aks_agent_pool"),
+        }
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "MEMBER_OF"
+    properties: KubernetesNodeToAKSAgentPoolRelProperties = (
+        KubernetesNodeToAKSAgentPoolRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class KubernetesNodeSchema(CartographyNodeSchema):
     "A worker node registered with a Kubernetes cluster."
 
@@ -146,5 +238,8 @@ class KubernetesNodeSchema(CartographyNodeSchema):
     other_relationships: OtherRelationships = OtherRelationships(
         [
             KubernetesNodeToEC2InstanceRel(),
+            KubernetesNodeToGCPInstanceRel(),
+            KubernetesNodeToGKENodePoolRel(),
+            KubernetesNodeToAKSAgentPoolRel(),
         ]
     )

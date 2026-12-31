@@ -204,6 +204,49 @@ MOCK_JOB_WITH_DIGEST = [
     },
 ]
 
+# Trimmed from a real job and execution. Cloud Run keeps the tag on the job and
+# records the digest it resolved the tag to on the execution.
+MOCK_JOB_WITH_TAGS = {
+    "name": "projects/test-project/locations/us-west1/jobs/test-job",
+    "updateTime": "2026-01-01T00:47:56.022908Z",
+    "latestCreatedExecution": {
+        "name": "test-job-sdzqf",
+        "createTime": "2026-01-01T00:47:59.489324Z",
+    },
+    "template": {
+        "template": {
+            "containers": [
+                {
+                    "name": "worker",
+                    "image": "us-west1-docker.pkg.dev/test-project/runtime-repo/batch-processor:latest",
+                },
+                {
+                    "name": "otel",
+                    "image": "us-west1-docker.pkg.dev/test-project/runtime-repo/otel-sidecar:v1",
+                },
+            ],
+        },
+    },
+}
+
+MOCK_JOB_LATEST_EXECUTION = {
+    "name": "projects/test-project/locations/us-west1/jobs/test-job/executions/test-job-sdzqf",
+    "template": {
+        "containers": [
+            {
+                "name": "otel",
+                "image": "us-west1-docker.pkg.dev/test-project/runtime-repo/otel-sidecar"
+                f"@{TEST_JOB_SIDECAR_DIGEST}",
+            },
+            {
+                "name": "worker",
+                "image": "us-west1-docker.pkg.dev/test-project/runtime-repo/batch-processor"
+                f"@{TEST_JOB_PRIMARY_DIGEST}",
+            },
+        ],
+    },
+}
+
 MOCK_EXECUTIONS = {
     "executions": [
         {

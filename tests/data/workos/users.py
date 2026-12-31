@@ -41,3 +41,23 @@ WORKOS_USERS = [
         }
     ),
 ]
+
+OVERSIZED_USER_NAMES = {
+    "user_03HXYZOVERSIZEDASCII0000": "A" * 40_000,
+    "user_04HXYZOVERSIZEDEMOJI0000": "\U0001f600" * 20_000,
+}
+
+WORKOS_USERS_WITH_OVERSIZED_NAMES = [
+    MockUser(
+        {
+            "id": user_id,
+            "email": f"{user_id}@springfield.com",
+            "first_name": name,
+            "last_name": name,
+            "email_verified": False,
+            "created_at": "2024-10-30T23:58:27.427722Z",
+            "updated_at": "2024-11-01T23:59:27.427722Z",
+        }
+    )
+    for user_id, name in OVERSIZED_USER_NAMES.items()
+]

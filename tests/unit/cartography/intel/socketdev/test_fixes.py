@@ -1,3 +1,6 @@
+import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 from http.server import ThreadingHTTPServer
 from threading import Thread
@@ -8,20 +11,42 @@ import pytest
 import requests
 
 import cartography.intel.socketdev.fixes as fixes
+from cartography.intel.socketdev.util import _create_session
+
+_START_PATH = (
+    "/orgs/example-org/fixes/computations"
+    "?repo_slug=example-repo&vulnerability_ids=CVE-2026-0001"
+)
+_POLL_PATH = "/orgs/example-org/fixes/computations/computation-1"
 
 
-class _UnavailableThenSuccessHandler(BaseHTTPRequestHandler):
-    attempts = 0
+class _FixComputationHandler(BaseHTTPRequestHandler):
+    requests: list[tuple[str, str]] = []
+    start_failures = 0
+    poll_responses: list[dict] = []
+
+    def do_POST(self) -> None:
+        type(self).requests.append(("POST", self.path))
+        if self.path != _START_PATH:
+            self._send(404, {})
+        elif type(self).start_failures:
+            type(self).start_failures -= 1
+            self._send(503, {})
+        else:
+            self._send(202, {"id": "computation-1", "status": "pending"})
 
     def do_GET(self) -> None:
-        type(self).attempts += 1
-        if self.attempts == 1:
-            self.send_response(503)
-            self.end_headers()
-            return
+        type(self).requests.append(("GET", self.path))
+        if self.path != _POLL_PATH:
+            self._send(404, {})
+        elif len(type(self).poll_responses) > 1:
+            self._send(200, type(self).poll_responses.pop(0))
+        else:
+            self._send(200, type(self).poll_responses[0])
 
-        body = b'{"fixDetails": {}}'
-        self.send_response(200)
+    def _send(self, status: int, payload: dict) -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -34,7 +59,7 @@ class _UnavailableThenSuccessHandler(BaseHTTPRequestHandler):
 class _RateLimitedHandler(BaseHTTPRequestHandler):
     attempts = 0
 
-    def do_GET(self) -> None:
+    def do_POST(self) -> None:
         type(self).attempts += 1
         self.send_response(429)
         self.send_header("Retry-After", "3600")
@@ -42,6 +67,27 @@ class _RateLimitedHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:
         pass
+
+
+@contextmanager
+def _socket_api(
+    handler: type[BaseHTTPRequestHandler],
+    mocker,
+) -> Iterator[requests.Session]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    session = _create_session("test-token")
+    session.mount("http://", session.adapters["https://"])
+    mocker.patch.object(fixes, "_BASE_URL", f"http://127.0.0.1:{server.server_port}")
+    mocker.patch.object(fixes, "_POLL_INTERVAL_SECONDS", 0)
+    try:
+        yield session
+    finally:
+        session.close()
+        server.shutdown()
+        server.server_close()
+        thread.join()
 
 
 def test_build_dependency_id_matches_encoded_scoped_package():
@@ -61,45 +107,74 @@ def test_build_dependency_id_matches_encoded_scoped_package():
     )
 
 
-def test_get_retries_transient_failure(mocker):
-    _UnavailableThenSuccessHandler.attempts = 0
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _UnavailableThenSuccessHandler)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    session = fixes._create_session("test-token")
-    session.mount("http://", session.adapters["https://"])
-    mocker.patch.object(fixes, "_BASE_URL", f"http://127.0.0.1:{server.server_port}")
+def test_get_polls_fix_computation_until_it_succeeds(mocker):
+    _FixComputationHandler.requests = []
+    _FixComputationHandler.start_failures = 1
+    _FixComputationHandler.poll_responses = [
+        {"id": "computation-1", "status": "running"},
+        {
+            "id": "computation-1",
+            "status": "succeeded",
+            "result": {"fixDetails": {"CVE-2026-0001": {"type": "noFixAvailable"}}},
+        },
+    ]
 
-    try:
+    with _socket_api(_FixComputationHandler, mocker) as session:
         result = fixes.get(session, "example-org", "example-repo", "CVE-2026-0001")
-    finally:
-        session.close()
-        server.shutdown()
-        server.server_close()
-        thread.join()
 
-    assert result == {"fixDetails": {}}
-    assert _UnavailableThenSuccessHandler.attempts == 2
+    assert result == {"fixDetails": {"CVE-2026-0001": {"type": "noFixAvailable"}}}
+    assert _FixComputationHandler.requests == [
+        ("POST", _START_PATH),
+        ("POST", _START_PATH),
+        ("GET", _POLL_PATH),
+        ("GET", _POLL_PATH),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("poll_responses", "timeout_seconds", "error"),
+    [
+        (
+            [
+                {
+                    "id": "computation-1",
+                    "status": "failed",
+                    "failureReason": "compute_failed",
+                    "failureDetail": "manifest could not be resolved",
+                },
+            ],
+            600,
+            RuntimeError,
+        ),
+        ([{"id": "computation-1", "status": "running"}], 0.05, TimeoutError),
+    ],
+    ids=["failed", "timed-out"],
+)
+def test_get_raises_when_fix_computation_does_not_succeed(
+    mocker,
+    poll_responses,
+    timeout_seconds,
+    error,
+):
+    _FixComputationHandler.requests = []
+    _FixComputationHandler.start_failures = 0
+    _FixComputationHandler.poll_responses = poll_responses
+    mocker.patch.object(fixes, "_POLL_TIMEOUT_SECONDS", timeout_seconds)
+
+    with _socket_api(_FixComputationHandler, mocker) as session:
+        with pytest.raises(error, match="computation-1"):
+            fixes.get(session, "example-org", "example-repo", "CVE-2026-0001")
+
+    assert ("GET", _POLL_PATH) in _FixComputationHandler.requests
 
 
 def test_get_bounds_rate_limit_retry_delay(mocker):
     _RateLimitedHandler.attempts = 0
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _RateLimitedHandler)
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    session = fixes._create_session("test-token")
-    session.mount("http://", session.adapters["https://"])
-    mocker.patch.object(fixes, "_BASE_URL", f"http://127.0.0.1:{server.server_port}")
     sleep = mocker.patch("urllib3.util.retry.time.sleep")
 
-    try:
+    with _socket_api(_RateLimitedHandler, mocker) as session:
         with pytest.raises(requests.RequestException):
             fixes.get(session, "example-org", "example-repo", "CVE-2026-0001")
-    finally:
-        session.close()
-        server.shutdown()
-        server.server_close()
-        thread.join()
 
     assert _RateLimitedHandler.attempts == 4
     assert sleep.call_args_list == [call(8), call(8), call(8)]

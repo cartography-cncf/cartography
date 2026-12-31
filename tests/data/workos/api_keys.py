@@ -52,3 +52,26 @@ WORKOS_API_KEYS = [
         }
     ),
 ]
+
+
+# 4-byte UTF-8 characters are the worst case for the index's byte limit.
+OVERSIZED_API_KEY_NAMES = {
+    "api_key_03HXYZOVERSIZEDASCII00000": "A" * 20_000,
+    "api_key_04HXYZOVERSIZEDEMOJI00000": "\U0001f600" * 20_000,
+}
+
+WORKOS_API_KEYS_WITH_OVERSIZED_NAMES = [
+    MockApiKey(
+        {
+            "id": key_id,
+            "name": name,
+            "created_at": "2024-11-03T10:00:00.000000Z",
+            "updated_at": "2024-11-03T10:00:00.000000Z",
+            "owner": {
+                "type": "organization",
+                "id": "org_01HXYZ1234567890ABCDEFGHIJ",
+            },
+        }
+    )
+    for key_id, name in OVERSIZED_API_KEY_NAMES.items()
+]

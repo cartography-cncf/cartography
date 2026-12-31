@@ -7,7 +7,9 @@ from workos import WorkOSClient
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.workos.util import fetch_per_parent
 from cartography.intel.workos.util import paginated_list
+from cartography.intel.workos.util import truncate_indexed_name
 from cartography.models.workos.directory_user import WorkOSDirectoryUserSchema
 from cartography.util import timeit
 
@@ -52,16 +54,19 @@ def get(client: WorkOSClient, directory_ids: list[str]) -> list[dict[str, Any]]:
         "Fetching WorkOS directory users from %d directories",
         len(directory_ids),
     )
-    all_users = []
-
-    for directory_id in directory_ids:
-        logger.debug("Fetching users for directory: %s", directory_id)
-        all_users.extend(
-            paginated_list(
-                client.directory_sync.list_users,
-                directory=directory_id,
-            )
-        )
+    users_by_directory = fetch_per_parent(
+        "directory",
+        directory_ids,
+        lambda directory_id: paginated_list(
+            client.directory_sync.list_users,
+            directory=directory_id,
+        ),
+    )
+    all_users = [
+        user
+        for directory_users in users_by_directory.values()
+        for user in directory_users
+    ]
 
     logger.debug("Fetched %d directory users", len(all_users))
     return all_users
@@ -83,8 +88,8 @@ def transform(users: list[Any]) -> list[dict[str, Any]]:
             "idp_id": user.idp_id,
             "directory_id": user.directory_id,
             "organization_id": user.organization_id,
-            "first_name": user.first_name,
-            "last_name": user.last_name,
+            "first_name": truncate_indexed_name(user.first_name),
+            "last_name": truncate_indexed_name(user.last_name),
             "email": user.email,
             "group_ids": [g.id for g in user.groups],
             "state": user.state,

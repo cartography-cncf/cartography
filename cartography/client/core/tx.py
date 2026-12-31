@@ -51,6 +51,14 @@ def _nonempty_iterable(items: Iterable[T]) -> Iterator[T] | None:
 
 
 _MAX_NETWORK_RETRIES = 5
+_MAX_NETWORK_WAIT_SECONDS = 30
+_AUTOCOMMIT_OUTAGE_RETRY_SECONDS = 300
+# Longer than the driver's default 60 seconds to acquire a connection, so an attempt that
+# fails after this long had reached a server.
+_MAX_CONNECT_SECONDS = 120
+_MAX_DEADLOCK_RETRIES = 10
+_MAX_DEADLOCK_WAIT_SECONDS = 30
+_DEADLOCK_CODE = "Neo.TransientError.Transaction.DeadlockDetected"
 _MAX_ENTITY_NOT_FOUND_RETRIES = 5
 _MAX_BUFFER_ERROR_RETRIES = 5
 _NETWORK_EXCEPTIONS: tuple[type[BaseException], ...] = (
@@ -59,6 +67,63 @@ _NETWORK_EXCEPTIONS: tuple[type[BaseException], ...] = (
     neo4j.exceptions.SessionExpired,
     neo4j.exceptions.TransientError,
 )
+
+
+def _is_retryable_network_error(exc: Exception) -> bool:
+    """
+    Determine if an error means the database was briefly unreachable.
+
+    Besides connection failures, this covers a DatabaseError naming
+    FileIsNotMappedException. A cluster member raises it for a query that was reading
+    the store when the member stopped its copy of the database, as in a rolling restart
+    or a role change. The driver does not retry DatabaseErrors, but the same query
+    succeeds once a member serves the database again.
+
+    :param exc: The exception to check
+    :return: True if the operation should be retried with the network error budget
+    """
+    if isinstance(exc, _NETWORK_EXCEPTIONS):
+        return True
+    return isinstance(exc, neo4j.exceptions.DatabaseError) and (
+        "FileIsNotMappedException" in exc.message
+    )
+
+
+def _is_outage(exc: Exception) -> bool:
+    """
+    Determine if a retryable network error means no server could take the query.
+
+    A cluster that is electing a writer, or a restarting server, raises these until it
+    is back. Other TransientErrors, such as a full memory pool, come from a server that
+    is up and that a long series of retries would only load further.
+
+    :param exc: An exception that _is_retryable_network_error accepts
+    :return: True if the operation can succeed once a server is available again
+    """
+    return not isinstance(exc, neo4j.exceptions.TransientError) or isinstance(
+        exc,
+        (
+            neo4j.exceptions.DatabaseUnavailable,
+            neo4j.exceptions.ForbiddenOnReadOnlyDatabase,
+            neo4j.exceptions.NotALeader,
+        ),
+    )
+
+
+def _is_deadlock(exc: Exception) -> bool:
+    """
+    Determine if the database rolled the transaction back to break a deadlock.
+
+    Writers that take the same locks in a different order, such as two syncs that MERGE
+    the same nodes, cannot all proceed. The database picks one, rolls it back, and
+    expects it to run again once the others have finished.
+
+    :param exc: The exception to check
+    :return: True if the operation should be retried with the deadlock budget
+    """
+    return (
+        isinstance(exc, neo4j.exceptions.TransientError) and exc.code == _DEADLOCK_CODE
+    )
 
 
 def _is_retryable_client_error(exc: Exception) -> bool:
@@ -181,26 +246,113 @@ def _buffer_error_backoff_handler(details: Dict) -> None:
         backoff_handler(details)
 
 
-def _run_with_retry(operation: Callable[[], T], target: str) -> T:
+def _expo_wait(max_value: float | None = None) -> Iterator[float]:
+    wait = backoff.expo(max_value=max_value)
+    # backoff's wait generators yield once before their first delay, to absorb the
+    # send(None) its decorators prime them with. Advance past it ourselves.
+    next(wait)
+    return wait
+
+
+# What the driver raises for a transaction that already failed: reading one of its
+# results, or running another query in it.
+_FAILED_TRANSACTION_ERRORS = (
+    neo4j.exceptions.ResultFailedError,
+    neo4j.exceptions.TransactionError,
+)
+
+
+def _hidden_server_failure(
+    exc: neo4j.exceptions.ResultFailedError,
+) -> neo4j.exceptions.Neo4jError | None:
     """
-    Execute the supplied callable with retry logic for transient network errors,
-    EntityNotFound ClientErrors, and BufferErrors.
+    Return the server's failure that the driver raised this failed result in place of.
+
+    None unless every error the transaction was failing for leads back to that one
+    failure. A transaction function that caught it and raised its own error made a
+    decision that a retry must not overrule, and so did a caller that was already
+    handling another error. Errors the driver raises on the way for the same failure,
+    such as when cleanup reads an earlier result or runs another query, do not count.
+    """
+    cause = exc.__cause__
+    if not isinstance(cause, neo4j.exceptions.Neo4jError):
+        return None
+    seen = {id(exc)}
+    failing_for = exc.__context__
+    while failing_for is not None and failing_for is not cause:
+        if (
+            id(failing_for) in seen
+            or not isinstance(failing_for, _FAILED_TRANSACTION_ERRORS)
+            or failing_for.__cause__ is not cause
+        ):
+            return None
+        seen.add(id(failing_for))
+        failing_for = failing_for.__context__
+    return cause
+
+
+def _call_raising_server_failure(operation: Callable[[], T]) -> T:
+    """
+    Call the operation and raise the server's failure when the driver hides it.
+
+    When a query fails as it starts, the driver rolls the managed transaction back, and
+    reading the failed result during that rollback raises a ResultFailedError in place
+    of the server's error. The driver does not retry a ResultFailedError, so a deadlock
+    that arrives this way would end the sync on its first occurrence.
+    """
+    try:
+        return operation()
+    except neo4j.exceptions.ResultFailedError as exc:
+        server_failure = _hidden_server_failure(exc)
+        if server_failure is None:
+            raise
+        raise server_failure
+
+
+def _run_with_retry(
+    operation: Callable[[], T],
+    target: str,
+    outage_retry_seconds: float = 0,
+) -> T:
+    """
+    Execute the supplied callable with retry logic for deadlocks, transient network
+    errors, EntityNotFound ClientErrors, and BufferErrors.
+
+    :param operation: The callable to execute
+    :param target: The name of the operation, for logs
+    :param outage_retry_seconds: How long to keep retrying each time the database becomes
+        unavailable. The network error budget applies as a minimum, and also limits how
+        many separate failures are retried, so a query that brings the server down every
+        time it runs still fails.
+    :return: The return value of the operation
     """
     network_attempts = 0
+    network_failures = 0
+    deadlock_attempts = 0
     entity_attempts = 0
     buffer_attempts = 0
-    network_wait = backoff.expo()
-    entity_wait = backoff.expo()
-    buffer_wait = backoff.expo()
+    network_wait = _expo_wait(max_value=_MAX_NETWORK_WAIT_SECONDS)
+    outage_deadline: float | None = None
+    deadlock_wait = _expo_wait(max_value=_MAX_DEADLOCK_WAIT_SECONDS)
+    entity_wait = _expo_wait()
+    buffer_wait = _expo_wait()
 
     while True:
+        attempt_started = time.monotonic()
+        # Any other error means the server is back, so only an outage keeps its deadline.
+        current_deadline, outage_deadline = outage_deadline, None
         try:
-            result = operation()
+            result = _call_raising_server_failure(operation)
             # Log success if we recovered from errors
             if network_attempts > 0:
                 logger.info(
                     f"Successfully recovered from network error after {network_attempts} "
                     f"{'retry' if network_attempts == 1 else 'retries'}. Function: {target}"
+                )
+            if deadlock_attempts > 0:
+                logger.info(
+                    f"Successfully recovered from deadlock after {deadlock_attempts} "
+                    f"{'retry' if deadlock_attempts == 1 else 'retries'}. Function: {target}"
                 )
             if entity_attempts > 0:
                 logger.info(
@@ -213,17 +365,48 @@ def _run_with_retry(operation: Callable[[], T], target: str) -> T:
                     f"{'retry' if buffer_attempts == 1 else 'retries'}. Function: {target}"
                 )
             return result
-        except _NETWORK_EXCEPTIONS as exc:
-            if network_attempts >= _MAX_NETWORK_RETRIES - 1:
+        except (*_NETWORK_EXCEPTIONS, neo4j.exceptions.DatabaseError) as exc:
+            if _is_deadlock(exc):
+                # A deadlock clears once the other writer commits, so it gets more
+                # attempts than an unreachable database. The wait is random because
+                # writers that back off in step meet at the same locks again.
+                if deadlock_attempts >= _MAX_DEADLOCK_RETRIES - 1:
+                    raise
+                deadlock_attempts += 1
+                wait = backoff.full_jitter(next(deadlock_wait))
+                backoff_handler(
+                    {
+                        "exception": exc,
+                        "target": target,
+                        "tries": deadlock_attempts,
+                        "wait": wait,
+                    }
+                )
+                time.sleep(wait)
+                continue
+            if not _is_retryable_network_error(exc):
                 raise
+            now = time.monotonic()
+            is_outage = outage_retry_seconds > 0 and _is_outage(exc)
+            if (
+                is_outage
+                and current_deadline is not None
+                and now - attempt_started < _MAX_CONNECT_SECONDS
+            ):
+                if (
+                    now >= current_deadline
+                    and network_attempts >= _MAX_NETWORK_RETRIES - 1
+                ):
+                    raise
+                outage_deadline = current_deadline
+            else:
+                if network_failures >= _MAX_NETWORK_RETRIES - 1:
+                    raise
+                network_failures += 1
+                if is_outage:
+                    outage_deadline = now + outage_retry_seconds
             network_attempts += 1
             wait = next(network_wait)
-            if wait is None:
-                logger.error(
-                    f"Unexpected: backoff generator returned None for wait time. "
-                    f"target={target}, attempts={network_attempts}, exc={exc}"
-                )
-                wait = 1.0  # Fallback to 1 second wait
             backoff_handler(
                 {
                     "exception": exc,
@@ -241,12 +424,6 @@ def _run_with_retry(operation: Callable[[], T], target: str) -> T:
                 raise
             entity_attempts += 1
             wait = next(entity_wait)
-            if wait is None:
-                logger.error(
-                    f"Unexpected: backoff generator returned None for wait time. "
-                    f"target={target}, attempts={entity_attempts}, exc={exc}"
-                )
-                wait = 1.0  # Fallback to 1 second wait
             _entity_not_found_backoff_handler(
                 {
                     "exception": exc,
@@ -264,12 +441,6 @@ def _run_with_retry(operation: Callable[[], T], target: str) -> T:
                 raise
             buffer_attempts += 1
             wait = next(buffer_wait)
-            if wait is None:
-                logger.error(
-                    f"Unexpected: backoff generator returned None for wait time. "
-                    f"target={target}, attempts={buffer_attempts}, exc={exc}"
-                )
-                wait = 1.0  # Fallback to 1 second wait
             _buffer_error_backoff_handler(
                 {
                     "exception": exc,
@@ -305,7 +476,8 @@ def _run_index_query_with_retry(neo4j_session: neo4j.Session, query: str) -> Non
     check and the actual creation.
     """
     try:
-        neo4j_session.run(query)
+        # Consume inside the retry boundary: auto-commit errors surface lazily.
+        neo4j_session.run(query).consume()
     except neo4j.exceptions.ClientError as e:
         # EquivalentSchemaRuleAlreadyExists means another parallel sync already created
         # this index, which is the desired end state. Safe to ignore.
@@ -365,6 +537,7 @@ def run_write_query(
     - Network errors (ConnectionResetError)
     - Service unavailability (ServiceUnavailable, SessionExpired)
     - Transient database errors (TransientError)
+    - A cluster member stopping the database under the query (FileIsNotMappedException)
     - EntityNotFound errors during concurrent operations (specific ClientError)
     - BufferError with "cannot be re-sized" during concurrent multi-threaded operations
 
@@ -383,6 +556,38 @@ def run_write_query(
         neo4j_session.execute_write(_run_query_tx)
 
     _run_with_retry(_operation, _run_query_tx.__qualname__)
+
+
+def run_autocommit_query_with_retry(
+    neo4j_session: neo4j.Session,
+    query: str,
+    parameters: Dict[str, Any],
+) -> neo4j.ResultSummary:
+    """
+    Execute a query in an auto-commit transaction with the same retries as run_write_query.
+
+    Neo4j only runs `CALL { ... } IN TRANSACTIONS` in an auto-commit transaction, so such
+    queries cannot go through execute_write. A retry reruns the whole query after any batches
+    it already committed, so only use this for queries that are safe to run twice.
+
+    The driver retries a managed transaction on its own while the database is unavailable,
+    but never an auto-commit one, so this waits out an outage here instead.
+
+    :param neo4j_session: The Neo4j session
+    :param query: The Cypher query to execute
+    :param parameters: Parameters to pass to the query
+    :return: The summary of the attempt that succeeded; its counters leave out batches an
+        earlier, failed attempt committed
+    """
+
+    def _operation() -> neo4j.ResultSummary:
+        return neo4j_session.run(query, parameters).consume()
+
+    return _run_with_retry(
+        _operation,
+        "run_autocommit_query_with_retry",
+        outage_retry_seconds=_AUTOCOMMIT_OUTAGE_RETRY_SECONDS,
+    )
 
 
 def read_list_of_values_tx(

@@ -78,7 +78,13 @@ def get_vertex_ai_locations(
 
     except HttpError as e:
         category = classify_gcp_http_error(e)
-        if category in ("api_disabled", "forbidden"):
+        if category == "billing_disabled":
+            logger.warning(
+                "Billing is disabled for project %s; skipping Vertex AI location discovery. %s",
+                project_id,
+                summarize_gcp_http_error(e),
+            )
+        elif category in ("api_disabled", "forbidden"):
             logger.warning(
                 "Access forbidden when trying to get Vertex AI locations for project %s. "
                 "Ensure the Vertex AI API is enabled and you have the necessary permissions.",
@@ -111,10 +117,10 @@ def get_vertex_ai_models_for_location(
     """
     parent = f"projects/{project_id}/locations/{location}"
     return list_vertex_ai_resources_for_location(
-        fetcher=lambda: build_vertex_ai_model_client(
+        fetcher=lambda **kwargs: build_vertex_ai_model_client(
             location,
             credentials=credentials,
-        ).list_models(parent=parent),
+        ).list_models(parent=parent, **kwargs),
         resource_type="models",
         location=location,
         project_id=project_id,

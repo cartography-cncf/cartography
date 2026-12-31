@@ -1,0 +1,10 @@
+{
+  "name": "AWS Route53 name server zoneid migration",
+  "statements": [
+    {
+      "__comment__": "DEPRECATED: AWSNameServer no longer stores zoneid, because several hosted zones share a name server and each zone links to it through NAMESERVER. Remove in v1.0.0 once older graphs no longer hold the property.",
+      "query": "MATCH (n:AWSNameServer) WHERE n.zoneid IS NOT NULL REMOVE n.zoneid",
+      "iterative": false
+    }
+  ]
+}

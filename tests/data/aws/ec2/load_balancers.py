@@ -1,3 +1,5 @@
+import datetime
+
 TARGET_GROUPS = [
     {
         "TargetGroupArn": "arn:aws:elasticloadbalancing:us-east-1:000000000000:targetgroup/instance-tg/1234567890abcdef",
@@ -236,6 +238,7 @@ DESCRIBE_LOAD_BALANCERS = {
             "CanonicalHostedZoneNameID": "Z35SXDOTRQ7X7K",
             "Scheme": "internet-facing",
             "CreatedTime": "2024-01-01T00:00:00.000Z",
+            "VPCId": "vpc-0aaaaaaaaaaaaaaa1",
             "SecurityGroups": ["SOME_GROUP_ID_2", "THIS_IS_A_SG_ID"],
             "Instances": [
                 {"InstanceId": "i-01"},
@@ -288,5 +291,115 @@ DESCRIBE_LOAD_BALANCERS = {
                 },
             ],
         },
+    ],
+}
+
+# Raw DescribeSecurityGroups and DescribeLoadBalancers responses for Classic Load
+# Balancer exposure. AWS reports SourceSecurityGroup by name and owner only, and
+# group names are unique only within a VPC:
+# - namesake-clb uses the closed group web-lb in vpc-0aaaaaaaaaaaaaaa1. Another
+#   group named web-lb in vpc-0aaaaaaaaaaaaaaa2 opens port 80 to the internet.
+# - second-group-clb reports its closed group api-lb as SourceSecurityGroup, and
+#   also carries public-lb, which opens port 80 to the internet.
+CLB_EXPOSURE_DESCRIBE_SECURITY_GROUPS = {
+    "SecurityGroups": [
+        {
+            "GroupId": group_id,
+            "GroupName": group_name,
+            "Description": f"{group_name} load balancer group",
+            "OwnerId": "000000000000",
+            "VpcId": vpc_id,
+            "SecurityGroupArn": f"arn:aws:ec2:us-east-1:000000000000:security-group/{group_id}",
+            "IpPermissions": [
+                {
+                    "IpProtocol": "tcp",
+                    "FromPort": 80,
+                    "ToPort": 80,
+                    "UserIdGroupPairs": [],
+                    "IpRanges": [{"CidrIp": cidr, "Description": "HTTP"}],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": [],
+                },
+            ],
+            "IpPermissionsEgress": [
+                {
+                    "IpProtocol": "-1",
+                    "UserIdGroupPairs": [],
+                    "IpRanges": [{"CidrIp": "0.0.0.0/0"}],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": [],
+                },
+            ],
+        }
+        for group_id, group_name, vpc_id, cidr in (
+            (
+                "sg-0aaaaaaaaaaaaaaa1",
+                "web-lb",
+                "vpc-0aaaaaaaaaaaaaaa1",
+                "203.0.113.0/24",
+            ),
+            ("sg-0aaaaaaaaaaaaaaa2", "web-lb", "vpc-0aaaaaaaaaaaaaaa2", "0.0.0.0/0"),
+            (
+                "sg-0aaaaaaaaaaaaaaa3",
+                "api-lb",
+                "vpc-0aaaaaaaaaaaaaaa1",
+                "203.0.113.0/24",
+            ),
+            ("sg-0aaaaaaaaaaaaaaa4", "public-lb", "vpc-0aaaaaaaaaaaaaaa1", "0.0.0.0/0"),
+        )
+    ],
+}
+
+CLB_EXPOSURE_DESCRIBE_LOAD_BALANCERS = {
+    "LoadBalancerDescriptions": [
+        {
+            "LoadBalancerName": name,
+            "DNSName": f"{name}-1234567890.us-east-1.elb.amazonaws.com",
+            "CanonicalHostedZoneName": f"{name}-1234567890.us-east-1.elb.amazonaws.com",
+            "CanonicalHostedZoneNameID": "Z35SXDOTRQ7X7K",
+            "ListenerDescriptions": [
+                {
+                    "Listener": {
+                        "Protocol": "HTTP",
+                        "LoadBalancerPort": 80,
+                        "InstanceProtocol": "HTTP",
+                        "InstancePort": 80,
+                    },
+                    "PolicyNames": [],
+                },
+            ],
+            "Policies": {
+                "AppCookieStickinessPolicies": [],
+                "LBCookieStickinessPolicies": [],
+                "OtherPolicies": [],
+            },
+            "BackendServerDescriptions": [],
+            "AvailabilityZones": ["us-east-1a"],
+            "Subnets": ["subnet-0aaaaaaaaaaaaaaa1"],
+            "VPCId": "vpc-0aaaaaaaaaaaaaaa1",
+            "Instances": [],
+            "HealthCheck": {
+                "Target": "HTTP:80/",
+                "Interval": 30,
+                "Timeout": 5,
+                "UnhealthyThreshold": 2,
+                "HealthyThreshold": 10,
+            },
+            "SourceSecurityGroup": {
+                "OwnerAlias": "000000000000",
+                "GroupName": source_group_name,
+            },
+            "SecurityGroups": security_groups,
+            "CreatedTime": datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc),
+            "Scheme": "internet-facing",
+        }
+        for name, source_group_name, security_groups in (
+            ("namesake-clb", "web-lb", ["sg-0aaaaaaaaaaaaaaa1"]),
+            (
+                "second-group-clb",
+                "api-lb",
+                ["sg-0aaaaaaaaaaaaaaa3", "sg-0aaaaaaaaaaaaaaa4"],
+            ),
+        )
     ],
 }

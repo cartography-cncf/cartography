@@ -5,12 +5,14 @@ Integration test for the Azure workload-identity ontology edges
 
 from typing import Any
 from typing import AsyncGenerator
+from unittest.mock import AsyncMock
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
 import pytest
 
 import cartography.intel.azure.compute
+import cartography.intel.azure.container_apps
 import cartography.intel.azure.functions
 import cartography.intel.azure.rbac
 import cartography.intel.azure.workload_identity
@@ -46,6 +48,10 @@ FUNCTION_APP_ID = (
     "/subscriptions/12345678-1234-1234-1234-123456789012/resourceGroups/"
     "TestRG/providers/Microsoft.Web/sites/TestFunc"
 )
+CONTAINER_APP_ID = (
+    "/subscriptions/12345678-1234-1234-1234-123456789012/resourceGroups/"
+    "TestRG/providers/Microsoft.App/containerApps/TestApp"
+)
 
 
 async def _async_gen(items: list[Any]) -> AsyncGenerator[Any, None]:
@@ -53,6 +59,11 @@ async def _async_gen(items: list[Any]) -> AsyncGenerator[Any, None]:
         yield item
 
 
+@patch.object(
+    cartography.intel.microsoft.entra.service_principals,
+    "get_risky_service_principals",
+    new=AsyncMock(return_value={}),
+)
 @patch.object(
     cartography.intel.microsoft.entra.service_principals,
     "get_entra_service_principals",
@@ -101,7 +112,7 @@ async def test_sync_workload_identity_edges(
         TEST_UPDATE_TAG,
         common_job_parameters,
     )
-    # A VM and a Function App whose managed identity is sp-101.
+    # A VM, a Function App and a container app whose managed identity is sp-101.
     cartography.intel.azure.compute.load_vms(
         neo4j_session,
         TEST_SUBSCRIPTION_ID,
@@ -120,6 +131,18 @@ async def test_sync_workload_identity_edges(
             {
                 "id": FUNCTION_APP_ID,
                 "name": "TestFunc",
+                "identity_principal_ids": [MANAGED_IDENTITY_PRINCIPAL_ID],
+            }
+        ],
+        TEST_SUBSCRIPTION_ID,
+        TEST_UPDATE_TAG,
+    )
+    cartography.intel.azure.container_apps.load_container_apps(
+        neo4j_session,
+        [
+            {
+                "id": CONTAINER_APP_ID,
+                "name": "TestApp",
                 "identity_principal_ids": [MANAGED_IDENTITY_PRINCIPAL_ID],
             }
         ],
@@ -153,6 +176,15 @@ async def test_sync_workload_identity_edges(
         "RUNS_AS",
         rel_direction_right=True,
     ) == {(FUNCTION_APP_ID, MANAGED_IDENTITY_PRINCIPAL_ID)}
+    assert check_rels(
+        neo4j_session,
+        "AzureContainerApp",
+        "id",
+        "EntraServicePrincipal",
+        "id",
+        "RUNS_AS",
+        rel_direction_right=True,
+    ) == {(CONTAINER_APP_ID, MANAGED_IDENTITY_PRINCIPAL_ID)}
 
     # Assert ASSUMES -> AzureRoleDefinition (assembled from the role assignment).
     assert check_rels(
@@ -173,3 +205,12 @@ async def test_sync_workload_identity_edges(
         "ASSUMES",
         rel_direction_right=True,
     ) == {(FUNCTION_APP_ID, READER_ROLE_DEFINITION_ID)}
+    assert check_rels(
+        neo4j_session,
+        "AzureContainerApp",
+        "id",
+        "AzureRoleDefinition",
+        "id",
+        "ASSUMES",
+        rel_direction_right=True,
+    ) == {(CONTAINER_APP_ID, READER_ROLE_DEFINITION_ID)}

@@ -32,6 +32,10 @@ class AWSAccountSummaryNodeProperties(CartographyNodeProperties):
         "AccountAccessKeysPresent",
         description="1 if root account access keys exist, 0 otherwise. From IAM GetAccountSummary.",
     )
+    account_password_present: PropertyRef = PropertyRef(
+        "AccountPasswordPresent",
+        description="1 if the root account has a password, 0 otherwise. From IAM GetAccountSummary.",
+    )
     account_signing_certificates_present: PropertyRef = PropertyRef(
         "AccountSigningCertificatesPresent",
         description="1 if root account signing certificates exist, 0 otherwise. From IAM GetAccountSummary.",

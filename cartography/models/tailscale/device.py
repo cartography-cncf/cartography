@@ -61,6 +61,10 @@ class TailscaleDeviceNodeProperties(CartographyNodeProperties):
         "isExternal",
         description="'true', indicates that a device is not a member of the tailnet, but is shared in to the tailnet; if 'false', the device is a member of the tailnet. Learn more about node sharing at https://tailscale.com/kb/1084/.",
     )
+    is_ephemeral: PropertyRef = PropertyRef(
+        "isEphemeral",
+        description="'true' if the device is ephemeral, so Tailscale removes it soon after it goes offline. Learn more about ephemeral nodes at https://tailscale.com/docs/features/ephemeral-nodes.",
+    )
     node_key: PropertyRef = PropertyRef(
         "nodeKey",
         description="Mostly for internal use, required for select operations, such as adding a node to a locked tailnet. Learn about tailnet locks at https://tailscale.com/kb/1226/.",

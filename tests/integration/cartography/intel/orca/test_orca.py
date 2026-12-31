@@ -5,6 +5,7 @@ import pytest
 import requests
 
 import cartography.intel.cve_metadata
+import cartography.intel.ontology.packages
 import cartography.intel.orca
 from cartography.config import Config
 from tests.data.orca import ALERT_ID_1
@@ -30,6 +31,11 @@ TEST_UPDATE_TAG = 123456789
 OTHER_ORGANIZATION_ID = "other-orca-organization"
 
 
+AMI_ID = "ami-0abc|us-west-2"
+PACKAGE_ID = "deb|example/synthetic-lib"
+VULNERABILITY_ID = f"orca:{ORGANIZATION_ID}:cve:{CVE_ID_1}"
+
+
 def _sync_metadata_id(organization_id: str) -> str:
     return f"OrcaOrganization_{organization_id}_OrcaData"
 
@@ -43,6 +49,7 @@ def cleanup_orca_test_data(neo4j_session):
     cleanup_query = """
     MATCH (n)
     WHERE n:OrcaOrganization
+       OR n:OrcaPackage
        OR n:OrcaAsset
        OR n:OrcaAlert
        OR n:OrcaVulnerability
@@ -50,6 +57,16 @@ def cleanup_orca_test_data(neo4j_session):
     DETACH DELETE n
     """
     neo4j_session.run(cleanup_query)
+    neo4j_session.run(
+        "MATCH (n:AWSEC2Instance {id: $id}) DETACH DELETE n",
+        id=PROVIDER_ID_1,
+    )
+    neo4j_session.run("MATCH (n:AWSEC2Image {id: $id}) DETACH DELETE n", id=AMI_ID)
+    neo4j_session.run(
+        "MATCH (n) WHERE (n:PackageVersion OR n:Package) AND n.id STARTS WITH $id "
+        "DETACH DELETE n",
+        id=PACKAGE_ID,
+    )
     neo4j_session.run(
         "MATCH (n:CVEMetadata {id: $cve_id}) DETACH DELETE n",
         cve_id=CVE_ID_1,
@@ -69,6 +86,16 @@ def cleanup_orca_test_data(neo4j_session):
     yield
 
     neo4j_session.run(cleanup_query)
+    neo4j_session.run(
+        "MATCH (n:AWSEC2Instance {id: $id}) DETACH DELETE n",
+        id=PROVIDER_ID_1,
+    )
+    neo4j_session.run("MATCH (n:AWSEC2Image {id: $id}) DETACH DELETE n", id=AMI_ID)
+    neo4j_session.run(
+        "MATCH (n) WHERE (n:PackageVersion OR n:Package) AND n.id STARTS WITH $id "
+        "DETACH DELETE n",
+        id=PACKAGE_ID,
+    )
     neo4j_session.run(
         "MATCH (n:CVEMetadata {id: $cve_id}) DETACH DELETE n",
         cve_id=CVE_ID_1,
@@ -174,21 +201,31 @@ def _resource_edges(neo4j_session) -> set[tuple[str, str]]:
     return alert_edges | vulnerability_edges
 
 
-def _affects_count(neo4j_session) -> int:
+def _asset_affects_count(neo4j_session) -> int:
     return neo4j_session.run(
         """
-        MATCH (finding)-[r:AFFECTS]->()
-        WHERE finding:OrcaAlert OR finding:OrcaVulnerabilityFinding
+        MATCH (finding)-[r:AFFECTS]->(target)
+        WHERE (finding:OrcaAlert OR finding:OrcaVulnerabilityFinding)
+          AND NOT target:OrcaPackage
         RETURN count(r) AS count
         """,
     ).single()["count"]
 
 
-def test_start_orca_ingestion_loads_finding_only_ontology_graph(
+def _seed_ec2_instance(neo4j_session) -> None:
+    neo4j_session.run(
+        "MERGE (i:AWSEC2Instance {id: $id}) SET i.arn = $arn",
+        id=PROVIDER_ID_1,
+        arn=TARGET_ARN_1,
+    )
+
+
+def test_start_orca_ingestion_loads_findings_and_links_affected_assets(
     neo4j_session,
     mocker,
 ):
     # Arrange
+    _seed_ec2_instance(neo4j_session)
     _patch_orca_api(mocker)
 
     # Act
@@ -274,7 +311,7 @@ def test_start_orca_ingestion_loads_finding_only_ontology_graph(
             "Deleted asset retained for investigation",
             "low",
             "DATA_AT_RISK",
-            "ignored",
+            "open",
             "orca",
         ),
     }
@@ -292,10 +329,9 @@ def test_start_orca_ingestion_loads_finding_only_ontology_graph(
             "target_region",
             "target_name",
             "target_type",
-            "_ont_cve_id",
-            "_ont_base_score",
-            "_ont_base_severity",
-            "_ont_source",
+            "base_score",
+            "base_severity",
+            "description",
         ],
     ) == {
         (
@@ -309,12 +345,48 @@ def test_start_orca_ingestion_loads_finding_only_ontology_graph(
             "us-west-2",
             "synthetic-app-server",
             "AwsEc2Instance",
-            CVE_ID_1,
             9.8,
-            "critical",
+            "CRITICAL",
+            None,
+        ),
+    }
+    # The vulnerability, not each of its findings, is the :CVE node, and the
+    # ontology reads its description from it.
+    assert check_nodes(
+        neo4j_session,
+        "OrcaVulnerability",
+        [
+            "id",
+            "cve_id",
+            "description",
+            "has_exploit",
+            "cisa_kev",
+            "trending",
+            "_ont_cve_id",
+            "_ont_description",
+            "_ont_source",
+        ],
+    ) == {
+        (
+            VULNERABILITY_ID,
+            CVE_ID_1,
+            "Synthetic package vulnerability.",
+            True,
+            True,
+            False,
+            CVE_ID_1,
+            "Synthetic package vulnerability.",
             "orca",
         ),
     }
+    assert check_rels(
+        neo4j_session,
+        "OrcaVulnerabilityFinding",
+        "cve_id",
+        "OrcaVulnerability",
+        "id",
+        "HAS_VULNERABILITY",
+    ) == {(CVE_ID_1, VULNERABILITY_ID)}
     assert check_rels(
         neo4j_session,
         "OrcaOrganization",
@@ -334,16 +406,94 @@ def test_start_orca_ingestion_loads_finding_only_ontology_graph(
         "cve_id",
         "RESOURCE",
     ) == {(ORGANIZATION_ID, CVE_ID_1)}
-    assert _affects_count(neo4j_session) == 0
+    assert check_rels(
+        neo4j_session,
+        "OrcaVulnerabilityFinding",
+        "cve_id",
+        "AWSEC2Instance",
+        "id",
+        "AFFECTS",
+    ) == {(CVE_ID_1, PROVIDER_ID_1)}
     semantic_collisions = neo4j_session.run(
         """
         MATCH (n)
         WHERE (n:OrcaAlert AND n:CVE)
+           OR (n:OrcaVulnerabilityFinding AND n:CVE)
            OR (n:OrcaVulnerabilityFinding AND n:SecurityIssue)
         RETURN count(n) AS count
         """,
     ).single()
     assert semantic_collisions["count"] == 0
+
+
+def test_vulnerability_on_ami_links_to_regional_image(neo4j_session, mocker):
+    # Arrange
+    neo4j_session.run(
+        "MERGE (i:AWSEC2Image {id: $id}) SET i.imageid = 'ami-0abc'",
+        id=AMI_ID,
+    )
+    vulnerability = deepcopy(VULNERABILITIES[0])
+    vulnerability["Inventory"].update(
+        {"Type": "AwsEc2Image", "Arn": None, "UiUniqueField": "ami-0abc"},
+    )
+    _patch_orca_api(mocker, vulnerabilities=[vulnerability])
+
+    # Act
+    cartography.intel.orca.start_orca_ingestion(neo4j_session, _config())
+
+    # Assert
+    assert check_rels(
+        neo4j_session,
+        "OrcaVulnerabilityFinding",
+        "cve_id",
+        "AWSEC2Image",
+        "id",
+        "AFFECTS",
+    ) == {(CVE_ID_1, AMI_ID)}
+
+
+def test_vulnerability_package_reaches_package_version(neo4j_session, mocker):
+    # Arrange
+    _patch_orca_api(mocker)
+
+    # Act
+    cartography.intel.orca.start_orca_ingestion(neo4j_session, _config())
+    cartography.intel.ontology.packages.sync(
+        neo4j_session,
+        TEST_UPDATE_TAG,
+        {"UPDATE_TAG": TEST_UPDATE_TAG},
+    )
+
+    # Assert
+    assert check_nodes(
+        neo4j_session,
+        "OrcaPackage",
+        ["normalized_id", "name", "version", "type"],
+    ) == {(f"{PACKAGE_ID}|1.0.0", "synthetic-lib", "1.0.0", "deb")}
+    assert check_rels(
+        neo4j_session,
+        "OrcaOrganization",
+        "id",
+        "OrcaPackage",
+        "normalized_id",
+        "RESOURCE",
+    ) == {(ORGANIZATION_ID, f"{PACKAGE_ID}|1.0.0")}
+    assert check_rels(
+        neo4j_session,
+        "PackageVersion",
+        "id",
+        "OrcaPackage",
+        "normalized_id",
+        "DETECTED_AS",
+    ) == {(f"{PACKAGE_ID}|1.0.0", f"{PACKAGE_ID}|1.0.0")}
+    assert check_rels(
+        neo4j_session,
+        "OrcaVulnerabilityFinding",
+        "cve_id",
+        "PackageVersion",
+        "id",
+        "AFFECTS",
+    ) == {(CVE_ID_1, f"{PACKAGE_ID}|1.0.0")}
 
 
 def test_same_target_identifiers_remain_scoped_by_organization(
@@ -426,7 +576,7 @@ def test_same_target_identifiers_remain_scoped_by_organization(
     }
 
 
-def test_cve_metadata_enriches_orca_vulnerability_finding(
+def test_cve_metadata_enriches_orca_vulnerability(
     neo4j_session,
     mocker,
 ):
@@ -451,10 +601,180 @@ def test_cve_metadata_enriches_orca_vulnerability_finding(
         neo4j_session,
         "CVEMetadata",
         "id",
-        "OrcaVulnerabilityFinding",
-        "cve_id",
+        "OrcaVulnerability",
+        "id",
         "ENRICHES",
-    ) == {(CVE_ID_1, CVE_ID_1)}
+    ) == {(CVE_ID_1, VULNERABILITY_ID)}
+
+
+def test_sync_migrates_cve_labels_from_earlier_versions_in_its_organization(
+    neo4j_session,
+    mocker,
+):
+    # Arrange: this organization's finding and another organization's finding,
+    # as an earlier version stored them.
+    _patch_orca_api(mocker)
+    cartography.intel.orca.start_orca_ingestion(neo4j_session, _config())
+    neo4j_session.run(
+        """
+        MATCH (f:OrcaVulnerabilityFinding)
+        SET f:CVE, f.description = 'old description', f.trending = false,
+            f._ont_cve_id = f.cve_id, f._ont_description = 'old description',
+            f._ont_base_severity = 'critical', f._ont_source = 'orca'
+        MERGE (:CVEMetadata {id: f.cve_id})-[:ENRICHES]->(f)
+        """,
+    )
+    neo4j_session.run(
+        """
+        MERGE (o:OrcaOrganization {id: $organization_id})
+        MERGE (o)-[:RESOURCE]->(f:OrcaVulnerabilityFinding:CVE {id: 'other-finding'})
+        SET f.cve_id = $cve_id, f._ont_cve_id = $cve_id
+        MERGE (:CVEMetadata {id: $cve_id})-[:ENRICHES]->(f)
+        """,
+        organization_id=OTHER_ORGANIZATION_ID,
+        cve_id=CVE_ID_1,
+    )
+
+    # Act
+    cartography.intel.orca.start_orca_ingestion(
+        neo4j_session,
+        _config(TEST_UPDATE_TAG + 1),
+    )
+
+    # Assert: the synced organization's finding loses the label, its ontology
+    # fields, its moved properties and the enrichment edge the label brought. The
+    # other organization's finding keeps all of them until that organization syncs.
+    assert (
+        {
+            record["id"]
+            for record in neo4j_session.run(
+                """
+            MATCH (n:CVE)
+            WHERE n:OrcaVulnerability OR n:OrcaVulnerabilityFinding
+            RETURN n.id AS id
+            """,
+            )
+        }
+        == {VULNERABILITY_ID, "other-finding"}
+    )
+    assert (
+        neo4j_session.run(
+            """
+        MATCH (:OrcaOrganization {id: $organization_id})
+              -[:RESOURCE]->(f:OrcaVulnerabilityFinding)
+        RETURN f.description AS description, f.trending AS trending,
+               [k IN keys(f) WHERE k STARTS WITH '_ont_'] AS ont_fields
+        """,
+            organization_id=ORGANIZATION_ID,
+        ).data()
+        == [{"description": None, "trending": None, "ont_fields": []}]
+    )
+    assert check_rels(
+        neo4j_session,
+        "CVEMetadata",
+        "id",
+        "OrcaVulnerabilityFinding",
+        "id",
+        "ENRICHES",
+    ) == {(CVE_ID_1, "other-finding")}
+    assert check_nodes(
+        neo4j_session,
+        "OrcaVulnerabilityFinding",
+        ["organization_id", "_ont_cve_id"],
+    ) == {(ORGANIZATION_ID, None), (None, CVE_ID_1)}
+
+
+def test_terminal_alerts_are_cleaned_up_and_reopened_alerts_return(
+    neo4j_session,
+    mocker,
+):
+    # Arrange
+    state, _ = _patch_orca_api(mocker)
+    state["organization"] = {
+        "id": OTHER_ORGANIZATION_ID,
+        "name": "Other synthetic Orca organization",
+        "api_url": API_ENDPOINT,
+    }
+    cartography.intel.orca.start_orca_ingestion(
+        neo4j_session,
+        _config(TEST_UPDATE_TAG),
+    )
+    state["organization"] = deepcopy(ORGANIZATION)
+    cartography.intel.orca.start_orca_ingestion(
+        neo4j_session,
+        _config(TEST_UPDATE_TAG),
+    )
+    closed_alert = deepcopy(ALERTS[0])
+    closed_alert["data"]["Status"] = {"value": "closed"}
+    state["Alert"] = [closed_alert, deepcopy(ALERTS[1])]
+
+    # Act
+    cartography.intel.orca.start_orca_ingestion(
+        neo4j_session,
+        _config(TEST_UPDATE_TAG + 1),
+    )
+
+    # Assert
+    assert check_nodes(neo4j_session, "OrcaAlert", ["id", "lastupdated"]) == {
+        (f"orca:{ORGANIZATION_ID}:{ALERT_ID_2}", TEST_UPDATE_TAG + 1),
+        (f"orca:{OTHER_ORGANIZATION_ID}:{ALERT_ID_1}", TEST_UPDATE_TAG),
+        (f"orca:{OTHER_ORGANIZATION_ID}:{ALERT_ID_2}", TEST_UPDATE_TAG),
+    }
+
+    # Act
+    state["Alert"] = deepcopy(ALERTS)
+    cartography.intel.orca.start_orca_ingestion(
+        neo4j_session,
+        _config(TEST_UPDATE_TAG + 2),
+    )
+
+    # Assert
+    assert check_rels(
+        neo4j_session,
+        "OrcaOrganization",
+        "id",
+        "OrcaAlert",
+        "orca_id",
+        "RESOURCE",
+    ) == {
+        (ORGANIZATION_ID, ALERT_ID_1),
+        (ORGANIZATION_ID, ALERT_ID_2),
+        (OTHER_ORGANIZATION_ID, ALERT_ID_1),
+        (OTHER_ORGANIZATION_ID, ALERT_ID_2),
+    }
+
+
+def test_sync_with_only_terminal_alerts_is_complete_and_cleans_up(
+    neo4j_session,
+    mocker,
+):
+    # Arrange
+    state, _ = _patch_orca_api(mocker)
+    cartography.intel.orca.start_orca_ingestion(
+        neo4j_session,
+        _config(TEST_UPDATE_TAG),
+    )
+    terminal_alerts = deepcopy(ALERTS)
+    terminal_alerts[0]["data"]["Status"] = {"value": "closed"}
+    terminal_alerts[1]["data"]["Status"] = {"value": "dismissed"}
+    state["Alert"] = terminal_alerts
+
+    # Act
+    cartography.intel.orca.start_orca_ingestion(
+        neo4j_session,
+        _config(TEST_UPDATE_TAG + 1),
+    )
+
+    # Assert
+    assert check_nodes(neo4j_session, "OrcaAlert", ["id"]) == set()
+    metadata = neo4j_session.run(
+        """
+        MATCH (n:ModuleSyncMetadata {id: $id})
+        RETURN n.lastupdated AS lastupdated
+        """,
+        id=_sync_metadata_id(ORGANIZATION_ID),
+    ).single()
+    assert metadata["lastupdated"] == TEST_UPDATE_TAG + 1
 
 
 def test_complete_sync_cleans_stale_findings_and_retargets_alert_context(
@@ -524,7 +844,7 @@ def test_complete_sync_cleans_stale_findings_and_retargets_alert_context(
         "orca_id",
         "RESOURCE",
     ) == {(ORGANIZATION_ID, ALERT_ID_1)}
-    assert _affects_count(neo4j_session) == 0
+    assert _asset_affects_count(neo4j_session) == 0
     metadata = neo4j_session.run(
         """
         MATCH (n:ModuleSyncMetadata {id: $id})
@@ -533,6 +853,84 @@ def test_complete_sync_cleans_stale_findings_and_retargets_alert_context(
         id=_sync_metadata_id(ORGANIZATION_ID),
     ).single()
     assert metadata["lastupdated"] == TEST_UPDATE_TAG + 1
+
+
+def test_batched_vulnerability_cleanup_preserves_current_and_other_org_findings(
+    neo4j_session,
+    mocker,
+):
+    # Arrange
+    rows = []
+    for index in range(5):
+        row = deepcopy(VULNERABILITIES[0])
+        row["id"] = f"vulnerability-row-{index}"
+        row["CveId"] = f"CVE-2024-{1000 + index}"
+        rows.append(row)
+    state, _ = _patch_orca_api(mocker, vulnerabilities=rows)
+    state["organization"] = {
+        "id": OTHER_ORGANIZATION_ID,
+        "name": "Other synthetic Orca organization",
+        "api_url": API_ENDPOINT,
+    }
+    cartography.intel.orca.start_orca_ingestion(
+        neo4j_session,
+        _config(TEST_UPDATE_TAG),
+    )
+    state["organization"] = deepcopy(ORGANIZATION)
+    cartography.intel.orca.start_orca_ingestion(
+        neo4j_session,
+        _config(TEST_UPDATE_TAG),
+    )
+    state["VulnerabilityV2"] = [deepcopy(rows[0])]
+    mocker.patch(
+        "cartography.intel.orca.vulnerabilities.CLEANUP_ITERATION_SIZE",
+        2,
+    )
+
+    # Act
+    cartography.intel.orca.start_orca_ingestion(
+        neo4j_session,
+        _config(TEST_UPDATE_TAG + 1),
+    )
+
+    # Assert
+    assert {
+        (organization_id, cve_id, lastupdated)
+        for organization_id, cve_id, lastupdated in check_nodes(
+            neo4j_session,
+            "OrcaVulnerabilityFinding",
+            ["organization_id", "cve_id", "lastupdated"],
+        )
+    } == {(ORGANIZATION_ID, "CVE-2024-1000", TEST_UPDATE_TAG + 1)} | {
+        (OTHER_ORGANIZATION_ID, f"CVE-2024-{1000 + index}", TEST_UPDATE_TAG)
+        for index in range(5)
+    }
+    assert check_rels(
+        neo4j_session,
+        "OrcaOrganization",
+        "id",
+        "OrcaVulnerabilityFinding",
+        "cve_id",
+        "RESOURCE",
+    ) == {(ORGANIZATION_ID, "CVE-2024-1000")} | {
+        (OTHER_ORGANIZATION_ID, f"CVE-2024-{1000 + index}") for index in range(5)
+    }
+    # Each organization has its own node for a CVE they share, so cleaning up
+    # one organization's stale vulnerabilities leaves the other's in place.
+    assert check_rels(
+        neo4j_session,
+        "OrcaOrganization",
+        "id",
+        "OrcaVulnerability",
+        "id",
+        "RESOURCE",
+    ) == {(ORGANIZATION_ID, f"orca:{ORGANIZATION_ID}:cve:CVE-2024-1000")} | {
+        (
+            OTHER_ORGANIZATION_ID,
+            f"orca:{OTHER_ORGANIZATION_ID}:cve:CVE-2024-{1000 + index}",
+        )
+        for index in range(5)
+    }
 
 
 def test_vulnerability_target_change_replaces_the_occurrence(
@@ -594,7 +992,7 @@ def test_vulnerability_target_change_replaces_the_occurrence(
         "id",
         "RESOURCE",
     ) == {(ORGANIZATION_ID, new_id)}
-    assert _affects_count(neo4j_session) == 0
+    assert _asset_affects_count(neo4j_session) == 0
 
 
 def test_failed_second_sync_preserves_last_known_good_findings(
@@ -656,7 +1054,7 @@ def test_failed_second_sync_preserves_last_known_good_findings(
         == original_vulnerabilities
     )
     assert _resource_edges(neo4j_session) == original_resource_edges
-    assert _affects_count(neo4j_session) == 0
+    assert _asset_affects_count(neo4j_session) == 0
     metadata = neo4j_session.run(
         """
         MATCH (n:ModuleSyncMetadata {id: $id})
@@ -670,7 +1068,6 @@ def test_failed_second_sync_preserves_last_known_good_findings(
 def test_short_but_ended_fetch_loads_rows_and_skips_cleanup(
     neo4j_session,
     mocker,
-    caplog,
 ):
     # Arrange: a result set that changes during a long scan reports more rows
     # than offset pagination returns before its empty end-of-results page.
@@ -719,7 +1116,6 @@ def test_short_but_ended_fetch_loads_rows_and_skips_cleanup(
     }
     # The complete alerts feed is still cleaned up.
     assert check_nodes(neo4j_session, "OrcaAlert", ["id"]) == set()
-    assert "ended after 1 of 10 reported rows" in caplog.text
     metadata = neo4j_session.run(
         """
         MATCH (n:ModuleSyncMetadata {id: $id})
@@ -749,6 +1145,7 @@ def test_identical_sync_is_idempotent_with_exact_counts(neo4j_session, mocker):
     for label in (
         "OrcaOrganization",
         "OrcaAlert",
+        "OrcaVulnerability",
         "OrcaVulnerabilityFinding",
         "OrcaAsset",
     ):
@@ -758,6 +1155,7 @@ def test_identical_sync_is_idempotent_with_exact_counts(neo4j_session, mocker):
     assert node_counts == {
         "OrcaOrganization": 1,
         "OrcaAlert": 2,
+        "OrcaVulnerability": 1,
         "OrcaVulnerabilityFinding": 1,
         "OrcaAsset": 0,
     }
@@ -770,7 +1168,7 @@ def test_identical_sync_is_idempotent_with_exact_counts(neo4j_session, mocker):
     ).single()["count"]
     assert resource_count == 3
     assert len(_resource_edges(neo4j_session)) == resource_count
-    assert _affects_count(neo4j_session) == 0
+    assert _asset_affects_count(neo4j_session) == 0
     metadata_count = neo4j_session.run(
         """
         MATCH (n:ModuleSyncMetadata {id: $id})

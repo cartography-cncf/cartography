@@ -70,9 +70,13 @@ def test_sync_sentry_projects(mock_api, neo4j_session):
     )
 
     # Assert projects exist
-    assert check_nodes(neo4j_session, "SentryProject", ["id", "slug"]) == {
-        ("400", "backend-api"),
-        ("401", "frontend-app"),
+    assert check_nodes(
+        neo4j_session,
+        "SentryProject",
+        ["id", "slug", "data_scrubber", "data_scrubber_defaults"],
+    ) == {
+        ("400", "backend-api", True, True),
+        ("401", "frontend-app", False, True),
     }
 
     # Assert RESOURCE relationship to org

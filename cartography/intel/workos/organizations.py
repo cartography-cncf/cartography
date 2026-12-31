@@ -7,6 +7,7 @@ from workos import WorkOSClient
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.workos.util import paginated_list
+from cartography.intel.workos.util import truncate_indexed_name
 from cartography.models.workos.organization import WorkOSOrganizationSchema
 from cartography.util import timeit
 
@@ -62,7 +63,7 @@ def transform(organizations: list[Any]) -> list[dict[str, Any]]:
     for org in organizations:
         org_dict = {
             "id": org.id,
-            "name": org.name,
+            "name": truncate_indexed_name(org.name),
             "created_at": org.created_at,
             "updated_at": org.updated_at,
             "allow_profiles_outside_organization": org.allow_profiles_outside_organization,

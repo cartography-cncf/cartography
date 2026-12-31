@@ -1,4 +1,6 @@
+import random
 from dataclasses import dataclass
+from functools import partial
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
@@ -15,6 +17,7 @@ from cartography.client.core.tx import _run_with_retry
 from cartography.client.core.tx import ensure_indexes_for_matchlinks
 from cartography.client.core.tx import execute_write_with_retry
 from cartography.client.core.tx import load_matchlinks_cartesian_product
+from cartography.client.core.tx import run_autocommit_query_with_retry
 from cartography.models.core.common import PropertyRef
 from cartography.models.core.relationships import CartographyRelProperties
 from cartography.models.core.relationships import CartographyRelSchema
@@ -57,6 +60,54 @@ def _create_client_error(
     # Set the code attribute (this is how Neo4j driver sets it internally)
     object.__setattr__(exc, "_neo4j_code", code)
     return exc
+
+
+def _create_database_error(message: str) -> neo4j.exceptions.DatabaseError:
+    exc = neo4j.exceptions.DatabaseError(message)
+    object.__setattr__(
+        exc, "_neo4j_code", "Neo.DatabaseError.Statement.ExecutionFailed"
+    )
+    object.__setattr__(exc, "_message", message)
+    return exc
+
+
+def _create_deadlock_error() -> neo4j.exceptions.TransientError:
+    exc = neo4j.exceptions.TransientError("deadlock detected")
+    object.__setattr__(
+        exc, "_neo4j_code", "Neo.TransientError.Transaction.DeadlockDetected"
+    )
+    return exc
+
+
+def _failed_result() -> neo4j.exceptions.ResultFailedError:
+    return neo4j.exceptions.ResultFailedError(MagicMock(), "The result has failed.")
+
+
+def _failing_once(fail):
+    """A write whose first attempt fails the way ``fail`` does and whose second succeeds."""
+    attempts = []
+
+    def write():
+        attempts.append("attempt")
+        if len(attempts) == 1:
+            fail()
+        return "success"
+
+    write.attempts = attempts
+    return write
+
+
+def _driver_rolls_back(transaction_function, server_failure):
+    """
+    Run a transaction function the way the driver's managed transaction does.
+
+    The driver rolls back when the function raises, and the rollback reads the result
+    that failed with ``server_failure``, which raises a failed result in its place.
+    """
+    try:
+        transaction_function()
+    except Exception:
+        raise _failed_result() from server_failure
 
 
 def _cartesian_product_rel_schema() -> PrincipalToS3BucketCartesianProductRel:
@@ -200,14 +251,22 @@ def test_retries_entity_not_found_error(mock_sleep, mock_logger):
     assert len(success_logs) == 1
 
 
-def test_raises_non_retryable_client_error_immediately():
-    """Should raise non-retryable ClientErrors immediately without retry."""
+@pytest.mark.parametrize(
+    "error",
+    [
+        _create_client_error("Neo.ClientError.Statement.SyntaxError"),
+        _create_database_error(
+            "The database neo4j is in read-only mode on this Neo4j server"
+        ),
+    ],
+    ids=["syntax-error", "read-only-database"],
+)
+def test_raises_non_retryable_error_immediately(error):
+    """Should raise errors that a retry cannot fix without retrying."""
     operation = MagicMock()
-    operation.side_effect = _create_client_error(
-        "Neo.ClientError.Statement.SyntaxError"
-    )
+    operation.side_effect = error
 
-    with pytest.raises(neo4j.exceptions.ClientError):
+    with pytest.raises(type(error)):
         _run_with_retry(operation, "test_target")
 
     # Should only be called once (no retries)
@@ -230,15 +289,22 @@ def test_raises_after_max_entity_not_found_retries(mock_sleep):
     assert operation.call_count == 5
 
 
-@patch("cartography.client.core.tx.time.sleep")
-def test_retries_network_errors(mock_sleep):
-    """Should retry network errors (ServiceUnavailable, ConnectionResetError, etc)."""
-    operation = MagicMock()
-    # Fail once with network error, then succeed
-    operation.side_effect = [
+@pytest.mark.parametrize(
+    "error",
+    [
         neo4j.exceptions.ServiceUnavailable("Connection lost"),
-        "success",
-    ]
+        _create_database_error(
+            "org.neo4j.io.pagecache.impl.FileIsNotMappedException: "
+            "File has been unmapped: /data/databases/neo4j/schema/index/range-1.0/1/index-1"
+        ),
+    ],
+    ids=["service-unavailable", "store-file-unmapped"],
+)
+@patch("cartography.client.core.tx.time.sleep")
+def test_retries_network_errors(mock_sleep, error):
+    """Should retry errors raised while the database is briefly unreachable."""
+    operation = MagicMock()
+    operation.side_effect = [error, "success"]
 
     result = _run_with_retry(operation, "test_target")
 
@@ -248,30 +314,266 @@ def test_retries_network_errors(mock_sleep):
 
 
 @patch("cartography.client.core.tx.time.sleep")
-@patch("cartography.client.core.tx.logger")
-def test_handles_none_wait_time_gracefully(mock_logger, mock_sleep):
-    """Should handle None wait time from backoff generator gracefully."""
+def test_recovers_after_more_deadlocks_than_the_network_budget_allows(mock_sleep):
+    operation = MagicMock()
+    operation.side_effect = [_create_deadlock_error()] * 9 + ["success"]
+
+    assert _run_with_retry(operation, "test_target") == "success"
+
+
+@patch("cartography.client.core.tx.time.sleep")
+def test_gives_up_after_ten_deadlocks(mock_sleep):
+    operation = MagicMock()
+    operation.side_effect = _create_deadlock_error()
+
+    with pytest.raises(neo4j.exceptions.TransientError):
+        _run_with_retry(operation, "test_target")
+
+    assert operation.call_count == 10
+
+
+@patch("cartography.client.core.tx.time.sleep")
+def test_transient_error_that_is_not_a_deadlock_keeps_the_network_budget(mock_sleep):
+    operation = MagicMock()
+    operation.side_effect = neo4j.exceptions.TransientError("database is busy")
+
+    with pytest.raises(neo4j.exceptions.TransientError):
+        _run_with_retry(operation, "test_target")
+
+    assert operation.call_count == 5
+
+
+@pytest.fixture
+def seeded_random():
+    state = random.getstate()
+    random.seed(0)
+    yield
+    random.setstate(state)
+
+
+@patch("cartography.client.core.tx.time.sleep")
+def test_waits_a_random_time_under_a_capped_ceiling_after_each_deadlock(
+    mock_sleep, seeded_random
+):
+    operation = MagicMock()
+    operation.side_effect = [_create_deadlock_error()] * 9 + ["success"]
+
+    _run_with_retry(operation, "test_target")
+
+    # The ceilings are 1, 2, 4, 8, 16, then 30 for every later wait.
+    assert [call.args[0] for call in mock_sleep.call_args_list] == pytest.approx(
+        [0.844, 1.516, 1.682, 2.071, 8.180, 12.148, 23.514, 9.099, 14.298],
+        abs=0.001,
+    )
+
+
+@patch("cartography.client.core.tx.time.sleep")
+def test_deadlocks_do_not_spend_the_network_budget(mock_sleep):
+    network_error = neo4j.exceptions.ServiceUnavailable("Connection lost")
     operation = MagicMock()
     operation.side_effect = [
-        _create_client_error("Neo.ClientError.Statement.EntityNotFound"),
+        *[_create_deadlock_error()] * 5,
+        *[network_error] * 4,
+        *[_create_deadlock_error()] * 4,
         "success",
     ]
 
-    # Mock backoff.expo() to return None (edge case)
-    with patch("cartography.client.core.tx.backoff.expo") as mock_expo:
-        mock_expo.return_value = iter([None])
-        result = _run_with_retry(operation, "test_target")
+    assert _run_with_retry(operation, "test_target") == "success"
 
-    assert result == "success"
-    # Should log error about None wait time
-    error_logs = [
-        call
-        for call in mock_logger.error.call_args_list
-        if "Unexpected: backoff generator returned None" in str(call)
+
+@patch("cartography.client.core.tx.time.sleep")
+def test_deadlocks_do_not_refill_the_network_budget(mock_sleep):
+    network_error = neo4j.exceptions.ServiceUnavailable("Connection lost")
+    operation = MagicMock()
+    operation.side_effect = [
+        *[network_error] * 4,
+        *[_create_deadlock_error()] * 9,
+        network_error,
     ]
-    assert len(error_logs) == 1
-    # Should still sleep (with fallback 1.0 second)
-    mock_sleep.assert_called_once_with(1.0)
+
+    with pytest.raises(neo4j.exceptions.ServiceUnavailable):
+        _run_with_retry(operation, "test_target")
+
+    assert operation.call_count == 14
+
+
+@patch("cartography.client.core.tx.time.sleep")
+def test_network_errors_do_not_refill_the_deadlock_budget(mock_sleep):
+    network_error = neo4j.exceptions.ServiceUnavailable("Connection lost")
+    operation = MagicMock()
+    operation.side_effect = [
+        *[_create_deadlock_error()] * 9,
+        *[network_error] * 4,
+        _create_deadlock_error(),
+    ]
+
+    with pytest.raises(neo4j.exceptions.TransientError):
+        _run_with_retry(operation, "test_target")
+
+    assert operation.call_count == 14
+
+
+def _query_fails_as_it_starts(server_failure):
+    def transaction_function():
+        raise server_failure
+
+    _driver_rolls_back(transaction_function, server_failure)
+
+
+def _cleanup_reads_the_failed_result(server_failure):
+    def transaction_function():
+        try:
+            raise server_failure
+        finally:
+            raise _failed_result() from server_failure
+
+    _driver_rolls_back(transaction_function, server_failure)
+
+
+def _cleanup_runs_another_query(server_failure):
+    def transaction_function():
+        try:
+            raise server_failure
+        finally:
+            raise neo4j.exceptions.TransactionError(
+                MagicMock(), "Transaction failed"
+            ) from server_failure
+
+    _driver_rolls_back(transaction_function, server_failure)
+
+
+def _failed_result_is_read_later(server_failure):
+    raise _failed_result() from server_failure
+
+
+@pytest.mark.parametrize(
+    ("fail", "server_failure"),
+    [
+        (_query_fails_as_it_starts, _create_deadlock_error()),
+        (
+            _query_fails_as_it_starts,
+            _create_client_error("Neo.ClientError.Statement.EntityNotFound"),
+        ),
+        (_cleanup_reads_the_failed_result, _create_deadlock_error()),
+        (_cleanup_runs_another_query, _create_deadlock_error()),
+        (_failed_result_is_read_later, _create_deadlock_error()),
+    ],
+    ids=[
+        "deadlock-as-the-query-starts",
+        "entity-not-found-as-the-query-starts",
+        "cleanup-reads-the-failed-result",
+        "cleanup-runs-another-query",
+        "failed-result-read-later",
+    ],
+)
+@patch("cartography.client.core.tx.time.sleep")
+def test_retries_server_failure_the_driver_raises_as_a_failed_result(
+    mock_sleep, fail, server_failure
+):
+    write = _failing_once(partial(fail, server_failure))
+
+    assert _run_with_retry(write, "test_target") == "success"
+    assert len(write.attempts) == 2
+
+
+def _transaction_function_raises_its_own_error(server_failure):
+    def transaction_function():
+        try:
+            raise server_failure
+        except neo4j.exceptions.Neo4jError:
+            raise ValueError("abort this operation")
+
+    _driver_rolls_back(transaction_function, server_failure)
+
+
+def _transaction_function_raises_its_own_error_from_the_failure(server_failure):
+    def transaction_function():
+        try:
+            raise server_failure
+        except neo4j.exceptions.Neo4jError as failure:
+            raise ValueError("abort this operation") from failure
+
+    _driver_rolls_back(transaction_function, server_failure)
+
+
+def _transaction_function_raises_a_driver_error_from_the_failure(server_failure):
+    def transaction_function():
+        try:
+            raise server_failure
+        except neo4j.exceptions.Neo4jError as failure:
+            raise neo4j.exceptions.ConfigurationError("ingestion aborted") from failure
+
+    _driver_rolls_back(transaction_function, server_failure)
+
+
+def _cleanup_reads_a_result_that_failed_for_another_reason(server_failure):
+    def transaction_function():
+        try:
+            raise server_failure
+        finally:
+            raise _failed_result() from _create_client_error(
+                "Neo.ClientError.Statement.SyntaxError"
+            )
+
+    _driver_rolls_back(transaction_function, server_failure)
+
+
+def _failed_result_is_its_own_context(server_failure):
+    failed_result = _failed_result()
+    failed_result.__cause__ = server_failure
+    failed_result.__context__ = failed_result
+    raise failed_result
+
+
+@pytest.mark.parametrize(
+    ("fail", "failure"),
+    [
+        (_transaction_function_raises_its_own_error, _create_deadlock_error()),
+        (
+            _transaction_function_raises_its_own_error_from_the_failure,
+            _create_deadlock_error(),
+        ),
+        (
+            _transaction_function_raises_a_driver_error_from_the_failure,
+            _create_deadlock_error(),
+        ),
+        (
+            _cleanup_reads_a_result_that_failed_for_another_reason,
+            _create_deadlock_error(),
+        ),
+        (_failed_result_is_its_own_context, _create_deadlock_error()),
+        (_failed_result_is_read_later, KeyError("not a server failure")),
+        (_failed_result_is_read_later, None),
+    ],
+    ids=[
+        "transaction-function-raised-its-own-error",
+        "transaction-function-raised-its-own-error-from-the-failure",
+        "transaction-function-raised-a-driver-error-from-the-failure",
+        "cleanup-read-a-result-that-failed-for-another-reason",
+        "failed-result-is-its-own-context",
+        "failure-outside-the-server",
+        "no-failure-behind-it",
+    ],
+)
+def test_does_not_retry_a_failed_result_that_hides_no_single_server_failure(
+    fail, failure
+):
+    write = _failing_once(partial(fail, failure))
+
+    with pytest.raises(neo4j.exceptions.ResultFailedError):
+        _run_with_retry(write, "test_target")
+
+    assert len(write.attempts) == 1
+
+
+def test_raises_the_server_failure_a_retry_cannot_fix_in_place_of_the_failed_result():
+    syntax_error = _create_client_error("Neo.ClientError.Statement.SyntaxError")
+    write = _failing_once(partial(_query_fails_as_it_starts, syntax_error))
+
+    with pytest.raises(neo4j.exceptions.ClientError):
+        _run_with_retry(write, "test_target")
+
+    assert len(write.attempts) == 1
 
 
 # Tests for execute_write_with_retry
@@ -604,46 +906,7 @@ def test_retries_with_exponential_backoff(mock_sleep):
     result = execute_write_with_retry(mock_session, lambda tx: failing_tx(tx))
 
     assert result == "success"
-    # Should have slept 3 times (between 4 attempts)
-    assert mock_sleep.call_count == 3
-
-    # Verify backoff is happening (all sleeps should be > 0)
-    sleep_calls = [call[0][0] for call in mock_sleep.call_args_list]
-    for sleep_time in sleep_calls:
-        assert sleep_time > 0, "All backoff delays should be positive"
-
-    # Verify that the last backoff is longer than the first (exponential growth)
-    assert (
-        sleep_calls[-1] > sleep_calls[0]
-    ), f"Expected exponential backoff with last > first, but got {sleep_calls}"
-
-
-@patch("cartography.client.core.tx.time.sleep")
-@patch("cartography.client.core.tx.logger")
-def test_network_errors_with_none_wait(mock_logger, mock_sleep):
-    """Should handle None wait time for network errors gracefully."""
-    operation = MagicMock()
-    operation.side_effect = [
-        neo4j.exceptions.ServiceUnavailable("Connection lost"),
-        "success",
-    ]
-
-    # Mock backoff.expo() to return None for network errors (edge case)
-    with patch("cartography.client.core.tx.backoff.expo") as mock_expo:
-        # First generator for network_wait, second for entity_wait
-        mock_expo.return_value = iter([None])
-        result = _run_with_retry(operation, "test_target")
-
-    assert result == "success"
-    # Should log error about None wait time
-    error_logs = [
-        call
-        for call in mock_logger.error.call_args_list
-        if "Unexpected: backoff generator returned None" in str(call)
-    ]
-    assert len(error_logs) == 1
-    # Should still sleep (with fallback 1.0 second)
-    mock_sleep.assert_called_once_with(1.0)
+    assert [call.args[0] for call in mock_sleep.call_args_list] == [1, 2, 4]
 
 
 def test_client_error_with_none_code():
@@ -668,6 +931,148 @@ def test_network_errors_max_retries(mock_sleep):
 
     # Should try MAX_NETWORK_RETRIES (5) times
     assert operation.call_count == 5
+
+
+class _FakeClock:
+    def __init__(self):
+        self.now = 0.0
+        self.waits = []
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+        self.waits.append(seconds)
+
+
+@pytest.fixture
+def clock():
+    fake = _FakeClock()
+    with patch("cartography.client.core.tx.time", fake):
+        yield fake
+
+
+def _no_writer_error():
+    return neo4j.exceptions.SessionExpired(
+        "Failed to obtain connection towards 'WRITE' server."
+    )
+
+
+def test_autocommit_query_waits_out_a_two_minute_writer_outage(clock):
+    summary = MagicMock()
+
+    def run(query, parameters):
+        if clock.now < 120:
+            raise _no_writer_error()
+        return MagicMock(consume=MagicMock(return_value=summary))
+
+    session = MagicMock(run=run)
+
+    assert run_autocommit_query_with_retry(session, "RETURN 1", {}) is summary
+    # The capped wait keeps the query from sitting idle long after the writer is back.
+    assert max(clock.waits) == 30
+
+
+def test_autocommit_query_gives_up_on_a_writer_outage_after_five_minutes(clock):
+    session = MagicMock()
+    session.run.side_effect = _no_writer_error()
+
+    with pytest.raises(neo4j.exceptions.SessionExpired):
+        run_autocommit_query_with_retry(session, "RETURN 1", {})
+
+    assert 300 <= clock.now <= 330
+
+
+def test_autocommit_query_retries_when_connections_drop_after_long_runs(clock):
+    summary = MagicMock()
+    runs = 0
+
+    def run(query, parameters):
+        nonlocal runs
+        runs += 1
+        clock.now += 400
+        if runs < 5:
+            raise neo4j.exceptions.SessionExpired("Connection lost")
+        return MagicMock(consume=MagicMock(return_value=summary))
+
+    session = MagicMock(run=run)
+
+    assert run_autocommit_query_with_retry(session, "RETURN 1", {}) is summary
+
+
+@pytest.mark.parametrize(
+    "earlier_error",
+    [
+        neo4j.exceptions.TransientError("memory pool is full"),
+        neo4j.exceptions.SessionExpired("Connection lost"),
+    ],
+    ids=["memory_error", "dropped_connection"],
+)
+def test_autocommit_query_waits_out_an_outage_long_after_an_earlier_error(
+    clock, earlier_error
+):
+    summary = MagicMock()
+    runs = 0
+    outage_started = None
+
+    def run(query, parameters):
+        nonlocal runs, outage_started
+        runs += 1
+        if runs == 1:
+            raise earlier_error
+        if runs == 2:
+            clock.now += 400
+            outage_started = clock.now
+            raise neo4j.exceptions.SessionExpired("Connection lost")
+        if clock.now < outage_started + 120:
+            raise _no_writer_error()
+        return MagicMock(consume=MagicMock(return_value=summary))
+
+    session = MagicMock(run=run)
+
+    assert run_autocommit_query_with_retry(session, "RETURN 1", {}) is summary
+
+
+def test_managed_write_keeps_five_attempts_when_long_and_short_failures_mix(clock):
+    # The driver retries a managed write itself, so one attempt can take five minutes.
+    durations = iter([300, 0, 300, 0, 300, 0, 300, 0, 300])
+
+    def write():
+        clock.now += next(durations)
+        raise _no_writer_error()
+
+    operation = MagicMock(side_effect=write)
+
+    with pytest.raises(neo4j.exceptions.SessionExpired):
+        _run_with_retry(operation, "test_target")
+
+    assert operation.call_count == 5
+
+
+def test_autocommit_query_gives_up_when_every_long_run_loses_its_connection(clock):
+    session = MagicMock()
+
+    def run(query, parameters):
+        clock.now += 400
+        raise neo4j.exceptions.SessionExpired("Connection lost")
+
+    session.run.side_effect = run
+
+    with pytest.raises(neo4j.exceptions.SessionExpired):
+        run_autocommit_query_with_retry(session, "RETURN 1", {})
+
+    assert session.run.call_count == 5
+
+
+def test_autocommit_query_does_not_keep_retrying_a_server_that_is_up(clock):
+    session = MagicMock()
+    session.run.side_effect = neo4j.exceptions.TransientError("memory pool is full")
+
+    with pytest.raises(neo4j.exceptions.TransientError):
+        run_autocommit_query_with_retry(session, "RETURN 1", {})
+
+    assert session.run.call_count == 5
 
 
 @patch("cartography.client.core.tx.logger")
@@ -750,6 +1155,76 @@ def test_run_index_query_succeeds_normally():
     _run_index_query_with_retry(mock_session, "CREATE INDEX IF NOT EXISTS ...")
 
     mock_session.run.assert_called_once_with("CREATE INDEX IF NOT EXISTS ...")
+    mock_session.run.return_value.consume.assert_called_once_with()
+
+
+def test_run_index_query_handles_errors_raised_on_consume():
+    # Arrange: auto-commit errors can surface on consume, so they must stay inside
+    # the retry.
+    already_exists = MagicMock()
+    already_exists.consume.side_effect = _create_client_error(
+        "Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists",
+        "An equivalent index already exists.",
+    )
+    mock_session = MagicMock()
+    mock_session.run.return_value = already_exists
+
+    # Act
+    _run_index_query_with_retry(mock_session, "CREATE INDEX IF NOT EXISTS ...")
+
+    # Assert
+    mock_session.run.assert_called_once_with("CREATE INDEX IF NOT EXISTS ...")
+    already_exists.consume.assert_called_once_with()
+
+
+@patch("time.sleep")
+def test_run_index_query_retries_transient_error_raised_on_consume(mock_sleep):
+    # Arrange
+    transient = MagicMock()
+    transient.consume.side_effect = neo4j.exceptions.TransientError("busy")
+    mock_session = MagicMock()
+    mock_session.run.side_effect = [transient, MagicMock()]
+
+    # Act
+    _run_index_query_with_retry(mock_session, "CREATE INDEX IF NOT EXISTS ...")
+
+    # Assert
+    assert mock_session.run.call_count == 2
+
+
+def test_run_index_query_does_not_retry_client_error_raised_on_consume():
+    # Arrange
+    failing = MagicMock()
+    failing.consume.side_effect = _create_client_error(
+        "Neo.ClientError.Statement.SyntaxError",
+        "Invalid syntax",
+    )
+    mock_session = MagicMock()
+    mock_session.run.return_value = failing
+
+    # Act
+    with pytest.raises(neo4j.exceptions.ClientError):
+        _run_index_query_with_retry(mock_session, "CREATE INDEX IF NOT EXISTS ...")
+
+    # Assert
+    assert mock_session.run.call_count == 1
+
+
+@patch("time.sleep")
+def test_run_index_query_gives_up_after_bounded_retries(mock_sleep):
+    # Arrange
+    transient = MagicMock()
+    transient.consume.side_effect = neo4j.exceptions.TransientError("busy")
+    mock_session = MagicMock()
+    mock_session.run.return_value = transient
+
+    # Act
+    with pytest.raises(neo4j.exceptions.TransientError):
+        _run_index_query_with_retry(mock_session, "CREATE INDEX IF NOT EXISTS ...")
+
+    # Assert
+    assert mock_session.run.call_count == 5
+    assert mock_sleep.call_count == 4
 
 
 # Tests for ensure_indexes_for_matchlinks / _run_index_queries
@@ -787,6 +1262,24 @@ def test_failed_index_query_is_retried_on_next_call():
     _run_index_queries(session, ["CREATE INDEX IF NOT EXISTS q"])
 
     # Assert: the failure was not cached as done.
+    assert session.run.call_count == 2
+
+
+def test_index_query_failing_on_consume_is_not_cached():
+    # Arrange
+    failing = MagicMock()
+    failing.consume.side_effect = _create_client_error(
+        "Neo.ClientError.Statement.SyntaxError", "boom"
+    )
+    session = MagicMock()
+    session.run.side_effect = [failing, MagicMock()]
+
+    # Act
+    with pytest.raises(neo4j.exceptions.ClientError):
+        _run_index_queries(session, ["CREATE INDEX IF NOT EXISTS q"])
+    _run_index_queries(session, ["CREATE INDEX IF NOT EXISTS q"])
+
+    # Assert: an error that only surfaces on consume keeps the query uncached.
     assert session.run.call_count == 2
 
 
@@ -944,33 +1437,6 @@ def test_raises_after_max_buffer_error_retries(mock_sleep):
 
     # Should try MAX_BUFFER_ERROR_RETRIES (5) times
     assert operation.call_count == 5
-
-
-@patch("cartography.client.core.tx.time.sleep")
-@patch("cartography.client.core.tx.logger")
-def test_buffer_error_with_none_wait_time(mock_logger, mock_sleep):
-    """Should handle None wait time from backoff generator gracefully for BufferError."""
-    operation = MagicMock()
-    operation.side_effect = [
-        BufferError("Existing exports of data: object cannot be re-sized"),
-        "success",
-    ]
-
-    # Mock backoff.expo() to return None (edge case)
-    with patch("cartography.client.core.tx.backoff.expo") as mock_expo:
-        mock_expo.return_value = iter([None])
-        result = _run_with_retry(operation, "test_target")
-
-    assert result == "success"
-    # Should log error about None wait time
-    error_logs = [
-        call
-        for call in mock_logger.error.call_args_list
-        if "Unexpected: backoff generator returned None" in str(call)
-    ]
-    assert len(error_logs) == 1
-    # Should still sleep (with fallback 1.0 second)
-    mock_sleep.assert_called_once_with(1.0)
 
 
 # Tests for metrics in load() and load_matchlinks()

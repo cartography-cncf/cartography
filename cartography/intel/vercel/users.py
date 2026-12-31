@@ -7,6 +7,7 @@ import requests
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.vercel.util import paginated_get
+from cartography.intel.vercel.util import team_scoped_user_id
 from cartography.models.vercel.user import VercelUserSchema
 from cartography.util import timeit
 
@@ -24,7 +25,7 @@ def sync(
         common_job_parameters["BASE_URL"],
         common_job_parameters["TEAM_ID"],
     )
-    users = transform_users(users)
+    users = transform_users(users, common_job_parameters["TEAM_ID"])
     load_users(
         neo4j_session,
         users,
@@ -35,10 +36,11 @@ def sync(
     return users
 
 
-def transform_users(users: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def transform_users(users: list[dict[str, Any]], team_id: str) -> list[dict[str, Any]]:
     # Vercel returns `joinedFrom` as a map (e.g. {"origin": "mail", ...});
     # flatten to the origin string so Neo4j can store it as a scalar.
     for user in users:
+        user["id"] = team_scoped_user_id(team_id, user["uid"])
         joined_from = user.get("joinedFrom")
         if isinstance(joined_from, dict):
             user["joinedFrom"] = joined_from.get("origin")

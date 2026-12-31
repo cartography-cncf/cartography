@@ -2,13 +2,24 @@ import json
 from copy import deepcopy
 from types import SimpleNamespace
 
+from kubernetes.client import V1Container
+from kubernetes.client import V1ContainerState
+from kubernetes.client import V1ContainerStateRunning
+from kubernetes.client import V1ContainerStateTerminated
+from kubernetes.client import V1ContainerStatus
+from kubernetes.client import V1EphemeralContainer
 from kubernetes.client import V1EphemeralVolumeSource
+from kubernetes.client import V1ObjectMeta
 from kubernetes.client import V1PersistentVolumeClaimSpec
 from kubernetes.client import V1PersistentVolumeClaimTemplate
+from kubernetes.client import V1Pod
+from kubernetes.client import V1PodSpec
+from kubernetes.client import V1PodStatus
 from kubernetes.client import V1Volume
 from kubernetes.client import V1VolumeDevice
 from kubernetes.client import V1VolumeMount
 
+from cartography.intel.kubernetes.nodes import NodePlatform
 from cartography.intel.kubernetes.pods import get_pods
 from cartography.intel.kubernetes.pods import transform_pods
 from tests.data.kubernetes.storage import RAW_GPU_PODS
@@ -198,7 +209,7 @@ def test_transform_pods_unavailable_workloads_fall_back_to_namespace():
         assert p["_owner_replicaset_id"] is None
 
 
-def test_transform_pods_propagates_node_architecture_to_pod_and_container():
+def test_transform_pods_propagates_node_platform_to_pod_and_container():
     pod = SimpleNamespace(
         metadata=SimpleNamespace(
             uid="pod-2",
@@ -230,12 +241,13 @@ def test_transform_pods_propagates_node_architecture_to_pod_and_container():
     transformed = transform_pods(
         [pod],
         "my-cluster-1",
-        node_arch_map={"node-a": "arm64"},
+        node_platforms={"node-a": NodePlatform("arm64", "windows")},
     )
 
     assert transformed[0]["architecture_normalized"] == "arm64"
     assert transformed[0]["containers"][0]["image_pull_policy"] == "IfNotPresent"
     assert transformed[0]["containers"][0]["architecture_normalized"] == "arm64"
+    assert transformed[0]["containers"][0]["os_normalized"] == "windows"
 
 
 def test_transform_pods_extracts_container_ports():
@@ -396,6 +408,22 @@ def test_transform_pods_excludes_read_only_claim_from_read_write_ids():
     assert container["persistent_volume_claim_read_write_ids"] == []
 
 
+def test_transform_pods_treats_pod_level_read_only_claim_as_read_only():
+    pod = deepcopy(RAW_GPU_PODS[0])
+    pod.spec.volumes[0].persistent_volume_claim.read_only = True
+    pod.spec.containers[0].volume_mounts = [
+        V1VolumeMount(name="shared-data", mount_path="/data", read_only=False)
+    ]
+
+    container = transform_pods([pod], "my-cluster-1")[0]["containers"][0]
+
+    assert container["persistent_volume_claim_ids"] == [
+        "my-cluster-1/my-namespace/shared-data"
+    ]
+    assert container["persistent_volume_claim_read_write_ids"] == []
+    assert json.loads(container["persistent_volume_claim_mounts"])[0]["read_only"]
+
+
 def test_get_pods_streams_one_page_at_a_time():
     calls = []
     pages = [["pod-a", "pod-b"], ["pod-c"]]
@@ -418,3 +446,60 @@ def test_get_pods_streams_one_page_at_a_time():
     assert calls == [None]
     assert list(pods) == ["pod-c"]
     assert calls == [None, "1"]
+
+
+def _status(name, image_id, state):
+    return V1ContainerStatus(
+        name=name,
+        image=name,
+        image_id=image_id,
+        ready="running" in state,
+        restart_count=0,
+        state=V1ContainerState(**state),
+    )
+
+
+def test_transform_pods_ingests_init_sidecar_and_ephemeral_containers():
+    running = {"running": V1ContainerStateRunning()}
+    terminated = {"terminated": V1ContainerStateTerminated(exit_code=0)}
+    pod = V1Pod(
+        metadata=V1ObjectMeta(uid="pod-9", name="api-pod", namespace="my-namespace"),
+        spec=V1PodSpec(
+            containers=[V1Container(name="api", image="api:1")],
+            init_containers=[
+                V1Container(name="ca-updater", image="ca-updater:2"),
+                V1Container(name="proxy", image="proxy:3", restart_policy="Always"),
+            ],
+            ephemeral_containers=[
+                V1EphemeralContainer(name="debugger", image="busybox:1.36")
+            ],
+        ),
+        status=V1PodStatus(
+            phase="Running",
+            container_statuses=[_status("api", "api@sha256:a", running)],
+            init_container_statuses=[
+                _status("ca-updater", "ca-updater@sha256:c", terminated),
+                _status("proxy", "proxy@sha256:p", running),
+            ],
+            ephemeral_container_statuses=[
+                _status("debugger", "busybox@sha256:d", terminated),
+            ],
+        ),
+    )
+
+    containers = transform_pods([pod], "my-cluster-1")[0]["containers"]
+
+    assert {
+        c["name"]: (
+            c["uid"],
+            c["container_type"],
+            c["status_state"],
+            c["status_image_sha"],
+        )
+        for c in containers
+    } == {
+        "api": ("pod-9-api", "app", "running", "sha256:a"),
+        "ca-updater": ("pod-9-ca-updater", "init", "terminated", "sha256:c"),
+        "proxy": ("pod-9-proxy", "sidecar", "running", "sha256:p"),
+        "debugger": ("pod-9-debugger", "ephemeral", "terminated", "sha256:d"),
+    }

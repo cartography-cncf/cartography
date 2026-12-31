@@ -12,7 +12,45 @@ from cartography.intel.trivy import sync_trivy_from_s3
 from cartography.intel.trivy.scanner import get_json_files_in_s3
 from cartography.intel.trivy.scanner import sync_single_filesystem_snapshot
 from cartography.intel.trivy.scanner import sync_single_image_from_s3
+from cartography.intel.trivy.scanner import transform_all_packages
 from cartography.intel.trivy.scanner import transform_scan_results
+
+
+@pytest.mark.parametrize(
+    "metadata, matches",
+    [
+        ({"FilesystemSnapshotId": "aws:ec2:i-01:rootfs"}, True),
+        ({}, False),
+        (None, False),
+        ("invalid-metadata", False),
+        ({"FilesystemSnapshotId": ""}, False),
+        ({"FilesystemSnapshotId": ["aws:ec2:i-01:rootfs"]}, False),
+        ({"FilesystemSnapshotId": "aws:ec2:i-unknown:rootfs"}, False),
+    ],
+)
+def test_prepare_trivy_vm_requires_existing_rootfs_target(metadata, matches, caplog):
+    # Arrange
+    trivy_data = {
+        "ArtifactType": "vm",
+        "ArtifactName": "ebs:snap-temporary",
+        "Metadata": metadata,
+    }
+
+    # Act
+    prepared = _prepare_trivy_data(
+        trivy_data,
+        image_digests=set(),
+        filesystem_targets={},
+        rootfs_targets={"aws:ec2:i-01:rootfs"},
+        source="vm.json",
+    )
+
+    # Assert
+    if matches:
+        assert prepared == (trivy_data, None, ["aws:ec2:i-01:rootfs"])
+    else:
+        assert prepared is None
+        assert "Skipping Trivy VM report vm.json" in caplog.text
 
 
 def test_prepare_trivy_data_rejects_non_exact_filesystem_revision():
@@ -29,9 +67,9 @@ def test_prepare_trivy_data_rejects_non_exact_filesystem_revision():
     # Act
     prepared = _prepare_trivy_data(
         trivy_data,
-        image_uris=set(),
-        digest_aliases={},
+        image_digests=set(),
         filesystem_targets={("acme/api", revision, None): ["snapshot-1"]},
+        rootfs_targets=set(),
         source="repository.json",
     )
 
@@ -52,16 +90,45 @@ def test_prepare_trivy_data_matches_filesystem_root_directory():
 
     prepared = _prepare_trivy_data(
         trivy_data,
-        image_uris=set(),
-        digest_aliases={},
+        image_digests=set(),
         filesystem_targets={
             ("acme/api", revision, "services/api"): ["snapshot-api"],
             ("acme/api", revision, "services/web"): ["snapshot-web"],
         },
+        rootfs_targets=set(),
         source="repository.json",
     )
 
     assert prepared == (trivy_data, None, ["snapshot-api"])
+
+
+@pytest.mark.parametrize(
+    "repo_digests, expected",
+    [
+        # Any registry module's image matches by digest, whatever host scanned it.
+        (["ghcr.io/acme/api@sha256:known"], "ghcr.io/acme/api@sha256:known"),
+        (["rg.fr-par.scw.cloud/ns/api@sha256:known"], "ghcr.io/acme/api@sha256:known"),
+        (["docker.io/library/api@sha256:known"], "ghcr.io/acme/api@sha256:known"),
+        (["ghcr.io/acme/api@sha256:unknown"], None),
+        ([], None),
+    ],
+)
+def test_prepare_trivy_data_matches_image_by_digest(repo_digests, expected):
+    trivy_data = {
+        "ArtifactType": "container_image",
+        "ArtifactName": "ghcr.io/acme/api@sha256:known",
+        "Metadata": {"RepoDigests": repo_digests},
+    }
+
+    prepared = _prepare_trivy_data(
+        trivy_data,
+        image_digests={"sha256:known"},
+        filesystem_targets={},
+        rootfs_targets=set(),
+        source="image.json",
+    )
+
+    assert prepared == ((trivy_data, expected, []) if expected else None)
 
 
 @patch("boto3.Session")
@@ -477,17 +544,14 @@ def test_sync_single_image_from_s3_load_error(
     mock_sync_single_image.assert_called_once()
 
 
-@patch("cartography.intel.trivy._get_scan_targets_and_aliases")
+@patch("cartography.intel.trivy._get_image_digests")
 @patch("cartography.intel.trivy.S3BucketReader.list_reports")
 def test_sync_trivy_from_s3_no_matches(
     mock_list_objects,
-    mock_get_targets_and_aliases,
+    mock_get_image_digests,
 ):
     """Test that sync_trivy_from_s3 raises when no JSON files are present."""
-    mock_get_targets_and_aliases.return_value = (
-        {"987654321098.dkr.ecr.us-east-1.amazonaws.com/my-repo:4e380d"},
-        {},
-    )
+    mock_get_image_digests.return_value = {"sha256:4e380d"}
     mock_list_objects.return_value = []  # No scan results available
 
     with pytest.raises(ValueError, match="No json scan results found in report source"):
@@ -503,26 +567,22 @@ def test_sync_trivy_from_s3_no_matches(
 
 @patch("cartography.intel.trivy.cleanup")
 @patch("cartography.intel.trivy.sync_single_image")
-@patch("cartography.intel.trivy._get_scan_targets_and_aliases")
+@patch("cartography.intel.trivy._get_image_digests")
 @patch("cartography.intel.trivy.S3BucketReader.list_reports")
 @patch("boto3.Session")
 def test_sync_trivy_from_s3_digest_files(
     mock_boto_session,
     mock_list_objects,
-    mock_get_targets_and_aliases,
+    mock_get_image_digests,
     mock_sync_single_image,
     mock_cleanup,
 ):
-    """Ensure digest-named files are processed and mapped to the tag URI."""
-    display_uri = "123456789012.dkr.ecr.us-west-2.amazonaws.com/app:1.2.3"
+    """Ensure digest-named files are processed and matched by their digest."""
     digest_uri = (
         "123456789012.dkr.ecr.us-west-2.amazonaws.com/app@sha256:abcdefabcdefabcdef"
     )
 
-    mock_get_targets_and_aliases.return_value = (
-        {display_uri},
-        {digest_uri: display_uri},
-    )
+    mock_get_image_digests.return_value = {"sha256:abcdefabcdefabcdef"}
     mock_list_objects.return_value = [
         ReportRef(
             uri="s3://test-bucket/trivy-scans/app@sha256abcdef.json",
@@ -561,15 +621,12 @@ def test_sync_trivy_from_s3_digest_files(
 
 
 @patch("cartography.intel.trivy.cleanup")
-@patch("cartography.intel.trivy._get_scan_targets_and_aliases")
+@patch("cartography.intel.trivy._get_image_digests")
 def test_sync_trivy_from_report_reader_skips_cleanup_after_parse_failure(
-    mock_get_targets_and_aliases,
+    mock_get_image_digests,
     mock_cleanup,
 ):
-    mock_get_targets_and_aliases.return_value = (
-        {"123456789012.dkr.ecr.us-west-2.amazonaws.com/app:latest"},
-        {},
-    )
+    mock_get_image_digests.return_value = {"sha256:aaaa"}
     reader = MagicMock()
     reader.source_uri = "s3://example-bucket/reports/trivy/"
     reader.list_reports.return_value = [
@@ -592,15 +649,15 @@ def test_sync_trivy_from_report_reader_skips_cleanup_after_parse_failure(
 
 @patch("cartography.intel.trivy.sync_single_image")
 @patch("cartography.intel.trivy.cleanup")
-@patch("cartography.intel.trivy._get_scan_targets_and_aliases")
+@patch("cartography.intel.trivy._get_image_digests")
 def test_sync_trivy_skips_cleanup_when_some_reports_succeed_and_some_fail(
-    mock_get_targets_and_aliases,
+    mock_get_image_digests,
     mock_cleanup,
     mock_sync_single_image,
 ):
     """If 1 report ingests cleanly but another fails to read, cleanup is skipped to preserve data."""
     image_uri = "123456789012.dkr.ecr.us-west-2.amazonaws.com/app:latest"
-    mock_get_targets_and_aliases.return_value = ({image_uri}, {})
+    mock_get_image_digests.return_value = {"sha256:aaaa"}
 
     good_ref = ReportRef(
         uri="s3://example-bucket/reports/trivy/good.json", name="good.json"
@@ -611,7 +668,12 @@ def test_sync_trivy_skips_cleanup_when_some_reports_succeed_and_some_fail(
     good_payload = json.dumps(
         {
             "ArtifactName": image_uri,
-            "Metadata": {"RepoTags": [image_uri]},
+            "Metadata": {
+                "RepoTags": [image_uri],
+                "RepoDigests": [
+                    "123456789012.dkr.ecr.us-west-2.amazonaws.com/app@sha256:aaaa"
+                ],
+            },
             "Results": [],
         }
     ).encode()
@@ -636,17 +698,14 @@ def test_sync_trivy_skips_cleanup_when_some_reports_succeed_and_some_fail(
 
 @patch("cartography.intel.trivy.sync_single_image")
 @patch("cartography.intel.trivy.cleanup")
-@patch("cartography.intel.trivy._get_scan_targets_and_aliases")
+@patch("cartography.intel.trivy._get_image_digests")
 def test_sync_trivy_skips_cleanup_when_no_reports_match_graph(
-    mock_get_targets_and_aliases,
+    mock_get_image_digests,
     mock_cleanup,
     mock_sync_single_image,
 ):
     """If reads succeed but no reports match an image in the graph, cleanup is skipped."""
-    mock_get_targets_and_aliases.return_value = (
-        {"some-other-image:tag"},
-        {},
-    )
+    mock_get_image_digests.return_value = {"sha256:other"}
 
     reader = MagicMock()
     reader.source_uri = "s3://example-bucket/reports/trivy/"
@@ -659,7 +718,10 @@ def test_sync_trivy_skips_cleanup_when_no_reports_match_graph(
     reader.read_bytes.return_value = json.dumps(
         {
             "ArtifactName": "unknown-image:tag",
-            "Metadata": {"RepoTags": ["unknown-image:tag"]},
+            "Metadata": {
+                "RepoTags": ["unknown-image:tag"],
+                "RepoDigests": ["unknown-image@sha256:unknown"],
+            },
             "Results": [],
         }
     ).encode()
@@ -678,15 +740,22 @@ def test_sync_trivy_skips_cleanup_when_no_reports_match_graph(
 @patch("cartography.intel.trivy.sync_single_filesystem_snapshot")
 @patch("cartography.intel.trivy.cleanup")
 @patch("cartography.intel.trivy._get_filesystem_scan_targets")
-@patch("cartography.intel.trivy._get_scan_targets_and_aliases")
+@patch("cartography.intel.trivy._get_image_digests")
+@pytest.mark.parametrize(
+    "artifact_type,cleaned_snapshot_ids",
+    [("repository", ["snapshot-1"]), ("vm", ["aws:ec2:i-01:rootfs"])],
+)
 def test_filesystem_only_reports_preserve_existing_image_scan_data(
-    mock_get_targets_and_aliases,
+    mock_get_image_digests,
     mock_get_filesystem_targets,
     mock_cleanup,
     mock_sync_filesystem,
+    artifact_type,
+    cleaned_snapshot_ids,
 ):
+    # Arrange
     revision = "a" * 40
-    mock_get_targets_and_aliases.return_value = ({"registry.example/app:latest"}, {})
+    mock_get_image_digests.return_value = {"sha256:aaaa"}
     mock_get_filesystem_targets.return_value = {
         ("owner/repo", revision, None): ["snapshot-1"]
     }
@@ -697,19 +766,28 @@ def test_filesystem_only_reports_preserve_existing_image_scan_data(
     ]
     reader.read_bytes.return_value = json.dumps(
         {
-            "ArtifactType": "repository",
+            "ArtifactType": artifact_type,
             "Metadata": {
                 "RepoURL": "https://github.com/owner/repo",
                 "Commit": revision,
+                "FilesystemSnapshotId": "aws:ec2:i-01:rootfs",
             },
             "Results": [],
         }
     ).encode()
 
     neo4j_session = MagicMock()
-    with patch(
-        "cartography.intel.trivy.cleanup_filesystem_snapshot_relationships"
-    ) as mock_filesystem_cleanup:
+
+    # Act
+    with (
+        patch(
+            "cartography.intel.trivy.cleanup_filesystem_snapshot_relationships"
+        ) as mock_filesystem_cleanup,
+        patch(
+            "cartography.intel.trivy._get_rootfs_scan_targets",
+            return_value={"aws:ec2:i-01:rootfs": True},
+        ),
+    ):
         sync_trivy_from_report_reader(
             neo4j_session=neo4j_session,
             reader=reader,
@@ -717,27 +795,36 @@ def test_filesystem_only_reports_preserve_existing_image_scan_data(
             common_job_parameters={"UPDATE_TAG": 123},
         )
 
+    # Assert
     mock_sync_filesystem.assert_called_once()
     mock_cleanup.assert_not_called()
-    mock_filesystem_cleanup.assert_called_once_with(neo4j_session, 123)
+    mock_filesystem_cleanup.assert_called_once_with(
+        neo4j_session, 123, snapshot_ids=cleaned_snapshot_ids
+    )
 
 
 @patch("cartography.intel.trivy.sync_single_image")
 @patch("cartography.intel.trivy.cleanup")
 @patch("cartography.intel.trivy._get_filesystem_scan_targets")
-@patch("cartography.intel.trivy._get_scan_targets_and_aliases")
-def test_image_only_reports_preserve_existing_filesystem_scan_data(
-    mock_get_targets_and_aliases,
+@patch("cartography.intel.trivy._get_image_digests")
+@pytest.mark.parametrize(
+    "has_source_targets,has_rootfs_targets",
+    [(True, False), (True, True), (False, True)],
+)
+def test_image_only_report_cleanup_depends_on_source_targets(
+    mock_get_image_digests,
     mock_get_filesystem_targets,
     mock_cleanup,
     mock_sync_image,
+    has_source_targets,
+    has_rootfs_targets,
 ):
     # Arrange
     image_uri = "registry.example/app:latest"
-    mock_get_targets_and_aliases.return_value = ({image_uri}, {})
-    mock_get_filesystem_targets.return_value = {
-        ("owner/repo", "a" * 40, None): ["snapshot-1"]
-    }
+    mock_get_image_digests.return_value = {"sha256:aaaa"}
+    mock_get_filesystem_targets.return_value = (
+        {("owner/repo", "a" * 40, None): ["snapshot-1"]} if has_source_targets else {}
+    )
     reader = MagicMock()
     reader.source_uri = "memory://trivy"
     reader.list_reports.return_value = [
@@ -746,16 +833,28 @@ def test_image_only_reports_preserve_existing_filesystem_scan_data(
     reader.read_bytes.return_value = json.dumps(
         {
             "ArtifactName": image_uri,
-            "Metadata": {"RepoTags": [image_uri]},
+            "Metadata": {
+                "RepoTags": [image_uri],
+                "RepoDigests": ["registry.example/app@sha256:aaaa"],
+            },
             "Results": [],
         }
     ).encode()
     neo4j_session = MagicMock()
 
     # Act
-    with patch(
-        "cartography.intel.trivy.cleanup_image_relationships"
-    ) as mock_image_cleanup:
+    with (
+        patch(
+            "cartography.intel.trivy.cleanup_image_relationships"
+        ) as mock_image_cleanup,
+        patch(
+            "cartography.intel.trivy.cleanup_filesystem_snapshot_relationships"
+        ) as mock_filesystem_cleanup,
+        patch(
+            "cartography.intel.trivy._get_rootfs_scan_targets",
+            return_value=({"aws:ec2:i-01:rootfs": False} if has_rootfs_targets else {}),
+        ),
+    ):
         sync_trivy_from_report_reader(
             neo4j_session=neo4j_session,
             reader=reader,
@@ -765,8 +864,13 @@ def test_image_only_reports_preserve_existing_filesystem_scan_data(
 
     # Assert
     mock_sync_image.assert_called_once()
-    mock_cleanup.assert_not_called()
-    mock_image_cleanup.assert_called_once_with(neo4j_session, 123)
+    mock_filesystem_cleanup.assert_not_called()
+    if has_source_targets:
+        mock_cleanup.assert_not_called()
+        mock_image_cleanup.assert_called_once_with(neo4j_session, 123)
+    else:
+        mock_cleanup.assert_called_once_with(neo4j_session, {"UPDATE_TAG": 123})
+        mock_image_cleanup.assert_not_called()
 
 
 @patch("cartography.intel.trivy.scanner._sync_scan_results")
@@ -785,7 +889,7 @@ def test_filesystem_scan_accepts_null_results(mock_sync_scan_results):
 
 
 def test_transform_scan_results_only_sets_cve_id_for_cves():
-    """Only CVE-prefixed ids populate cve_id; GHSA ids land in ghsa_id."""
+    """Only CVE ids populate cve_id, in canonical form; GHSA ids land in ghsa_id."""
     # Arrange
     results = [
         {
@@ -810,6 +914,12 @@ def test_transform_scan_results_only_sets_cve_id_for_cves():
                     "InstalledVersion": "5.4.1-0.2",
                     "Severity": "LOW",
                 },
+                {
+                    "VulnerabilityID": "CVE-2026-1965_1",
+                    "PkgName": "curl",
+                    "InstalledVersion": "8.14.1-r2",
+                    "Severity": "UNKNOWN",
+                },
             ],
         },
     ]
@@ -823,6 +933,7 @@ def test_transform_scan_results_only_sets_cve_id_for_cves():
         "TIF|CVE-2024-11111",
         "TIF|GHSA-aaaa-bbbb-cccc",
         "TIF|TEMP-0000000-ABCDEF",
+        "TIF|CVE-2026-1965_1",
     }
 
     cve = findings_by_id["TIF|CVE-2024-11111"]
@@ -840,11 +951,18 @@ def test_transform_scan_results_only_sets_cve_id_for_cves():
     assert temp["ghsa_id"] is None
     assert temp["has_cve"] == "false"
 
+    # Alpine's per-patch suffix is dropped from cve_id but kept on the node id
+    alpine = findings_by_id["TIF|CVE-2026-1965_1"]
+    assert alpine["cve_id"] == "CVE-2026-1965"
+    assert alpine["has_cve"] == "true"
+    assert alpine["vulnerability_ids"] == ["CVE-2026-1965_1"]
+
     # The raw identifier stays available on name regardless of its scheme
     assert {finding["VulnerabilityID"] for finding in findings_list} == {
         "CVE-2024-11111",
         "GHSA-aaaa-bbbb-cccc",
         "TEMP-0000000-ABCDEF",
+        "CVE-2026-1965_1",
     }
 
 
@@ -928,3 +1046,395 @@ def test_transform_scan_results_dedupes_vulnerability_ids():
 
     # Assert
     assert findings_list[0]["vulnerability_ids"] == ["CVE-2025-31115", "DSA-5895-1"]
+
+
+def _vulnerability(
+    pkg_name: str,
+    severity: str,
+    severity_source: str | None,
+    status: str,
+) -> dict:
+    return {
+        "VulnerabilityID": "CVE-2023-4039",
+        "PkgName": pkg_name,
+        "InstalledVersion": "1.0.0",
+        "Severity": severity,
+        "SeveritySource": severity_source,
+        "Status": status,
+        "DataSource": {"ID": f"{pkg_name}-db"},
+    }
+
+
+def _os_packages(*vulnerabilities: dict) -> dict:
+    return {
+        "Class": "os-pkgs",
+        "Type": "debian",
+        "Vulnerabilities": list(vulnerabilities),
+    }
+
+
+def _language_packages(*vulnerabilities: dict) -> dict:
+    return {
+        "Class": "lang-pkgs",
+        "Type": "pip",
+        "Vulnerabilities": list(vulnerabilities),
+    }
+
+
+def _target_ratings(findings_list: list[dict]) -> list[tuple]:
+    return [
+        (
+            row["TargetSeverity"],
+            row["TargetSeveritySource"],
+            row["TargetStatus"],
+            row["TargetDataSourceID"],
+        )
+        for row in findings_list
+    ]
+
+
+@pytest.mark.parametrize(
+    "results",
+    [
+        pytest.param(
+            [
+                _os_packages(
+                    _vulnerability("low-package", "LOW", "debian", "affected"),
+                    _vulnerability("high-package", "HIGH", "nvd", "fixed"),
+                ),
+            ],
+            id="most-severe-last",
+        ),
+        pytest.param(
+            [
+                _os_packages(
+                    _vulnerability("high-package", "HIGH", "nvd", "fixed"),
+                    _vulnerability("low-package", "LOW", "debian", "affected"),
+                ),
+            ],
+            id="most-severe-first",
+        ),
+    ],
+)
+def test_transform_scan_results_rates_a_finding_by_its_most_severe_package(results):
+    # Act
+    findings_list, _, _ = transform_scan_results(results, "sha256:testdigest")
+
+    # Assert
+    assert _target_ratings(findings_list) == [
+        ("HIGH", "nvd", "fixed", "high-package-db"),
+        ("HIGH", "nvd", "fixed", "high-package-db"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "results, expected_rating",
+    [
+        pytest.param(
+            [
+                _os_packages(
+                    _vulnerability("nvd-rated", "MEDIUM", "nvd", "affected"),
+                    _vulnerability("vendor-rated", "MEDIUM", "debian", "affected"),
+                ),
+            ],
+            ("MEDIUM", "debian", "affected", "vendor-rated-db"),
+            id="named-source-after-nvd",
+        ),
+        pytest.param(
+            [
+                _os_packages(
+                    _vulnerability("vendor-rated", "MEDIUM", "debian", "affected"),
+                    _vulnerability("nvd-rated", "MEDIUM", "nvd", "affected"),
+                ),
+            ],
+            ("MEDIUM", "debian", "affected", "vendor-rated-db"),
+            id="named-source-before-nvd",
+        ),
+        pytest.param(
+            [
+                _os_packages(
+                    _vulnerability("unsourced", "MEDIUM", None, "affected"),
+                    _vulnerability("vendor-rated", "MEDIUM", "ubuntu", "affected"),
+                ),
+            ],
+            ("MEDIUM", "ubuntu", "affected", "vendor-rated-db"),
+            id="named-source-after-unsourced",
+        ),
+        pytest.param(
+            [
+                _os_packages(
+                    _vulnerability("unsourced", "MEDIUM", None, "affected"),
+                    _vulnerability("nvd-rated", "MEDIUM", "nvd", "affected"),
+                ),
+            ],
+            ("MEDIUM", None, "affected", "unsourced-db"),
+            id="unsourced-ties-with-nvd-unsourced-first",
+        ),
+        pytest.param(
+            [
+                _os_packages(
+                    _vulnerability("nvd-rated", "MEDIUM", "nvd", "affected"),
+                    _vulnerability("unsourced", "MEDIUM", None, "affected"),
+                ),
+            ],
+            ("MEDIUM", "nvd", "affected", "nvd-rated-db"),
+            id="unsourced-ties-with-nvd-nvd-first",
+        ),
+    ],
+)
+def test_transform_scan_results_prefers_a_named_severity_source_on_a_tie(
+    results,
+    expected_rating,
+):
+    # Act
+    findings_list, _, _ = transform_scan_results(results, "sha256:testdigest")
+
+    # Assert
+    assert _target_ratings(findings_list) == [expected_rating, expected_rating]
+
+
+@pytest.mark.parametrize(
+    "results, expected_rating",
+    [
+        pytest.param(
+            [
+                _os_packages(
+                    _vulnerability("fixable", "LOW", "debian", "fixed"),
+                    _vulnerability("unfixed", "LOW", "debian", "affected"),
+                ),
+            ],
+            ("LOW", "debian", "affected", "unfixed-db"),
+            id="affected-after-fixed",
+        ),
+        pytest.param(
+            [
+                _os_packages(
+                    _vulnerability("unfixed", "LOW", "debian", "affected"),
+                    _vulnerability("fixable", "LOW", "debian", "fixed"),
+                ),
+            ],
+            ("LOW", "debian", "affected", "unfixed-db"),
+            id="affected-before-fixed",
+        ),
+        pytest.param(
+            [
+                _os_packages(
+                    _vulnerability("fixable", "LOW", "debian", "fixed"),
+                    _vulnerability("unfixable", "LOW", "debian", "will_not_fix"),
+                ),
+            ],
+            ("LOW", "debian", "will_not_fix", "unfixable-db"),
+            id="will-not-fix-after-fixed",
+        ),
+        pytest.param(
+            [
+                _os_packages(
+                    _vulnerability("unaffected", "LOW", "debian", "not_affected"),
+                    _vulnerability("fixable", "LOW", "debian", "fixed"),
+                ),
+            ],
+            ("LOW", "debian", "fixed", "fixable-db"),
+            id="fixed-after-not-affected",
+        ),
+    ],
+)
+def test_transform_scan_results_prefers_no_fix_available_on_a_tie(
+    results,
+    expected_rating,
+):
+    # Act
+    findings_list, _, _ = transform_scan_results(results, "sha256:testdigest")
+
+    # Assert
+    assert _target_ratings(findings_list) == [expected_rating, expected_rating]
+
+
+@pytest.mark.parametrize(
+    "results, expected_rating",
+    [
+        pytest.param(
+            [
+                _os_packages(
+                    _vulnerability("os-package", "HIGH", "debian", "affected"),
+                ),
+                _language_packages(
+                    _vulnerability("language-package", "HIGH", "ghsa", "affected"),
+                ),
+            ],
+            ("HIGH", "debian", "affected", "os-package-db"),
+            id="os-package-first",
+        ),
+        pytest.param(
+            [
+                _language_packages(
+                    _vulnerability("language-package", "HIGH", "ghsa", "affected"),
+                ),
+                _os_packages(
+                    _vulnerability("os-package", "HIGH", "debian", "affected"),
+                ),
+            ],
+            ("HIGH", "debian", "affected", "os-package-db"),
+            id="language-package-first",
+        ),
+        pytest.param(
+            [
+                _os_packages(
+                    _vulnerability("alpha-package", "HIGH", "debian", "affected"),
+                    _vulnerability("beta-package", "HIGH", "debian", "affected"),
+                ),
+            ],
+            ("HIGH", "debian", "affected", "alpha-package-db"),
+            id="full-tie-alpha-reported-first",
+        ),
+        pytest.param(
+            [
+                _os_packages(
+                    _vulnerability("beta-package", "HIGH", "debian", "affected"),
+                    _vulnerability("alpha-package", "HIGH", "debian", "affected"),
+                ),
+            ],
+            ("HIGH", "debian", "affected", "beta-package-db"),
+            id="full-tie-beta-reported-first",
+        ),
+    ],
+)
+def test_transform_scan_results_prefers_os_packages_then_report_order_on_a_tie(
+    results,
+    expected_rating,
+):
+    # Act
+    findings_list, _, _ = transform_scan_results(results, "sha256:testdigest")
+
+    # Assert
+    assert _target_ratings(findings_list) == [expected_rating, expected_rating]
+
+
+def test_transform_scan_results_keeps_each_package_rating_on_its_finding_row():
+    # Arrange
+    results = [
+        _os_packages(
+            _vulnerability("low-package", "LOW", "debian", "affected"),
+            _vulnerability("high-package", "HIGH", "nvd", "fixed"),
+        ),
+    ]
+
+    # Act
+    findings_list, _, _ = transform_scan_results(results, "sha256:testdigest")
+
+    # Assert
+    assert [
+        (row["Severity"], row["SeveritySource"], row["Status"], row["DataSourceID"])
+        for row in findings_list
+    ] == [
+        ("LOW", "debian", "affected", "low-package-db"),
+        ("HIGH", "nvd", "fixed", "high-package-db"),
+    ]
+
+
+def _go_binary(target: str) -> dict:
+    return {
+        "Target": target,
+        "Class": "lang-pkgs",
+        "Type": "gobinary",
+        "Packages": [
+            {"Name": "stdlib", "Version": "v1.18.0"},
+            {"Name": "github.com/example/cli", "Version": "v1.2.0"},
+        ],
+        "Vulnerabilities": [
+            {
+                "VulnerabilityID": "CVE-2023-24538",
+                "PkgName": "stdlib",
+                "InstalledVersion": "v1.18.0",
+                "Severity": "CRITICAL",
+            },
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    "results, expected_locations",
+    [
+        pytest.param(
+            [_go_binary("usr/local/bin/api"), _go_binary("opt/tools/worker")],
+            {
+                "v1.18.0|stdlib": ["opt/tools/worker", "usr/local/bin/api"],
+                "v1.2.0|github.com/example/cli": [
+                    "opt/tools/worker",
+                    "usr/local/bin/api",
+                ],
+            },
+            id="go-binaries",
+        ),
+        pytest.param(
+            [
+                {
+                    "Target": "Node.js",
+                    "Class": "lang-pkgs",
+                    "Type": "node-pkg",
+                    "Packages": [
+                        {
+                            "Name": "minimist",
+                            "Version": "1.2.5",
+                            "FilePath": "app/node_modules/minimist/package.json",
+                        },
+                        {"Name": "ms", "Version": "2.1.3"},
+                    ],
+                    "Vulnerabilities": [
+                        {
+                            "VulnerabilityID": "CVE-2021-23337",
+                            "PkgName": "lodash",
+                            "InstalledVersion": "4.17.20",
+                            "PkgPath": "app/node_modules/lodash/package.json",
+                            "Severity": "HIGH",
+                        },
+                    ],
+                },
+            ],
+            {
+                "4.17.20|lodash": ["app/node_modules/lodash/package.json"],
+                "1.2.5|minimist": ["app/node_modules/minimist/package.json"],
+                "2.1.3|ms": None,
+            },
+            id="aggregated-ecosystem",
+        ),
+        pytest.param(
+            [
+                {
+                    "Target": "Kubernetes",
+                    "Class": "lang-pkgs",
+                    "Type": "kubernetes",
+                    "Packages": [{"Name": "k8s.io/kubelet", "Version": "1.29.0"}],
+                },
+            ],
+            {"1.29.0|k8s.io/kubelet": None},
+            id="kubernetes-components",
+        ),
+        pytest.param(
+            [
+                {
+                    "Target": "registry.example/app:latest (debian 12.8)",
+                    **_os_packages(
+                        _vulnerability("libc6", "HIGH", "debian", "affected"),
+                    ),
+                },
+            ],
+            {"1.0.0|libc6": None},
+            id="os-packages",
+        ),
+    ],
+)
+def test_transform_records_the_files_that_contain_each_package(
+    results, expected_locations
+):
+    # Act
+    _, packages, _ = transform_scan_results(results, "sha256:testdigest")
+    packages += transform_all_packages(
+        results,
+        "sha256:testdigest",
+        {package["id"] for package in packages},
+    )
+
+    # Assert
+    assert {
+        package["id"]: package["Locations"] for package in packages
+    } == expected_locations

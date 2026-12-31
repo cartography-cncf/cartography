@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 import neo4j
@@ -5,9 +6,12 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.sentry.util import call_sentry_api
 from cartography.intel.sentry.util import get_paginated_results
 from cartography.models.sentry.project import SentryProjectSchema
 from cartography.util import timeit
+
+logger = logging.getLogger(__name__)
 
 
 @timeit
@@ -33,10 +37,33 @@ def get(
     base_url: str,
     org_slug: str,
 ) -> list[dict[str, Any]]:
-    return get_paginated_results(
+    projects = get_paginated_results(
         api_session,
         f"{base_url}/organizations/{org_slug}/projects/",
     )
+    # The list endpoint omits the data-scrubbing settings, so read each
+    # project's detail.
+    details: list[dict[str, Any]] = []
+    for project in projects:
+        try:
+            response = call_sentry_api(
+                api_session,
+                f"{base_url}/projects/{org_slug}/{project['slug']}/",
+            )
+        except requests.exceptions.HTTPError as e:
+            # A project deleted between the list and detail calls is gone, so
+            # leaving it out lets cleanup remove it. Any other error stops the
+            # sync, because cleanup on a partial list would delete live projects.
+            if e.response is None or e.response.status_code != 404:
+                raise
+            logger.warning(
+                "Sentry project %s/%s was deleted during sync; skipping it.",
+                org_slug,
+                project["slug"],
+            )
+            continue
+        details.append(response.json())
+    return details
 
 
 @timeit

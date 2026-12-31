@@ -55,7 +55,7 @@ def test_sync_nodes_and_runs_on(neo4j_session, monkeypatch):
         ],
     )
 
-    client = SimpleNamespace(name=CLUSTER_NAME)
+    client = SimpleNamespace(name=CLUSTER_NAME, gke_cluster=None)
     common_job_parameters = {"UPDATE_TAG": TEST_UPDATE_TAG, "CLUSTER_ID": CLUSTER_ID}
 
     # Arrange: the backing EC2 instance must already exist for the IS_INSTANCE
@@ -66,7 +66,7 @@ def test_sync_nodes_and_runs_on(neo4j_session, monkeypatch):
     )
 
     # Act
-    node_arch_map = sync_nodes(
+    node_platforms = sync_nodes(
         neo4j_session, client, TEST_UPDATE_TAG, common_job_parameters
     )
     sync_pods(
@@ -74,7 +74,7 @@ def test_sync_nodes_and_runs_on(neo4j_session, monkeypatch):
         client,
         TEST_UPDATE_TAG,
         common_job_parameters,
-        node_arch_map=node_arch_map,
+        node_platforms=node_platforms,
     )
 
     # Assert: nodes are in the graph
@@ -117,7 +117,8 @@ def test_sync_nodes_and_runs_on(neo4j_session, monkeypatch):
         ("my-node", "i-0123456789abcdef0"),
     }
 
-    # Assert: pod and container inherit normalized runtime architecture
+    # Assert: pod and container inherit normalized runtime architecture, and
+    # the container inherits the node's OS
     assert check_nodes(
         neo4j_session,
         "KubernetesPod",
@@ -129,8 +130,8 @@ def test_sync_nodes_and_runs_on(neo4j_session, monkeypatch):
     assert check_nodes(
         neo4j_session,
         "KubernetesContainer",
-        ["name", "architecture_normalized"],
+        ["name", "architecture_normalized", "os_normalized"],
     ) == {
-        ("arm-node-test-container", "arm64"),
-        ("node-test-container", "amd64"),
+        ("arm-node-test-container", "arm64", "linux"),
+        ("node-test-container", "amd64", "linux"),
     }

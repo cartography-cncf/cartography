@@ -47,7 +47,9 @@ def test_legacy_aws_labels_only_appear_in_migration_code():
         migration.old_label for migration in label_migrations.AWS_LABEL_MIGRATIONS
     }
     legacy_labels = "|".join(re.escape(label) for label in legacy_label_set)
-    legacy_label_pattern = re.compile(rf"(?::|%3A)(?:{legacy_labels})\b")
+    # A label follows one colon. AWS resource types such as AWS::EC2::NetworkInterface
+    # separate their parts with two, so they are not labels.
+    legacy_label_pattern = re.compile(rf"(?<!:)(?::|%3A)(?:{legacy_labels})\b")
     violations = []
 
     for root_name in ("cartography", "docs", "tests", ".agents/skills"):

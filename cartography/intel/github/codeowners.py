@@ -20,6 +20,7 @@ from cartography.models.github.codeowners import (
     DependencyGraphManifestToCodeOwnerRuleMatchLink,
 )
 from cartography.models.github.codeowners import GitHubCodeOwnerRuleSchema
+from cartography.models.github.codeowners import GitHubRepositoryCodeOwnersReadSchema
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -559,9 +560,10 @@ def sync(
     dependency_manifests_cleanup_safe: bool = True,
     github_users: list[dict[str, Any]] | None = None,
     github_teams: list[dict[str, Any]] | None = None,
+    org_url: str | None = None,
 ) -> None:
     update_tag = common_job_parameters["UPDATE_TAG"]
-    owner_org_id = github_org_url(github_url, organization)
+    owner_org_id = org_url or github_org_url(github_url, organization)
     repos = transform_repositories_for_codeowners(repositories, owner_org_id)
     logger.info(
         "Syncing GitHub CODEOWNERS for %d repositories in org %s.",
@@ -570,6 +572,7 @@ def sync(
     )
 
     all_rules: list[dict[str, Any]] = []
+    read_states: list[dict[str, Any]] = []
     cleanup_safe = True
     owner_targets = build_codeowner_target_lookups(github_users, github_teams)
     for repo in repos:
@@ -578,6 +581,9 @@ def sync(
             github_url,
             repo["repo_url"],
             repo.get("default_branch"),
+        )
+        read_states.append(
+            {"id": repo["repo_url"], "codeowners_readable": fetch_result.cleanup_safe}
         )
         if not fetch_result.cleanup_safe:
             cleanup_safe = False
@@ -598,6 +604,12 @@ def sync(
         )
 
     load_codeowner_rules(neo4j_session, all_rules, update_tag, owner_org_id)
+    load(
+        neo4j_session,
+        GitHubRepositoryCodeOwnersReadSchema(),
+        read_states,
+        lastupdated=update_tag,
+    )
 
     default_branches_by_repo_url = {
         repo["repo_url"]: repo.get("default_branch") for repo in repos

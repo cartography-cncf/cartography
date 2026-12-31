@@ -4,12 +4,17 @@ from unittest.mock import patch
 import pytest
 
 import cartography.intel.github.supply_chain
+import cartography.intel.supply_chain
+from tests.data.github.dockerfiles import DEMO_ORG_REPOS
 from tests.data.github.dockerfiles import DOCKERFILE_CONTENT
 from tests.data.github.dockerfiles import DOCKERFILE_DEV_CONTENT
 from tests.data.github.dockerfiles import DOCKERFILE_PROD_CONTENT
 from tests.data.github.dockerfiles import FILE_CONTENT_DOCKERFILE
 from tests.data.github.dockerfiles import FILE_CONTENT_DOCKERFILE_DEV
 from tests.data.github.dockerfiles import FILE_CONTENT_DOCKERFILE_PROD
+from tests.data.github.dockerfiles import MULTI_ORG_REST_RESPONSES
+from tests.data.github.dockerfiles import PLATFORM_IMAGE_LAYER_HISTORY
+from tests.data.github.dockerfiles import PLATFORM_ORG_REPOS
 from tests.data.github.dockerfiles import SEARCH_DOCKERFILES_EMPTY_RESPONSE
 from tests.data.github.dockerfiles import SEARCH_DOCKERFILES_ORG_RESPONSE
 from tests.data.github.dockerfiles import TEST_REPOS
@@ -80,30 +85,59 @@ def test_search_dockerfiles_in_org_with_pagination(mock_rest_api):
     assert len(results) == 150  # 100 + 50 items
 
 
-@patch("cartography.intel.github.supply_chain.call_github_rest_api")
-def test_search_dockerfiles_in_org_propagates_http_error(mock_rest_api):
-    """
-    Test that search_dockerfiles_in_org propagates HTTP errors (fail-fast).
-
-    403 errors (rate limit, forbidden) should propagate to the caller so
-    the sync can fail loudly rather than silently returning empty results.
-    """
-    import pytest
+def _http_error(status_code, headers=None):
     import requests
 
-    # Arrange - simulate a 403 rate limit error
-    mock_response = MagicMock()
-    mock_response.status_code = 403
-    mock_response.reason = "Forbidden"
-    mock_rest_api.side_effect = requests.exceptions.HTTPError(response=mock_response)
+    response = requests.Response()
+    response.status_code = status_code
+    response.headers.update(headers or {})
+    response._content = b"{}"
+    return requests.exceptions.HTTPError(response=response)
 
-    # Act & Assert - should raise exception, not swallow it
+
+@pytest.mark.parametrize(
+    "status_code,headers",
+    [
+        (403, {"x-ratelimit-remaining": "0"}),
+        (403, {"retry-after": "60"}),
+        (500, {}),
+    ],
+)
+@patch("cartography.intel.github.supply_chain.call_github_rest_api")
+def test_search_dockerfiles_in_org_propagates_rate_limits_and_outages(
+    mock_rest_api, status_code, headers
+):
+    import requests
+
+    mock_rest_api.side_effect = _http_error(status_code, headers)
+
     with pytest.raises(requests.exceptions.HTTPError):
         cartography.intel.github.supply_chain.search_dockerfiles_in_org(
             token="test_token",
             org="testorg",
             base_url="https://api.github.com",
         )
+
+
+@pytest.mark.parametrize("status_code", [403, 404])
+@patch("cartography.intel.github.supply_chain.call_github_rest_api")
+def test_search_dockerfiles_in_org_skips_when_code_search_is_denied(
+    mock_rest_api, status_code
+):
+    """
+    A credential without the contents permission, or a proxy that blocks code
+    search, gets 403 or 404 without rate-limit headers. The Dockerfile step is
+    skipped instead of failing the organization's sync.
+    """
+    mock_rest_api.side_effect = _http_error(status_code)
+
+    results = cartography.intel.github.supply_chain.search_dockerfiles_in_org(
+        token="test_token",
+        org="testorg",
+        base_url="https://api.github.com",
+    )
+
+    assert results == []
 
 
 @patch("cartography.intel.github.supply_chain.call_github_rest_api")
@@ -261,9 +295,9 @@ def test_get_unmatched_container_images_applies_limit_before_layer_history(
 
     with patch.object(
         isolated_neo4j_session,
-        "run",
-        wraps=isolated_neo4j_session.run,
-    ) as run:
+        "execute_read",
+        wraps=isolated_neo4j_session.execute_read,
+    ) as execute_read:
         images = cartography.intel.github.supply_chain.get_unmatched_container_images_with_history(
             isolated_neo4j_session,
             organization="example",
@@ -275,7 +309,9 @@ def test_get_unmatched_container_images_applies_limit_before_layer_history(
     assert len({image.digest for image in images}) == 2
     assert all(len(image.layer_history) == 2 for image in images)
     query = next(
-        call.args[0] for call in run.call_args_list if "UNWIND range" in call.args[0]
+        call.args[1]
+        for call in execute_read.call_args_list
+        if "UNWIND range" in call.args[1]
     )
     assert query.index("LIMIT 2") < query.index("UNWIND range")
 
@@ -302,6 +338,40 @@ def test_sync_no_unmatched_images(mock_get_unmatched_images, neo4j_session):
     )
 
 
+@pytest.mark.parametrize(
+    "api_url,rest_base",
+    [
+        ("https://api.github.com/graphql", "https://api.github.com"),
+        ("https://ghe.example.com/api/graphql", "https://ghe.example.com/api/v3"),
+    ],
+    ids=["github-com", "ghes"],
+)
+@patch(
+    "cartography.intel.github.supply_chain.get_dockerfiles_for_repos", return_value=[]
+)
+@patch(
+    "cartography.intel.github.supply_chain.get_unmatched_container_images_with_history"
+)
+def test_sync_searches_dockerfiles_on_the_rest_api(
+    mock_get_unmatched_images, mock_get_dockerfiles, neo4j_session, api_url, rest_base
+):
+    mock_get_unmatched_images.return_value = [MagicMock()]
+
+    cartography.intel.github.supply_chain.sync(
+        neo4j_session=neo4j_session,
+        token="test_token",
+        api_url=api_url,
+        organization="testorg",
+        update_tag=TEST_UPDATE_TAG,
+        common_job_parameters=TEST_JOB_PARAMS,
+        repos=TEST_REPOS,
+    )
+
+    mock_get_dockerfiles.assert_called_once_with(
+        "test_token", TEST_REPOS, "testorg", rest_base
+    )
+
+
 @patch("cartography.intel.github.supply_chain.call_github_rest_api")
 def test_get_file_content_handles_not_found(mock_rest_api):
     """
@@ -325,3 +395,99 @@ def test_get_file_content_handles_not_found(mock_rest_api):
 
     # Assert
     assert content is None
+
+
+def _route_rest_call(endpoint: str, token: str, base_url: str, params=None):
+    if endpoint == "/search/code":
+        org_filter = params["q"].split()[-1]
+        return MULTI_ORG_REST_RESPONSES[org_filter]
+    return MULTI_ORG_REST_RESPONSES[endpoint]
+
+
+@pytest.mark.parametrize(
+    "stored_source_uri",
+    [
+        "https://github.com/example-platform/api",
+        # Stored by an earlier version that kept the label's monorepo folder URL.
+        "https://github.com/example-platform/api/tree/main/services/api",
+        "https://github.com/example-platform/api.git/tree/main/services/api",
+        "https://github.com/example-platform/api/-/tree/main/services/api",
+    ],
+    ids=["repo-url", "folder-url", "dot-git-folder-url", "gitlab-style-folder-url"],
+)
+@patch(
+    "cartography.intel.github.supply_chain.call_github_rest_api",
+    side_effect=_route_rest_call,
+)
+def test_sync_links_labeled_image_to_its_source_repo_across_orgs(
+    mock_rest_api, isolated_neo4j_session, stored_source_uri
+):
+    # Arrange: the platform image carries an OCI source label; the demo org
+    # syncs first and holds a stale Dockerfile link from an earlier run.
+    session = isolated_neo4j_session
+    session.run(
+        """
+        CREATE (:GitHubRepository {id: 'https://github.com/example-demos/node-starter'})
+        CREATE (:GitHubRepository {id: 'https://github.com/example-platform/api'})
+        CREATE (registry:ContainerRegistry {id: 'registry', uri: 'registry'})
+            -[:REPO_IMAGE]->(:ImageTag {id: 'registry/api:latest', tag: 'latest'})
+            -[:IMAGE]->(img:Image {
+                id: 'sha256:platform', digest: 'sha256:platform',
+                source_uri: $stored_source_uri,
+                _ont_source_uri: $stored_source_uri,
+                layer_diff_ids: [i IN range(0, size($history) - 1) | 'sha256:layer-' + toString(i)]
+            })
+        WITH img
+        UNWIND range(0, size($history) - 1) AS i
+        CREATE (:ImageLayer {
+            id: 'sha256:layer-' + toString(i), diff_id: 'sha256:layer-' + toString(i),
+            history: $history[i], is_empty: false
+        })
+        WITH DISTINCT img
+        MATCH (demo:GitHubRepository {id: 'https://github.com/example-demos/node-starter'})
+        CREATE (img)-[:PACKAGED_FROM {
+            lastupdated: $stale_tag, match_method: 'dockerfile_analysis',
+            _sub_resource_label: 'GitHubOrganization', _sub_resource_id: 'example-demos'
+        }]->(demo)
+        """,
+        history=PLATFORM_IMAGE_LAYER_HISTORY,
+        stale_tag=TEST_UPDATE_TAG - 1,
+        stored_source_uri=stored_source_uri,
+    ).consume()
+
+    # Act
+    cartography.intel.supply_chain.migrate_source_folder_urls(session, TEST_JOB_PARAMS)
+    for organization, repos in (
+        ("example-demos", DEMO_ORG_REPOS),
+        ("example-platform", PLATFORM_ORG_REPOS),
+    ):
+        cartography.intel.github.supply_chain.sync(
+            session,
+            "test_token",
+            TEST_GITHUB_URL,
+            organization,
+            TEST_UPDATE_TAG,
+            TEST_JOB_PARAMS,
+            repos,
+        )
+
+    # Assert
+    links = session.run(
+        """
+        MATCH (:Image {id: 'sha256:platform'})-[rel:PACKAGED_FROM]->(repo:GitHubRepository)
+        RETURN repo.id AS repo, rel.match_method AS method
+        """
+    ).data()
+    assert links == [
+        {"repo": "https://github.com/example-platform/api", "method": "provenance"},
+    ]
+    stored = session.run(
+        """
+        MATCH (img:Image {id: 'sha256:platform'})
+        RETURN img.source_uri AS source_uri, img._ont_source_uri AS ont_source_uri
+        """
+    ).single()
+    assert (stored["source_uri"], stored["ont_source_uri"]) == (
+        "https://github.com/example-platform/api",
+        "https://github.com/example-platform/api",
+    )

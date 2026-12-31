@@ -50,6 +50,9 @@ from tests.data.aws.cloudtrail_management_events import (
     INTEGRATION_TEST_CROSS_ACCOUNT_ID,
 )
 from tests.data.aws.cloudtrail_management_events import (
+    RESOURCE_CREATION_CLOUDTRAIL_EVENTS,
+)
+from tests.data.aws.cloudtrail_management_events import (
     SAML_ASSUME_ROLE_CLOUDTRAIL_EVENTS,
 )
 from tests.data.aws.cloudtrail_management_events import TEST_SSO_USERS
@@ -59,6 +62,9 @@ from tests.integration.util import check_rels
 
 TEST_REGION = "us-east-1"
 TEST_UPDATE_TAG = 123456789
+_LAMBDA_ARN = "arn:aws:lambda:us-east-1:123456789012:function:resize"
+_DB_ARN = "arn:aws:rds:us-east-1:123456789012:db:orders"
+_SECRET_ARN = "arn:aws:secretsmanager:us-east-1:123456789012:secret:api-key"
 
 
 def _cleanup_cloudtrail_test_data(neo4j_session):
@@ -306,13 +312,14 @@ def test_cloudtrail_management_events_aggregates_multiple_role_assumptions(
               -[r:ASSUMED_ROLE]->
               (role:AWSRole {arn: 'arn:aws:iam::111111111111:role/TestRole'})
         RETURN r.times_used as times_used, r.first_seen_in_time_window as first_seen_in_time_window,
-               r.last_used as last_used
+               r.last_used as last_used, r.last_event_id as last_event_id
         """
     ).single()
 
     assert aggregated_usage["times_used"] == 3
     assert aggregated_usage["first_seen_in_time_window"] == "2024-01-15T09:00:00.000000"
     assert aggregated_usage["last_used"] == "2024-01-15T17:00:00.000000"
+    assert aggregated_usage["last_event_id"] == "assume-role-at-17"
 
 
 @patch.object(
@@ -722,5 +729,155 @@ def test_cloudtrail_management_events_govcloud_role_chaining(
         (
             "arn:aws-us-gov:iam::123456789012:role/ApplicationRole",
             "arn:aws-us-gov:iam::123456789012:role/SAMLRole",
+        ),
+    }
+
+
+@patch.object(
+    cartography.intel.aws.cloudtrail_management_events,
+    "get_resource_creation_events",
+    side_effect=lambda boto3_session, region, lookback_hours, event_name: (
+        RESOURCE_CREATION_CLOUDTRAIL_EVENTS.get(event_name, [])
+    ),
+)
+@patch.object(
+    cartography.intel.aws.cloudtrail_management_events,
+    "get_web_identity_role_events",
+    return_value=[],
+)
+@patch.object(
+    cartography.intel.aws.cloudtrail_management_events,
+    "get_saml_role_events",
+    return_value=[],
+)
+@patch.object(
+    cartography.intel.aws.cloudtrail_management_events,
+    "get_assume_role_events",
+    return_value=[],
+)
+def test_cloudtrail_management_events_link_a_principal_to_the_resources_it_created(
+    mock_get_assume_role_events,
+    mock_get_saml_events,
+    mock_get_web_identity_events,
+    mock_get_resource_creation_events,
+    neo4j_session,
+):
+    # Arrange
+    _cleanup_cloudtrail_test_data(neo4j_session)
+    create_test_account(
+        neo4j_session, INTEGRATION_TEST_BASIC_ACCOUNT_ID, TEST_UPDATE_TAG
+    )
+    _ensure_local_neo4j_has_basic_test_data(neo4j_session)
+    for label, resource_id in (
+        ("AWSS3Bucket", "example-artifacts"),
+        ("AWSEC2Instance", "i-01"),
+        ("AWSEC2Instance", "i-02"),
+        ("AWSLambda", _LAMBDA_ARN),
+        ("AWSRDSInstance", _DB_ARN),
+        ("AWSSecretsManagerSecret", _SECRET_ARN),
+    ):
+        neo4j_session.run(
+            f"MATCH (a:AWSAccount {{id: $account}}) "
+            f"MERGE (a)-[:RESOURCE]->(:{label} {{id: $id}})",
+            account=INTEGRATION_TEST_BASIC_ACCOUNT_ID,
+            id=resource_id,
+        )
+    neo4j_session.run(
+        "MERGE (:AWSAccount {id: '999999999999'})-[:RESOURCE]->"
+        "(:AWSS3Bucket {id: 'name-now-held-by-another-account'})"
+    )
+    job_parameters = {
+        "UPDATE_TAG": TEST_UPDATE_TAG,
+        "AWS_ID": INTEGRATION_TEST_BASIC_ACCOUNT_ID,
+        "aws_cloudtrail_management_events_lookback_hours": 24,
+    }
+
+    # Act: the second sync sees no events, as when they leave the lookback window.
+    sync(
+        neo4j_session,
+        MagicMock(),
+        [TEST_REGION],
+        INTEGRATION_TEST_BASIC_ACCOUNT_ID,
+        TEST_UPDATE_TAG,
+        job_parameters,
+    )
+    mock_get_resource_creation_events.side_effect = None
+    mock_get_resource_creation_events.return_value = []
+    sync(
+        neo4j_session,
+        MagicMock(),
+        [TEST_REGION],
+        INTEGRATION_TEST_BASIC_ACCOUNT_ID,
+        TEST_UPDATE_TAG + 1,
+        {**job_parameters, "UPDATE_TAG": TEST_UPDATE_TAG + 1},
+    )
+
+    # Assert
+    created = neo4j_session.run(
+        """
+        MATCH (p:AWSPrincipal)-[r:CREATED]->(resource)
+        RETURN p.arn AS principal, resource.id AS resource,
+               r.event_name AS event_name, r.session_name AS session_name,
+               toString(r.created_at) AS created_at, r.event_id AS event_id
+        """,
+    )
+    john = "arn:aws:iam::123456789012:user/john.doe"
+    role = "arn:aws:iam::123456789012:role/ApplicationRole"
+    assert {tuple(row.values()) for row in created} == {
+        (
+            role,
+            "example-artifacts",
+            "CreateBucket",
+            "alice@example.com",
+            "2024-01-15T10:30:15",
+            "CreateBucket-2024-01-15T10:30:15",
+        ),
+        (
+            john,
+            _SECRET_ARN,
+            "CreateSecret",
+            None,
+            "2024-01-14T09:00:00",
+            "CreateSecret-2024-01-14T09:00:00",
+        ),
+        (
+            john,
+            role,
+            "CreateRole",
+            None,
+            "2024-01-14T09:00:00",
+            "CreateRole-2024-01-14T09:00:00",
+        ),
+        (
+            john,
+            "i-01",
+            "RunInstances",
+            None,
+            "2024-01-14T09:00:00",
+            "RunInstances-2024-01-14T09:00:00",
+        ),
+        (
+            john,
+            "i-02",
+            "RunInstances",
+            None,
+            "2024-01-14T09:00:00",
+            "RunInstances-2024-01-14T09:00:00",
+        ),
+        (
+            john,
+            _LAMBDA_ARN,
+            "CreateFunction20150331",
+            None,
+            "2024-01-14T09:00:00",
+            "CreateFunction20150331-2024-01-14T09:00:00",
+        ),
+        (
+            john,
+            _DB_ARN,
+            "CreateDBInstance",
+            None,
+            "2024-01-14T09:00:00",
+            "CreateDBInstance-2024-01-14T09:00:00",
         ),
     }

@@ -16,7 +16,8 @@ def test_flags_roles_trusting_unsynced_accounts(neo4j_session) -> None:
     """
     A role in a synced account (`inscope = true`) trusting a principal owned by an
     account that Cartography does not sync must be flagged. Trusts toward principals
-    in another in-scope account, or with no owning account, must not.
+    in another in-scope account, or with no owning account, must not. Two principal
+    nodes with the same ARN are one trust, so they give one finding.
     """
     _reset_graph(neo4j_session)
     neo4j_session.run(
@@ -35,13 +36,16 @@ def test_flags_roles_trusting_unsynced_accounts(neo4j_session) -> None:
         })
 
         CREATE (ext_principal:AWSPrincipal {arn: 'arn:aws:iam::999999999999:root'})
+        CREATE (ext_principal_twin:AWSPrincipal {arn: 'arn:aws:iam::999999999999:root'})
         CREATE (int_principal:AWSPrincipal {arn: 'arn:aws:iam::222222222222:root'})
 
         MERGE (synced)-[:RESOURCE]->(role_external)
         MERGE (synced)-[:RESOURCE]->(role_internal)
         MERGE (external)-[:RESOURCE]->(ext_principal)
+        MERGE (external)-[:RESOURCE]->(ext_principal_twin)
         MERGE (synced2)-[:RESOURCE]->(int_principal)
         MERGE (role_external)-[:TRUSTS_AWS_PRINCIPAL]->(ext_principal)
+        MERGE (role_external)-[:TRUSTS_AWS_PRINCIPAL]->(ext_principal_twin)
         MERGE (role_internal)-[:TRUSTS_AWS_PRINCIPAL]->(int_principal)
         """
     )
@@ -62,4 +66,4 @@ def test_flags_roles_trusting_unsynced_accounts(neo4j_session) -> None:
     ]
 
     visual_rows = list(neo4j_session.run(_get_fact().cypher_visual_query))
-    assert len(visual_rows) == 1
+    assert len(visual_rows) == 2

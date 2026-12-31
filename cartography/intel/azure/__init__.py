@@ -5,6 +5,7 @@ import neo4j
 from cartography.analysis.azure.analysis import AZURE_COMPUTE_ASSET_EXPOSURE_JOBS
 from cartography.analysis.azure.analysis import AZURE_FIREWALL_LB_PROTECTION
 from cartography.analysis.azure.analysis import AZURE_LB_EXPOSURE
+from cartography.analysis.azure.analysis import AZURE_TAG_REFERENCED_IMAGES
 from cartography.config import Config
 from cartography.util import run_analysis_job
 from cartography.util import run_typed_analysis_job
@@ -14,7 +15,9 @@ from . import aks
 from . import app_service
 from . import application_gateways
 from . import compute
+from . import container_apps
 from . import container_instances
+from . import container_registry
 from . import cosmosdb
 from . import data_factory
 from . import data_factory_dataset
@@ -49,6 +52,10 @@ from .util.credentials import Authenticator
 from .util.credentials import Credentials
 
 logger = logging.getLogger(__name__)
+
+TAG_LINK_SYNCS = frozenset(
+    {"container_registry", "container_apps", "container_instances", "functions"},
+)
 
 
 def _sync_data_factory(
@@ -123,6 +130,14 @@ def _sync_one_subscription(
             update_tag,
             common_job_parameters,
         )
+    if is_requested("container_registry"):
+        container_registry.sync(
+            neo4j_session,
+            credentials,
+            subscription_id,
+            update_tag,
+            common_job_parameters,
+        )
     if is_requested("cosmosdb"):
         cosmosdb.sync(
             neo4j_session,
@@ -141,6 +156,14 @@ def _sync_one_subscription(
         )
     if is_requested("functions"):
         functions.sync(
+            neo4j_session,
+            credentials,
+            subscription_id,
+            update_tag,
+            common_job_parameters,
+        )
+    if is_requested("container_apps"):
+        container_apps.sync(
             neo4j_session,
             credentials,
             subscription_id,
@@ -172,7 +195,7 @@ def _sync_one_subscription(
             common_job_parameters,
         )
     if is_requested("workload_identity"):
-        # Runs after compute/functions (identity principal ids) and rbac (role
+        # Runs after compute/functions/container_apps (identity principal ids) and rbac (role
         # assignments) so it can join them into the canonical ASSUMES edges.
         workload_identity.sync(
             neo4j_session,
@@ -550,5 +573,14 @@ def start_azure_ingestion(neo4j_session: neo4j.Session, config: Config) -> None:
                     neo4j_session,
                     common_job_parameters,
                 )
+                # A workload's own cleanup drops its tag links, so relink
+                # whenever the registry or a workload that names its image by
+                # tag was synced.
+                if requested_syncs is None or requested_syncs & TAG_LINK_SYNCS:
+                    run_typed_analysis_job(
+                        AZURE_TAG_REFERENCED_IMAGES,
+                        neo4j_session,
+                        common_job_parameters,
+                    )
         finally:
             common_job_parameters.pop("AZURE_SUBSCRIPTION_ID", None)

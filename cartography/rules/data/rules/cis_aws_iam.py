@@ -506,12 +506,20 @@ _aws_root_mfa_disabled = Fact(
     description=(
         "Detects AWS accounts where multi-factor authentication is not enabled for "
         "the root user. The root user has unrestricted access, so it should always be "
-        "protected with MFA. The signal comes from the IAM account summary field "
-        "AccountMFAEnabled."
+        "protected with MFA. Accounts whose root user has no password, access keys, or "
+        "signing certificates are not flagged, because there is no credential to "
+        "protect. The signal comes from the IAM account summary fields "
+        "AccountMFAEnabled, AccountPasswordPresent, AccountAccessKeysPresent, and "
+        "AccountSigningCertificatesPresent."
     ),
     cypher_query="""
     MATCH (a:AWSAccount)
     WHERE a.account_mfa_enabled = 0
+      AND NOT (
+        coalesce(a.account_password_present, 1) = 0
+        AND coalesce(a.account_access_keys_present, 1) = 0
+        AND coalesce(a.account_signing_certificates_present, 1) = 0
+      )
     RETURN
         a.id AS account_id,
         a.name AS account,
@@ -520,6 +528,11 @@ _aws_root_mfa_disabled = Fact(
     cypher_visual_query="""
     MATCH p=(a:AWSAccount)
     WHERE a.account_mfa_enabled = 0
+      AND NOT (
+        coalesce(a.account_password_present, 1) = 0
+        AND coalesce(a.account_access_keys_present, 1) = 0
+        AND coalesce(a.account_signing_certificates_present, 1) = 0
+      )
     RETURN *
     """,
     cypher_count_query="""
@@ -540,12 +553,13 @@ aws_root_user_mfa_disabled = Rule(
     description=(
         "Multi-factor authentication should be enabled for the root user. The root "
         "user has unrestricted access to the account, so it must always be protected "
-        "with an additional authentication factor."
+        "with an additional authentication factor. An account whose root user has no "
+        "credentials passes."
     ),
     output_model=RootMfaDisabledOutput,
     facts=(_aws_root_mfa_disabled,),
     tags=("iam", "credentials", "root", "stride:spoofing"),
-    version="1.0.0",
+    version="1.0.1",
     references=CIS_REFERENCES,
     frameworks=(
         cis_aws("2.4"),

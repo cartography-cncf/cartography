@@ -25,6 +25,11 @@ DESCRIBE_DBCLUSTERS_RESPONSE = {
             "LatestRestorableTime": "2021-06-17 07:11:29.507000+00:00",
             "Port": 27017,
             "MasterUsername": "test_user",
+            "MasterUserSecret": {
+                "SecretArn": "arn:aws:secretsmanager:us-east-1:000000000000:secret:rds!cluster-abcde-AbCdEf",
+                "SecretStatus": "active",
+                "KmsKeyId": "arn:aws:kms:us-east-1:some-arn:key/some-guid",
+            },
             "DBClusterOptionGroupMemberships": [],
             "PreferredBackupWindow": "03:36-04:06",
             "PreferredMaintenanceWindow": "fri:04:01-fri:04:31",
@@ -136,6 +141,11 @@ DESCRIBE_DBINSTANCES_RESPONSE = {
             "KmsKeyId": "arn:aws:kms:us-east-1:some-arn:key/some-guid",
             "LicenseModel": "postgresql-license",
             "MasterUsername": "prodprod",
+            "MasterUserSecret": {
+                "SecretArn": "arn:aws:secretsmanager:us-east-1:000000000000:secret:rds!db-abcde-GhIjKl",
+                "SecretStatus": "active",
+                "KmsKeyId": "arn:aws:kms:us-east-1:some-arn:key/some-guid",
+            },
             "MonitoringInterval": 60,
             "MonitoringRoleArn": "arn:aws:iam::some-arn:role/rds-monitoring-role",
             "MultiAZ": False,

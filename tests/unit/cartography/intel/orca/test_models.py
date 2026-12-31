@@ -12,6 +12,7 @@ from cartography.models.ontology.mapping.specs import OntologyMapping
 from cartography.models.orca import OrcaAlertSchema
 from cartography.models.orca import OrcaOrganizationSchema
 from cartography.models.orca import OrcaVulnerabilityFindingSchema
+from cartography.models.orca import OrcaVulnerabilitySchema
 
 TARGET_CONTEXT_PROPERTIES = {
     "target_orca_inventory_id",
@@ -43,12 +44,13 @@ def test_orca_schemas_use_supported_ontology_labels() -> None:
     # Arrange
     organization = OrcaOrganizationSchema()
     alert = OrcaAlertSchema()
-    vulnerability = OrcaVulnerabilityFindingSchema()
+    vulnerability = OrcaVulnerabilitySchema()
 
     # Assert
     assert _extra_labels(organization) == {"Tenant"}
     assert _extra_labels(alert) == {"SecurityIssue"}
     assert _extra_labels(vulnerability) == {"CVE"}
+    assert OrcaVulnerabilityFindingSchema().extra_node_labels is None
     assert "Risk" not in {
         *_extra_labels(organization),
         *_extra_labels(alert),
@@ -78,10 +80,9 @@ def test_orca_child_schemas_use_flat_organization_ownership() -> None:
         assert organization_property.set_in_kwargs is True
 
 
-def test_orca_findings_do_not_create_asset_relationships() -> None:
+def test_orca_alerts_do_not_create_asset_relationships() -> None:
     # Act and assert
-    for schema in (OrcaAlertSchema(), OrcaVulnerabilityFindingSchema()):
-        assert schema.other_relationships is None
+    assert OrcaAlertSchema().other_relationships is None
 
 
 def test_orca_findings_retain_consistent_target_context() -> None:
@@ -114,6 +115,7 @@ def test_orca_node_properties_are_documented() -> None:
     for schema in (
         OrcaOrganizationSchema(),
         OrcaAlertSchema(),
+        OrcaVulnerabilitySchema(),
         OrcaVulnerabilityFindingSchema(),
     ):
         undocumented = [
@@ -137,7 +139,7 @@ def test_orca_ontology_mappings_use_provider_semantics() -> None:
     )
     vulnerability_fields = _mapping_fields(
         CVES_ONTOLOGY_MAPPING["orca"],
-        "OrcaVulnerabilityFinding",
+        "OrcaVulnerability",
     )
 
     # Assert
@@ -153,23 +155,10 @@ def test_orca_ontology_mappings_use_provider_semantics() -> None:
     assert alert_fields["status"].extra["map"] == {
         "open": "open",
         "in_progress": "open",
-        "close": "fixed",
-        "dismiss": "ignored",
         "OPEN": "open",
         "IN_PROGRESS": "open",
-        "CLOSE": "fixed",
-        "DISMISS": "ignored",
     }
 
-    assert set(vulnerability_fields) == {
-        "cve_id",
-        "description",
-        "references",
-        "vector_string",
-        "base_score",
-        "base_severity",
-    }
+    assert set(vulnerability_fields) == {"cve_id", "description"}
     assert vulnerability_fields["cve_id"].node_field == "cve_id"
     assert vulnerability_fields["description"].indexed is False
-    assert vulnerability_fields["references"].indexed is False
-    assert vulnerability_fields["base_severity"].extra["map"]["LOW"] == "low"

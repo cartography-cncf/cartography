@@ -49,10 +49,6 @@ class GitLabUserNodeProperties(CartographyNodeProperties):
         "email",
         description="Email address exposed for the user.",
     )
-    is_admin: PropertyRef = PropertyRef(
-        "is_admin",
-        description="Whether the user is a GitLab administrator.",
-    )
     web_url: PropertyRef = PropertyRef(
         "web_url",
         extra_index=True,

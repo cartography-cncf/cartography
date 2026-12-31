@@ -396,6 +396,25 @@ class TestIsBillingDisabledError:
         error = HttpError(mock_resp, error_content)
         assert is_billing_disabled_error(error) is False
 
+    def test_true_for_legacy_forbidden_reason_with_billing_message(self):
+        mock_resp = MagicMock()
+        mock_resp.status = 403
+        error_content = json.dumps(
+            {
+                "error": {
+                    "code": 403,
+                    "message": (
+                        "This API method requires billing to be enabled. Please "
+                        "enable billing on project #project-abc by visiting "
+                        "https://console.developers.google.com/billing/enable"
+                    ),
+                    "errors": [{"reason": "forbidden"}],
+                }
+            }
+        ).encode("utf-8")
+        error = HttpError(mock_resp, error_content)
+        assert is_billing_disabled_error(error) is True
+
     def test_false_when_unrelated_403(self):
         mock_resp = MagicMock()
         mock_resp.status = 403

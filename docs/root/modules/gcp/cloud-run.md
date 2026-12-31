@@ -29,7 +29,10 @@ container nodes. Older revisions remain version metadata and do not duplicate
 container image data.
 
 Cloud Run jobs are grouping nodes. Their image reference, digest, architecture,
-and container ontology data live on child job container nodes.
+and container ontology data live on child job container nodes. Cloud Run resolves
+a job's image tag each time the job runs, so for a job that names its image by
+tag, the digest comes from the job's latest execution. A container that names
+its image by tag has no digest until the job runs again after an update.
 
 `WORKLOAD_PARENT` is the canonical parent edge for both container types.
 `CONTAINS` is retained as a deprecated compatibility edge until v1.0.0.

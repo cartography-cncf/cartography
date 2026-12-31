@@ -17,10 +17,6 @@ class SubImageModuleNodeProperties(CartographyNodeProperties):
         "is_configured",
         description="Whether the module is configured.",
     )
-    last_sync_status: PropertyRef = PropertyRef(
-        "last_sync_status",
-        description="Status of the latest sync run.",
-    )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
 
@@ -47,7 +43,7 @@ class SubImageModuleToTenantRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class SubImageModuleSchema(CartographyNodeSchema):
-    """A sync module configured in SubImage."""
+    """A sync module configured in Subimage."""
 
     label: str = "SubImageModule"
     properties: SubImageModuleNodeProperties = SubImageModuleNodeProperties()

@@ -6,11 +6,7 @@ from urllib.parse import urlparse
 import boto3
 from neo4j import Session
 
-from cartography.client.aws import list_accounts
-from cartography.client.aws.ecr import get_ecr_images
-from cartography.client.gcp.artifact_registry import get_gcp_container_images
-from cartography.client.gitlab.container_images import get_gitlab_container_images
-from cartography.client.gitlab.container_images import get_gitlab_container_tags
+from cartography.client.core.tx import read_list_of_values_tx
 from cartography.config import Config
 from cartography.intel.common.object_store import filter_report_refs
 from cartography.intel.common.object_store import LocalReportReader
@@ -34,130 +30,31 @@ logger = logging.getLogger(__name__)
 stat_handler = get_stats_client("trivy.scanner")
 
 
-def _get_ecr_scan_targets_and_aliases(
-    neo4j_session: Session,
-    account_ids: list[str] | None = None,
-) -> tuple[set[str], dict[str, str]]:
+def _get_image_digests(neo4j_session: Session) -> set[str]:
     """
-    Return ECR tag URIs and a mapping of digest-qualified URIs to tag URIs.
+    Return the digest of every ontology Image. Trivy findings and packages attach
+    to an Image by digest, so a report whose digest is in this set has a target
+    in the graph whichever registry module loaded it.
     """
-    if not account_ids:
-        aws_accounts = list_accounts(neo4j_session)
-    else:
-        aws_accounts = account_ids
-
-    image_uris: set[str] = set()
-    digest_aliases: dict[str, str] = {}
-
-    for account_id in aws_accounts:
-        for _, _, image_uri, _, digest in get_ecr_images(neo4j_session, account_id):
-            if not image_uri:
-                continue
-            image_uris.add(image_uri)
-            if digest:
-                # repo URI is everything before the trailing ":" (if present)
-                repo_uri = image_uri.rsplit(":", 1)[0]
-                digest_uri = f"{repo_uri}@{digest}"
-                digest_aliases[digest_uri] = image_uri
-
-    return image_uris, digest_aliases
-
-
-def _get_gcp_scan_targets_and_aliases(
-    neo4j_session: Session,
-) -> tuple[set[str], dict[str, str]]:
-    """
-    Return GCP Artifact Registry container image URIs and a mapping of digest-qualified URIs to tag URIs.
-    Matches ECR's pattern for consistency.
-    """
-    image_uris: set[str] = set()
-    digest_aliases: dict[str, str] = {}
-
-    for _, _, image_uri, _, digest in get_gcp_container_images(neo4j_session):
-        if not image_uri:
-            continue
-        image_uris.add(image_uri)
-        if digest:
-            # repo URI is everything before the trailing ":" (if present)
-            repo_uri = image_uri.rsplit(":", 1)[0]
-            digest_uri = f"{repo_uri}@{digest}"
-            digest_aliases[digest_uri] = image_uri
-
-    return image_uris, digest_aliases
-
-
-def _get_gitlab_scan_targets_and_aliases(
-    neo4j_session: Session,
-) -> tuple[set[str], dict[str, str]]:
-    """
-    Return GitLab container image URIs and a mapping of digest-qualified URIs to URIs.
-
-    Includes both base URIs (from GitLabContainerImage nodes) and tagged URIs
-    (from GitLabContainerRepositoryTag nodes) to support matching against both
-    RepoTags and RepoDigests in Trivy scan results.
-    """
-    image_uris: set[str] = set()
-    digest_aliases: dict[str, str] = {}
-
-    # Get base URIs from container images
-    for uri, digest in get_gitlab_container_images(neo4j_session):
-        if not uri:
-            continue
-        image_uris.add(uri)
-        if digest:
-            # Map digest-qualified URI to base URI
-            # e.g., registry.gitlab.com/group/project@sha256:abc -> registry.gitlab.com/group/project
-            digest_uri = f"{uri}@{digest}"
-            digest_aliases[digest_uri] = uri
-
-    # Get tagged URIs from container repository tags
-    # This enables matching against RepoTags in Trivy output (e.g., locally built images)
-    for tag_location, digest in get_gitlab_container_tags(neo4j_session):
-        if not tag_location:
-            continue
-
-        # Add the tagged URI to image_uris for direct matching
-        # e.g., registry.gitlab.com/group/project:v1.0.0
-        image_uris.add(tag_location)
-
-        if digest:
-            # Also create digest alias mapping for this tag
-            # Strip the tag to get the repository URI
-            repo_uri = (
-                tag_location.rsplit(":", 1)[0] if ":" in tag_location else tag_location
-            )
-            digest_uri = f"{repo_uri}@{digest}"
-            # Prefer tagged URI over base URI for display purposes
-            # Don't overwrite if already exists (first tag wins)
-            if digest_uri not in digest_aliases:
-                digest_aliases[digest_uri] = tag_location
-
-    return image_uris, digest_aliases
-
-
-def _get_scan_targets_and_aliases(
-    neo4j_session: Session,
-    account_ids: list[str] | None = None,
-) -> tuple[set[str], dict[str, str]]:
-    """
-    Return image URIs and digest aliases for ECR, GCP, and GitLab container images.
-    """
-    # Get ECR targets
-    ecr_uris, ecr_aliases = _get_ecr_scan_targets_and_aliases(
-        neo4j_session, account_ids
+    return set(
+        neo4j_session.execute_read(
+            read_list_of_values_tx,
+            """
+            MATCH (img:Image)
+            WHERE img._ont_digest IS NOT NULL
+            RETURN DISTINCT img._ont_digest
+            """,
+        )
     )
 
-    # Get GCP targets
-    gcp_uris, gcp_aliases = _get_gcp_scan_targets_and_aliases(neo4j_session)
 
-    # Get GitLab targets
-    gitlab_uris, gitlab_aliases = _get_gitlab_scan_targets_and_aliases(neo4j_session)
-
-    # Merge results
-    image_uris = ecr_uris | gcp_uris | gitlab_uris
-    digest_aliases = {**ecr_aliases, **gcp_aliases, **gitlab_aliases}
-
-    return image_uris, digest_aliases
+def _get_report_image_digest(metadata: dict[str, Any]) -> str | None:
+    """Return the digest an image report attaches to, from its first RepoDigest."""
+    repo_digests = metadata.get("RepoDigests") or []
+    if not repo_digests:
+        return None
+    _, _, digest = repo_digests[0].partition("@")
+    return digest.strip() or None
 
 
 def _normalize_repository(value: str) -> str:
@@ -199,60 +96,67 @@ def _get_filesystem_scan_targets(
     return targets
 
 
-@timeit
-def get_scan_targets(
-    neo4j_session: Session,
-    account_ids: list[str] | None = None,
-) -> set[str]:
-    """
-    Return list of ECR images from all accounts in the graph.
-    """
-    image_uris, _ = _get_scan_targets_and_aliases(neo4j_session, account_ids)
-    return image_uris
+def _get_rootfs_scan_targets(neo4j_session: Session) -> dict[str, bool]:
+    """Return root filesystem targets on compute instances and whether each has scan data."""
+    result = neo4j_session.run(
+        """
+        MATCH (:ComputeInstance)-[:SCANNED_AS]->(snapshot:FilesystemSnapshot)
+        WHERE snapshot._ont_kind = "rootfs"
+        RETURN DISTINCT snapshot.id AS id,
+               EXISTS { (snapshot)<-[:AFFECTS|DEPLOYED]-() } AS scanned
+        """,
+    )
+    return {record["id"]: record["scanned"] for record in result}
 
 
 def _prepare_trivy_data(
     trivy_data: dict[str, Any],
-    image_uris: set[str],
-    digest_aliases: dict[str, str],
+    image_digests: set[str],
     filesystem_targets: dict[tuple[str, str, str | None], list[str]],
+    rootfs_targets: set[str],
     source: str,
 ) -> tuple[dict[str, Any], str | None, list[str]] | None:
     """
-    Determine the tag URI that corresponds to this Trivy payload.
-
-    Returns the report and its matching image or filesystem snapshot targets.
+    Return the report and its matching image or filesystem snapshot targets.
     """
 
-    artifact_name = (trivy_data.get("ArtifactName") or "").strip()
     metadata = trivy_data.get("Metadata") or {}
-    candidates: list[str] = []
-
-    if artifact_name:
-        candidates.append(artifact_name)
-
-    repo_tags = metadata.get("RepoTags", [])
-    repo_digests = metadata.get("RepoDigests", [])
-    stripped_tags_digests = [item.strip() for item in repo_tags + repo_digests]
-    candidates.extend(stripped_tags_digests)
-
-    display_uri: str | None = None
-
-    for candidate in candidates:
-        if not candidate:
-            continue
-        if candidate in image_uris:
-            display_uri = candidate
-            break
-        alias = digest_aliases.get(candidate)
-        if alias:
-            display_uri = alias
-            break
-
-    if display_uri:
-        return trivy_data, display_uri, []
-
     artifact_type = trivy_data.get("ArtifactType")
+    if artifact_type == "vm":
+        # ArtifactName identifies a temporary disk snapshot. The scan producer
+        # must stamp the stable graph target ID before publishing the report.
+        snapshot_id = (
+            metadata.get("FilesystemSnapshotId") if isinstance(metadata, dict) else None
+        )
+        if not isinstance(snapshot_id, str) or not snapshot_id:
+            logger.warning(
+                "Skipping Trivy VM report %s: Metadata.FilesystemSnapshotId "
+                "must be a non-empty string.",
+                source,
+            )
+            return None
+        if snapshot_id not in rootfs_targets:
+            logger.warning(
+                "Skipping Trivy VM report %s: no rootfs scan target %s "
+                "attached to a ComputeInstance was found in the graph.",
+                source,
+                snapshot_id,
+            )
+            return None
+        return trivy_data, None, [snapshot_id]
+
+    image_digest = _get_report_image_digest(metadata)
+    if image_digest in image_digests:
+        artifact_name = (trivy_data.get("ArtifactName") or "").strip()
+        return trivy_data, artifact_name or image_digest, []
+    if artifact_type == "container_image" and image_digest is None:
+        logger.warning(
+            "Skipping Trivy image report %s: Metadata.RepoDigests has no digest "
+            "to match an image by.",
+            source,
+        )
+        return None
+
     repo_url = metadata.get("RepoURL")
     revision = metadata.get("Commit")
     root_directory = metadata.get("RootDirectory")
@@ -297,7 +201,7 @@ def sync_trivy_from_report_reader(
     common_job_parameters: dict[str, Any],
 ) -> None:
     """
-    Sync Trivy scan results from a cloud object store for container images (ECR, GCP, and GitLab).
+    Sync Trivy reports for container images, source filesystems, and VM root filesystems.
 
     Args:
         neo4j_session: Neo4j session for database operations
@@ -307,8 +211,9 @@ def sync_trivy_from_report_reader(
     """
     logger.info("Using Trivy scan results from %s", reader.source_uri)
 
-    image_uris, digest_aliases = _get_scan_targets_and_aliases(neo4j_session)
+    image_digests = _get_image_digests(neo4j_session)
     filesystem_targets = _get_filesystem_scan_targets(neo4j_session)
+    rootfs_targets = _get_rootfs_scan_targets(neo4j_session)
     json_files = filter_report_refs(
         reader.list_reports(),
         suffix=".json",
@@ -327,7 +232,8 @@ def sync_trivy_from_report_reader(
     logger.info("Processing %d Trivy result files from report source", len(json_files))
     failed_report_count = 0
     processed_reports = 0
-    processed_filesystem_reports = 0
+    processed_source_reports = 0
+    processed_rootfs_reports = 0
     processed_image_reports = 0
     for ref in json_files:
         logger.debug(
@@ -343,20 +249,20 @@ def sync_trivy_from_report_reader(
 
         prepared = _prepare_trivy_data(
             trivy_data,
-            image_uris=image_uris,
-            digest_aliases=digest_aliases,
+            image_digests=image_digests,
             filesystem_targets=filesystem_targets,
+            rootfs_targets=set(rootfs_targets),
             source=ref.uri,
         )
         if prepared is None:
             continue
 
-        prepared_data, display_uri, filesystem_snapshot_ids = prepared
-        if display_uri:
+        prepared_data, image_ref, filesystem_snapshot_ids = prepared
+        if image_ref:
             sync_single_image(
                 neo4j_session,
                 prepared_data,
-                display_uri,
+                image_ref,
                 update_tag,
             )
             processed_image_reports += 1
@@ -368,7 +274,10 @@ def sync_trivy_from_report_reader(
                 ref.uri,
                 update_tag,
             )
-            processed_filesystem_reports += 1
+            if prepared_data.get("ArtifactType") == "vm":
+                processed_rootfs_reports += 1
+            else:
+                processed_source_reports += 1
         processed_reports += 1
 
     if failed_report_count:
@@ -384,23 +293,40 @@ def sync_trivy_from_report_reader(
         )
         return
 
-    if image_uris and processed_image_reports == 0:
-        logger.warning(
-            "Limiting Trivy cleanup to filesystem relationships because the report "
-            "source contained only filesystem reports while image scan targets exist.",
-        )
+    source_snapshot_ids = sorted(
+        snapshot_id for ids in filesystem_targets.values() for snapshot_id in ids
+    )
+    scanned_rootfs_ids = sorted(
+        snapshot_id for snapshot_id, scanned in rootfs_targets.items() if scanned
+    )
+    # Results for a report family absent from this batch were not re-checked, so
+    # they are kept rather than treated as stale.
+    keep_images = bool(image_digests) and processed_image_reports == 0
+    keep_sources = bool(source_snapshot_ids) and processed_source_reports == 0
+    keep_rootfs = bool(scanned_rootfs_ids) and processed_rootfs_reports == 0
+    if not (keep_images or keep_sources or keep_rootfs):
+        cleanup(neo4j_session, common_job_parameters)
+        return
+
+    logger.warning(
+        "Limiting Trivy cleanup to report types in this batch. Preserving "
+        "image results: %s, source filesystem results: %s, VM results: %s.",
+        keep_images,
+        keep_sources,
+        keep_rootfs,
+    )
+    if not keep_images:
+        cleanup_image_relationships(neo4j_session, update_tag)
+    if not (keep_sources or keep_rootfs):
         cleanup_filesystem_snapshot_relationships(neo4j_session, update_tag)
         return
-
-    if filesystem_targets and processed_filesystem_reports == 0:
-        logger.warning(
-            "Limiting Trivy cleanup to image relationships because the report source "
-            "contained only image reports while filesystem scan targets exist.",
+    snapshot_ids = scanned_rootfs_ids if keep_sources else source_snapshot_ids
+    if not (keep_sources and keep_rootfs) and snapshot_ids:
+        cleanup_filesystem_snapshot_relationships(
+            neo4j_session,
+            update_tag,
+            snapshot_ids=snapshot_ids,
         )
-        cleanup_image_relationships(neo4j_session, update_tag)
-        return
-
-    cleanup(neo4j_session, common_job_parameters)
 
 
 @timeit

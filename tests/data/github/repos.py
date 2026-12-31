@@ -11,6 +11,7 @@ DEPENDENCY_GRAPH_WITH_MULTIPLE_ECOSYSTEMS = {
     "nodes": [
         {
             "blobPath": "/package.json",
+            "filename": "package.json",
             "dependencies": {
                 "nodes": [
                     {
@@ -30,6 +31,7 @@ DEPENDENCY_GRAPH_WITH_MULTIPLE_ECOSYSTEMS = {
         },
         {
             "blobPath": "/requirements.txt",
+            "filename": "requirements.txt",
             "dependencies": {
                 "nodes": [
                     {
@@ -43,6 +45,7 @@ DEPENDENCY_GRAPH_WITH_MULTIPLE_ECOSYSTEMS = {
         },
         {
             "blobPath": "/pom.xml",
+            "filename": "pom.xml",
             "dependencies": {
                 "nodes": [
                     {
@@ -69,6 +72,7 @@ GET_REPOS: List[dict[str, Any]] = [
         "createdAt": "2011-02-15T18:40:15Z",
         "description": "My description",
         "updatedAt": "2020-01-02T20:10:09Z",
+        "pushedAt": "2020-01-03T08:00:00Z",
         "homepageUrl": "",
         "languages": {
             "totalCount": 1,
@@ -120,6 +124,8 @@ GET_REPOS: List[dict[str, Any]] = [
         "createdAt": "2011-09-21T18:55:16Z",
         "description": "Some other description",
         "updatedAt": "2020-07-03T00:25:25Z",
+        # GitHub declares this field nullable.
+        "pushedAt": None,
         "homepageUrl": "http://example.com/",
         "languages": {
             "totalCount": 1,
@@ -158,6 +164,7 @@ GET_REPOS: List[dict[str, Any]] = [
         "createdAt": "2019-02-27T00:16:29Z",
         "description": "One graph to rule them all",
         "updatedAt": "2020-09-02T18:35:17Z",
+        "pushedAt": "2020-08-30T12:00:00Z",
         "homepageUrl": "",
         "languages": {
             "totalCount": 2,
@@ -215,6 +222,7 @@ GET_REPOS_CIRCLECI_PROVENANCE: list[dict[str, Any]] = [
         "createdAt": "2025-01-01T00:00:00Z",
         "description": "Example service",
         "updatedAt": "2025-01-02T00:00:00Z",
+        "pushedAt": "2025-01-02T00:00:00Z",
         "homepageUrl": "",
         "languages": {"totalCount": 1, "nodes": [{"name": "Python"}]},
         "defaultBranchRef": {"name": "main", "id": "branch_ref_id=="},
@@ -364,6 +372,39 @@ DIRECT_COLLABORATORS: dict[str, List[UserAffiliationAndRepoPermission]] = {
                 "company": None,
             },
             permission="MAINTAIN",
+            affiliation="DIRECT",
+        ),
+        UserAffiliationAndRepoPermission(
+            user={
+                "url": "https://github.com/direct_moderator",
+                "login": "direct_moderator",
+                "name": "direct_moderator",
+                "email": "",
+                "company": None,
+            },
+            permission="MODERATE",
+            affiliation="DIRECT",
+        ),
+        UserAffiliationAndRepoPermission(
+            user={
+                "url": "https://github.com/direct_triage_plus",
+                "login": "direct_triage_plus",
+                "name": "direct_triage_plus",
+                "email": "",
+                "company": None,
+            },
+            permission="TRIAGE_PLUS",
+            affiliation="DIRECT",
+        ),
+        UserAffiliationAndRepoPermission(
+            user={
+                "url": "https://github.com/direct_unmodeled",
+                "login": "direct_unmodeled",
+                "name": "direct_unmodeled",
+                "email": "",
+                "company": None,
+            },
+            permission="NOT_A_KNOWN_PERMISSION",
             affiliation="DIRECT",
         ),
     ],

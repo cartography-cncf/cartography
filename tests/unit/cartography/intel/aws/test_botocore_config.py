@@ -1,6 +1,6 @@
 import pytest
 
-from cartography.intel.aws.util.botocore_config import create_aioboto3_client
+from cartography.intel.aws.util.botocore_config import create_aiobotocore_client
 from cartography.intel.aws.util.botocore_config import create_boto3_client
 from cartography.intel.aws.util.botocore_config import create_boto3_resource
 from cartography.intel.aws.util.botocore_config import get_botocore_config
@@ -13,6 +13,11 @@ class FakeSession:
 
     def resource(self, service_name, *args, **kwargs):
         return ("resource", service_name, args, kwargs)
+
+
+class FakeAioSession:
+    def create_client(self, service_name, *args, **kwargs):
+        return ("client", service_name, args, kwargs)
 
 
 def test_get_botocore_config_defaults_to_standard_retries():
@@ -88,9 +93,9 @@ def test_create_boto3_resource_uses_shared_config_by_default():
     assert resource[3]["config"] is get_botocore_config()
 
 
-def test_create_aioboto3_client_preserves_explicit_config_override():
+def test_create_aiobotocore_client_preserves_explicit_config_override():
     custom_config = get_botocore_config(max_attempts=8)
 
-    client = create_aioboto3_client(FakeSession(), "ecr", config=custom_config)
+    client = create_aiobotocore_client(FakeAioSession(), "ecr", config=custom_config)
 
     assert client[3]["config"] is custom_config

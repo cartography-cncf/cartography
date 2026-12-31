@@ -281,3 +281,21 @@ def test_ec2_ownership_cleanup(
     remaining_events = result.data()
     assert len(remaining_events) == 1
     assert remaining_events[0]["id"] == "45f1164a-cba5-4169-8b09-8066a2634d9b"
+
+    # Act: a sync with no bucket configured, as after the feed is turned off
+    mock_get_cloudtrail.reset_mock()
+    sync_ec2_ownership(
+        neo4j_session,
+        aws_session,
+        None,
+        None,
+        new_update_tag + 1,
+        TEST_SPACELIFT_ACCOUNT_ID,
+    )
+
+    # Assert: S3 is not read and the events loaded earlier are removed
+    mock_get_cloudtrail.assert_not_called()
+    result = neo4j_session.run(
+        "MATCH (e:SpaceliftCloudTrailEvent) RETURN count(e) AS count",
+    )
+    assert result.single()["count"] == 0

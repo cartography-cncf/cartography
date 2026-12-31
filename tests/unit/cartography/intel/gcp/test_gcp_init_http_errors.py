@@ -85,6 +85,11 @@ class TestSyncProjectResourcesCaiFallbackHttpErrors:
                 reason="rateLimitExceeded",
                 message="Quota exceeded for quota metric",
             ),
+            _make_http_error(
+                403,
+                reason="forbidden",
+                message="This API method requires billing to be enabled.",
+            ),
         ],
     )
     def test_skips_cai_fallback_without_cleanup(self, error):

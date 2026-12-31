@@ -37,8 +37,13 @@ class EKSClusterNodeProperties(CartographyNodeProperties):
         extra_index=True,
         description="Indicates whether the Amazon EKS public API server endpoint is enabled",
     )  # Populated from sync input and read by the AWS_EKS_ASSET_EXPOSURE analysis job.
+    endpoint_public_access_cidrs: PropertyRef = PropertyRef(
+        "ClusterEndpointPublicAccessCidrs",
+        description="CIDR blocks that can reach the public Kubernetes API server endpoint. Contains `0.0.0.0/0` when any IPv4 address can.",
+    )
     exposed_internet: PropertyRef = PropertyRef(
         "exposed_internet",
+        set_by_analysis=True,
         extra_index=True,
         description="Set to True if the EKS Cluster public API server endpoint is enabled",
     )  # Populated by the AWS_EKS_ASSET_EXPOSURE analysis job.

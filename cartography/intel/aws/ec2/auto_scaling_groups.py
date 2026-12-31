@@ -1,5 +1,4 @@
 import logging
-from collections import namedtuple
 from typing import Any
 
 import boto3
@@ -10,26 +9,11 @@ from cartography.graph.job import GraphJob
 from cartography.intel.aws.util.botocore_config import create_boto3_client
 from cartography.intel.aws.util.botocore_config import get_botocore_config
 from cartography.models.aws.ec2.auto_scaling_groups import AutoScalingGroupSchema
-from cartography.models.aws.ec2.auto_scaling_groups import (
-    EC2InstanceAutoScalingGroupSchema,
-)
-from cartography.models.aws.ec2.auto_scaling_groups import (
-    EC2SubnetAutoScalingGroupSchema,
-)
 from cartography.models.aws.ec2.launch_configurations import LaunchConfigurationSchema
 from cartography.util import aws_handle_regions
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
-
-AsgData = namedtuple(
-    "AsgData",
-    [
-        "group_list",
-        "instance_list",
-        "subnet_list",
-    ],
-)
 
 
 @timeit
@@ -99,11 +83,10 @@ def transform_launch_configurations(
     return transformed_configurations
 
 
-def transform_auto_scaling_groups(groups: list[dict[str, Any]]) -> AsgData:
+def transform_auto_scaling_groups(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
     transformed_groups = []
-    related_vpcs = []
-    related_instances = []
     for group in groups:
+        vpc_zone_identifier = group.get("VPCZoneIdentifier")
         transformed_groups.append(
             {
                 "AutoScalingGroupARN": group["AutoScalingGroupARN"],
@@ -129,35 +112,15 @@ def transform_auto_scaling_groups(groups: list[dict[str, Any]]) -> AsgData:
                     "NewInstancesProtectedFromScaleIn",
                 ),
                 "Status": group.get("Status"),
+                "InstanceIds": [
+                    instance["InstanceId"] for instance in group.get("Instances", [])
+                ],
+                "SubnetIds": (
+                    vpc_zone_identifier.split(",") if vpc_zone_identifier else []
+                ),
             },
         )
-
-        if group.get("VPCZoneIdentifier", None):
-            vpclist = group["VPCZoneIdentifier"]
-            subnet_ids = vpclist.split(",") if "," in vpclist else [vpclist]
-            subnets = []
-            for subnet_id in subnet_ids:
-                subnets.append(
-                    {
-                        "VPCZoneIdentifier": subnet_id,
-                        "AutoScalingGroupARN": group["AutoScalingGroupARN"],
-                    },
-                )
-            related_vpcs.extend(subnets)
-
-        for instance_data in group.get("Instances", []):
-            related_instances.append(
-                {
-                    "InstanceId": instance_data["InstanceId"],
-                    "AutoScalingGroupARN": group["AutoScalingGroupARN"],
-                },
-            )
-
-    return AsgData(
-        group_list=transformed_groups,
-        instance_list=related_instances,
-        subnet_list=related_vpcs,
-    )
+    return transformed_groups
 
 
 @timeit
@@ -178,9 +141,10 @@ def load_launch_configurations(
     )
 
 
-def load_groups(
+@timeit
+def load_auto_scaling_groups(
     neo4j_session: neo4j.Session,
-    data: list[dict],
+    data: list[dict[str, Any]],
     region: str,
     current_aws_account_id: str,
     update_tag: int,
@@ -192,71 +156,6 @@ def load_groups(
         Region=region,
         AWS_ID=current_aws_account_id,
         lastupdated=update_tag,
-    )
-
-
-def load_asg_subnets(
-    neo4j_session: neo4j.Session,
-    data: list[dict],
-    region: str,
-    current_aws_account_id: str,
-    update_tag: int,
-) -> None:
-    load(
-        neo4j_session,
-        EC2SubnetAutoScalingGroupSchema(),
-        data,
-        Region=region,
-        AWS_ID=current_aws_account_id,
-        lastupdated=update_tag,
-    )
-
-
-def load_asg_instances(
-    neo4j_session: neo4j.Session,
-    data: list[dict],
-    region: str,
-    current_aws_account_id: str,
-    update_tag: int,
-) -> None:
-    load(
-        neo4j_session,
-        EC2InstanceAutoScalingGroupSchema(),
-        data,
-        Region=region,
-        AWS_ID=current_aws_account_id,
-        lastupdated=update_tag,
-    )
-
-
-@timeit
-def load_auto_scaling_groups(
-    neo4j_session: neo4j.Session,
-    data: AsgData,
-    region: str,
-    current_aws_account_id: str,
-    update_tag: int,
-) -> None:
-    load_groups(
-        neo4j_session,
-        data.group_list,
-        region,
-        current_aws_account_id,
-        update_tag,
-    )
-    load_asg_instances(
-        neo4j_session,
-        data.instance_list,
-        region,
-        current_aws_account_id,
-        update_tag,
-    )
-    load_asg_subnets(
-        neo4j_session,
-        data.subnet_list,
-        region,
-        current_aws_account_id,
-        update_tag,
     )
 
 

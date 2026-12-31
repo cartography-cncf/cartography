@@ -1,5 +1,7 @@
 import json
 import logging
+from collections.abc import Iterable
+from collections.abc import Iterator
 from typing import Any
 
 import neo4j
@@ -8,6 +10,7 @@ from kubernetes.client.models import V1CronJob
 from kubernetes.client.models import V1DaemonSet
 from kubernetes.client.models import V1Deployment
 from kubernetes.client.models import V1Job
+from kubernetes.client.models import V1PodTemplateSpec
 from kubernetes.client.models import V1ReplicaSet
 from kubernetes.client.models import V1StatefulSet
 
@@ -32,51 +35,44 @@ def _format_labels(labels: dict[str, str] | None) -> str:
     return json.dumps(labels or {})
 
 
-# The workload list calls re-raise on ANY error (raise_on_error) so sync_workloads
-# never mistakes a partial/empty result for a complete one: a missing controller
-# would otherwise leave pods with unmatched WORKLOAD_PARENT edges and trigger a
-# destructive cleanup. sync_workloads turns any failure into a skip (return None).
-@timeit
-def get_deployments(client: K8sClient) -> list[V1Deployment]:
-    return k8s_paginate(
-        client.apps.list_deployment_for_all_namespaces, raise_on_error=True
-    )
+def _template_images(template: V1PodTemplateSpec | None) -> list[str]:
+    # Images are read from the pod template, not from running pods, so a
+    # workload scaled to zero, a Job that has not run yet, or a rollout that
+    # has not reached every pod still names what it will run.
+    if template is None or template.spec is None:
+        return []
+    containers = [
+        *(template.spec.containers or []),
+        *(template.spec.init_containers or []),
+    ]
+    return sorted({container.image for container in containers if container.image})
 
 
-@timeit
-def get_replicasets(client: K8sClient) -> list[V1ReplicaSet]:
-    return k8s_paginate(
-        client.apps.list_replica_set_for_all_namespaces, raise_on_error=True
-    )
+def get_deployments(client: K8sClient) -> Iterator[V1Deployment]:
+    return k8s_paginate(client.apps.list_deployment_for_all_namespaces)
 
 
-@timeit
-def get_statefulsets(client: K8sClient) -> list[V1StatefulSet]:
-    return k8s_paginate(
-        client.apps.list_stateful_set_for_all_namespaces, raise_on_error=True
-    )
+def get_replicasets(client: K8sClient) -> Iterator[V1ReplicaSet]:
+    return k8s_paginate(client.apps.list_replica_set_for_all_namespaces)
 
 
-@timeit
-def get_daemonsets(client: K8sClient) -> list[V1DaemonSet]:
-    return k8s_paginate(
-        client.apps.list_daemon_set_for_all_namespaces, raise_on_error=True
-    )
+def get_statefulsets(client: K8sClient) -> Iterator[V1StatefulSet]:
+    return k8s_paginate(client.apps.list_stateful_set_for_all_namespaces)
 
 
-@timeit
-def get_jobs(client: K8sClient) -> list[V1Job]:
-    return k8s_paginate(client.batch.list_job_for_all_namespaces, raise_on_error=True)
+def get_daemonsets(client: K8sClient) -> Iterator[V1DaemonSet]:
+    return k8s_paginate(client.apps.list_daemon_set_for_all_namespaces)
 
 
-@timeit
-def get_cronjobs(client: K8sClient) -> list[V1CronJob]:
-    return k8s_paginate(
-        client.batch.list_cron_job_for_all_namespaces, raise_on_error=True
-    )
+def get_jobs(client: K8sClient) -> Iterator[V1Job]:
+    return k8s_paginate(client.batch.list_job_for_all_namespaces)
 
 
-def transform_deployments(deployments: list[V1Deployment]) -> list[dict[str, Any]]:
+def get_cronjobs(client: K8sClient) -> Iterator[V1CronJob]:
+    return k8s_paginate(client.batch.list_cron_job_for_all_namespaces)
+
+
+def transform_deployments(deployments: Iterable[V1Deployment]) -> list[dict[str, Any]]:
     out = []
     for deployment in deployments:
         status = deployment.status
@@ -91,12 +87,17 @@ def transform_deployments(deployments: list[V1Deployment]) -> list[dict[str, Any
                 "ready_replicas": getattr(status, "ready_replicas", None),
                 "available_replicas": getattr(status, "available_replicas", None),
                 "labels": _format_labels(deployment.metadata.labels),
+                "container_images": _template_images(
+                    deployment.spec.template if deployment.spec else None
+                ),
             }
         )
     return out
 
 
-def transform_statefulsets(statefulsets: list[V1StatefulSet]) -> list[dict[str, Any]]:
+def transform_statefulsets(
+    statefulsets: Iterable[V1StatefulSet],
+) -> list[dict[str, Any]]:
     out = []
     for statefulset in statefulsets:
         spec = statefulset.spec
@@ -116,12 +117,15 @@ def transform_statefulsets(statefulsets: list[V1StatefulSet]) -> list[dict[str, 
                 "ready_replicas": getattr(status, "ready_replicas", None),
                 "service_name": getattr(spec, "service_name", None),
                 "labels": _format_labels(statefulset.metadata.labels),
+                "container_images": _template_images(
+                    statefulset.spec.template if statefulset.spec else None
+                ),
             }
         )
     return out
 
 
-def transform_daemonsets(daemonsets: list[V1DaemonSet]) -> list[dict[str, Any]]:
+def transform_daemonsets(daemonsets: Iterable[V1DaemonSet]) -> list[dict[str, Any]]:
     out = []
     for daemonset in daemonsets:
         status = daemonset.status
@@ -137,12 +141,15 @@ def transform_daemonsets(daemonsets: list[V1DaemonSet]) -> list[dict[str, Any]]:
                 ),
                 "number_ready": getattr(status, "number_ready", None),
                 "labels": _format_labels(daemonset.metadata.labels),
+                "container_images": _template_images(
+                    daemonset.spec.template if daemonset.spec else None
+                ),
             }
         )
     return out
 
 
-def transform_cronjobs(cronjobs: list[V1CronJob]) -> list[dict[str, Any]]:
+def transform_cronjobs(cronjobs: Iterable[V1CronJob]) -> list[dict[str, Any]]:
     out = []
     for cronjob in cronjobs:
         spec = cronjob.spec
@@ -156,13 +163,16 @@ def transform_cronjobs(cronjobs: list[V1CronJob]) -> list[dict[str, Any]]:
                 "schedule": getattr(spec, "schedule", None),
                 "suspend": getattr(spec, "suspend", None),
                 "labels": _format_labels(cronjob.metadata.labels),
+                "container_images": _template_images(
+                    cronjob.spec.job_template.spec.template if cronjob.spec else None
+                ),
             }
         )
     return out
 
 
 def transform_replicasets(
-    replicasets: list[V1ReplicaSet],
+    replicasets: Iterable[V1ReplicaSet],
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """Transform ReplicaSets and build the ``replicaset_uid -> deployment_uid`` map.
 
@@ -188,13 +198,16 @@ def transform_replicasets(
                 "replicas": replicaset.spec.replicas if replicaset.spec else None,
                 "ready_replicas": getattr(status, "ready_replicas", None),
                 "labels": _format_labels(replicaset.metadata.labels),
+                "container_images": _template_images(
+                    replicaset.spec.template if replicaset.spec else None
+                ),
                 "_owner_deployment_id": owner_deployment_id,
             }
         )
     return out, replicaset_to_deployment
 
 
-def transform_jobs(jobs: list[V1Job]) -> list[dict[str, Any]]:
+def transform_jobs(jobs: Iterable[V1Job]) -> list[dict[str, Any]]:
     out = []
     for job in jobs:
         spec = job.spec
@@ -214,6 +227,9 @@ def transform_jobs(jobs: list[V1Job]) -> list[dict[str, Any]]:
                 "succeeded": getattr(status, "succeeded", None),
                 "failed": getattr(status, "failed", None),
                 "labels": _format_labels(job.metadata.labels),
+                "container_images": _template_images(
+                    job.spec.template if job.spec else None
+                ),
                 "_workload_parent_cronjob_id": cronjob_id,
                 # Standalone Jobs (no owning CronJob) anchor to their namespace.
                 "_workload_parent_namespace_name": (

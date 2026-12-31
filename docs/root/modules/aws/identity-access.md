@@ -15,6 +15,56 @@ Federated principals are discovered from IAM role trust policies. Cartography
 does not create a federated principal solely because it exists in an external
 identity provider.
 
+### Role trust policies
+
+`TRUSTS_AWS_PRINCIPAL` connects an `AWSRole` to each principal that its trust
+policy allows to assume it. The relationship exists only where an `Allow`
+statement grants that principal an assume-role action it can call, and no
+`Deny` without a `Condition` takes that action away. A `Deny` with a
+`Condition` is evaluated at request time, so it does not remove the
+relationship.
+
+`STS_ASSUMEROLE_ALLOW` connects a principal to a role that trusts it only when
+the principal's own policies also allow `sts:AssumeRole` on that role.
+Cartography evaluates those policies, including statements that use
+`NotResource`, as described in
+"Statement evaluation" in [Permissions Mapping](permissions-mapping.md).
+
+AWS evaluates the `Condition` blocks of a trust policy at request time, so
+Cartography records them instead of resolving them. `has_condition` is `false`
+when at least one statement grants the trust without a `Condition`. Otherwise,
+`condition_keys` lists the condition keys involved and `conditions` holds the
+raw `Condition` blocks as a JSON string.
+
+`has_external_id` is always set. It is `true` only when every statement that
+grants the trust requires the caller to pass an `sts:ExternalId`, the value a
+third party presents to show which customer it is acting for. Conditions that
+still match without one, such as `StringEqualsIfExists` or `StringNotEquals`,
+do not count. Only `sts:AssumeRole` accepts an external ID, so the property is
+relevant to trusts in other AWS accounts.
+
+Find roles that an AWS account outside the sync scope can assume without an
+external ID, which leaves them open to the confused deputy problem:
+
+```cypher
+MATCH (a:AWSAccount {inscope: true})-[:RESOURCE]->(role:AWSRole)
+      -[trust:TRUSTS_AWS_PRINCIPAL]->(p:AWSPrincipal)<-[:RESOURCE]-(ext:AWSAccount)
+WHERE coalesce(ext.inscope, false) <> true
+  AND trust.has_external_id = false
+RETURN role.arn, p.arn, trust.conditions
+```
+
+Find roles that trust GitHub Actions without a condition on the `sub` claim,
+which identifies the repository and workflow context, such as a branch or tag ref,
+an environment, or a pull request:
+
+```cypher
+MATCH (role:AWSRole)-[trust:TRUSTS_AWS_PRINCIPAL]->(idp:AWSFederatedPrincipal)
+WHERE idp.arn ENDS WITH ':oidc-provider/token.actions.githubusercontent.com'
+  AND NOT 'token.actions.githubusercontent.com:sub' IN trust.condition_keys
+RETURN role.arn, trust.has_condition, trust.conditions
+```
+
 ### CloudFormation execution permissions
 
 `CAN_EXEC` indicates that a principal is permitted to call
@@ -25,6 +75,27 @@ update with that execution role.
 When `role_arn` is absent, CloudFormation uses the caller's permissions.
 Treating every `CAN_EXEC` relationship as privilege escalation would therefore
 overstate access.
+
+### Enable CloudTrail management event relationships
+
+Cartography reads role assumptions and resource creations from CloudTrail event
+history with the `LookupEvents` API. Event history is on by default in every
+AWS account and Region, and it keeps management events for 90 days. You don't
+need to create a trail, an S3 bucket, or a CloudTrail Lake event data store.
+
+The `SecurityAudit` policy that Cartography already uses grants
+`cloudtrail:LookupEvents`. To enable these relationships, run Cartography with
+the lookback window, in hours:
+
+```bash
+cartography --aws-cloudtrail-management-events-lookback-hours LOOKBACK_HOURS
+```
+
+Replace `LOOKBACK_HOURS` with the number of hours of event history to read. The
+maximum that CloudTrail keeps is 2160 hours (90 days).
+
+If you don't set the lookback window, Cartography skips the CloudTrail
+management events sync.
 
 ### CloudTrail role-assumption evidence
 
@@ -38,6 +109,7 @@ Standard `AssumeRole` events connect an AWS principal to an IAM role:
   times_used,
   first_seen,
   last_seen,
+  last_event_id,
   lastused
 }]->(:AWSRole)
 ```
@@ -49,6 +121,7 @@ SAML assumptions connect an Identity Center user to the role that was used:
   times_used,
   first_seen_in_time_window,
   last_used,
+  last_event_id,
   lastupdated
 }]->(:AWSRole)
 ```
@@ -61,13 +134,84 @@ names:
   times_used,
   first_seen_in_time_window,
   last_used,
+  last_event_id,
   lastupdated
 }]->(:AWSRole)
 ```
 
 Generic web-identity providers are not currently modeled by that relationship.
+
+`last_event_id` holds the ID of the most recent CloudTrail event in the window.
+Use it to look up that event in CloudTrail.
+
 Take care with the property names: the standard, SAML, and web-identity
 relationships do not use one common timestamp vocabulary.
+
+### CloudTrail resource creation evidence
+
+CloudTrail management events also record which principal created a resource
+during the lookback window:
+
+```cypher
+(:AWSPrincipal)-[:CREATED {
+  created_at,
+  event_id,
+  event_name,
+  session_name,
+  lastupdated
+}]->(:AWSEC2Instance|AWSS3Bucket|AWSLambda|AWSRDSInstance|AWSSecretsManagerSecret|AWSRole)
+```
+
+| Event | Resource |
+|---|---|
+| `RunInstances` | `AWSEC2Instance` |
+| `CreateBucket` | `AWSS3Bucket` |
+| `CreateFunction20150331` | `AWSLambda` |
+| `CreateDBInstance` | `AWSRDSInstance` |
+| `CreateSecret` | `AWSSecretsManagerSecret` |
+| `CreateRole` | `AWSRole` |
+
+`event_id` holds the ID of the CloudTrail event that created the resource, and
+`created_at` holds its time.
+
+When the caller is an assumed role, the relationship starts at the role and
+`session_name` holds the role session name. For an IAM Identity Center
+permission set role, the session name is the user name. A user name is unique
+only within one identity store, so match the user through the role's
+`ALLOWED_BY` relationship.
+
+An id that is deleted and created again by another principal, such as a bucket
+name, can carry more than one `CREATED` relationship. The one with the latest
+`created_at` names the current creator. This query names the person who
+created each bucket:
+
+```cypher
+MATCH (principal:AWSPrincipal)-[created:CREATED]->(bucket:AWSS3Bucket)
+WITH bucket, principal, created ORDER BY created.created_at DESC
+WITH bucket, head(collect({principal: principal, created: created})) AS latest
+WITH bucket, latest.principal AS role, latest.created AS created
+MATCH (role)-[:ALLOWED_BY]->(user:AWSSSOUser {user_name: created.session_name})
+RETURN bucket.name, user.user_name, created.created_at
+```
+
+`ALLOWED_BY` reflects current assignments, so a creator whose assignment was
+removed does not match.
+
+Calls that failed and calls made by an AWS service, including a service-linked
+role such as Auto Scaling, create no relationship. A resource is linked only
+when the account being synced holds it.
+
+The creation relationships have the following limits:
+
+- IAM is a global service, and CloudTrail records `CreateRole` in one Region of
+  the partition (`us-east-1` for commercial accounts). Include that Region in
+  the sync to link roles to their creators.
+- At most 10,000 events are read for each event name and Region. Cartography
+  logs a warning when a query reaches that limit.
+- In `us-east-1`, S3 accepts `CreateBucket` for a bucket the caller's account
+  already owns, so a repeated call can replace the recorded creator.
+A `CREATED` relationship stays after its event leaves the lookback window,
+because the fact stays true. It is removed with the resource node.
 
 ### Identity Center assignments
 

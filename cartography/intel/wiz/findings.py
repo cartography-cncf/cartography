@@ -1,5 +1,7 @@
 import logging
-from time import monotonic
+import re
+from collections.abc import Iterable
+from collections.abc import Iterator
 from typing import Any
 
 import neo4j
@@ -7,6 +9,7 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.gcp.util import parse_compute_full_uri_to_partial_uri
 from cartography.intel.wiz.api import get_paginated
 from cartography.intel.wiz.util import epoch_days_ago_iso
 from cartography.intel.wiz.util import extract_cve_id
@@ -14,6 +17,8 @@ from cartography.intel.wiz.util import filter_by_project_ids
 from cartography.intel.wiz.util import project_ids
 from cartography.intel.wiz.util import project_names
 from cartography.models.wiz.findings import WizFindingSchema
+from cartography.models.wiz.findings import WizVulnerabilitySchema
+from cartography.util import run_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -22,6 +27,7 @@ FINDING_TYPE_VULNERABILITY = "VULNERABILITY"
 FINDING_TYPE_CONFIGURATION = "CONFIGURATION"
 FINDING_TYPE_DETECTION = "DETECTION"
 _FINDING_TYPE_KEY = "_wiz_finding_type"
+LOAD_BATCH_SIZE = 10000
 
 _VULNERABILITY_QUERY = """
 query WizVulnerabilityFindings($filterBy: VulnerabilityFindingFilters, $first: Int, $after: String, $orderBy: VulnerabilityFindingOrder) {
@@ -160,9 +166,9 @@ def get(
     token: str,
     since_iso: str | None = None,
     project_id_filter: list[str] | None = None,
-) -> list[dict[str, Any]]:
-    findings: list[dict[str, Any]] = []
-    vulnerability_filter: dict[str, Any] = {}
+    active_only: bool = False,
+) -> Iterator[list[dict[str, Any]]]:
+    vulnerability_filter: dict[str, Any] = {"status": ["OPEN"]} if active_only else {}
     if since_iso:
         vulnerability_filter["updatedAt"] = {"after": since_iso}
 
@@ -170,9 +176,9 @@ def get(
         "result": ["FAIL"],
         "severity": ["NONE", "LOW", "MEDIUM", "HIGH", "CRITICAL"],
         "status": (
-            ["OPEN", "IN_PROGRESS", "RESOLVED", "REJECTED"]
-            if since_iso
-            else ["OPEN", "IN_PROGRESS"]
+            ["OPEN", "IN_PROGRESS"]
+            if active_only
+            else ["OPEN", "IN_PROGRESS", "RESOLVED", "REJECTED"]
         ),
     }
     if since_iso:
@@ -212,8 +218,7 @@ def get(
             FINDING_TYPE_DETECTION,
         ),
     ):
-        start_time = monotonic()
-        raw_findings = get_paginated(
+        for raw_findings in get_paginated(
             session,
             graphql_url,
             token,
@@ -221,20 +226,11 @@ def get(
             connection_name,
             filter_by=filter_by,
             progress_label=f"{finding_type.lower()} findings",
-        )
-        logger.info(
-            "Fetched %d Wiz %s findings in %.2fs",
-            len(raw_findings),
-            finding_type.lower(),
-            monotonic() - start_time,
-        )
-        findings.extend(
-            _with_finding_type(
+        ):
+            yield _with_finding_type(
                 filter_by_project_ids(raw_findings, project_id_filter),
                 finding_type,
-            ),
-        )
-    return findings
+            )
 
 
 def _with_finding_type(
@@ -267,23 +263,113 @@ def get_finding_id(finding: dict[str, Any], tenant_id: str) -> str:
 def transform(
     raw_findings: list[dict[str, Any]],
     tenant_id: str,
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     result: list[dict[str, Any]] = []
+    vulnerabilities: dict[str, dict[str, Any]] = {}
     for finding in raw_findings:
         finding_type = finding.get(_FINDING_TYPE_KEY)
         if finding_type == FINDING_TYPE_VULNERABILITY:
-            result.append(_transform_vulnerability_finding(finding, tenant_id))
+            record = _transform_vulnerability_finding(finding, tenant_id)
+            vulnerability = _transform_vulnerability(finding, tenant_id)
+            if vulnerability:
+                vulnerabilities[vulnerability["id"]] = vulnerability
+                record["vulnerability_id"] = vulnerability["id"]
         elif finding_type == FINDING_TYPE_CONFIGURATION:
-            result.append(_transform_configuration_finding(finding, tenant_id))
+            record = _transform_configuration_finding(finding, tenant_id)
         elif finding_type == FINDING_TYPE_DETECTION:
-            result.append(_transform_detection(finding, tenant_id))
+            record = _transform_detection(finding, tenant_id)
         else:
             logger.warning(
                 "Skipping Wiz finding %s with unknown finding type %s",
                 finding.get("id"),
                 finding_type,
             )
-    return result
+            continue
+        result.append(record | _affected_asset_ids(record))
+    return result, list(vulnerabilities.values())
+
+
+def _transform_vulnerability(
+    finding: dict[str, Any],
+    tenant_id: str,
+) -> dict[str, Any] | None:
+    cve_id = _vulnerability_cve_id(finding)
+    key = cve_id or finding.get("name")
+    if not key:
+        return None
+    return {
+        # The prefix keeps this node apart from other sources' :CVE nodes, which
+        # WizFindingToCVERel matches by bare CVE ID. The tenant keeps one tenant's
+        # cleanup from deleting a vulnerability that another tenant still reports.
+        "id": f"WIZ|{tenant_id}|{key}",
+        "name": finding.get("name"),
+        "cve_id": cve_id,
+        "has_cve": str(cve_id is not None).lower(),
+        "cve_description": finding.get("CVEDescription"),
+        "cvss_severity": finding.get("CVSSSeverity"),
+        "exploitability_score": finding.get("exploitabilityScore"),
+        "impact_score": finding.get("impactScore"),
+        "has_exploit": finding.get("hasExploit"),
+        "has_cisa_kev_exploit": finding.get("hasCisaKevExploit"),
+    }
+
+
+def _vulnerability_cve_id(finding: dict[str, Any]) -> str | None:
+    return extract_cve_id(
+        finding.get("name"),
+        finding.get("detailedName"),
+        finding.get("description"),
+        finding.get("link"),
+    )
+
+
+_EC2_INSTANCE_ARN = re.compile(r"^arn:aws[a-z-]*:ec2:[^:]*:\d*:instance/i-[0-9a-f]+$")
+_LAMBDA_ARN = re.compile(r"^arn:aws[a-z-]*:lambda:[^:]*:\d*:function:[^:]+$")
+_AMI_ID = re.compile(r"^ami-[0-9a-f]+$")
+
+
+def _affected_asset_ids(record: dict[str, Any]) -> dict[str, str | None]:
+    resource_type = record.get("resource_type")
+    external_id = record.get("resource_external_id") or ""
+    region = record.get("resource_region")
+    # Detections carry no cloud platform, so a GCP instance is recognized by its
+    # Compute self link.
+    is_gcp_instance = (
+        resource_type == "VIRTUAL_MACHINE"
+        and external_id.startswith("https://www.googleapis.com/compute/")
+        and "/instances/" in external_id
+    )
+    return {
+        "affected_ec2_instance_arn": (
+            external_id
+            if resource_type == "VIRTUAL_MACHINE"
+            and _EC2_INSTANCE_ARN.match(external_id)
+            else None
+        ),
+        # AWSEC2Image IDs are regional: "<ami id>|<region>".
+        "affected_ami_id": (
+            f"{external_id}|{region}"
+            if resource_type == "VIRTUAL_MACHINE_IMAGE"
+            and _AMI_ID.match(external_id)
+            and region
+            else None
+        ),
+        "affected_lambda_arn": (
+            external_id
+            if resource_type == "SERVERLESS" and _LAMBDA_ARN.match(external_id)
+            else None
+        ),
+        "affected_gcp_instance_id": (
+            parse_compute_full_uri_to_partial_uri(external_id)
+            if is_gcp_instance
+            else None
+        ),
+        "affected_image_digest": (
+            external_id
+            if resource_type == "CONTAINER_IMAGE" and external_id.startswith("sha256:")
+            else None
+        ),
+    }
 
 
 def _transform_vulnerability_finding(
@@ -292,12 +378,7 @@ def _transform_vulnerability_finding(
 ) -> dict[str, Any]:
     asset = finding.get("vulnerableAsset") or {}
     projects = finding.get("projects") or asset.get("projects") or []
-    cve_id = extract_cve_id(
-        finding.get("name"),
-        finding.get("detailedName"),
-        finding.get("description"),
-        finding.get("link"),
-    )
+    cve_id = _vulnerability_cve_id(finding)
     return {
         "id": get_finding_id(finding, tenant_id),
         "finding_type": FINDING_TYPE_VULNERABILITY,
@@ -315,15 +396,8 @@ def _transform_vulnerability_finding(
         "description": finding.get("description"),
         "remediation": finding.get("remediation"),
         "cve_id": cve_id,
-        "has_cve": str(cve_id is not None).lower(),
         "is_security_issue": str(cve_id is None).lower(),
-        "cve_description": finding.get("CVEDescription"),
-        "cvss_severity": finding.get("CVSSSeverity"),
         "score": finding.get("score"),
-        "exploitability_score": finding.get("exploitabilityScore"),
-        "impact_score": finding.get("impactScore"),
-        "has_exploit": finding.get("hasExploit"),
-        "has_cisa_kev_exploit": finding.get("hasCisaKevExploit"),
         "detailed_name": finding.get("detailedName"),
         "version": finding.get("version"),
         "fixed_version": finding.get("fixedVersion"),
@@ -393,15 +467,8 @@ def _transform_configuration_finding(
         "remediation": finding.get("remediation")
         or rule.get("remediationInstructions"),
         "cve_id": None,
-        "has_cve": "false",
         "is_security_issue": "true",
-        "cve_description": None,
-        "cvss_severity": None,
         "score": None,
-        "exploitability_score": None,
-        "impact_score": None,
-        "has_exploit": None,
-        "has_cisa_kev_exploit": None,
         "detailed_name": None,
         "version": None,
         "fixed_version": None,
@@ -473,15 +540,8 @@ def _transform_detection(
         "description": finding.get("description"),
         "remediation": None,
         "cve_id": None,
-        "has_cve": "false",
         "is_security_issue": "true",
-        "cve_description": None,
-        "cvss_severity": None,
         "score": None,
-        "exploitability_score": None,
-        "impact_score": None,
-        "has_exploit": None,
-        "has_cisa_kev_exploit": None,
         "detailed_name": None,
         "version": None,
         "fixed_version": None,
@@ -589,13 +649,29 @@ def _names(records: list[dict[str, Any]]) -> list[str]:
 @timeit
 def load_findings(
     neo4j_session: neo4j.Session,
-    data: list[dict[str, Any]],
+    data: Iterable[dict[str, Any]],
     tenant_id: str,
     update_tag: int,
 ) -> None:
     load(
         neo4j_session,
         WizFindingSchema(),
+        data,
+        lastupdated=update_tag,
+        WIZ_TENANT_ID=tenant_id,
+    )
+
+
+@timeit
+def load_vulnerabilities(
+    neo4j_session: neo4j.Session,
+    data: list[dict[str, Any]],
+    tenant_id: str,
+    update_tag: int,
+) -> None:
+    load(
+        neo4j_session,
+        WizVulnerabilitySchema(),
         data,
         lastupdated=update_tag,
         WIZ_TENANT_ID=tenant_id,
@@ -610,6 +686,41 @@ def cleanup(
     GraphJob.from_node_schema(WizFindingSchema(), common_job_parameters).run(
         neo4j_session,
     )
+    GraphJob.from_node_schema(WizVulnerabilitySchema(), common_job_parameters).run(
+        neo4j_session,
+    )
+
+
+# DEPRECATED: migrates graphs synced by earlier versions; will be removed in v1.0.0.
+@timeit
+def migrate_legacy_cve_labels(
+    neo4j_session: neo4j.Session,
+    common_job_parameters: dict[str, Any],
+) -> None:
+    run_analysis_job(
+        "wiz_cve_migration.json",
+        neo4j_session,
+        common_job_parameters,
+    )
+
+
+def _transformed_batches(
+    pages: Iterable[list[dict[str, Any]]],
+    tenant_id: str,
+) -> Iterator[tuple[list[dict[str, Any]], list[dict[str, Any]]]]:
+    findings: list[dict[str, Any]] = []
+    vulnerabilities: dict[str, dict[str, Any]] = {}
+    for page in pages:
+        page_findings, page_vulnerabilities = transform(page, tenant_id)
+        findings.extend(page_findings)
+        vulnerabilities.update((v["id"], v) for v in page_vulnerabilities)
+        while len(findings) >= LOAD_BATCH_SIZE:
+            # Findings carried into the next batch link to vulnerabilities that
+            # this batch loads first.
+            yield findings[:LOAD_BATCH_SIZE], list(vulnerabilities.values())
+            findings, vulnerabilities = findings[LOAD_BATCH_SIZE:], {}
+    if findings:
+        yield findings, list(vulnerabilities.values())
 
 
 @timeit
@@ -624,6 +735,7 @@ def sync(
     lookback_days: int | None,
     project_id_filter: list[str] | None = None,
     *,
+    active_only: bool = False,
     do_cleanup: bool = True,
 ) -> None:
     logger.info("Syncing Wiz findings for tenant %s", tenant_id)
@@ -632,8 +744,19 @@ def sync(
         if lookback_days is not None
         else None
     )
-    raw_findings = get(session, graphql_url, token, since_iso, project_id_filter)
-    findings = transform(raw_findings, tenant_id)
-    load_findings(neo4j_session, findings, tenant_id, update_tag)
+    pages = get(
+        session,
+        graphql_url,
+        token,
+        since_iso,
+        project_id_filter,
+        active_only=active_only,
+    )
+    # Pages hold about 100 findings, so pages are grouped to keep each load one
+    # transaction of LOAD_BATCH_SIZE rows while holding no more than that in memory.
+    for findings, vulnerabilities in _transformed_batches(pages, tenant_id):
+        # Findings link to their vulnerability on load, so it must exist first.
+        load_vulnerabilities(neo4j_session, vulnerabilities, tenant_id, update_tag)
+        load_findings(neo4j_session, findings, tenant_id, update_tag)
     if do_cleanup:
         cleanup(neo4j_session, common_job_parameters)

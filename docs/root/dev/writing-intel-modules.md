@@ -29,7 +29,7 @@ canonical structure. Omit optional sections that do not apply instead of
 leaving empty headings.
 
 ```markdown
-# <Module> Configuration
+# <Module> configuration
 
 <!-- Briefly state what must be configured before this module can run. -->
 
@@ -45,11 +45,11 @@ leaving empty headings.
 
 <!-- Optional. Use subsections only when the module supports multiple methods. -->
 
-## Required Permissions
+## Required permissions
 
 <!-- Optional. Prefer a table for permissions. -->
 
-## Optional Permissions
+## Optional permissions
 
 <!-- Optional. State which feature each permission enables. -->
 
@@ -61,19 +61,19 @@ leaving empty headings.
 
 <!-- Required. Include at least one directly runnable command. -->
 
-## Input Artifacts
+## Input artifacts
 
 <!-- Optional for report- or file-backed modules. -->
 
-### Generate Input Artifacts
+### Generate input artifacts
 
 <!-- Optional. Explain how to create the artifacts Cartography consumes. -->
 
-### Input Format
+### Input format
 
 <!-- Optional. Document only setup-relevant format requirements. -->
 
-## Advanced Configuration
+## Advanced configuration
 
 <!-- Optional. Cover multi-account, multi-tenant, filtering, or alternate modes. -->
 
@@ -93,12 +93,18 @@ indirection. Prefer tables for permissions or when documenting three or more
 configuration options. Distinguish required permissions from optional
 permissions and explain any graceful degradation.
 
-Put module purpose, feature inventories, architecture, broad ingestion
-behavior, and ontology integration in `index.md`. Put Cypher investigations in
-`queries.md` or `examples.md`, and put post-ingestion analysis behavior in
-`analysis.md`. Node, relationship, and property documentation belongs in model
-docstrings and `PropertyRef.description`, which Sphinx uses to generate
-`schema.md`.
+A module's `index.md` contains only the page title and a toctree that lists
+`config`, `schema`, and any other pages of the module. Don't add prose to it.
+Node, relationship, and property documentation, including graph-model
+narratives and ingestion behavior, belongs in model docstrings and
+`PropertyRef.description`, which Sphinx uses to generate `schema.md`. Put Cypher
+investigations in `queries.md` or `examples.md`, put post-ingestion analysis
+behavior in `analysis.md`, and put any other topic on its own page in the
+toctree. A deprecated module is the one exception: its `index.md` keeps the
+deprecation notice and the link to the replacement module above the toctree.
+
+Write documentation in the
+[Google developer documentation style](https://developers.google.com/style).
 
 ## Sync = Get, Transform, Load, Cleanup
 
@@ -111,6 +117,31 @@ from a resource provider API, which is GCP in this particular example.
 
 `get` should be "dumb" in the sense that it should not handle retry logic or data
 manipulation. It should also raise an exception if it's not able to complete successfully.
+
+#### Stream large collections
+
+When the API paginates and the result grows with the tenant, such as findings,
+vulnerabilities, or Kubernetes objects, `get` yields one page at a time instead of
+returning one list. `sync` transforms each page as it arrives and passes the
+resulting generator to `load()`, which writes it in batches of 10,000 rows:
+
+```python
+def sync(neo4j_session, api_key, tenant_id, update_tag, common_job_parameters):
+    load_users(
+        neo4j_session,
+        (user for page in get(api_key, tenant_id) for user in transform(page)),
+        tenant_id,
+        update_tag,
+    )
+    cleanup(neo4j_session, common_job_parameters)
+```
+
+A sync that holds every raw record, and then a transformed copy of each, needs
+memory in proportion to the tenant, and a large tenant runs it out of memory before
+the first write. Raise on any page error rather than returning the pages fetched so
+far: an error stops `sync` before cleanup, while a partial list lets cleanup delete
+every node on the pages that were never read. The `create-module` agent skill lists
+the full rules in `references/sync-pattern.md`.
 
 ### Transform
 
@@ -357,6 +388,7 @@ ECR (and other container registries) store different types of artifacts that sha
 | `image` | `Image` | Standard container image |
 | `attestation` | `ImageAttestation` | SLSA/Sigstore attestation |
 | `manifest_list` | `ImageManifestList` | Multi-arch manifest list |
+| `artifact` | none | Another OCI artifact, such as a Helm chart (Azure Container Registry) |
 
 Without conditional labels, we cannot accurately map these to distinct ontology
 types. An `AWSECRImage` node with `type: "attestation"` should be labeled as
@@ -712,11 +744,18 @@ When `cascade_delete=True`, the cleanup query becomes:
 
 ```cypher
 WHERE n.lastupdated <> $UPDATE_TAG
-WITH n LIMIT $LIMIT_SIZE
-OPTIONAL MATCH (n)-[:RESOURCE]->(child)
-WHERE child IS NULL OR child.lastupdated <> $UPDATE_TAG
-DETACH DELETE child, n;
+WITH n LIMIT $SCAN_LIMIT_SIZE
+CALL (n) {
+    CALL (n) {
+        OPTIONAL MATCH (n)-[:RESOURCE]->(child)
+        WITH child WHERE child IS NOT NULL AND child.lastupdated <> $UPDATE_TAG
+        DETACH DELETE child
+    }
+    DETACH DELETE n
+} IN TRANSACTIONS OF $LIMIT_SIZE ROWS;
 ```
+
+Every cleanup query that `GraphJob.from_node_schema` generates deletes in batches this way: one scan deletes up to `$SCAN_LIMIT_SIZE` stale rows and commits every `$LIMIT_SIZE` (the job's `iterationsize`), and the job reruns the query until it deletes nothing.
 
 **When to use cascade_delete:**
 

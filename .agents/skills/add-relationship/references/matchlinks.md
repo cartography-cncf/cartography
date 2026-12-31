@@ -67,7 +67,7 @@ For findings that connect to packages with remediation metadata that doesn't bel
 ```python
 finding_to_package_data = [
     {
-        "findingarn": "arn:aws:inspector2:us-east-1:123456789012:finding/abc123",
+        "contentid": "3f2a9c41d6e8b0a75c1e4d92b6a8f017",
         "packageid": "openssl|0:1.1.1k-1.el8.x86_64",
         "filePath": "/usr/lib64/libssl.so.1.1",
         "fixedInVersion": "0:1.1.1l-1.el8",
@@ -77,7 +77,7 @@ finding_to_package_data = [
 
 
 @dataclass(frozen=True)
-class InspectorFindingToPackageRelProperties(CartographyRelProperties):
+class InspectorFindingContentToPackageRelProperties(CartographyRelProperties):
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
     _sub_resource_label: PropertyRef = PropertyRef("_sub_resource_label", set_in_kwargs=True)
     _sub_resource_id: PropertyRef = PropertyRef("_sub_resource_id", set_in_kwargs=True)
@@ -87,18 +87,18 @@ class InspectorFindingToPackageRelProperties(CartographyRelProperties):
 
 
 @dataclass(frozen=True)
-class InspectorFindingToPackageMatchLink(CartographyRelSchema):
+class InspectorFindingContentToPackageMatchLink(CartographyRelSchema):
     target_node_label: str = "AWSInspectorPackage"
     target_node_matcher: TargetNodeMatcher = make_target_node_matcher({
         "id": PropertyRef("packageid"),
     })
-    source_node_label: str = "AWSInspectorFinding"
+    source_node_label: str = "AWSInspectorFindingContent"
     source_node_matcher: SourceNodeMatcher = make_source_node_matcher({
-        "id": PropertyRef("findingarn"),
+        "id": PropertyRef("contentid"),
     })
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "HAS"
-    properties: InspectorFindingToPackageRelProperties = InspectorFindingToPackageRelProperties()
+    properties: InspectorFindingContentToPackageRelProperties = InspectorFindingContentToPackageRelProperties()
 ```
 
 ## Required MatchLink properties

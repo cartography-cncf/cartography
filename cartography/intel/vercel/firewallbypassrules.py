@@ -7,6 +7,7 @@ import requests
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.vercel.util import paginated_get
+from cartography.intel.vercel.util import team_scoped_user_id
 from cartography.models.vercel.firewallbypassrule import VercelFirewallBypassRuleSchema
 from cartography.util import timeit
 
@@ -28,7 +29,7 @@ def sync(
     )
     load_firewall_bypass_rules(
         neo4j_session,
-        rules,
+        transform(rules, common_job_parameters["TEAM_ID"]),
         project_id,
         common_job_parameters["UPDATE_TAG"],
     )
@@ -49,6 +50,20 @@ def get(
         team_id,
         params={"projectId": project_id},
     )
+
+
+def transform(rules: list[dict[str, Any]], team_id: str) -> list[dict[str, Any]]:
+    return [
+        {
+            **rule,
+            "actor_user_id": (
+                team_scoped_user_id(team_id, rule["ActorId"])
+                if rule.get("ActorId")
+                else None
+            ),
+        }
+        for rule in rules
+    ]
 
 
 @timeit

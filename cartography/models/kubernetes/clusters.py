@@ -33,6 +33,35 @@ class KubernetesClusterNodeProperties(CartographyNodeProperties):
         extra_index=True,
         description="Identifier for the cluster fetched from the kubeconfig context. For EKS clusters this should be the `arn`.",
     )
+    service_account_issuer: PropertyRef = PropertyRef(
+        "service_account_issuer",
+        description="`issuer` from the Kubernetes API server's `/.well-known/openid-configuration` ServiceAccount discovery document. Only collected for GKE clusters.",
+    )
+    service_account_jwks_uri: PropertyRef = PropertyRef(
+        "service_account_jwks_uri",
+        description="`jwks_uri` from the Kubernetes API server's `/.well-known/openid-configuration` ServiceAccount discovery document. Only collected for GKE clusters.",
+    )
+    gke_resource_name: PropertyRef = PropertyRef(
+        "gke_resource_name",
+        extra_index=True,
+        description="GKE cluster resource name (`projects/{project}/locations/{location}/clusters/{name}`) from the GKE API `projects.locations.clusters.get` response; null for non-GKE clusters.",
+    )
+    gke_uid: PropertyRef = PropertyRef(
+        "gke_uid",
+        description="GKE API `Cluster.id`: the immutable Google-generated cluster identifier.",
+    )
+    workload_pool: PropertyRef = PropertyRef(
+        "workload_pool",
+        description="GKE API `Cluster.workloadIdentityConfig.workloadPool` (e.g. `PROJECT_ID.svc.id.goog`); null when Workload Identity Federation for GKE is disabled.",
+    )
+    azure_subscription_id: PropertyRef = PropertyRef(
+        "azure_subscription_id",
+        description="Lowercased Azure subscription ID from the `spec.providerID` of an AKS cluster's nodes; null for non-AKS clusters.",
+    )
+    azure_resource_group: PropertyRef = PropertyRef(
+        "azure_resource_group",
+        description="Lowercased node resource group from the `spec.providerID` of an AKS cluster's nodes; null for non-AKS clusters.",
+    )
     version: PropertyRef = PropertyRef(
         "git_version",
         description="Git version of the Kubernetes cluster (e.g. v1.27.3).",
@@ -85,7 +114,7 @@ class KubernetesClusterNodeProperties(CartographyNodeProperties):
     )
     kubeconfig_tls_configuration_status: PropertyRef = PropertyRef(
         "kubeconfig_tls_configuration_status",
-        description="Derived kubeconfig TLS posture (`valid_config`, `insecure_skip_tls`, `missing_ca_material`, `unknown`).",
+        description="Derived kubeconfig TLS posture (`valid_config`, `insecure_skip_tls`, `missing_ca_material`, `public_ca`, `unknown`).",
     )
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
 
@@ -112,6 +141,54 @@ class KubernetesClusterToEKSClusterRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class KubernetesClusterToGKEClusterRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+# (:GKECluster)-[:MAPS_TO]->(:KubernetesCluster)
+class KubernetesClusterToGKEClusterRel(CartographyRelSchema):
+    """Links a GKE cluster to the Kubernetes cluster it hosts. Only created when the Kubernetes sync fetched GKE metadata for the cluster."""
+
+    target_node_label: str = "GKECluster"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"resource_name": PropertyRef("gke_resource_name")}
+    )
+    direction: LinkDirection = LinkDirection.INWARD
+    rel_label: str = "MAPS_TO"
+    properties: KubernetesClusterToGKEClusterRelProperties = (
+        KubernetesClusterToGKEClusterRelProperties()
+    )
+
+
+@dataclass(frozen=True)
+class KubernetesClusterToAKSClusterRelProperties(CartographyRelProperties):
+    lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+
+
+@dataclass(frozen=True)
+# (:AzureKubernetesCluster)-[:MAPS_TO]->(:KubernetesCluster)
+class KubernetesClusterToAKSClusterRel(CartographyRelSchema):
+    """Links an AKS cluster to the Kubernetes cluster it hosts. The Kubernetes API doesn't report the Azure resource ID, so the link matches on the subscription and the node resource group, which no two AKS clusters share."""
+
+    target_node_label: str = "AzureKubernetesCluster"
+    # Azure and the kubelet report these with different casing.
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {
+            "subscription_id": PropertyRef("azure_subscription_id", ignore_case=True),
+            "node_resource_group": PropertyRef(
+                "azure_resource_group", ignore_case=True
+            ),
+        }
+    )
+    direction: LinkDirection = LinkDirection.INWARD
+    rel_label: str = "MAPS_TO"
+    properties: KubernetesClusterToAKSClusterRelProperties = (
+        KubernetesClusterToAKSClusterRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class KubernetesClusterSchema(CartographyNodeSchema):
     "A Kubernetes cluster discovered from a kubeconfig context."
 
@@ -119,5 +196,9 @@ class KubernetesClusterSchema(CartographyNodeSchema):
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([COMPUTE_CLUSTER])
     properties: KubernetesClusterNodeProperties = KubernetesClusterNodeProperties()
     other_relationships: OtherRelationships = OtherRelationships(
-        [KubernetesClusterToEKSClusterRel()]
+        [
+            KubernetesClusterToEKSClusterRel(),
+            KubernetesClusterToGKEClusterRel(),
+            KubernetesClusterToAKSClusterRel(),
+        ]
     )

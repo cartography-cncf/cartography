@@ -7,12 +7,11 @@ import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
+from cartography.intel.openai.util import org_scoped_user_id
 from cartography.intel.openai.util import paginated_get
+from cartography.intel.openai.util import REQUEST_TIMEOUT
 from cartography.models.openai.apikey import OpenAIApiKeySchema
 from cartography.util import timeit
-
-# Connect and read timeouts of 60 seconds each; see https://requests.readthedocs.io/en/master/user/advanced/#timeouts
-_TIMEOUT = (60, 60)
 
 
 @timeit
@@ -27,7 +26,7 @@ def sync(
         common_job_parameters["BASE_URL"],
         project_id,
     )
-    transformed_apikeys = transform(apikeys)
+    transformed_apikeys = transform(apikeys, common_job_parameters["ORG_ID"])
     load_apikeys(
         neo4j_session,
         transformed_apikeys,
@@ -51,18 +50,22 @@ def get(
                 base_url=base_url,
                 project_id=project_id,
             ),
-            timeout=_TIMEOUT,
+            timeout=REQUEST_TIMEOUT,
         )
     )
 
 
 def transform(
     apikeys: List[Dict[str, Any]],
+    org_id: str,
 ) -> List[Dict[str, Any]]:
     result: List[Dict[str, Any]] = []
     for apikey in apikeys:
         if apikey["owner"]["type"] == "user":
-            apikey["owner_user_id"] = apikey["owner"]["user"]["id"]
+            # OpenAI marks the owner's user object optional; without it the key has no owner edge.
+            user_id = (apikey["owner"].get("user") or {}).get("id")
+            if user_id:
+                apikey["owner_user_id"] = org_scoped_user_id(org_id, user_id)
         else:
             apikey["owner_sa_id"] = apikey["owner"]["service_account"]["id"]
         result.append(apikey)

@@ -54,7 +54,7 @@ class SubImageAPIKeyToTenantRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class SubImageAPIKeySchema(CartographyNodeSchema):
-    """An API key configured in SubImage."""
+    """An API key configured in Subimage."""
 
     label: str = "SubImageAPIKey"
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels([API_KEY])

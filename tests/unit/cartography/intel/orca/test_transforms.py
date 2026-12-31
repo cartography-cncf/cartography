@@ -137,6 +137,68 @@ def test_alert_transform_normalizes_identifiers_and_timestamps() -> None:
     assert result["created_at"] == datetime.fromisoformat("2026-08-02T12:00:00+00:00")
 
 
+@pytest.mark.parametrize(
+    "status",
+    ["closed", "dismissed", " Closed ", "DISMISSED", "close", "dismiss"],
+)  # type: ignore[misc]
+def test_alert_transform_skips_terminal_statuses(status: str) -> None:
+    # Arrange
+    raw = deepcopy(ALERTS[0])
+    raw["data"]["Status"] = {"value": status}
+
+    # Act
+    result = alerts.transform([raw], ORGANIZATION_ID)
+
+    # Assert
+    assert result == []
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["OPEN", "in_progress", "unexpected", None],
+)  # type: ignore[misc]
+def test_alert_transform_retains_non_terminal_statuses(status: str | None) -> None:
+    # Arrange
+    raw = deepcopy(ALERTS[0])
+    raw["data"]["Status"] = {"value": status}
+
+    # Act
+    result = alerts.transform([raw], ORGANIZATION_ID)
+
+    # Assert
+    assert [alert["status"] for alert in result] == [status]
+
+
+def test_alert_transform_retains_alert_without_status() -> None:
+    # Arrange
+    raw = deepcopy(ALERTS[0])
+    raw["data"].pop("Status")
+
+    # Act
+    result = alerts.transform([raw], ORGANIZATION_ID)
+
+    # Assert
+    assert [alert["status"] for alert in result] == [None]
+
+
+def test_alert_cleanup_uses_bounded_iteration_size(mocker) -> None:
+    # Arrange
+    from_node_schema = mocker.patch(
+        "cartography.intel.orca.alerts.GraphJob.from_node_schema",
+    )
+    neo4j_session = mocker.MagicMock()
+
+    # Act
+    alerts.cleanup(
+        neo4j_session,
+        {"UPDATE_TAG": 12345, "ORCA_ORGANIZATION_ID": ORGANIZATION_ID},
+    )
+
+    # Assert
+    assert from_node_schema.call_args.kwargs["iterationsize"] == 2000
+    from_node_schema.return_value.run.assert_called_once_with(neo4j_session)
+
+
 def test_alert_transform_reports_missing_alert_id() -> None:
     # Arrange
     raw = deepcopy(ALERTS[0])
@@ -231,15 +293,28 @@ def test_alert_transform_does_not_choose_an_ambiguous_inventory(caplog) -> None:
 
 def test_vulnerability_transform_is_stable_and_splits_explicit_cves() -> None:
     # Arrange
-    raw = {**VULNERABILITIES[0], "CveId": [CVE_ID_1.lower(), "CVE-2026-99999"]}
+    raw = {
+        **VULNERABILITIES[0],
+        "CveId": [CVE_ID_1.lower(), "CVE-2026-99999_1", "CVE-2026-99999_2"],
+    }
 
     # Act
     first = vulnerabilities.transform([raw], ORGANIZATION_ID)
     second = vulnerabilities.transform([raw], ORGANIZATION_ID)
+    cves = vulnerabilities.transform_cves([raw], ORGANIZATION_ID)
 
     # Assert
     assert [item["id"] for item in first] == [item["id"] for item in second]
+    assert len(first) == 2
     assert {item["cve_id"] for item in first} == {CVE_ID_1, "CVE-2026-99999"}
+    assert {(item["cve_id"], item["vulnerability_id"]) for item in first} == {
+        (cve["cve_id"], cve["id"]) for cve in cves
+    }
+    assert {cve["id"] for cve in cves} == {
+        f"orca:{ORGANIZATION_ID}:cve:{CVE_ID_1}",
+        f"orca:{ORGANIZATION_ID}:cve:CVE-2026-99999",
+    }
+    assert all(cve["trending"] is False for cve in cves)
     assert {item["target_orca_asset_unique_id"] for item in first} == {
         ASSET_UNIQUE_ID_1
     }
@@ -248,11 +323,61 @@ def test_vulnerability_transform_is_stable_and_splits_explicit_cves() -> None:
     assert {item["target_arn"] for item in first} == {TARGET_ARN_1}
     assert {item["target_name"] for item in first} == {"synthetic-app-server"}
     assert all(item["patch_available"] is True for item in first)
-    assert all(item["trending"] is False for item in first)
     assert all(
         item["first_seen"] == datetime.fromisoformat("2026-08-04T12:00:00+00:00")
         for item in first
     )
+
+
+@pytest.mark.parametrize(
+    ("target_type", "arn", "provider_id", "expected"),
+    [
+        (
+            "AwsEc2Instance",
+            TARGET_ARN_1,
+            PROVIDER_ID_1,
+            {"affected_ec2_instance_arn": TARGET_ARN_1},
+        ),
+        (
+            "AwsLambdaFunction",
+            "arn:aws:lambda:us-west-2:111122223333:function:handler",
+            "arn:aws:lambda:us-west-2:111122223333:function:handler",
+            {
+                "affected_lambda_arn": (
+                    "arn:aws:lambda:us-west-2:111122223333:function:handler"
+                ),
+            },
+        ),
+        ("AwsEc2Image", None, "ami-0abc", {"affected_ami_id": "ami-0abc|us-west-2"}),
+        ("AwsEcrImage", None, "ecr-repository-app-tag", {}),
+    ],
+)  # type: ignore[misc]
+def test_vulnerability_transform_extracts_affected_asset_id(
+    target_type: str,
+    arn: str | None,
+    provider_id: str,
+    expected: dict[str, str],
+) -> None:
+    # Arrange
+    raw = {
+        **VULNERABILITIES[0],
+        "Inventory": {
+            **VULNERABILITIES[0]["Inventory"],
+            "Type": target_type,
+            "Arn": arn,
+            "UiUniqueField": provider_id,
+        },
+    }
+
+    # Act
+    result = vulnerabilities.transform([raw], ORGANIZATION_ID)[0]
+
+    # Assert
+    assert {
+        key: value
+        for key, value in result.items()
+        if key.startswith("affected_") and value is not None
+    } == expected
 
 
 def test_vulnerability_identity_ignores_nonidentity_target_context() -> None:
@@ -382,21 +507,37 @@ def test_vulnerability_sync_skips_duplicate_identity_across_pages(
     )
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"CveId": "GHSA-not-a-cve"},
-        {"CveId": "CVE-not-valid"},
-        {"Inventory": {}},
-    ],
-)  # type: ignore[misc]
-def test_vulnerability_transform_rejects_missing_canonical_identity(change) -> None:
+def test_vulnerability_transform_rejects_missing_target_identity() -> None:
     # Arrange
-    raw = {**VULNERABILITIES[0], **change}
+    raw = {**VULNERABILITIES[0], "Inventory": {}}
 
     # Act and assert
     with pytest.raises((KeyError, ValueError)):
         vulnerabilities.transform([raw], ORGANIZATION_ID)
+
+
+@pytest.mark.parametrize(
+    "cve_id",
+    ["GHSA-not-a-cve", "CVE-not-valid", "CVE-2026-0001-extra", None],
+)  # type: ignore[misc]
+def test_vulnerability_transform_skips_rows_without_canonical_cve(
+    cve_id: Any,
+    caplog,
+) -> None:
+    # Arrange
+    raw = [{**VULNERABILITIES[0], "CveId": cve_id}, VULNERABILITIES[0]]
+
+    # Act
+    result = vulnerabilities.transform(raw, ORGANIZATION_ID)
+    cves = vulnerabilities.transform_cves(raw, ORGANIZATION_ID)
+
+    # Assert
+    assert {item["cve_id"] for item in result} == {CVE_ID_1}
+    assert [cve["cve_id"] for cve in cves] == [CVE_ID_1]
+    assert "Skipped 1 Orca vulnerability rows without a canonical CVE id" in (
+        caplog.text
+    )
+    assert repr(cve_id) in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -425,17 +566,18 @@ def test_vulnerability_transform_patch_availability(
 
 
 @pytest.mark.parametrize(
-    ("field", "value"),
+    ("transform", "field", "value"),
     [
-        ("PatchAvailable", "perhaps"),
-        ("PatchAvailable", ["Extended"]),
-        ("PatchAvailable", {"value": "Extended"}),
-        ("HasExploit", "Extended"),
-        ("CisaKev", "Extended"),
-        ("Trending", "Extended"),
+        (vulnerabilities.transform, "PatchAvailable", "perhaps"),
+        (vulnerabilities.transform, "PatchAvailable", ["Extended"]),
+        (vulnerabilities.transform, "PatchAvailable", {"value": "Extended"}),
+        (vulnerabilities.transform_cves, "HasExploit", "Extended"),
+        (vulnerabilities.transform_cves, "CisaKev", "Extended"),
+        (vulnerabilities.transform_cves, "Trending", "Extended"),
     ],
 )  # type: ignore[misc]
 def test_vulnerability_transform_rejects_unknown_boolean_values(
+    transform: Any,
     field: str,
     value: Any,
 ) -> None:
@@ -444,23 +586,24 @@ def test_vulnerability_transform_rejects_unknown_boolean_values(
 
     # Act and assert
     with pytest.raises(ValueError, match="Unexpected Orca boolean"):
-        vulnerabilities.transform([raw], ORGANIZATION_ID)
+        transform([raw], ORGANIZATION_ID)
 
 
 @pytest.mark.parametrize(
-    ("field", "expected_type"),
+    ("transform", "field", "expected_type"),
     [
-        ("Description", "string"),
-        ("CvssSource", "string"),
-        ("CvssScore", "number"),
-        ("CvssSeverity", "string"),
-        ("CvssVector", "string"),
-        ("EpssPercentile", "number"),
-        ("EpssProbability", "number"),
-        ("UpstreamDisposition", "string"),
+        (vulnerabilities.transform_cves, "Description", "string"),
+        (vulnerabilities.transform, "CvssSource", "string"),
+        (vulnerabilities.transform, "CvssScore", "number"),
+        (vulnerabilities.transform, "CvssSeverity", "string"),
+        (vulnerabilities.transform, "CvssVector", "string"),
+        (vulnerabilities.transform, "EpssPercentile", "number"),
+        (vulnerabilities.transform, "EpssProbability", "number"),
+        (vulnerabilities.transform, "UpstreamDisposition", "string"),
     ],
 )  # type: ignore[misc]
 def test_vulnerability_transform_rejects_malformed_scalars(
+    transform: Any,
     field: str,
     expected_type: str,
 ) -> None:
@@ -473,7 +616,7 @@ def test_vulnerability_transform_rejects_malformed_scalars(
         ValueError,
         match=rf"Orca vulnerability.{field} must be a {expected_type}",
     ):
-        vulnerabilities.transform([raw], ORGANIZATION_ID)
+        transform([raw], ORGANIZATION_ID)
 
 
 def test_vulnerability_transform_rejects_non_string_package_identity() -> None:
@@ -528,3 +671,29 @@ def test_vulnerability_query_matches_official_serving_layer_shape() -> None:
     }
     assert query["additional_models[]"] == ["InstalledPackage", "Inventory"]
     assert query["flat_json"] is True
+
+
+def test_vulnerability_cleanup_uses_bounded_iteration_size(mocker) -> None:
+    # Arrange
+    from_node_schema = mocker.patch(
+        "cartography.intel.orca.vulnerabilities.GraphJob.from_node_schema",
+    )
+    neo4j_session = mocker.MagicMock()
+
+    # Act
+    vulnerabilities.cleanup(
+        neo4j_session,
+        {"UPDATE_TAG": 12345, "ORCA_ORGANIZATION_ID": ORGANIZATION_ID},
+    )
+
+    # Assert
+    assert [
+        call.kwargs["iterationsize"] for call in from_node_schema.call_args_list
+    ] == [vulnerabilities.CLEANUP_ITERATION_SIZE] * 3
+    assert (
+        from_node_schema.return_value.run.call_args_list
+        == [
+            mocker.call(neo4j_session),
+        ]
+        * 3
+    )

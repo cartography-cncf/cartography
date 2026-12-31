@@ -23,13 +23,20 @@ _PER_PAGE = 1000
 Jurisdiction = Literal["default", "eu", "fedramp"]
 
 # Every R2 call is scoped to a single jurisdiction through the
-# `cf-r2-jurisdiction` header, which the SDK sets from its `jurisdiction`
-# argument and defaults to `default`. Jurisdictions are separate namespaces, so
-# one listing only reports the buckets of one of them and the same bucket name
-# can exist in several. Each one is therefore listed on its own.
+# `cf-r2-jurisdiction` header, which the API defaults to `default`. Jurisdictions
+# are separate namespaces, so one listing only reports the buckets of one of them
+# and the same bucket name can exist in several. Each one is therefore listed on
+# its own.
 # See https://developers.cloudflare.com/r2/reference/data-location/
 _DEFAULT_JURISDICTION: Jurisdiction = "default"
 _JURISDICTIONS: tuple[Jurisdiction, ...] = ("default", "eu", "fedramp")
+
+
+def _jurisdiction_header(jurisdiction: Jurisdiction) -> Dict[str, str]:
+    # The SDK renamed its keyword for this header from `jurisdiction` to
+    # `cf_r2_jurisdiction` in 5.8.0, and the supported SDK range spans both names.
+    # Every release accepts `extra_headers`, so the header is sent directly.
+    return {"cf-r2-jurisdiction": jurisdiction}
 
 
 @timeit
@@ -118,7 +125,7 @@ def get_jurisdiction_buckets(
     page_params: Dict[str, Any] = {
         "account_id": account_id,
         "per_page": _PER_PAGE,
-        "jurisdiction": jurisdiction,
+        "extra_headers": _jurisdiction_header(jurisdiction),
     }
     while True:
         try:
@@ -168,7 +175,7 @@ def get_managed_domain(
         return client.r2.buckets.domains.managed.list(
             bucket_name,
             account_id=account_id,
-            jurisdiction=jurisdiction,
+            extra_headers=_jurisdiction_header(jurisdiction),
         ).to_dict()
     except APIError:
         # A token without the R2 domain scope must not abort the whole sync: the
@@ -195,7 +202,7 @@ def get_custom_domains(
         response = client.r2.buckets.domains.custom.list(
             bucket_name,
             account_id=account_id,
-            jurisdiction=jurisdiction,
+            extra_headers=_jurisdiction_header(jurisdiction),
         )
     except APIError:
         logger.warning(

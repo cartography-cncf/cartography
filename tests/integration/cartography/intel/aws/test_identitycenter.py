@@ -1,8 +1,13 @@
+import json
+from io import BytesIO
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+import boto3
 import botocore.exceptions
 import pytest
+from botocore.awsrequest import AWSResponse
+from urllib3 import HTTPResponse
 
 import cartography.intel.aws.identitycenter
 import tests.data.aws.identitycenter
@@ -20,6 +25,7 @@ from cartography.intel.aws.identitycenter import transform_sso_users
 from cartography.models.aws.iam.role import AWSRoleSchema
 from cartography.models.aws.identitycenter.awssogroup import AWSSSOGroupSchema
 from cartography.models.aws.identitycenter.awsssouser import AWSSSOUserSchema
+from tests.integration.cartography.intel.aws.common import create_test_account
 from tests.integration.util import check_nodes
 from tests.integration.util import check_rels
 
@@ -42,9 +48,36 @@ def test_load_sso_users(neo4j_session):
     )
 
     # Use check_nodes to verify that the SSO users are correctly loaded
-    assert check_nodes(neo4j_session, "AWSSSOUser", ["id", "external_id"]) == {
-        ("aaaaaaaa-a0d1-aaac-5af0-59c813ec7671", "00aaaaabbbbb")
+    assert check_nodes(
+        neo4j_session,
+        "AWSSSOUser",
+        ["id", "external_id", "user_status", "_ont_active"],
+    ) == {
+        ("aaaaaaaa-a0d1-aaac-5af0-59c813ec7671", "00aaaaabbbbb", "ENABLED", True),
+        ("bbbbbbbb-a0d1-aaac-5af0-59c813ec7671", "00bbbbbccccc", "DISABLED", False),
     }
+
+
+def test_load_sso_users_without_status_leaves_active_unknown(neo4j_session):
+    neo4j_session.run("MATCH (u:AWSSSOUser) DETACH DELETE u")
+    user = {
+        "UserName": "test.user3@example.com",
+        "UserId": "cccccccc-a0d1-aaac-5af0-59c813ec7671",
+        "IdentityStoreId": "d-1234567890",
+    }
+
+    load_sso_users(
+        neo4j_session,
+        transform_sso_users([user]),
+        "d-1234567890",
+        "us-west-2",
+        TEST_ACCOUNT_ID,
+        "test_tag",
+    )
+
+    assert check_nodes(
+        neo4j_session, "AWSSSOUser", ["id", "user_status", "_ont_active"]
+    ) == {("cccccccc-a0d1-aaac-5af0-59c813ec7671", None, None)}
 
 
 def test_load_sso_groups(neo4j_session):
@@ -423,13 +456,17 @@ def test_permission_set_to_role_us_east_1(neo4j_session):
     mock_role = tests.data.aws.identitycenter.MOCK_AWS_ROLE_US_EAST_1
     role_data = [
         {
-            "arn": mock_role["Arn"],
-            "name": mock_role["RoleName"],
-            "roleid": mock_role["RoleId"],
-            "path": mock_role["Path"],
-            "createdate": str(mock_role["CreateDate"]),
+            "arn": role["Arn"],
+            "name": role["RoleName"],
+            "roleid": role["RoleId"],
+            "path": role["Path"],
+            "createdate": str(role["CreateDate"]),
             "trusted_aws_principals": [],
         }
+        for role in (
+            mock_role,
+            tests.data.aws.identitycenter.MOCK_AWS_ROLE_PREFIX_COLLISION_US_EAST_1,
+        )
     ]
     load(
         neo4j_session,
@@ -472,7 +509,7 @@ def test_permission_set_to_role_us_east_1(neo4j_session):
     assert len(permission_sets) == 1
     assert (
         permission_sets[0]["RoleHint"]
-        == ":role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess"
+        == ":role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_"
     )
 
     # Load permission sets - should create ASSIGNED_TO_ROLE relationship
@@ -485,7 +522,7 @@ def test_permission_set_to_role_us_east_1(neo4j_session):
         "test_tag",
     )
 
-    # Verify ASSIGNED_TO_ROLE relationship exists
+    # Only the permission set's own role is linked, not the prefix-collision role
     assert check_rels(
         neo4j_session,
         "AWSPermissionSet",
@@ -511,13 +548,17 @@ def test_permission_set_to_role_us_west_2(neo4j_session):
     mock_role = tests.data.aws.identitycenter.MOCK_AWS_ROLE_US_WEST_2
     role_data = [
         {
-            "arn": mock_role["Arn"],
-            "name": mock_role["RoleName"],
-            "roleid": mock_role["RoleId"],
-            "path": mock_role["Path"],
-            "createdate": str(mock_role["CreateDate"]),
+            "arn": role["Arn"],
+            "name": role["RoleName"],
+            "roleid": role["RoleId"],
+            "path": role["Path"],
+            "createdate": str(role["CreateDate"]),
             "trusted_aws_principals": [],
         }
+        for role in (
+            mock_role,
+            tests.data.aws.identitycenter.MOCK_AWS_ROLE_PREFIX_COLLISION_US_WEST_2,
+        )
     ]
     load(
         neo4j_session,
@@ -560,7 +601,7 @@ def test_permission_set_to_role_us_west_2(neo4j_session):
     assert len(permission_sets) == 1
     assert (
         permission_sets[0]["RoleHint"]
-        == ":role/aws-reserved/sso.amazonaws.com/us-west-2/AWSReservedSSO_AdministratorAccess"
+        == ":role/aws-reserved/sso.amazonaws.com/us-west-2/AWSReservedSSO_AdministratorAccess_"
     )
 
     # Load permission sets - should create ASSIGNED_TO_ROLE relationship
@@ -573,7 +614,7 @@ def test_permission_set_to_role_us_west_2(neo4j_session):
         "test_tag",
     )
 
-    # Verify ASSIGNED_TO_ROLE relationship exists
+    # Only the permission set's own role is linked, not the prefix-collision role
     assert check_rels(
         neo4j_session,
         "AWSPermissionSet",
@@ -769,6 +810,154 @@ def test_sync_skips_instance_owned_by_other_account(
     # Instance owned by another account should NOT be loaded
     assert check_nodes(neo4j_session, "AWSIdentityCenter", ["id"]) == set()
     # No users or groups should be synced
+    assert check_nodes(neo4j_session, "AWSSSOUser", ["id"]) == set()
+    assert check_nodes(neo4j_session, "AWSSSOGroup", ["id"]) == set()
+
+
+# AWS responses for an instance that is replicated from us-east-1 to us-west-2.
+MULTI_REGION_INSTANCE = {
+    "InstanceArn": "arn:aws:sso:::instance/ssoins-12345678901234567",
+    "IdentityStoreId": "d-1234567890",
+    "OwnerAccountId": TEST_ACCOUNT_ID,
+    "PrimaryRegion": "us-east-1",
+}
+PRIMARY_REGION_RESPONSES = {
+    "ListInstances": {"Instances": [MULTI_REGION_INSTANCE]},
+    "ListPermissionSets": {"PermissionSets": ["arn:aws:sso:::permissionSet/ps-1"]},
+    "DescribePermissionSet": {
+        "PermissionSet": {
+            "Name": "AdministratorAccess",
+            "PermissionSetArn": "arn:aws:sso:::permissionSet/ps-1",
+        },
+    },
+    "ListAccountAssignmentsForPrincipal": {"AccountAssignments": []},
+    "ListGroups": {"Groups": [{"GroupId": "group-1", "DisplayName": "Group 1"}]},
+    "ListGroupMemberships": {"GroupMemberships": []},
+    "ListUsers": {"Users": [{"UserId": "user-1", "UserName": "user1@example.com"}]},
+}
+REPLICA_REGION_RESPONSES = {
+    **PRIMARY_REGION_RESPONSES,
+    "ListPermissionSets": {
+        "__type": "ValidationException",
+        "Message": "This operation is supported only in the primary Region of the IAM Identity Center instance.",
+    },
+}
+
+
+def _aws_session(responses_by_region):
+    """Return a real boto3 session that gets canned HTTP responses instead of calling AWS."""
+
+    def send(request, event_name, **_kwargs):
+        region = request.url.split(".")[1]
+        operation = event_name.split(".")[-1]
+        body = responses_by_region[region][operation]
+        return AWSResponse(
+            request.url,
+            400 if "__type" in body else 200,
+            {},
+            HTTPResponse(BytesIO(json.dumps(body).encode()), preload_content=False),
+        )
+
+    session = boto3.Session("test-key-id", "test-secret")
+    session.events.register("before-send", send)
+    return session
+
+
+def _sync_regions(neo4j_session, boto3_session, regions, update_tag):
+    cartography.intel.aws.identitycenter.sync_identity_center_instances(
+        neo4j_session,
+        boto3_session,
+        regions,
+        TEST_ACCOUNT_ID,
+        update_tag,
+        {"AWS_ID": TEST_ACCOUNT_ID, "UPDATE_TAG": update_tag},
+    )
+
+
+def test_sync_records_primary_region_for_multi_region_instance(neo4j_session):
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, 1)
+    aws = _aws_session(
+        {"us-east-1": PRIMARY_REGION_RESPONSES, "us-west-2": REPLICA_REGION_RESPONSES}
+    )
+
+    _sync_regions(neo4j_session, aws, ["us-east-1", "us-west-2"], update_tag=1)
+
+    assert check_nodes(neo4j_session, "AWSIdentityCenter", ["id", "region"]) == {
+        ("arn:aws:sso:::instance/ssoins-12345678901234567", "us-east-1")
+    }
+    assert check_nodes(neo4j_session, "AWSPermissionSet", ["arn", "region"]) == {
+        ("arn:aws:sso:::permissionSet/ps-1", "us-east-1")
+    }
+    assert check_nodes(neo4j_session, "AWSSSOUser", ["id", "region"]) == {
+        ("user-1", "us-east-1")
+    }
+    assert check_nodes(neo4j_session, "AWSSSOGroup", ["id", "region"]) == {
+        ("group-1", "us-east-1")
+    }
+
+
+def test_sync_loads_users_and_groups_from_replica_when_primary_region_is_not_synced(
+    neo4j_session,
+):
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, 1)
+    aws = _aws_session({"us-west-2": REPLICA_REGION_RESPONSES})
+
+    _sync_regions(neo4j_session, aws, ["us-west-2"], update_tag=1)
+
+    assert check_nodes(neo4j_session, "AWSIdentityCenter", ["id", "region"]) == {
+        ("arn:aws:sso:::instance/ssoins-12345678901234567", "us-west-2")
+    }
+    assert check_nodes(neo4j_session, "AWSSSOUser", ["id", "region"]) == {
+        ("user-1", "us-west-2")
+    }
+    assert check_nodes(neo4j_session, "AWSSSOGroup", ["id", "region"]) == {
+        ("group-1", "us-west-2")
+    }
+    assert check_nodes(neo4j_session, "AWSPermissionSet", ["arn"]) == set()
+
+
+def test_sync_keeps_multi_region_instance_when_primary_region_fails(neo4j_session):
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, 1)
+    healthy_aws = _aws_session(
+        {"us-east-1": PRIMARY_REGION_RESPONSES, "us-west-2": REPLICA_REGION_RESPONSES}
+    )
+    _sync_regions(neo4j_session, healthy_aws, ["us-east-1", "us-west-2"], update_tag=1)
+    primary_denied = {
+        "ListInstances": {"__type": "AccessDeniedException", "Message": "Access denied"}
+    }
+    failing_aws = _aws_session(
+        {"us-east-1": primary_denied, "us-west-2": REPLICA_REGION_RESPONSES}
+    )
+
+    _sync_regions(neo4j_session, failing_aws, ["us-east-1", "us-west-2"], update_tag=2)
+
+    assert check_nodes(neo4j_session, "AWSIdentityCenter", ["id"]) == {
+        ("arn:aws:sso:::instance/ssoins-12345678901234567",)
+    }
+    assert check_nodes(neo4j_session, "AWSPermissionSet", ["arn"]) == {
+        ("arn:aws:sso:::permissionSet/ps-1",)
+    }
+    assert check_nodes(neo4j_session, "AWSSSOUser", ["id"]) == {("user-1",)}
+    assert check_nodes(neo4j_session, "AWSSSOGroup", ["id"]) == {("group-1",)}
+
+
+def test_sync_removes_multi_region_instance_that_no_region_returns(neo4j_session):
+    neo4j_session.run("MATCH (n) DETACH DELETE n")
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, 1)
+    aws = _aws_session(
+        {"us-east-1": PRIMARY_REGION_RESPONSES, "us-west-2": REPLICA_REGION_RESPONSES}
+    )
+    _sync_regions(neo4j_session, aws, ["us-east-1", "us-west-2"], update_tag=1)
+    no_instances = {"ListInstances": {"Instances": []}}
+    empty_aws = _aws_session({"us-east-1": no_instances, "us-west-2": no_instances})
+
+    _sync_regions(neo4j_session, empty_aws, ["us-east-1", "us-west-2"], update_tag=2)
+
+    assert check_nodes(neo4j_session, "AWSIdentityCenter", ["id"]) == set()
+    assert check_nodes(neo4j_session, "AWSPermissionSet", ["arn"]) == set()
     assert check_nodes(neo4j_session, "AWSSSOUser", ["id"]) == set()
     assert check_nodes(neo4j_session, "AWSSSOGroup", ["id"]) == set()
 

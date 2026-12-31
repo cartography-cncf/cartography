@@ -19,6 +19,7 @@ from google.auth.credentials import Credentials as GoogleCredentials
 from googleapiclient.discovery import Resource
 from googleapiclient.errors import HttpError
 
+from cartography.intel.container_image import parse_image_uri
 from cartography.intel.gcp.clients import build_client
 from cartography.intel.gcp.clients import get_gcp_credentials
 from cartography.intel.gcp.util import classify_gcp_http_error
@@ -352,3 +353,19 @@ def fetch_cloud_run_resources_for_locations(
         project_id,
     )
     return all_resources
+
+
+def container_image_digest(
+    containers: list[dict],
+    explicit_container_name: str | None,
+    index: int,
+) -> str | None:
+    """
+    Return the image digest of the container with the given name, or of the
+    container at the given position when the name is not set.
+    """
+    if explicit_container_name:
+        matches = [c for c in containers if c.get("name") == explicit_container_name]
+    else:
+        matches = containers[index : index + 1]
+    return parse_image_uri(matches[0].get("image"))[1] if matches else None

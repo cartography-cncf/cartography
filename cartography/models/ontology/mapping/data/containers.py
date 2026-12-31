@@ -128,6 +128,29 @@ azure_mapping = OntologyMapping(
                 # health_status: Not exposed as a direct field in AzureContainerInstance node
             ],
         ),
+        # Container Apps containers are template entries, not runtime replicas, so
+        # like Cloud Run containers their state is encoded statically.
+        OntologyNodeMapping(
+            node_label="AzureContainerAppContainer",
+            fields=[
+                OntologyFieldMapping(ontology_field="name", node_field="name"),
+                OntologyFieldMapping(ontology_field="image", node_field="image"),
+                OntologyFieldMapping(
+                    ontology_field="image_digest", node_field="image_digest"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="state",
+                    node_field="",
+                    special_handling="static_value",
+                    extra={"value": "running"},
+                ),
+                # cpu: Node exposes fractional cores; skipped to avoid ambiguity, as for AzureContainerInstance
+                # memory: Node exposes a quantity string such as 0.5Gi, which does not match the ontology MB unit
+                # region: Not per-container; location lives on the parent AzureContainerApp
+                # namespace: Not applicable for Azure Container Apps
+                # health_status: Not exposed by the Container Apps template
+            ],
+        ),
     ],
 )
 
@@ -212,21 +235,25 @@ _RAILWAY_DEPLOYMENT_STATE = {
 
 # A Railway deployment is one concrete running revision of a service instance, the same
 # role GCPCloudRunServiceContainer plays for a Cloud Run service. Railway exposes no name,
-# image reference, resource limits or health probe on the deployment itself - the image
-# lives on the parent RailwayServiceInstance - so only the lifecycle state is mapped.
+# resource limits, region or health probe on the deployment itself. Deployment metadata does
+# provide the runtime image reference and digest when Railway can resolve them.
 railway_mapping = OntologyMapping(
     module_name="railway",
     nodes=[
         OntologyNodeMapping(
             node_label="RailwayDeployment",
             fields=[
+                OntologyFieldMapping(ontology_field="image", node_field="source_image"),
+                OntologyFieldMapping(
+                    ontology_field="image_digest", node_field="image_digest"
+                ),
                 OntologyFieldMapping(
                     ontology_field="state",
                     node_field="status",
                     special_handling="mapping",
                     extra={"map": _RAILWAY_DEPLOYMENT_STATE},
                 ),
-                # name / image / image_digest / cpu / memory / region / health_status:
+                # name / cpu / memory / region / health_status:
                 # Not available on Railway's Deployment type.
             ],
         ),

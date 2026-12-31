@@ -358,6 +358,12 @@ def transform(cluster_data: Dict[str, Any]) -> List[Dict[str, Any]]:
         ).get(
             "endpointPublicAccess",
         )
+        transformed_dict["ClusterEndpointPublicAccessCidrs"] = transformed_dict.get(
+            "resourcesVpcConfig",
+            {},
+        ).get(
+            "publicAccessCidrs",
+        )
         transformed_dict["AuthenticationMode"] = transformed_dict.get(
             "accessConfig",
             {},

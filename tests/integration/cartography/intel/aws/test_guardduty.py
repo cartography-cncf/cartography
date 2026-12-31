@@ -7,6 +7,8 @@ from cartography.intel.aws.guardduty import sync
 from cartography.rules.data.rules.guardduty_active_threat import (
     aws_guardduty_active_threat,
 )
+from tests.data.aws.guardduty import ATTACK_SEQUENCE_ARN
+from tests.data.aws.guardduty import GET_ATTACK_SEQUENCE_FINDINGS
 from tests.data.aws.guardduty import GET_AWS_API_CALL_FINDINGS
 from tests.data.aws.guardduty import GET_AWS_API_CALL_FINDINGS_NO_REMOTE_ACCOUNT_NODE
 from tests.data.aws.guardduty import GET_DETECTOR_DETAILS
@@ -817,3 +819,100 @@ def test_rule_reports_delegated_admin_findings_once(
         "count"
     ]
     assert count == len(parents)
+
+
+@patch.object(
+    cartography.intel.aws.guardduty,
+    "get_detectors",
+    return_value=LIST_DETECTORS["DetectorIds"],
+)
+@patch.object(
+    cartography.intel.aws.guardduty,
+    "get_detector_details",
+    return_value=GET_DETECTOR_DETAILS,
+)
+@patch.object(
+    cartography.intel.aws.guardduty,
+    "get_findings",
+    return_value=GET_ATTACK_SEQUENCE_FINDINGS["Findings"],
+)
+def test_sync_guardduty_attack_sequence(
+    mock_get_findings,
+    mock_get_detector_details,
+    mock_get_detectors,
+    neo4j_session,
+):
+    neo4j_session.run("MATCH (f:AWSGuardDutyFinding) DETACH DELETE f")
+    boto3_session = MagicMock()
+    update_tag = 987654327
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, update_tag)
+    neo4j_session.run(
+        """
+        MERGE (i:AWSEC2Instance {id: "i-0a1b2c3d4e5f60789"})
+        MERGE (b:AWSS3Bucket {id: "sequence-exfil-bucket"})
+        MERGE (u:AWSUser {arn: "arn:aws:iam::123456789012:user/build-bot"})
+        SET u.userid = "AIDAEXAMPLEBUILDBOT01"
+        MERGE (k:AWSAccountAccessKey {id: "AKIAEXAMPLEBUILDBOT1"})
+        """
+    )
+
+    sync(
+        neo4j_session,
+        boto3_session,
+        [TEST_REGION],
+        TEST_ACCOUNT_ID,
+        update_tag,
+        {"UPDATE_TAG": update_tag, "AWS_ID": TEST_ACCOUNT_ID},
+    )
+
+    sequence_id = "c9a0attacksequence000000000000000"
+    member_id = "d0b1sequencesignal0000000000000000"
+    assert check_rels(
+        neo4j_session,
+        "AWSGuardDutyFinding",
+        "id",
+        "AWSGuardDutyFinding",
+        "arn",
+        "PART_OF_SEQUENCE",
+        rel_direction_right=True,
+    ) == {(member_id, ATTACK_SEQUENCE_ARN)}
+
+    affects = neo4j_session.run(
+        """
+        MATCH (:AWSGuardDutyFinding {id: $id})-[:AFFECTS]->(n)
+        RETURN labels(n)[0] AS label, coalesce(n.userid, n.id) AS id
+        """,
+        id=sequence_id,
+    ).data()
+    assert {(row["label"], row["id"]) for row in affects} == {
+        ("AWSEC2Instance", "i-0a1b2c3d4e5f60789"),
+        ("AWSS3Bucket", "sequence-exfil-bucket"),
+        ("AWSUser", "AIDAEXAMPLEBUILDBOT01"),
+        ("AWSAccountAccessKey", "AKIAEXAMPLEBUILDBOT1"),
+    }
+
+    sequence = neo4j_session.run(
+        """
+        MATCH (f:AWSGuardDutyFinding {id: $id})
+        RETURN f.sequence_tactics AS tactics, f.sequence_techniques AS techniques
+        """,
+        id=sequence_id,
+    ).single()
+    assert sequence["tactics"] == ["Credential Access", "Exfiltration"]
+    assert sequence["techniques"] == [
+        "T1078.004 - Valid Accounts: Cloud Accounts",
+        "T1530 - Data from Cloud Storage",
+    ]
+
+    assert check_rels(
+        neo4j_session,
+        "AWSGuardDutyFinding",
+        "id",
+        "AWSGuardDutyDetector",
+        "id",
+        "DETECTED_BY",
+        rel_direction_right=True,
+    ) == {
+        (sequence_id, "12abc34d56e78f901234567890abcdef"),
+        (member_id, "12abc34d56e78f901234567890abcdef"),
+    }

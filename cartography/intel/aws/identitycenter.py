@@ -31,13 +31,13 @@ logger = logging.getLogger(__name__)
 
 
 class PermissionSetSyncNotSupported(Exception):
-    """Raised when an Identity Center instance does not support permission set operations."""
+    """Raised when permission set operations are not supported for an instance in a region."""
 
 
 def _is_permission_set_sync_unsupported_error(
     error: botocore.exceptions.ClientError,
 ) -> bool:
-    """Return True when the Identity Center instance does not support permission sets."""
+    """Return True when AWS does not support permission set operations for this call."""
     error_info = error.response.get("Error", {})
     if error_info.get("Code") != "ValidationException":
         return False
@@ -46,6 +46,7 @@ def _is_permission_set_sync_unsupported_error(
     return (
         "not supported for this identity center instance" in message
         or "not supported for account instances of iam identity center" in message
+        or "supported only in the primary region" in message
     )
 
 
@@ -120,7 +121,8 @@ def get_permission_sets(
     except botocore.exceptions.ClientError as error:
         if _is_permission_set_sync_unsupported_error(error):
             raise PermissionSetSyncNotSupported(
-                "The operation is not supported for this Identity Center instance",
+                "The operation is not supported for this Identity Center instance "
+                f"in region {region}",
             ) from error
         raise
 
@@ -136,15 +138,19 @@ def transform_permission_sets(
 
     AWS SSO roles in us-east-1 don't include region in the ARN path,
     but roles in other regions do: /aws-reserved/sso.amazonaws.com/{region}/AWSReservedSSO_*
+
+    The hint ends with the "_" that separates the permission set name from the role's
+    random suffix. The role match is a substring match, so without it a permission set
+    named "AdministratorAccess" would also match the roles of "AdministratorAccessLimited".
     """
     for permission_set in permission_sets:
         if region == "us-east-1":
             permission_set["RoleHint"] = (
-                f":role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_{permission_set.get('Name')}"
+                f":role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_{permission_set.get('Name')}_"
             )
         else:
             permission_set["RoleHint"] = (
-                f":role/aws-reserved/sso.amazonaws.com/{region}/AWSReservedSSO_{permission_set.get('Name')}"
+                f":role/aws-reserved/sso.amazonaws.com/{region}/AWSReservedSSO_{permission_set.get('Name')}_"
             )
     return permission_sets
 
@@ -623,7 +629,7 @@ def _sync_permission_sets(
 
     Returns:
         True if permission set sync is supported, False for account-scoped instances
-        that don't support permission sets.
+        and for replica regions, which don't support permission set operations.
     """
     try:
         permission_sets = get_permission_sets(boto3_session, instance_arn, region)
@@ -641,7 +647,7 @@ def _sync_permission_sets(
     except PermissionSetSyncNotSupported:
         logger.warning(
             "Skipping permission set sync for Identity Center instance %s in region %s "
-            "because the instance does not support permission sets. "
+            "because AWS does not support permission set operations for it there. "
             "Will attempt to sync users and groups only.",
             instance_arn,
             region,
@@ -838,8 +844,14 @@ def sync_identity_center_instances(
 
     Account-scoped Identity Center instances don't support permission sets and will
     skip step 1 and 3, but still sync users and groups.
+
+    A multi-region instance is synced from its primary region. A replica region
+    returns the same instance, users, and groups but rejects permission set
+    operations, so it is used only when the primary region is not synced.
     """
     logger.info(f"Syncing Identity Center instances for regions {regions}")
+    synced_instance_arns: set[str] = set()
+    skipped_replica_arns: set[str] = set()
     for region in regions:
         logger.info(f"Syncing Identity Center instances for region {region}")
         instances = get_identity_center_instances(boto3_session, region)
@@ -857,6 +869,16 @@ def sync_identity_center_instances(
                     owner,
                     current_aws_account_id,
                 )
+                continue
+            primary_region = inst.get("PrimaryRegion")
+            if primary_region != region and primary_region in regions:
+                logger.debug(
+                    "Skipping replica of Identity Center instance %s in region %s (primary: %s)",
+                    inst.get("InstanceArn"),
+                    region,
+                    primary_region,
+                )
+                skipped_replica_arns.add(inst["InstanceArn"])
                 continue
             owned_instances.append(inst)
 
@@ -877,5 +899,15 @@ def sync_identity_center_instances(
                 current_aws_account_id,
                 update_tag,
             )
+            synced_instance_arns.add(instance["InstanceArn"])
 
-    cleanup(neo4j_session, common_job_parameters)
+    # A replica proves that the instance still exists, so when its primary region
+    # did not return it, that region failed and cleanup would delete current data.
+    cleanup_safe = skipped_replica_arns <= synced_instance_arns
+    if cleanup_safe:
+        cleanup(neo4j_session, common_job_parameters)
+    else:
+        logger.warning(
+            "Skipping Identity Center cleanup for account %s because the primary region of an instance could not be read. Preserving last-known-good Identity Center state.",
+            current_aws_account_id,
+        )

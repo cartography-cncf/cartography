@@ -2,6 +2,7 @@ import json
 import logging
 from unittest.mock import MagicMock
 
+import pytest
 from googleapiclient.errors import HttpError
 
 import cartography.intel.gcp.instancegroup
@@ -109,3 +110,51 @@ def test_get_instance_group_members_forbidden_returns_empty(monkeypatch, caplog)
     assert members == []
     assert "HTTP 403 forbidden: Required permission" in caplog.text
     assert "googleapiclient.errors.HttpError" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "resource_name, get_groups, locations",
+    [
+        (
+            "instanceGroups",
+            cartography.intel.gcp.instancegroup.get_gcp_zonal_instance_groups,
+            [{"name": "us-central1-a"}],
+        ),
+        (
+            "regionInstanceGroups",
+            cartography.intel.gcp.instancegroup.get_gcp_regional_instance_groups,
+            ["us-central1"],
+        ),
+    ],
+)
+def test_instance_group_deleted_mid_sync_is_dropped(
+    resource_name, get_groups, locations
+):
+    compute = MagicMock()
+    groups = getattr(compute, resource_name).return_value
+    groups.list.return_value.execute.return_value = {
+        "id": "groups",
+        "items": [{"name": "deleted"}, {"name": "live"}],
+    }
+    groups.list_next.return_value = None
+    groups.listInstances_next.return_value = None
+
+    def list_instances(**kwargs):
+        request = MagicMock()
+        if kwargs["instanceGroup"] == "deleted":
+            request.execute.side_effect = HttpError(
+                resp=MagicMock(status=404),
+                content=b'{"error": {"errors": [{"reason": "notFound"}]}}',
+            )
+        else:
+            request.execute.return_value = {"items": [{"instance": "vm-1"}]}
+        return request
+
+    groups.listInstances.side_effect = list_instances
+
+    assert get_groups("test-project", locations, compute) == [
+        {
+            "id": "groups",
+            "items": [{"name": "live", "_members": [{"instance": "vm-1"}]}],
+        }
+    ]

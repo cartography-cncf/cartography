@@ -3,7 +3,7 @@
 ### How to use Permissions Mapping
 An Azure principal (EntraUser, EntraGroup, or EntraServicePrincipal) can be assigned Azure roles which contain permissions that grant access to Azure resources. Cartography can map permission relationships between Azure principals and the resources they have permission to.
 
-As mapping all permissions is infeasible both to calculate and store, Cartography will only map the relationships defined in the [permission relationship file](https://github.com/cartography-cncf/cartography/blob/master/cartography/data/azure_permission_relationships.yaml) which includes default mappings for SQL servers, storage accounts, key vaults, virtual machines, AKS clusters, container instance groups, App Service and Function apps, and Cosmos DB accounts.
+As mapping all permissions is infeasible both to calculate and store, Cartography will only map the relationships defined in the [permission relationship file](https://github.com/cartography-cncf/cartography/blob/master/cartography/data/azure_permission_relationships.yaml) which includes default mappings for SQL servers, storage accounts, key vaults, virtual machines, AKS clusters, container instance groups, container apps, App Service and Function apps, and Cosmos DB accounts.
 
 You can specify your own permission mapping file using the `--azure-permission-relationships-file` command line parameter
 
@@ -42,3 +42,17 @@ It can also be used to abstract many different permissions into one. This exampl
   relationship_name: CAN_MANAGE
 ```
 If a principal has any of the permissions it will be mapped
+
+#### Why a relationship exists
+Each relationship records what granted it:
+
+- `role_assignment_ids` (list(string)) - The ids of the `AzureRoleAssignment` nodes whose role and scope grant the permission. A principal can hold several such assignments, and every one is listed.
+- `matched_permissions` (list(string)) - The permissions from the RPR that those role assignments grant on the target.
+
+To see the role behind a relationship, follow its role assignment ids:
+```cypher
+MATCH (p:EntraPrincipal)-[r:CAN_EXEC]->(app:AzureContainerApp)
+MATCH (ra:AzureRoleAssignment)-[:ROLE_ASSIGNED]->(role:AzureRoleDefinition)
+WHERE ra.id IN r.role_assignment_ids
+RETURN p.id, app.id, r.matched_permissions, ra.scope, role.role_name
+```

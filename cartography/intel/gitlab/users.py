@@ -18,24 +18,35 @@ from datetime import timezone
 from typing import Any
 
 import neo4j
+import requests
 
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.gitlab.organizations import get_organization
 from cartography.intel.gitlab.util import get_paginated
 from cartography.models.gitlab.users import GitLabUserSchema
+from cartography.util import run_analysis_job
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
 
 # Map GitLab access levels to role names
 ACCESS_LEVEL_TO_ROLE = {
+    5: "minimal_access",
     10: "guest",
+    15: "planner",
     20: "reporter",
     30: "developer",
     40: "maintainer",
     50: "owner",
 }
+
+
+def _fails_every_request(err: requests.exceptions.RequestException) -> bool:
+    # A rejected token or an exhausted rate limit fails every later read too. Skipping that
+    # group or project as unreadable would let the cleanup delete memberships and commit
+    # activity the sync never read.
+    return err.response is not None and err.response.status_code in (401, 429)
 
 
 def get_group_members(
@@ -179,8 +190,8 @@ def transform_commit_activity(
             "first_commit_date": first_date,
             "last_commit_date": last_date,
         }
-        # Remove group relationship properties since this is for commits
-        record.pop("group_url", None)
+        # A commit row that kept the group ID would rewrite that membership without its role.
+        record.pop("group_id", None)
         record.pop("role", None)
         record.pop("access_level", None)
 
@@ -259,7 +270,6 @@ def transform_users_and_memberships(
                 "name": member.get("name"),
                 "state": member.get("state"),
                 "email": member.get("email"),
-                "is_admin": member.get("is_admin", False),
                 "group_id": group_id,
                 "gitlab_url": gitlab_url,
                 "role": role,
@@ -288,7 +298,6 @@ def transform_users_and_memberships(
                         "name": user_data.get("name"),
                         "state": user_data.get("state"),
                         "email": user_data.get("email"),
-                        "is_admin": user_data.get("is_admin", False),
                         "gitlab_url": gitlab_url,
                         # No group_id = no MEMBER_OF relationship created
                     }
@@ -317,7 +326,7 @@ def load_users(
     Note: Uses GitLabUserSchema which defines both MEMBER_OF (to groups) and
     COMMITTED_TO (to projects) relationships. Cartography automatically skips
     relationships when the required PropertyRef fields are missing from the data.
-    Here, records contain group_url but not project_url, so only MEMBER_OF is created.
+    Here, records contain group_id but not project_id, so only MEMBER_OF is created.
     """
     load(
         neo4j_session,
@@ -342,7 +351,7 @@ def load_commit_activity(
 
     Note: Uses the same GitLabUserSchema as load_users(). Cartography automatically
     skips relationships when the required PropertyRef fields are missing from the data.
-    Here, records contain project_url but not group_url, so only COMMITTED_TO is created.
+    Here, records contain project_id but not group_id, so only COMMITTED_TO is created.
     """
     load(
         neo4j_session,
@@ -371,6 +380,12 @@ def cleanup_users(
         "gitlab_url": gitlab_url,
     }
     GraphJob.from_node_schema(GitLabUserSchema(), cleanup_params).run(neo4j_session)
+    # DEPRECATED: compatibility migration for the GitLabUser.is_admin property. Remove in v1.0.0.
+    run_analysis_job(
+        "gitlab_user_is_admin_migration.json",
+        neo4j_session,
+        common_job_parameters,
+    )
 
 
 @timeit
@@ -402,17 +417,10 @@ def sync_gitlab_users(
 
     logger.info(f"Syncing users for organization: {org_name} ({org_url})")
 
-    # Fetch organization members
-    try:
-        org_members = get_group_members(gitlab_url, token, organization_id)
-        logger.debug(
-            "Fetched %s members from organization %s", len(org_members), org_name
-        )
-    except Exception:
-        logger.warning(
-            f"Failed to fetch members for organization {org_name}", exc_info=True
-        )
-        org_members = []
+    # An unreadable top-level group fails the sync: reading it as empty would make the cleanup
+    # delete every user in the organization.
+    org_members = get_group_members(gitlab_url, token, organization_id)
+    logger.debug("Fetched %s members from organization %s", len(org_members), org_name)
 
     # Fetch members for all descendant groups
     group_members_by_group: dict[int, list[dict[str, Any]]] = {}
@@ -426,7 +434,13 @@ def sync_gitlab_users(
             if members:
                 group_members_by_group[group_id] = members
                 logger.debug(f"Fetched {len(members)} members for group {group_id}")
-        except Exception:
+        except (
+            requests.exceptions.HTTPError,
+            requests.exceptions.Timeout,
+            requests.exceptions.ChunkedEncodingError,
+        ) as e:
+            if _fails_every_request(e):
+                raise
             logger.warning(
                 f"Failed to fetch members for group {group_id}", exc_info=True
             )
@@ -491,7 +505,13 @@ def sync_gitlab_users(
             if commits:
                 commits_by_project[project_id] = commits
                 logger.debug(f"Fetched {len(commits)} commits for project {project_id}")
-        except Exception:
+        except (
+            requests.exceptions.HTTPError,
+            requests.exceptions.Timeout,
+            requests.exceptions.ChunkedEncodingError,
+        ) as e:
+            if _fails_every_request(e):
+                raise
             logger.warning(
                 f"Failed to fetch commits for project {project_id}", exc_info=True
             )
