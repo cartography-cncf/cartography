@@ -18,6 +18,7 @@ modules/bitbucket/index
 modules/circleci/index
 modules/cloudflare/index
 modules/crowdstrike/index
+modules/cursor/index
 modules/cve/index
 modules/cve_metadata/index
 modules/databricks/index

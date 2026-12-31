@@ -197,6 +197,25 @@ pylon_mapping = OntologyMapping(
         ),
     ],
 )
+cursor_mapping = OntologyMapping(
+    module_name="cursor",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="CursorUser",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="email", node_field="email", required=True
+                ),
+                OntologyFieldMapping(ontology_field="fullname", node_field="name"),
+                OntologyFieldMapping(
+                    ontology_field="active",
+                    node_field="is_removed",
+                    special_handling="invert_boolean",
+                ),
+            ],
+        ),
+    ],
+)
 airbyte_mapping = OntologyMapping(
     module_name="airbyte",
     nodes=[
@@ -1127,6 +1146,7 @@ USERACCOUNTS_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "anthropic": anthropic_mapping,
     "devin": devin_mapping,
     "pylon": pylon_mapping,
+    "cursor": cursor_mapping,
     "airbyte": airbyte_mapping,
     "cloudflare": cloudflare_mapping,
     "duo": duo_mapping,

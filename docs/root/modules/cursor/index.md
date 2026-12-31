@@ -1,0 +1,6 @@
+# Cursor
+
+```{toctree}
+config
+schema
+```

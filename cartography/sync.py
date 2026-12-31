@@ -96,6 +96,7 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
             "cartography.intel.googleworkspace", "start_googleworkspace_ingestion"
         ),
         "gsuite": _LazyStage("cartography.intel.gsuite", "start_gsuite_ingestion"),
+        "cursor": _LazyStage("cartography.intel.cursor", "start_cursor_ingestion"),
         "cve": _LazyStage("cartography.intel.cve", "start_cve_ingestion"),
         "oci": _LazyStage("cartography.intel.oci", "start_oci_ingestion"),
         "okta": _LazyStage("cartography.intel.okta", "start_okta_ingestion"),
