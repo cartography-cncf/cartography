@@ -58,9 +58,11 @@ conventions, so BloodHound queries translate mechanically:
   acronyms kept whole: `MemberOf` becomes `MEMBER_OF` and `GPLink` becomes
   `GP_LINK`. Directions match BloodHound CE.
 - **Edge properties** use snake_case, such as `trust_type` and `source_uri`.
-- **Node properties** keep BloodHound's lowercase names (`objectid`, `name`,
-  `domainsid`, `samaccountname`, `hasspn`, `enabled`, ...), except that times
-  are datetimes rather than epoch seconds.
+- **Node properties** derived from BloodHound keep its lowercase names, such as
+  `objectid`, `domainsid`, `samaccountname` and `hasspn`. Cartography converts
+  timestamps from epoch seconds to datetimes.
+- **Provenance properties** added by Cartography use snake_case on both nodes
+  and edges (`source_uri`, `collected_at` and `collector_version`).
 
 | BloodHound edge | Cartography relationship |
 |---|---|
