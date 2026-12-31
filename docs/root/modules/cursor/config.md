@@ -6,14 +6,16 @@ service accounts.
 
 ## Prerequisites
 
-The Admin API and audit logs require the Cursor Enterprise plan.
+You need a Cursor team, on the Teams or Enterprise plan. Cursor's documentation
+and dashboard say that audit logs require the Enterprise plan, but the Admin API
+also returns them to a team on the Teams plan.
 
 ## Authentication
 
 Only team admins can create a team API key. To create one, follow these steps:
 
-1. On the [API Keys](https://grok.com/dashboard/api-keys) page, select the
-   **Team** tab, and then select **New API Key**.
+1. On the [API keys](https://cursor.com/dashboard/api-keys) page, select
+   **Create API key**, and leave **Team key** on.
 1. Enter a name, and choose an expiry under **Expires**. A fine-grained key
    expires within a year.
 1. Select the permissions listed in [Required permissions](#required-permissions).
@@ -24,7 +26,7 @@ Only team admins can create a team API key. To create one, follow these steps:
 | API endpoint | Cartography data | Key permission |
 | --- | --- | --- |
 | `GET /teams/members` | `CursorUser` | **View members** |
-| `GET /teams/audit-logs` | `CursorTeam`, `CursorAPIKeyEvent` | The view permission for audit logs |
+| `GET /teams/audit-logs` | `CursorTeam`, `CursorAPIKeyEvent` | **View audit logs** |
 
 A legacy key needs the `read:*` scope.
 
@@ -37,7 +39,7 @@ A legacy key needs the `read:*` scope.
 ## Run Cartography
 
 ```bash
-export CURSOR_API_KEY="crsr_..."
+export CURSOR_API_KEY="grok_..."
 cartography \
   --neo4j-uri bolt://localhost:7687 \
   --selected-modules cursor \
@@ -53,12 +55,12 @@ experimental.
 
 | Rule | Flags |
 | --- | --- |
-| `cursor_api_key_created_recently` | Personal, team, and service account keys created in the last 30 days. A finding closes when the creation is 30 days old, not when the key is revoked, because Cursor doesn't report which personal or team key a revocation is about. |
+| `cursor_api_key_created_recently` | Personal, team, and service account keys created in the last 30 days. A finding closes when the creation is 30 days old, not when the key is revoked, because older Cursor events don't say which personal or team key was revoked. |
 
 ## Troubleshooting
 
 - **`401` or `403`**: The key is invalid, expired, or missing a permission, or
-  the team isn't on the Enterprise plan.
+  Cursor doesn't offer audit logs to the team. Personal keys don't work.
 
 ## References
 

@@ -60,7 +60,18 @@ class CursorAPIKeyEventNodeProperties(CartographyNodeProperties):
     )
     api_key_id: PropertyRef = PropertyRef(
         "api_key_id",
-        description="ID of the key. Cursor reports it only for service account keys.",
+        description="ID of the key. Null for older events of personal and team keys.",
+    )
+    api_key_name: PropertyRef = PropertyRef(
+        "api_key_name",
+        description="Name of the key. Null when Cursor doesn't report it, as in older events.",
+    )
+    api_key_expires_at: PropertyRef = PropertyRef(
+        "api_key_expires_at",
+        description=(
+            "When the key expires, in UTC. Null when Cursor doesn't report it, for "
+            "example for a legacy key without an expiry."
+        ),
     )
     service_account_id: PropertyRef = PropertyRef(
         "service_account_id",
@@ -104,7 +115,8 @@ class CursorAPIKeyEventToUserRelProperties(CartographyRelProperties):
 class CursorAPIKeyEventToUserRel(CartographyRelSchema):
     """
     The user performed the action. Cartography matches the event's actor to the
-    team's users by email. An event has no user when two users share that email.
+    team's users by user ID, or by email for an older event without a user ID. An
+    older event has no user when two users share that email.
     """
 
     target_node_label: str = "CursorUser"
@@ -124,9 +136,10 @@ class CursorAPIKeyEventSchema(CartographyNodeSchema):
     A change to an API key or service account in the last 365 days, from the
     Cursor audit log.
 
-    An event isn't a key. Cursor has no API that lists keys, and it doesn't say
-    which personal or team key an event is about, so a `create` event doesn't show
-    whether that key still exists. Cleanup removes events older than 365 days.
+    An event isn't a key. Cursor has no API that lists keys, and older events for
+    personal and team keys don't say which key they are about, so a `create` event
+    doesn't show whether that key still exists. Cleanup removes events older than
+    365 days.
     """
 
     label: str = "CursorAPIKeyEvent"

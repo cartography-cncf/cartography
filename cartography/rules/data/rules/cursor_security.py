@@ -20,9 +20,9 @@ Neo4jDateTime = Annotated[datetime | None, BeforeValidator(to_datetime)]
 # ---------------------------------------------------------------------------
 # API keys created in the last 30 days
 # ---------------------------------------------------------------------------
-# Cursor has no API that lists keys, and its events don't say which personal or
-# team key was revoked. A finding therefore can't close when the key is revoked:
-# it closes once the creation is 30 days old.
+# Cursor has no API that lists keys, and its older events don't say which personal
+# or team key was revoked. A finding therefore doesn't close when the key is
+# revoked: it closes once the creation is 30 days old.
 _api_key_created_recently = Fact(
     id="cursor_api_key_created_recently",
     name="Cursor API Keys Created in the Last 30 Days",
@@ -44,6 +44,8 @@ _api_key_created_recently = Fact(
             WHEN 'team_api_key' THEN 'team'
             ELSE 'service account'
         END AS key_type,
+        e.api_key_name AS key_name,
+        e.api_key_expires_at AS expires_at,
         e.service_account_name AS service_account,
         e.timestamp AS created_at,
         e.ip_address AS ip_address,
@@ -76,6 +78,8 @@ _api_key_created_recently = Fact(
 class CursorAPIKeyCreatedOutput(Finding):
     actor: str | None = None
     key_type: str | None = None
+    key_name: str | None = None
+    expires_at: Neo4jDateTime = None
     service_account: str | None = None
     created_at: Neo4jDateTime = None
     ip_address: str | None = None

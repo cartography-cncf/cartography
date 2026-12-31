@@ -65,8 +65,8 @@ def get(
 
 
 def map_user_ids_by_email(users: list[dict[str, Any]]) -> dict[str, str]:
-    # An event names its actor only by email, and a new member can take over the
-    # email of a removed one. An email that two members share identifies neither.
+    # A new member can take over the email of a removed one, so an email that two
+    # members share identifies neither.
     counts = Counter(user["email"].lower() for user in users)
     return {
         user["email"].lower(): user["id"]
@@ -87,6 +87,15 @@ def transform(
         if details.get("action") == "set_spend_limit":
             continue
         actor = event.get("user_email")
+        # Older events name their actor only by email.
+        user_node_id = (
+            f"{team_id}/{event['user_id']}"
+            if event.get("user_id")
+            else user_ids_by_email.get((actor or "").lower())
+        )
+        # Cursor sends these fields for personal and team keys but doesn't document
+        # them. Events from before about November 2026 don't have them.
+        expires_at = (details.get("lifecycle") or {}).get("expires_at")
         result.append(
             {
                 "id": f"{team_id}/{event['event_id']}",
@@ -97,10 +106,14 @@ def transform(
                 "actor": actor,
                 "ip_address": event.get("ip_address"),
                 "application_type": event.get("application_type") or None,
-                "api_key_id": details.get("api_key_id"),
-                "service_account_id": details.get("service_account_id"),
-                "service_account_name": details.get("service_account_name"),
-                "user_node_id": user_ids_by_email.get((actor or "").lower()),
+                "api_key_id": details.get("api_key_id") or None,
+                "api_key_name": details.get("api_key_name") or None,
+                "api_key_expires_at": (
+                    datetime.fromisoformat(expires_at) if expires_at else None
+                ),
+                "service_account_id": details.get("service_account_id") or None,
+                "service_account_name": details.get("service_account_name") or None,
+                "user_node_id": user_node_id,
             }
         )
     return result
