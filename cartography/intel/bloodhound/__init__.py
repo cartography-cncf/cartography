@@ -260,13 +260,21 @@ def load_edges(
 ) -> None:
     def flush(kind: str, domain_sid: str, rows: list[dict[str, Any]]) -> None:
         schema = EDGE_KINDS[kind].schema
-        kwargs = dict(
-            lastupdated=update_tag,
-            _sub_resource_label=_SUB_RESOURCE_LABEL,
-            _sub_resource_id=domain_sid,
-        )
-        if kind not in (SAME_FOREST_TRUST, CROSS_FOREST_TRUST):
-            load_matchlinks(neo4j_session, schema, rows, **kwargs)
+
+        def load_batch(link: CartographyRelSchema, batch: list[dict[str, Any]]) -> None:
+            load_matchlinks(
+                neo4j_session,
+                link,
+                batch,
+                lastupdated=update_tag,
+                _sub_resource_label=_SUB_RESOURCE_LABEL,
+                _sub_resource_id=domain_sid,
+            )
+
+        if not isinstance(
+            schema, (ADSameForestTrustMatchLink, ADCrossForestTrustMatchLink)
+        ):
+            load_batch(schema, rows)
             return
 
         # MatchLink SETs every schema property. Missing keys would erase the
@@ -277,12 +285,7 @@ def load_edges(
         ):
             side = [row for row in rows if key in row]
             if side:
-                load_matchlinks(
-                    neo4j_session,
-                    replace(schema, properties=properties),
-                    side,
-                    **kwargs,
-                )
+                load_batch(replace(schema, properties=properties), side)
 
     batcher = _Batcher(flush)
     for validated in collection.files:

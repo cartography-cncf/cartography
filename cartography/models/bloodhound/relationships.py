@@ -184,7 +184,7 @@ class ADSameForestTrustMatchLink(CartographyRelSchema):
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "SAME_FOREST_TRUST"
-    properties: ADTrustMatchLinkProperties = ADTrustMatchLinkProperties()
+    properties: _SharedTrustProperties = ADTrustMatchLinkProperties()
 
 
 @dataclass(frozen=True)
@@ -202,4 +202,4 @@ class ADCrossForestTrustMatchLink(CartographyRelSchema):
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "CROSS_FOREST_TRUST"
-    properties: ADTrustMatchLinkProperties = ADTrustMatchLinkProperties()
+    properties: _SharedTrustProperties = ADTrustMatchLinkProperties()
