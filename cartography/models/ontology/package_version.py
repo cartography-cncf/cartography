@@ -69,6 +69,20 @@ class PackageVersionToSyftPackageRel(CartographyRelSchema):
     properties: PackageVersionToNodeRelProperties = PackageVersionToNodeRelProperties()
 
 
+# (:PackageVersion)-[:DETECTED_AS]->(:HarborPackage)
+@dataclass(frozen=True)
+class PackageVersionToHarborPackageRel(CartographyRelSchema):
+    """A canonical package version was detected as a Harbor package."""
+
+    target_node_label: str = "HarborPackage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"normalized_id": PropertyRef("normalized_id")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "DETECTED_AS"
+    properties: PackageVersionToNodeRelProperties = PackageVersionToNodeRelProperties()
+
+
 # (:PackageVersion)-[:DETECTED_AS]->(:SocketDevDependency)
 @dataclass(frozen=True)
 class PackageVersionToSocketDevDependencyRel(CartographyRelSchema):
@@ -165,6 +179,19 @@ class PackageVersionToTrivyFixRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class PackageVersionToHarborFixRel(CartographyRelSchema):
+    """A canonical package version should be updated to an available Harbor fix."""
+
+    target_node_label: str = "HarborFix"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("_unused_cleanup_matcher")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "SHOULD_UPDATE_TO"
+    properties: PackageVersionToNodeRelProperties = PackageVersionToNodeRelProperties()
+
+
+@dataclass(frozen=True)
 class PackageVersionToPackageVersionDependsOnRel(CartographyRelSchema):
     """A canonical package version depends on another package version."""
 
@@ -174,6 +201,19 @@ class PackageVersionToPackageVersionDependsOnRel(CartographyRelSchema):
     )
     direction: LinkDirection = LinkDirection.OUTWARD
     rel_label: str = "DEPENDS_ON"
+    properties: PackageVersionToNodeRelProperties = PackageVersionToNodeRelProperties()
+
+
+@dataclass(frozen=True)
+class HarborImageFindingToPackageVersionRel(CartographyRelSchema):
+    """A Harbor finding affects a canonical package version."""
+
+    target_node_label: str = "HarborImageFinding"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"id": PropertyRef("_unused_cleanup_matcher")},
+    )
+    direction: LinkDirection = LinkDirection.INWARD
+    rel_label: str = "AFFECTS"
     properties: PackageVersionToNodeRelProperties = PackageVersionToNodeRelProperties()
 
 
@@ -285,6 +325,7 @@ class PackageVersionSchema(CartographyNodeSchema):
         rels=[
             PackageVersionToTrivyPackageRel(),
             PackageVersionToSyftPackageRel(),
+            PackageVersionToHarborPackageRel(),
             PackageVersionToSocketDevDependencyRel(),
             PackageVersionToGitLabDependencyRel(),
             PackageVersionToGitHubDependencyRel(),
@@ -292,8 +333,10 @@ class PackageVersionSchema(CartographyNodeSchema):
             PackageVersionToOntologyImageRel(),
             PackageVersionToFilesystemSnapshotRel(),
             PackageVersionToTrivyFixRel(),
+            PackageVersionToHarborFixRel(),
             PackageVersionToPackageVersionDependsOnRel(),
             TrivyImageFindingToPackageVersionRel(),
+            HarborImageFindingToPackageVersionRel(),
             PackageVersionToOrcaPackageRel(),
             OrcaVulnerabilityFindingToPackageVersionRel(),
             PackageVersionToCrowdstrikeApplicationRel(),

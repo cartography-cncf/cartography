@@ -167,6 +167,21 @@ class RailwayDeploymentToOCIRegistryImageRel(CartographyRelSchema):
 
 
 @dataclass(frozen=True)
+class RailwayDeploymentToHarborImageRel(CartographyRelSchema):
+    """Links a Railway deployment to a Harbor registry image by immutable digest."""
+
+    target_node_label: str = "HarborImage"
+    target_node_matcher: TargetNodeMatcher = make_target_node_matcher(
+        {"digest": PropertyRef("image_digest")},
+    )
+    direction: LinkDirection = LinkDirection.OUTWARD
+    rel_label: str = "HAS_IMAGE"
+    properties: RailwayDeploymentToImageRelProperties = (
+        RailwayDeploymentToImageRelProperties()
+    )
+
+
+@dataclass(frozen=True)
 class RailwayDeploymentToGCPArtifactRegistryImageRel(CartographyRelSchema):
     """Links a Railway deployment to a GCP Artifact Registry image by immutable digest."""
 
@@ -222,6 +237,7 @@ class RailwayDeploymentSchema(CartographyNodeSchema):
             RailwayDeploymentToECRImageRel(),
             RailwayDeploymentToGitLabImageRel(),
             RailwayDeploymentToOCIRegistryImageRel(),
+            RailwayDeploymentToHarborImageRel(),
             RailwayDeploymentToGCPArtifactRegistryImageRel(),
             RailwayDeploymentToGitHubImageRel(),
         ],

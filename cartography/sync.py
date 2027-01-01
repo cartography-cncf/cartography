@@ -76,6 +76,7 @@ TOP_LEVEL_MODULES: OrderedDict[str, Callable[..., None]] = OrderedDict(
         "oci_registry": _LazyStage(
             "cartography.intel.oci_registry", "start_oci_registry_ingestion"
         ),
+        "harbor": _LazyStage("cartography.intel.harbor", "start_harbor_ingestion"),
         "aws": _LazyStage("cartography.intel.aws", "start_aws_ingestion"),
         "azure": _LazyStage("cartography.intel.azure", "start_azure_ingestion"),
         "microsoft": _LazyStage(

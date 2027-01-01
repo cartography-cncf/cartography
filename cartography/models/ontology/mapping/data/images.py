@@ -149,6 +149,30 @@ azure_mapping = OntologyMapping(
     ],
 )
 
+harbor_mapping = OntologyMapping(
+    module_name="harbor",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="HarborImage",
+            fields=[
+                OntologyFieldMapping(ontology_field="digest", node_field="digest"),
+                OntologyFieldMapping(ontology_field="uri", node_field="uri"),
+                OntologyFieldMapping(
+                    ontology_field="architecture", node_field="architecture"
+                ),
+                OntologyFieldMapping(ontology_field="os", node_field="os"),
+                OntologyFieldMapping(ontology_field="variant", node_field="variant"),
+                OntologyFieldMapping(
+                    ontology_field="source_uri", node_field="source_uri"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="source_revision", node_field="source_revision"
+                ),
+            ],
+        ),
+    ],
+)
+
 oci_registry_mapping = OntologyMapping(
     module_name="oci_registry",
     nodes=[
@@ -179,6 +203,7 @@ IMAGES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "gcp": gcp_mapping,
     "github": github_mapping,
     "gitlab": gitlab_mapping,
+    "harbor": harbor_mapping,
     "oci_registry": oci_registry_mapping,
     "scaleway": scaleway_mapping,
     "snowflake": OntologyMapping(

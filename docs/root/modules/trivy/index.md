@@ -8,7 +8,8 @@ A container image report matches an ontology `Image` by the digest in its first
 `Metadata.RepoDigests` entry, so it attaches to an image from any registry module
 that maps to `Image`: AWS ECR, Google Artifact Registry, GitLab Container
 Registry, GitHub Container Registry, Azure Container Registry, Scaleway Container
-Registry, and OCI Distribution registries synced by the `oci_registry` module.
+Registry, Harbor, and OCI Distribution registries synced by the `oci_registry`
+module.
 Scan each image by digest (`repository@sha256:...`) so the report records it, and
 load the registry's Cartography module before Trivy so the image nodes exist.
 

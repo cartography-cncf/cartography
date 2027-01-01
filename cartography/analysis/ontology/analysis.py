@@ -497,6 +497,26 @@ PACKAGE_DEPLOYED_IMAGE_JOBS = (
             ),
         ),
     ),
+    AnalysisJob(
+        name="Ontology - Harbor PackageVersion DEPLOYED Image linking",
+        short_name="ontology_packages_harbor_deployed",
+        statements=(
+            AnalysisStatement(
+                match="MATCH (p:PackageVersion)-[:DETECTED_AS]->(hp:HarborPackage)-[:DEPLOYED]->(img:Image)",
+                effects=(
+                    AddRelationship(
+                        "p",
+                        "DEPLOYED",
+                        "img",
+                        source_label="PackageVersion",
+                        target_label="Image",
+                    ),
+                ),
+                batched_transactions=True,
+                iterationsize=10000,
+            ),
+        ),
+    ),
 )
 PACKAGE_DEPLOYED_FILESYSTEM_SNAPSHOT = AnalysisJob(
     name="Ontology - Trivy PackageVersion DEPLOYED FilesystemSnapshot linking",
@@ -531,6 +551,26 @@ PACKAGE_AFFECTS_LINKING = AnalysisJob(
                     target_label="PackageVersion",
                 ),
             ),
+        ),
+    ),
+)
+PACKAGE_AFFECTS_HARBOR_LINKING = AnalysisJob(
+    name="Ontology - HarborImageFinding AFFECTS PackageVersion linking",
+    short_name="ontology_packages_harbor_affects",
+    statements=(
+        AnalysisStatement(
+            match="MATCH (f:HarborImageFinding)-[:AFFECTS]->(:HarborPackage)<-[:DETECTED_AS]-(p:PackageVersion)",
+            effects=(
+                AddRelationship(
+                    "f",
+                    "AFFECTS",
+                    "p",
+                    source_label="HarborImageFinding",
+                    target_label="PackageVersion",
+                ),
+            ),
+            batched_transactions=True,
+            iterationsize=10000,
         ),
     ),
 )
@@ -633,6 +673,26 @@ PACKAGE_SHOULD_UPDATE_TO_LINKING = AnalysisJob(
         ),
     ),
 )
+PACKAGE_SHOULD_UPDATE_TO_HARBOR_LINKING = AnalysisJob(
+    name="Ontology - PackageVersion SHOULD_UPDATE_TO HarborFix linking",
+    short_name="ontology_packages_harbor_should_update_to",
+    statements=(
+        AnalysisStatement(
+            match="MATCH (p:PackageVersion)-[:DETECTED_AS]->(:HarborPackage)-[:SHOULD_UPDATE_TO]->(fix:HarborFix)",
+            effects=(
+                AddRelationship(
+                    "p",
+                    "SHOULD_UPDATE_TO",
+                    "fix",
+                    source_label="PackageVersion",
+                    target_label="HarborFix",
+                ),
+            ),
+            batched_transactions=True,
+            iterationsize=10000,
+        ),
+    ),
+)
 PACKAGE_DEPENDS_ON_LINKING = AnalysisJob(
     name="Ontology - PackageVersion DEPENDS_ON PackageVersion linking",
     short_name="ontology_packages_depends_on",
@@ -655,11 +715,13 @@ PACKAGE_LINKING_JOBS = (
     *PACKAGE_DEPLOYED_IMAGE_JOBS,
     PACKAGE_DEPLOYED_FILESYSTEM_SNAPSHOT,
     PACKAGE_AFFECTS_LINKING,
+    PACKAGE_AFFECTS_HARBOR_LINKING,
     PACKAGE_AFFECTS_SEMGREP_SCA_LINKING,
     PACKAGE_AFFECTS_ORCA_LINKING,
     PACKAGE_AFFECTS_CROWDSTRIKE_LINKING,
     PACKAGE_DEPLOYED_DEVICE_CROWDSTRIKE,
     PACKAGE_SHOULD_UPDATE_TO_LINKING,
+    PACKAGE_SHOULD_UPDATE_TO_HARBOR_LINKING,
     PACKAGE_DEPENDS_ON_LINKING,
 )
 

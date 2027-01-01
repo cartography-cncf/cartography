@@ -547,6 +547,37 @@ sweet_mapping = OntologyMapping(
     ],
 )
 
+# A Harbor finding can affect several images with different ratings. Use the
+# severity and status on its AFFECTS relationship to each image.
+harbor_mapping = OntologyMapping(
+    module_name="harbor",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="HarborImageFinding",
+            fields=[
+                OntologyFieldMapping(ontology_field="cve_id", node_field="cve_id"),
+                OntologyFieldMapping(
+                    ontology_field="description",
+                    node_field="description",
+                    indexed=False,
+                ),
+                OntologyFieldMapping(
+                    ontology_field="references", node_field="references", indexed=False
+                ),
+                OntologyFieldMapping(
+                    ontology_field="problem_types", node_field="cwe_ids", indexed=False
+                ),
+                OntologyFieldMapping(
+                    ontology_field="vector_string", node_field="cvss_v3_vector"
+                ),
+                OntologyFieldMapping(
+                    ontology_field="base_score", node_field="cvss_v3_score"
+                ),
+            ],
+        ),
+    ],
+)
+
 CVES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "cve": cve_mapping,
     "trivy": trivy_mapping,
@@ -560,4 +591,5 @@ CVES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "wiz": wiz_mapping,
     "orca": orca_mapping,
     "sweet": sweet_mapping,
+    "harbor": harbor_mapping,
 }

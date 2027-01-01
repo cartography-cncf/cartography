@@ -119,6 +119,25 @@ azure_mapping = OntologyMapping(
     ],
 )
 
+harbor_mapping = OntologyMapping(
+    module_name="harbor",
+    nodes=[
+        OntologyNodeMapping(
+            node_label="HarborRepository",
+            fields=[
+                OntologyFieldMapping(
+                    ontology_field="name", node_field="name", required=True
+                ),
+                OntologyFieldMapping(ontology_field="uri", node_field="uri"),
+                OntologyFieldMapping(
+                    ontology_field="created_at", node_field="created_at"
+                ),
+                # _ont_location / _ont_size_bytes: Harbor reports neither.
+            ],
+        ),
+    ],
+)
+
 oci_registry_mapping = OntologyMapping(
     module_name="oci_registry",
     nodes=[
@@ -143,6 +162,7 @@ CONTAINERREGISTRIES_ONTOLOGY_MAPPING: dict[str, OntologyMapping] = {
     "azure": azure_mapping,
     "gcp": gcp_mapping,
     "gitlab": gitlab_mapping,
+    "harbor": harbor_mapping,
     "oci_registry": oci_registry_mapping,
     "scaleway": scaleway_mapping,
     "snowflake": OntologyMapping(
