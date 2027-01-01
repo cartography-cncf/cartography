@@ -6,6 +6,8 @@ This document outlines various methods for privilege escalation in AWS IAM envir
 These queries are triage aids, not effective-permission evaluations. They match action strings on `Allow` policy statements and do not account for resource scope, conditions, explicit denies, wildcard actions, permissions boundaries, service control policies, or whether a principal can reach a suitable target. A query result does not prove that the method is exploitable, and an empty result does not prove that the method is unavailable.
 ```
 
+The queries follow only the `POLICY` relationship from a principal to its policies. A principal can also link to an `AWSPolicy` through `HAS_PERMISSIONS_BOUNDARY`. A permissions boundary caps the permissions of a principal and grants none, so an `Allow` statement in a boundary policy doesn't give the principal that action. If you write your own query, don't use an untyped hop such as `(:AWSPolicy)--(:AWSPrincipal)`, because it also matches boundary policies.
+
 ## 1. Creating a New Policy Version
 
 **How-To/Exploit Link(s):** [AWS IAM Privilege Escalation – Methods and Mitigation](https://rhinosecuritylabs.com/aws/aws-privilege-escalation-methods-mitigation/)
@@ -21,7 +23,7 @@ This privilege escalation method could allow a user to gain full administrator a
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "iam:CreatePolicyVersion")
 RETURN p
 ```
@@ -43,7 +45,7 @@ The potential impact is associated with the level of permissions that the inacti
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "iam:SetDefaultPolicyVersion")
 RETURN p
 ```
@@ -66,7 +68,7 @@ This attack would give an attacker access to the set of permissions that the ins
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND (any(x in stmt.action WHERE x = "iam:PassRole") AND any(x in stmt.action WHERE x = "ec2:RunInstances"))
 RETURN p
 ```
@@ -88,7 +90,7 @@ This method would give an attacker the same level of permissions as any user the
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "iam:CreateAccessKey")
 RETURN p
 ```
@@ -110,7 +112,7 @@ This method would give an attacker the same level of permissions as any user the
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "iam:CreateLoginProfile")
 RETURN p
 ```
@@ -132,7 +134,7 @@ This method would give an attacker the same level of permissions as any user the
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "iam:UpdateLoginProfile")
 RETURN p
 ```
@@ -154,7 +156,7 @@ An attacker would be able to use this method to attach the AdministratorAccess A
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "iam:AttachUserPolicy")
 RETURN p
 ```
@@ -176,7 +178,7 @@ An attacker would be able to use this method to attach the AdministratorAccess A
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "iam:AttachGroupPolicy")
 RETURN p
 ```
@@ -198,7 +200,7 @@ An attacker would be able to use this method to attach the AdministratorAccess A
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "iam:AttachRolePolicy")
 RETURN p
 ```
@@ -220,7 +222,7 @@ Due to the ability to specify an arbitrary policy document with this method, the
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "iam:PutUserPolicy")
 RETURN p
 ```
@@ -242,7 +244,7 @@ Due to the ability to specify an arbitrary policy document with this method, the
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "iam:PutGroupPolicy")
 RETURN p
 ```
@@ -264,7 +266,7 @@ Due to the ability to specify an arbitrary policy document with this method, the
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "iam:PutRolePolicy")
 RETURN p
 ```
@@ -286,7 +288,7 @@ The attacker would be able to gain privileges of any existing group in the accou
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "iam:AddUserToGroup")
 RETURN p
 ```
@@ -309,7 +311,7 @@ This would give the attacker the privileges that are attached to any role in the
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND (any(x in stmt.action WHERE x = "iam:UpdateAssumeRolePolicy") AND any(x in stmt.action WHERE x = "sts:AssumeRole"))
 RETURN p
 ```
@@ -333,7 +335,7 @@ This would give a user access to the privileges associated with any Lambda servi
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND (any(x in stmt.action WHERE x = "iam:PassRole") AND any(x in stmt.action WHERE x = "lambda:CreateFunction") AND any(x in stmt.action WHERE x = "lambda:InvokeFunction"))
 RETURN p
 ```
@@ -357,7 +359,7 @@ This would give a user access to the privileges associated with any Lambda servi
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND (any(x in stmt.action WHERE x = "iam:PassRole") AND any(x in stmt.action WHERE x = "lambda:CreateFunction") AND any(x in stmt.action WHERE x = "lambda:AddPermission"))
 RETURN p
 ```
@@ -383,7 +385,7 @@ This would give an attacker access to the privileges associated with any Lambda 
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND (any(x in stmt.action WHERE x = "iam:PassRole") AND any(x in stmt.action WHERE x = "lambda:CreateFunction") AND any(x in stmt.action WHERE x = "lambda:CreateEventSourceMapping"))
 RETURN p
 ```
@@ -405,7 +407,7 @@ This would give an attacker access to the privileges associated with the Lambda 
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "lambda:UpdateFunctionCode")
 RETURN p
 ```
@@ -428,7 +430,7 @@ This would give an attacker access to the privileges associated with any Glue se
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND (any(x in stmt.action WHERE x = "iam:PassRole") AND any(x in stmt.action WHERE x = "glue:CreateDevEndpoint"))
 RETURN p
 ```
@@ -450,7 +452,7 @@ This would give an attacker access to the privileges associated with the role at
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "glue:UpdateDevEndpoint")
 RETURN p
 ```
@@ -473,7 +475,7 @@ This would give an attacker access to the privileges associated with the role th
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND (any(x in stmt.action WHERE x = "iam:PassRole") AND any(x in stmt.action WHERE x = "cloudformation:CreateStack"))
 RETURN p
 ```
@@ -497,7 +499,7 @@ This would give the attacker access to the privileges associated with the role t
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND (any(x in stmt.action WHERE x = "iam:PassRole") AND any(x in stmt.action WHERE x = "datapipeline:CreatePipeline") AND any(x in stmt.action WHERE x = "datapipeline:PutPipelineDefinition"))
 RETURN p
 ```
@@ -521,7 +523,7 @@ This would give the attacker access to the privileges associated with the CodeSt
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "codestar:CreateProjectFromTemplate")
 RETURN p
 ```
@@ -544,7 +546,7 @@ This would give the attacker the ability to escalate to a full administrator, be
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND (any(x in stmt.action WHERE x = "codestar:CreateProject") AND any(x in stmt.action WHERE x = "iam:PassRole"))
 RETURN p
 ```
@@ -567,7 +569,7 @@ This would give the attacker read-only access to multiple different AWS services
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND (any(x in stmt.action WHERE x = "codestar:CreateProject") AND any(x in stmt.action WHERE x = "codestar:AssociateTeamMember"))
 RETURN p
 ```
@@ -589,7 +591,7 @@ This would give an attacker access to the privileges associated with the Lambda 
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "lambda:UpdateFunctionConfiguration")
 RETURN p
 ```
@@ -613,7 +615,7 @@ This would give an attacker access to the privileges associated with the SageMak
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND (any(x in stmt.action WHERE x = "sagemaker:CreateNotebookInstance") AND any(x in stmt.action WHERE x = "sagemaker:CreatePresignedNotebookInstanceUrl") AND any(x in stmt.action WHERE x = "iam:PassRole"))
 RETURN p
 ```
@@ -635,7 +637,7 @@ This would give an attacker access to the privileges associated with the SageMak
 
 **Cartography Query:**
 ```cypher
-MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH p=(stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow" AND any(x in stmt.action WHERE x = "sagemaker:CreatePresignedNotebookInstanceUrl")
 RETURN p
 ```
