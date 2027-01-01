@@ -37,6 +37,7 @@ Create a read-only robot account or access token for Cartography. It needs to pu
 | `--oci-registry-username` | Username or robot account name. Omit for anonymous access. |
 | `--oci-registry-password-env-var` | Name of the environment variable that holds the password or access token. |
 | `--oci-registry-repositories` | Comma-separated repository names to sync, such as `team/app,team/worker`. When set, Cartography skips `/v2/_catalog`. |
+| `--oci-registry-allow-partial` | Continue with readable repositories and preserve existing registry inventory if any repository is skipped. Off by default. |
 
 Set `--oci-registry-url` to the host that your workloads pull from. A Kubernetes container links to an image by digest, and image URIs are built from this host, so a URL for a mirror or proxy produces URIs that name the mirror.
 
@@ -61,6 +62,12 @@ Containers link to the registry's images when their module runs after `oci_regis
 ### Choose which repositories to sync
 
 Many registries don't serve `/v2/_catalog`, or serve it only to administrators: Harbor, for example, answers it only for system administrators. Set `--oci-registry-repositories` to the repositories you want, and Cartography reads only those.
+
+### Continue when a repository is unreadable
+
+Use `--oci-registry-allow-partial` when a repository list can contain private or deleted repositories. Cartography warns about invalid repository names and repository requests that return HTTP 401, 403, 404, or 400 with a `NAME_INVALID` error, then continues with other repositories. If it skips a repository, it skips cleanup for the entire registry to preserve existing images, tags, and layers. A complete sync still runs cleanup.
+
+The sync fails when every repository is skipped or when the token server returns HTTP 401 for supplied credentials. Catalog failures and other unexpected errors also fail the sync.
 
 ### Sync more than one registry
 

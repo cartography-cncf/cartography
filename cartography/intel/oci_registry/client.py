@@ -51,6 +51,10 @@ def registry_id_from_url(url: str) -> str:
     return netloc
 
 
+class OCIRegistryAuthenticationError(requests.HTTPError):
+    """The registry's token server rejected the configured credentials."""
+
+
 class OCIRegistryClient:
     """
     Read-only client for the OCI Distribution Specification API.
@@ -109,7 +113,7 @@ class OCIRegistryClient:
         challenge = response.headers.get("WWW-Authenticate")
         if response.status_code != 401 or not challenge:
             return response
-        self._authorizations[scope] = self._authorize(challenge, scope)
+        self._authorizations[scope] = self._authorize(challenge, scope, response)
         headers["Authorization"] = self._authorizations[scope]
         return self._session.request(
             method,
@@ -119,12 +123,15 @@ class OCIRegistryClient:
             timeout=_TIMEOUT,
         )
 
-    def _authorize(self, challenge: str, scope: str) -> str:
+    def _authorize(
+        self, challenge: str, scope: str, challenge_response: requests.Response
+    ) -> str:
         scheme, _, rest = challenge.partition(" ")
         if scheme.lower() == "basic":
             if not self._credentials:
                 raise requests.HTTPError(
                     f"OCI registry {self.registry_id} requires a username and password.",
+                    response=challenge_response,
                 )
             token = base64.b64encode(":".join(self._credentials).encode()).decode()
             return f"Basic {token}"
@@ -141,6 +148,13 @@ class OCIRegistryClient:
             auth=self._credentials,
             timeout=_TIMEOUT,
         )
+        # A token server can deny a repository-scoped request. With supplied
+        # credentials, a token endpoint 401 indicates failed authentication.
+        if self._credentials and response.status_code == 401:
+            raise OCIRegistryAuthenticationError(
+                f"OCI registry {self.registry_id} token server rejected the configured credentials (HTTP 401).",
+                response=response,
+            )
         response.raise_for_status()
         body = response.json()
         return f"Bearer {body.get('token') or body['access_token']}"

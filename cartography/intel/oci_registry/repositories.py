@@ -1,4 +1,5 @@
 import logging
+import re
 from collections.abc import Iterable
 from collections.abc import Iterator
 from typing import Any
@@ -12,6 +13,13 @@ from cartography.models.oci_registry.repository import OCIRegistryRepositorySche
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
+
+_NAME_COMPONENT = r"[a-z0-9]+(?:(?:\.|_|__|-+)[a-z0-9]+)*"
+_REPOSITORY_NAME = re.compile(rf"{_NAME_COMPONENT}(?:/{_NAME_COMPONENT})*")
+
+
+def is_valid_name(name: str) -> bool:
+    return isinstance(name, str) and _REPOSITORY_NAME.fullmatch(name) is not None
 
 
 def get(
@@ -59,15 +67,19 @@ def sync(
     client: OCIRegistryClient,
     configured_repositories: list[str] | None,
     update_tag: int,
+    *,
+    defer_writes: bool = False,
 ) -> list[str]:
+    """List repositories and optionally defer recording them until after inventory."""
     names: list[str] = []
     for page in get(client, configured_repositories):
-        load_repositories(
-            neo4j_session,
-            transform(client.registry_id, page),
-            client.registry_id,
-            update_tag,
-        )
+        if not defer_writes:
+            load_repositories(
+                neo4j_session,
+                transform(client.registry_id, page),
+                client.registry_id,
+                update_tag,
+            )
         names.extend(page)
     logger.info(
         "Found %d repositories in OCI registry %s",

@@ -120,25 +120,33 @@ def get_manifests(
     instead of cleaned up.
     """
     manifests: list[dict[str, Any]] = []
+    # Publish the digests to the run only after this repository succeeds. A
+    # later repository may still provide a manifest from an unreadable one.
+    repository_digests: set[str] = set()
+    skipped_repository_digests: set[str] = set()
 
     def add_image(digest: str, manifest: dict[str, Any] | None = None) -> bool:
-        if digest in seen_digests:
+        if digest in seen_digests or digest in repository_digests:
             return True
         if digest in skip_digests:
-            seen_digests.add(digest)
-            observed_and_skipped.add(digest)
+            repository_digests.add(digest)
+            skipped_repository_digests.add(digest)
             return True
         manifest = manifest or client.get_manifest(repository, digest)
         if manifest is None or not _is_container_image(manifest):
             return False
         manifest["_repository"] = repository
         manifest["_config"] = client.get_blob(repository, manifest["config"]["digest"])
-        seen_digests.add(digest)
+        repository_digests.add(digest)
         manifests.append(manifest)
         return True
 
     for digest in sorted(set(digests)):
-        if digest in seen_digests or digest in skip_digests:
+        if (
+            digest in seen_digests
+            or digest in repository_digests
+            or digest in skip_digests
+        ):
             add_image(digest)
             continue
         manifest = client.get_manifest(repository, digest)
@@ -165,8 +173,10 @@ def get_manifests(
             )
         manifest["_repository"] = repository
         manifest["_child_digests"] = present
-        seen_digests.add(digest)
+        repository_digests.add(digest)
         manifests.append(manifest)
+    seen_digests.update(repository_digests)
+    observed_and_skipped.update(skipped_repository_digests)
     return manifests
 
 
