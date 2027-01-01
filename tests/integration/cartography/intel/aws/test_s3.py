@@ -1168,7 +1168,8 @@ def test_sync_s3_keeps_acl_result_when_acl_fetch_fails(
 ):
     """
     A failed ACL fetch keeps the last ACL nodes of that bucket, so a bucket that is
-    public through its ACL stays public until a successful read shows otherwise.
+    public through its ACL stays public until a successful read shows otherwise,
+    and turns private in the sync of that read.
     """
     # Arrange - a first sync reads every ACL, and one bucket is public by ACL only
     neo4j_session.run("MATCH (n:AWSS3Bucket) DETACH DELETE n")
@@ -1218,14 +1219,19 @@ def test_sync_s3_keeps_acl_result_when_acl_fetch_fails(
     )
 
     # Assert - the old public grant no longer applies to the bucket. The other
-    # bucket still has the same grant. The ACL analysis ran before the cleanup
-    # removed the old grant, so the bucket stays public for this one sync, as it
-    # does when any public ACL grant is removed.
+    # bucket still has the same grant, so the shared ACL node carries the update tag
+    # of this sync. The analysis reads only the ACL relationships of this sync, so
+    # the bucket is private in the same sync that read its private ACL.
     tag = TEST_UPDATE_TAG + 3
     assert _public_acl_grants(neo4j_session) == {
         ("policy-and-acl-public-bucket", "READ", tag, (tag, tag)),
     }
-    assert _bucket_exposure(neo4j_session) == _EXPOSURE_AFTER_FULL_SYNC
+    private_acl_result = {
+        **_EXPOSURE_AFTER_FULL_SYNC,
+        "acl-public-bucket": (False, [], False, [], False),
+    }
+    assert _bucket_exposure(neo4j_session) == private_acl_result
+    assert _bucket_acl_exposure(neo4j_session)["acl-public-bucket"] == (False, [])
 
     # Act - the next sync reads the same private ACL
     _sync_exposure_buckets(
@@ -1235,8 +1241,5 @@ def test_sync_s3_keeps_acl_result_when_acl_fetch_fails(
         TEST_UPDATE_TAG + 4,
     )
 
-    # Assert - the bucket is now private
-    assert _bucket_exposure(neo4j_session) == {
-        **_EXPOSURE_AFTER_FULL_SYNC,
-        "acl-public-bucket": (False, [], False, [], False),
-    }
+    # Assert - the bucket stays private
+    assert _bucket_exposure(neo4j_session) == private_acl_result

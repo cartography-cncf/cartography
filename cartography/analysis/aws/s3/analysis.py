@@ -1,6 +1,7 @@
 from cartography.graph.analysis import AddValuesToSet
 from cartography.graph.analysis import AnalysisJob
 from cartography.graph.analysis import AnalysisStatement
+from cartography.graph.analysis import IncrementalMatch
 from cartography.graph.analysis import RawCypher
 from cartography.graph.analysis import ScopeById
 from cartography.graph.analysis import SetProperties
@@ -16,11 +17,15 @@ AWS_S3ACL_ANALYSIS = AnalysisJob(
         # run. A bucket whose ACL Cartography has read has AWSS3Acl nodes, at least
         # the owner grant, so it starts as not public through its ACL. A bucket with
         # no ACL nodes keeps a null ACL result, because its ACL is unknown.
+        #
+        # Every ACL statement reads only the AWSS3Acl nodes and APPLIES_TO
+        # relationships of this sync. The stale ACL cleanup runs after this job, so a
+        # grant removed in this sync must not count. The relationship needs its own
+        # gate: buckets with the same grant share one AWSS3Acl node, which another
+        # bucket's load gives the current update tag. The S3 sync gives the nodes of a failed ACL read the update tag of
+        # this sync before the job runs, so their last-known-good grants still count.
         AnalysisStatement(
-            match="""
-            MATCH (bucket:AWSS3Bucket)
-            WHERE EXISTS { MATCH (:AWSS3Acl)-[:APPLIES_TO]->(bucket) }
-            """,
+            match="MATCH (acl:AWSS3Acl)-[applies:APPLIES_TO]->(bucket:AWSS3Bucket)",
             effects=(
                 SetProperties(
                     "bucket",
@@ -31,10 +36,11 @@ AWS_S3ACL_ANALYSIS = AnalysisJob(
                     label="AWSS3Bucket",
                 ),
             ),
+            incremental_on=("acl", IncrementalMatch("applies", relationship=True)),
         ),
         AnalysisStatement(
             match="""
-            MATCH (acl:AWSS3Acl)-[:APPLIES_TO]->(bucket:AWSS3Bucket)
+            MATCH (acl:AWSS3Acl)-[applies:APPLIES_TO]->(bucket:AWSS3Bucket)
             WHERE acl.uri IN ['http://acs.amazonaws.com/groups/global/AllUsers', 'http://acs.amazonaws.com/groups/global/AuthenticatedUsers']
             AND acl.permission = 'READ'
             """,
@@ -53,10 +59,11 @@ AWS_S3ACL_ANALYSIS = AnalysisJob(
                     label="AWSS3Bucket",
                 ),
             ),
+            incremental_on=("acl", IncrementalMatch("applies", relationship=True)),
         ),
         AnalysisStatement(
             match="""
-            MATCH (acl:AWSS3Acl)-[:APPLIES_TO]->(bucket:AWSS3Bucket)
+            MATCH (acl:AWSS3Acl)-[applies:APPLIES_TO]->(bucket:AWSS3Bucket)
             WHERE acl.uri IN ['http://acs.amazonaws.com/groups/global/AllUsers', 'http://acs.amazonaws.com/groups/global/AuthenticatedUsers']
             AND acl.permission = 'WRITE'
             """,
@@ -71,10 +78,11 @@ AWS_S3ACL_ANALYSIS = AnalysisJob(
                     label="AWSS3Bucket",
                 ),
             ),
+            incremental_on=("acl", IncrementalMatch("applies", relationship=True)),
         ),
         AnalysisStatement(
             match="""
-            MATCH (acl:AWSS3Acl)-[:APPLIES_TO]->(bucket:AWSS3Bucket)
+            MATCH (acl:AWSS3Acl)-[applies:APPLIES_TO]->(bucket:AWSS3Bucket)
             WHERE acl.uri IN ['http://acs.amazonaws.com/groups/global/AllUsers', 'http://acs.amazonaws.com/groups/global/AuthenticatedUsers']
             AND acl.permission = 'READ_ACP'
             """,
@@ -89,10 +97,11 @@ AWS_S3ACL_ANALYSIS = AnalysisJob(
                     label="AWSS3Bucket",
                 ),
             ),
+            incremental_on=("acl", IncrementalMatch("applies", relationship=True)),
         ),
         AnalysisStatement(
             match="""
-            MATCH (acl:AWSS3Acl)-[:APPLIES_TO]->(bucket:AWSS3Bucket)
+            MATCH (acl:AWSS3Acl)-[applies:APPLIES_TO]->(bucket:AWSS3Bucket)
             WHERE acl.uri IN ['http://acs.amazonaws.com/groups/global/AllUsers', 'http://acs.amazonaws.com/groups/global/AuthenticatedUsers']
             AND acl.permission = 'WRITE_ACP'
             """,
@@ -107,10 +116,11 @@ AWS_S3ACL_ANALYSIS = AnalysisJob(
                     label="AWSS3Bucket",
                 ),
             ),
+            incremental_on=("acl", IncrementalMatch("applies", relationship=True)),
         ),
         AnalysisStatement(
             match="""
-            MATCH (acl:AWSS3Acl)-[:APPLIES_TO]->(bucket:AWSS3Bucket)
+            MATCH (acl:AWSS3Acl)-[applies:APPLIES_TO]->(bucket:AWSS3Bucket)
             WHERE acl.uri IN ['http://acs.amazonaws.com/groups/global/AllUsers', 'http://acs.amazonaws.com/groups/global/AuthenticatedUsers']
             AND acl.permission = 'FULL_CONTROL'
             """,
@@ -133,6 +143,7 @@ AWS_S3ACL_ANALYSIS = AnalysisJob(
                     label="AWSS3Bucket",
                 ),
             ),
+            incremental_on=("acl", IncrementalMatch("applies", relationship=True)),
         ),
         # The result combines the raw ACL and policy results. Cypher OR is true when
         # either side is true, false when both are false, and null otherwise, so a

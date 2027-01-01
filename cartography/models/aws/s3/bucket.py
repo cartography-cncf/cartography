@@ -127,7 +127,7 @@ class S3BucketPolicyProperties(CartographyNodeProperties):
     acl_anonymous_access: PropertyRef = PropertyRef(
         "acl_anonymous_access",
         set_by_analysis=True,
-        description="True if the bucket ACL grants any permission to the `AllUsers` or `AuthenticatedUsers` group, false if Cartography read the ACL and it grants neither group a permission. Null until an ACL read succeeds. When an ACL read fails, the analysis uses the ACL grants of the last successful read. This raw ACL result ignores overrides such as disabled ACLs and Block Public Access. Set by the `aws_s3acl_analysis` job.",
+        description="True if the bucket ACL grants any permission to the `AllUsers` or `AuthenticatedUsers` group, false if Cartography read the ACL and it grants neither group a permission. `AuthenticatedUsers` means any signed request from any AWS account, so a grant to that group counts as anonymous access here. Null until an ACL read succeeds. When an ACL read fails, the analysis uses the ACL grants of the last successful read. This raw ACL result ignores overrides such as disabled ACLs and Block Public Access. Set by the `aws_s3acl_analysis` job.",
     )
     acl_anonymous_actions: PropertyRef = PropertyRef(
         "acl_anonymous_actions",
