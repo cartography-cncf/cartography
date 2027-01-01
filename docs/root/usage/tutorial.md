@@ -62,7 +62,7 @@ RETURN s
 
 ![S3 buckets that allow anon access](../images/anonbuckets.png)
 
-Each of these S3 buckets allows anonymous users to perform at least one S3 operation, such as reading objects, writing objects, or changing the bucket ACL. Similar to the EC2 instance example above, S3 buckets returned by the S3 API [don't actually have an anonymous_access field](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Bucket.html) and this field is added by one of Cartography's [data augmentation steps](#data-enrichment). To find only the buckets that are public through their bucket policy, use `WHERE s.policy_anonymous_access = true` instead.
+Each of these S3 buckets allows anonymous users to perform at least one S3 operation, such as reading objects, writing objects, or changing the bucket ACL. Similar to the EC2 instance example above, S3 buckets returned by the S3 API [don't actually have an anonymous_access field](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Bucket.html) and this field is added by one of Cartography's [data augmentation steps](#data-enrichment). To find only the buckets that are public through their bucket policy, use `WHERE s.policy_anonymous_access = true` instead. For their ACL, use `WHERE s.acl_anonymous_access = true`.
 
 A couple of other things to notice: instead of using the "{}" notation to filter for anonymous buckets, we can use SQL-style `WHERE` clauses. Also, we used the SQL-style `AS` operator to relabel our output header rows.
 
@@ -134,6 +134,8 @@ The result will look like this:
   "anonymous_actions": [],
   "policy_anonymous_access": false,
   "policy_anonymous_actions": [],
+  "acl_anonymous_access": false,
+  "acl_anonymous_actions": [],
   "name": "my-fake-bucket-123",
   "lastupdated": 1688605272,
   "encryption_algorithm": "AES256",
@@ -234,15 +236,20 @@ missing property means "not found exposed" rather than a stored `false`.
 
 - `anonymous_access` indicates whether the asset allows access without needing to specify an identity.
 
-	- **S3 buckets**: `anonymous_access` and `anonymous_actions` combine two
-	  sources. Cartography evaluates the bucket policy with the
+	- **S3 buckets**: Cartography keeps the result of each source in its own
+	  properties. It evaluates the bucket policy with the
 	  [policyuniverse](https://github.com/Netflix-Skunkworks/policyuniverse)
 	  library and stores the result in `policy_anonymous_access` and
-	  `policy_anonymous_actions`. The ACL analysis starts from that result, then
-	  adds the S3 actions of each `AWSS3Acl` record whose URI names the predefined AWS
-	  ["Authenticated Users" or "All Users" groups](https://docs.aws.amazon.com/AmazonS3/latest/dev/acl-overview.html#specifying-grantee-predefined-groups).
-	  A bucket whose policy Cartography has not read yet has no policy result. Its
-	  `anonymous_access` is then `null`, not `false`, unless a public ACL grant exists.
+	  `policy_anonymous_actions`. The ACL analysis matches each `AWSS3Acl` record
+	  whose URI names the predefined AWS
+	  ["Authenticated Users" or "All Users" groups](https://docs.aws.amazon.com/AmazonS3/latest/dev/acl-overview.html#specifying-grantee-predefined-groups)
+	  and stores the result in `acl_anonymous_access` and `acl_anonymous_actions`.
+	  `anonymous_access` and `anonymous_actions` combine the two, so
+	  `anonymous_access` is true when either source allows anonymous access. A
+	  source that Cartography has not read yet has a null result, and the combined
+	  result is then null, not false, unless the other source is public. None of
+	  these properties apply AWS overrides such as disabled ACLs or Block Public
+	  Access yet. The `AWSS3Bucket` schema docs list every combination.
 
 ### Extending Cartography with Analysis Jobs
 You can add your own custom attributes and relationships without writing Python code!  Here's [how](../dev/writing-analysis-jobs.md).

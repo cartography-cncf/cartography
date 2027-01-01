@@ -414,7 +414,17 @@ CLEANUP_CASES = [
         _prop_cleanup(
             "AWSS3Bucket", "anonymous_access", "anonymous_actions", scope=AWS
         ),
-        id="aws_s3acl_analysis_policy_result",
+        id="aws_s3acl_analysis_combined_result",
+    ),
+    pytest.param(
+        PropertyEffect(
+            "AWSS3Bucket", ("acl_anonymous_access", "acl_anonymous_actions")
+        ),
+        AWS,
+        _prop_cleanup(
+            "AWSS3Bucket", "acl_anonymous_access", "acl_anonymous_actions", scope=AWS
+        ),
+        id="aws_s3acl_analysis_acl_result",
     ),
     pytest.param(
         PropertyEffect("AWSS3Bucket", ("_ont_public",)),

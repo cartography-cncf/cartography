@@ -1,6 +1,7 @@
 from cartography.graph.analysis import AddValuesToSet
 from cartography.graph.analysis import AnalysisJob
 from cartography.graph.analysis import AnalysisStatement
+from cartography.graph.analysis import RawCypher
 from cartography.graph.analysis import ScopeById
 from cartography.graph.analysis import SetProperties
 from cartography.graph.analysis import SetProperty
@@ -11,18 +12,21 @@ AWS_S3ACL_ANALYSIS = AnalysisJob(
     short_name="aws_s3acl_analysis",
     scope=ScopeById("AWSAccount", "AWS_ID", scope_on="bucket"),
     statements=(
-        # The generated cleanup clears anonymous_access and anonymous_actions before
-        # these statements run. Start from the bucket policy result, which the policy
-        # load stores in its own properties, so the ACL statements add to it instead
-        # of replacing it.
+        # The generated cleanup clears every property below before these statements
+        # run. A bucket whose ACL Cartography has read has AWSS3Acl nodes, at least
+        # the owner grant, so it starts as not public through its ACL. A bucket with
+        # no ACL nodes keeps a null ACL result, because its ACL is unknown.
         AnalysisStatement(
-            match="MATCH (bucket:AWSS3Bucket)",
+            match="""
+            MATCH (bucket:AWSS3Bucket)
+            WHERE EXISTS { MATCH (:AWSS3Acl)-[:APPLIES_TO]->(bucket) }
+            """,
             effects=(
                 SetProperties(
                     "bucket",
                     {
-                        "anonymous_access": Var("bucket.policy_anonymous_access"),
-                        "anonymous_actions": Var("bucket.policy_anonymous_actions"),
+                        "acl_anonymous_access": False,
+                        "acl_anonymous_actions": [],
                     },
                     label="AWSS3Bucket",
                 ),
@@ -35,10 +39,12 @@ AWS_S3ACL_ANALYSIS = AnalysisJob(
             AND acl.permission = 'READ'
             """,
             effects=(
-                SetProperty("bucket", "anonymous_access", True, label="AWSS3Bucket"),
+                SetProperty(
+                    "bucket", "acl_anonymous_access", True, label="AWSS3Bucket"
+                ),
                 AddValuesToSet(
                     "bucket",
-                    "anonymous_actions",
+                    "acl_anonymous_actions",
                     (
                         "s3:ListBucket",
                         "s3:ListBucketVersions",
@@ -55,10 +61,12 @@ AWS_S3ACL_ANALYSIS = AnalysisJob(
             AND acl.permission = 'WRITE'
             """,
             effects=(
-                SetProperty("bucket", "anonymous_access", True, label="AWSS3Bucket"),
+                SetProperty(
+                    "bucket", "acl_anonymous_access", True, label="AWSS3Bucket"
+                ),
                 AddValuesToSet(
                     "bucket",
-                    "anonymous_actions",
+                    "acl_anonymous_actions",
                     ("s3:PutObject",),
                     label="AWSS3Bucket",
                 ),
@@ -71,10 +79,12 @@ AWS_S3ACL_ANALYSIS = AnalysisJob(
             AND acl.permission = 'READ_ACP'
             """,
             effects=(
-                SetProperty("bucket", "anonymous_access", True, label="AWSS3Bucket"),
+                SetProperty(
+                    "bucket", "acl_anonymous_access", True, label="AWSS3Bucket"
+                ),
                 AddValuesToSet(
                     "bucket",
-                    "anonymous_actions",
+                    "acl_anonymous_actions",
                     ("s3:GetBucketAcl",),
                     label="AWSS3Bucket",
                 ),
@@ -87,10 +97,12 @@ AWS_S3ACL_ANALYSIS = AnalysisJob(
             AND acl.permission = 'WRITE_ACP'
             """,
             effects=(
-                SetProperty("bucket", "anonymous_access", True, label="AWSS3Bucket"),
+                SetProperty(
+                    "bucket", "acl_anonymous_access", True, label="AWSS3Bucket"
+                ),
                 AddValuesToSet(
                     "bucket",
-                    "anonymous_actions",
+                    "acl_anonymous_actions",
                     ("s3:PutBucketAcl",),
                     label="AWSS3Bucket",
                 ),
@@ -103,10 +115,12 @@ AWS_S3ACL_ANALYSIS = AnalysisJob(
             AND acl.permission = 'FULL_CONTROL'
             """,
             effects=(
-                SetProperty("bucket", "anonymous_access", True, label="AWSS3Bucket"),
+                SetProperty(
+                    "bucket", "acl_anonymous_access", True, label="AWSS3Bucket"
+                ),
                 AddValuesToSet(
                     "bucket",
-                    "anonymous_actions",
+                    "acl_anonymous_actions",
                     (
                         "s3:ListBucket",
                         "s3:ListBucketVersions",
@@ -120,7 +134,35 @@ AWS_S3ACL_ANALYSIS = AnalysisJob(
                 ),
             ),
         ),
-        # The ontology public flag follows the combined policy and ACL result.
+        # The result combines the raw ACL and policy results. Cypher OR is true when
+        # either side is true, false when both are false, and null otherwise, so a
+        # bucket with an unknown side and no public side has a null result, and null
+        # actions. Otherwise the actions are the policy actions followed by the ACL
+        # actions not already listed. AWS overrides, such as disabled ACLs and Block Public Access, do not
+        # apply yet.
+        AnalysisStatement(
+            match="MATCH (bucket:AWSS3Bucket)",
+            effects=(
+                SetProperties(
+                    "bucket",
+                    {
+                        "anonymous_access": RawCypher(
+                            "bucket.acl_anonymous_access OR bucket.policy_anonymous_access"
+                        ),
+                        "anonymous_actions": RawCypher(
+                            "CASE WHEN (bucket.acl_anonymous_access OR "
+                            "bucket.policy_anonymous_access) IS NULL THEN null "
+                            "ELSE coalesce(bucket.policy_anonymous_actions, []) + "
+                            "[action IN coalesce(bucket.acl_anonymous_actions, []) "
+                            "WHERE NOT action IN "
+                            "coalesce(bucket.policy_anonymous_actions, [])] END"
+                        ),
+                    },
+                    label="AWSS3Bucket",
+                ),
+            ),
+        ),
+        # The ontology public flag follows the combined result.
         AnalysisStatement(
             match="MATCH (bucket:AWSS3Bucket)",
             effects=(

@@ -653,6 +653,23 @@ def _bucket_exposure(neo4j_session):
     }
 
 
+def _bucket_acl_exposure(neo4j_session):
+    return {
+        record["name"]: (
+            record["acl_anonymous_access"],
+            _sorted_or_none(record["acl_anonymous_actions"]),
+        )
+        for record in neo4j_session.run(
+            """
+            MATCH (b:AWSS3Bucket)
+            RETURN b.name AS name,
+                   b.acl_anonymous_access AS acl_anonymous_access,
+                   b.acl_anonymous_actions AS acl_anonymous_actions
+            """,
+        )
+    }
+
+
 def _policy_statement_count(neo4j_session, bucket_name):
     return neo4j_session.run(
         """
@@ -959,6 +976,124 @@ def test_sync_s3_bucket_policy_never_read_stays_null(
     }
 
     # Act - the next sync reads every policy
+    _sync_exposure_buckets(
+        neo4j_session,
+        mock_get_bucket_details,
+        details,
+        TEST_UPDATE_TAG + 1,
+    )
+
+    # Assert
+    assert _bucket_exposure(neo4j_session) == _EXPOSURE_AFTER_FULL_SYNC
+
+
+@patch.object(cartography.intel.aws.s3, "_sync_s3_notifications")
+@patch.object(cartography.intel.aws.s3, "get_s3_bucket_details")
+@patch.object(
+    cartography.intel.aws.s3,
+    "get_s3_bucket_list",
+    return_value=tests.data.aws.s3.EXPOSURE_BUCKETS,
+)
+def test_sync_s3_keeps_acl_and_policy_results_apart(
+    mock_get_bucket_list,
+    mock_get_bucket_details,
+    mock_sync_notifications,
+    neo4j_session,
+):
+    """
+    The raw ACL and policy results stay in their own properties, and the combined
+    result follows the truth table in the AWSS3Bucket schema docs.
+    """
+    # Arrange
+    neo4j_session.run("MATCH (n:AWSS3Bucket) DETACH DELETE n")
+    neo4j_session.run("MATCH (n:AWSS3Acl) DETACH DELETE n")
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
+
+    # Act
+    _sync_exposure_buckets(
+        neo4j_session,
+        mock_get_bucket_details,
+        tests.data.aws.s3.EXPOSURE_BUCKET_DETAILS,
+        TEST_UPDATE_TAG,
+    )
+
+    # Assert - (acl_anonymous_access, acl_anonymous_actions)
+    assert _bucket_acl_exposure(neo4j_session) == {
+        "policy-public-bucket": (False, []),
+        "acl-public-bucket": (True, _ACL_READ_ACTIONS),
+        "policy-and-acl-public-bucket": (True, _ACL_READ_ACTIONS),
+        "private-bucket": (False, []),
+    }
+    # Assert - one bucket per row of the truth table
+    assert _bucket_exposure(neo4j_session) == _EXPOSURE_AFTER_FULL_SYNC
+    # Assert - the combined actions list the policy actions first, then the ACL
+    # actions, in the same order on each sync
+    record = neo4j_session.run(
+        """
+        MATCH (b:AWSS3Bucket {name: 'policy-and-acl-public-bucket'})
+        RETURN b.anonymous_actions AS actions
+        """,
+    ).single()
+    assert record["actions"] == [
+        "s3:GetObject",
+        "s3:ListBucket",
+        "s3:ListBucketVersions",
+        "s3:ListBucketMultipartUploads",
+    ]
+
+
+@patch.object(cartography.intel.aws.s3, "_sync_s3_notifications")
+@patch.object(cartography.intel.aws.s3, "get_s3_bucket_details")
+@patch.object(
+    cartography.intel.aws.s3,
+    "get_s3_bucket_list",
+    return_value=tests.data.aws.s3.EXPOSURE_BUCKETS,
+)
+def test_sync_s3_bucket_acl_never_read_stays_null(
+    mock_get_bucket_list,
+    mock_get_bucket_details,
+    mock_sync_notifications,
+    neo4j_session,
+):
+    """
+    A bucket whose ACL was never read has a null ACL result. A public policy still
+    makes the combined result true, and a private policy leaves it null.
+    """
+    # Arrange
+    neo4j_session.run("MATCH (n:AWSS3Bucket) DETACH DELETE n")
+    neo4j_session.run("MATCH (n:AWSS3Acl) DETACH DELETE n")
+    create_test_account(neo4j_session, TEST_ACCOUNT_ID, TEST_UPDATE_TAG)
+    details = tests.data.aws.s3.EXPOSURE_BUCKET_DETAILS
+
+    # Act - the first sync of these buckets, where every ACL fetch fails
+    _sync_exposure_buckets(
+        neo4j_session,
+        mock_get_bucket_details,
+        _with_acl(details, {name: FETCH_FAILED for name, *_ in details}),
+        TEST_UPDATE_TAG,
+    )
+
+    # Assert
+    assert _bucket_acl_exposure(neo4j_session) == {
+        "policy-public-bucket": (None, None),
+        "acl-public-bucket": (None, None),
+        "policy-and-acl-public-bucket": (None, None),
+        "private-bucket": (None, None),
+    }
+    assert _bucket_exposure(neo4j_session) == {
+        "policy-public-bucket": (True, ["s3:GetObject"], True, ["s3:GetObject"], True),
+        "acl-public-bucket": (False, [], None, None, None),
+        "policy-and-acl-public-bucket": (
+            True,
+            ["s3:GetObject"],
+            True,
+            ["s3:GetObject"],
+            True,
+        ),
+        "private-bucket": (False, [], None, None, None),
+    }
+
+    # Act - the next sync reads every ACL
     _sync_exposure_buckets(
         neo4j_session,
         mock_get_bucket_details,
