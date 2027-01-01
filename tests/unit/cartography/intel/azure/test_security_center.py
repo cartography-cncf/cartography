@@ -73,5 +73,5 @@ def test_get_assessments_does_not_warn_per_assessment_without_resource_source(
     assessments = get_assessments(client, TEST_SUBSCRIPTION_ID)
 
     # Assert
-    assert [assessment["id"] for assessment in assessments] == [ASSESSMENT_ID]
+    assert [assessment.id for assessment in assessments] == [ASSESSMENT_ID]
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
