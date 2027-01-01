@@ -420,7 +420,14 @@ AccountAuthorizationDetails = namedtuple(
         "role_inline_policies",
         "role_managed_policies",
         "role_last_used",
+        # Principal ARN -> the PermissionsBoundary object GetAccountAuthorizationDetails
+        # returns for it. ListUsers and ListRoles never return this field.
+        "user_permissions_boundaries",
+        "role_permissions_boundaries",
+        # Boundary policy ARN -> its default-version statements.
+        "permissions_boundary_policies",
     ],
+    defaults=(None, None, None),
 )
 
 
@@ -452,6 +459,36 @@ def _default_version_statements(policy: Dict) -> Any:
         if version.get("IsDefaultVersion"):
             return version["Document"]["Statement"]
     return None
+
+
+def _get_boundary_policy_statements(
+    resource_client: Any,
+    policy_arn: str,
+    policy_statement_cache: Dict[str, Any],
+) -> Any:
+    """
+    Return the statements of a permissions boundary policy, or None when they cannot
+    be read.
+
+    A boundary policy that the caller cannot read, or that no longer exists, must
+    not fail the whole IAM sync. The policy node and the boundary edge are still
+    loaded, with no statements.
+    """
+    try:
+        return _get_managed_policy_statements(
+            resource_client, policy_arn, policy_statement_cache
+        )
+    except ClientError as error:
+        code = error.response.get("Error", {}).get("Code")
+        if code not in ("AccessDenied", "AccessDeniedException", "NoSuchEntity"):
+            raise
+        logger.warning(
+            "Could not read permissions boundary policy %s (%s); loading it "
+            "without statements.",
+            policy_arn,
+            code,
+        )
+        return None
 
 
 @timeit
@@ -518,6 +555,32 @@ def get_account_authorization_details(
     def inline(policies: List[Dict]) -> Dict[str, Any]:
         return {p["PolicyName"]: p["PolicyDocument"]["Statement"] for p in policies}
 
+    user_boundaries = {
+        u["Arn"]: u["PermissionsBoundary"]
+        for u in users
+        if u.get("PermissionsBoundary")
+    }
+    role_boundaries = {
+        r["Arn"]: r["PermissionsBoundary"]
+        for r in roles
+        if r.get("PermissionsBoundary")
+    }
+    # A boundary is always a managed policy. One that is used only as a boundary may
+    # be missing from the snapshot, so it is fetched through the shared cache. Many
+    # principals can share one boundary, so each distinct ARN is looked up once here.
+    boundary_arns = sorted(
+        {
+            boundary["PermissionsBoundaryArn"]
+            for boundary in (*user_boundaries.values(), *role_boundaries.values())
+        }
+    )
+    boundary_policies = {
+        arn: _get_boundary_policy_statements(
+            resource_client, arn, policy_statement_cache
+        )
+        for arn in boundary_arns
+    }
+
     group_arn_by_name = {g["GroupName"]: g["Arn"] for g in groups}
     group_memberships: Dict[str, List[str]] = {g["Arn"]: [] for g in groups}
     for user in users:
@@ -549,6 +612,9 @@ def get_account_authorization_details(
         role_last_used={
             r["Arn"]: r.get("RoleLastUsed", {}).get("LastUsedDate") for r in roles
         },
+        user_permissions_boundaries=user_boundaries,
+        role_permissions_boundaries=role_boundaries,
+        permissions_boundary_policies=boundary_policies,
     )
 
 
@@ -704,6 +770,71 @@ def get_policies_for_principal(
     return policies
 
 
+def _permissions_boundary_fields(principal: dict[str, Any]) -> dict[str, Any]:
+    boundary = principal.get("PermissionsBoundary") or {}
+    return {
+        "permissions_boundary_arn": boundary.get("PermissionsBoundaryArn"),
+        "permissions_boundary_type": boundary.get("PermissionsBoundaryType"),
+    }
+
+
+def _with_permissions_boundaries(
+    principals: list[dict[str, Any]], boundaries: dict[str, Any] | None
+) -> list[dict[str, Any]]:
+    """
+    Add a PermissionsBoundary to each principal that has one in `boundaries`.
+
+    ListUsers and ListRoles never return PermissionsBoundary, so the boundaries come
+    from the authorization snapshot, or from the graph when the snapshot is missing.
+    """
+    if not boundaries:
+        return principals
+    return [
+        (
+            {**principal, "PermissionsBoundary": boundaries[principal["Arn"]]}
+            if principal["Arn"] in boundaries
+            else principal
+        )
+        for principal in principals
+    ]
+
+
+def _get_loaded_permissions_boundaries(
+    neo4j_session: neo4j.Session,
+    label: str,
+    current_aws_account_id: str,
+) -> dict[str, dict[str, Any]]:
+    """
+    Return the permissions boundaries that earlier syncs loaded for the principals
+    with `label` (`AWSUser` or `AWSRole`) in the account, keyed by principal ARN.
+
+    The sync reads boundaries only from GetAccountAuthorizationDetails. When it can't
+    call that API, the boundaries are unknown, so it reloads these last-known-good
+    values instead of erasing them. A principal that AWS deleted is not in ListUsers
+    or ListRoles, so its boundary is not carried forward.
+    """
+    query = f"""
+    MATCH (:AWSAccount{{id: $AWS_ID}})-[:RESOURCE]->(p:{label})
+    WHERE p.permissions_boundary_arn IS NOT NULL
+    RETURN
+        p.arn AS arn,
+        p.permissions_boundary_arn AS boundary_arn,
+        p.permissions_boundary_type AS boundary_type
+    """
+    results = neo4j_session.execute_read(
+        read_list_of_dicts_tx,
+        query,
+        AWS_ID=current_aws_account_id,
+    )
+    return {
+        r["arn"]: {
+            "PermissionsBoundaryArn": r["boundary_arn"],
+            "PermissionsBoundaryType": r["boundary_type"],
+        }
+        for r in results
+    }
+
+
 def transform_users(users: list[dict[str, Any]]) -> list[dict[str, Any]]:
     user_data = []
     for user in users:
@@ -716,6 +847,7 @@ def transform_users(users: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "createdate_dt": user["CreateDate"],
             "passwordlastused": str(user.get("PasswordLastUsed", "")),
             "passwordlastused_dt": user.get("PasswordLastUsed"),
+            **_permissions_boundary_fields(user),
         }
         user_data.append(user_record)
 
@@ -1135,6 +1267,7 @@ def transform_role_trust_policies(
             "createdate": str(role["CreateDate"]),
             "createdate_dt": role["CreateDate"],
             "account_id": get_account_from_arn(role["Arn"]),
+            **_permissions_boundary_fields(role),
         }
         role_data.append(role_record)
 
@@ -1466,6 +1599,68 @@ def load_policy_data(
 
 
 @timeit
+def sync_permissions_boundary_policies(
+    neo4j_session: neo4j.Session,
+    boundary_policies: dict[str, Any] | None,
+    aws_update_tag: int,
+) -> None:
+    """
+    Load the managed policies that IAM users and roles use as permissions boundaries.
+
+    A boundary sets the maximum permissions of a principal and grants none, so the
+    policy is loaded with no POLICY edge. The principal links to it through
+    HAS_PERMISSIONS_BOUNDARY instead, which the user and role schemas declare.
+
+    A failed read keeps last-known-good data, and a successful read replaces it.
+    When the document of a boundary policy is read, its statements are loaded and
+    the statements that earlier syncs loaded for it, but that the document no
+    longer has, are removed. When the document cannot be read, the statements that
+    earlier syncs loaded for it are kept.
+    """
+    if not boundary_policies:
+        return
+    policies = [
+        {
+            "id": arn,
+            "name": get_policy_name_from_arn(arn),
+            "type": PolicyType.managed.value,
+            "arn": arn,
+            "principal_arns": [],
+        }
+        for arn in boundary_policies
+    ]
+    load(
+        neo4j_session,
+        AWSManagedPolicySchema(),
+        policies,
+        lastupdated=aws_update_tag,
+    )
+    # A boundary policy whose document could not be read has None statements.
+    readable = {
+        arn: statements
+        for arn, statements in boundary_policies.items()
+        if statements is not None
+    }
+    _load_policy_statements(
+        neo4j_session,
+        {
+            arn: _transform_policy_statements(statements, arn)
+            for arn, statements in readable.items()
+        },
+        aws_update_tag,
+    )
+    # A boundary policy has no RESOURCE edge to the account, so cleanup_iam() never
+    # reaches its statements. The document was read in this run, so any statement
+    # that this run did not load is no longer in it. This holds for AWS managed
+    # policies too: every account reads the same global document.
+    for arn in readable:
+        GraphJob.from_node_schema(
+            AWSPolicyStatementSchema(),
+            {"UPDATE_TAG": aws_update_tag, "POLICY_ID": arn},
+        ).run(neo4j_session)
+
+
+@timeit
 def sync_users(
     neo4j_session: neo4j.Session,
     boto3_session: boto3.Session,
@@ -1477,7 +1672,18 @@ def sync_users(
 ) -> None:
     logger.info("Syncing IAM users for account '%s'.", current_aws_account_id)
     data = get_user_list_data(boto3_session)
-    user_data = transform_users(data["Users"])
+    user_data = transform_users(
+        _with_permissions_boundaries(
+            data["Users"],
+            (
+                authorization_details.user_permissions_boundaries
+                if authorization_details
+                else _get_loaded_permissions_boundaries(
+                    neo4j_session, "AWSUser", current_aws_account_id
+                )
+            ),
+        )
+    )
     load_users(neo4j_session, user_data, current_aws_account_id, aws_update_tag)
 
     sync_user_inline_policies(
@@ -2044,6 +2250,19 @@ def sync_roles(
 ) -> None:
     logger.info("Syncing IAM roles for account '%s'.", current_aws_account_id)
     data = get_role_list_data(boto3_session)
+    data = {
+        **data,
+        "Roles": _with_permissions_boundaries(
+            data["Roles"],
+            (
+                authorization_details.role_permissions_boundaries
+                if authorization_details
+                else _get_loaded_permissions_boundaries(
+                    neo4j_session, "AWSRole", current_aws_account_id
+                )
+            ),
+        ),
+    }
 
     sync_role_assumptions(neo4j_session, data, current_aws_account_id, aws_update_tag)
 
@@ -2562,6 +2781,17 @@ def sync(
     policy_statement_cache: Dict[str, Any] = {}
     authorization_details = get_account_authorization_details(
         boto3_session, policy_statement_cache
+    )
+    # Users and roles link to their boundary policy when they load, so the boundary
+    # policies must be in the graph first.
+    sync_permissions_boundary_policies(
+        neo4j_session,
+        (
+            authorization_details.permissions_boundary_policies
+            if authorization_details
+            else None
+        ),
+        update_tag,
     )
     sync_users(
         neo4j_session,

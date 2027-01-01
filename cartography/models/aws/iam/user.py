@@ -1,6 +1,9 @@
 from dataclasses import dataclass
 
 from cartography.models.aws.extra_labels import AWS_PRINCIPAL
+from cartography.models.aws.iam.permissions_boundary import (
+    AWSPrincipalToPermissionsBoundaryRel,
+)
 from cartography.models.core.common import PropertyRef
 from cartography.models.core.nodes import CartographyNodeProperties
 from cartography.models.core.nodes import CartographyNodeSchema
@@ -9,6 +12,7 @@ from cartography.models.core.relationships import CartographyRelProperties
 from cartography.models.core.relationships import CartographyRelSchema
 from cartography.models.core.relationships import LinkDirection
 from cartography.models.core.relationships import make_target_node_matcher
+from cartography.models.core.relationships import OtherRelationships
 from cartography.models.core.relationships import TargetNodeMatcher
 from cartography.models.ontology.labels import USER_ACCOUNT
 
@@ -69,6 +73,14 @@ class AWSUserNodeProperties(CartographyNodeProperties):
         set_by_analysis=True,
         description="Update tag of the run of the `aws_iam_principal_privileges` analysis job that last evaluated the principal's `is_admin` and `has_high_privileges` flags.",
     )
+    permissions_boundary_arn: PropertyRef = PropertyRef(
+        "permissions_boundary_arn",
+        description="ARN of the managed policy set as the permissions boundary of the IAM user, or null when the user has no boundary. Cartography reads it from `GetAccountAuthorizationDetails`. When that call is denied (`AccessDenied`), the sync keeps the value that an earlier sync loaded.",
+    )
+    permissions_boundary_type: PropertyRef = PropertyRef(
+        "permissions_boundary_type",
+        description="Type of the permissions boundary of the IAM user. AWS sets it to `Policy` when a boundary exists.",
+    )
 
 
 @dataclass(frozen=True)
@@ -96,6 +108,9 @@ class AWSUserSchema(CartographyNodeSchema):
     label: str = "AWSUser"
     properties: AWSUserNodeProperties = AWSUserNodeProperties()
     sub_resource_relationship: AWSUserToAWSAccountRel = AWSUserToAWSAccountRel()
+    other_relationships: OtherRelationships = OtherRelationships(
+        [AWSPrincipalToPermissionsBoundaryRel()]
+    )
     extra_node_labels: ExtraNodeLabels = ExtraNodeLabels(
         [
             AWS_PRINCIPAL,
