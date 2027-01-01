@@ -43,6 +43,39 @@ def test_transform_cves_extracts_cvss():
     assert cve["impactScore"] == 2.7
 
 
+def test_transform_cves_reads_severity_from_cvss_v2_metric():
+    # Arrange
+    cve_id = "CVE-1999-0001"
+    data = {
+        "vulnerabilities": [
+            {
+                "cve": {
+                    "id": cve_id,
+                    "metrics": {
+                        "cvssMetricV2": [
+                            {
+                                "type": "Primary",
+                                "baseSeverity": "MEDIUM",
+                                "cvssData": {"version": "2.0", "baseScore": 5.0},
+                            },
+                        ],
+                    },
+                },
+            },
+        ],
+    }
+
+    # Act
+    cve = transform_cves(data, {cve_id})[cve_id]
+
+    # Assert
+    assert (cve["cvss_version"], cve["baseScore"], cve["baseSeverity"]) == (
+        "2.0",
+        5.0,
+        "MEDIUM",
+    )
+
+
 def test_transform_cves_parses_dates():
     cve_ids_in_graph = {"CVE-2023-41782"}
     result = transform_cves(_fresh_data(), cve_ids_in_graph)
