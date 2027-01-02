@@ -10,6 +10,7 @@ from typing import Any
 from typing import cast
 
 import backoff
+import requests
 from google.api_core.exceptions import GoogleAPICallError
 from google.api_core.exceptions import MethodNotImplemented
 from google.api_core.exceptions import NotFound
@@ -24,6 +25,7 @@ from cartography.intel.gcp.util import GCP_API_BACKOFF_MAX
 from cartography.intel.gcp.util import gcp_api_giveup_handler
 from cartography.intel.gcp.util import GCP_API_MAX_RETRIES
 from cartography.intel.gcp.util import proto_message_to_dict
+from cartography.util import DEFAULT_HTTP_TIMEOUT
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
@@ -362,7 +364,7 @@ def paginate_vertex_api(
     location: str,
     project_id: str,
     session: Any | None = None,
-) -> list[dict]:
+) -> list[dict] | None:
     """
     Handle paginated requests to Vertex AI regional endpoints.
 
@@ -373,10 +375,9 @@ def paginate_vertex_api(
     :param location: GCP location/region
     :param project_id: GCP project ID
     :param session: Optional authorized session used to execute requests
-    :return: List of all resources across all pages
+    :return: List of all resources across all pages, or None when a request
+        timed out, in which case the caller must not clean up this location's data
     """
-    import requests
-
     resources = []
     page_token = None
     request_headers = headers or {}
@@ -386,10 +387,29 @@ def paginate_vertex_api(
         if page_token:
             params["pageToken"] = page_token
 
-        if session is not None:
-            response = session.get(url, headers=request_headers, params=params)
-        else:
-            response = requests.get(url, headers=request_headers, params=params)
+        try:
+            if session is not None:
+                response = session.get(
+                    url,
+                    headers=request_headers,
+                    params=params,
+                    timeout=DEFAULT_HTTP_TIMEOUT,
+                )
+            else:
+                response = requests.get(
+                    url,
+                    headers=request_headers,
+                    params=params,
+                    timeout=DEFAULT_HTTP_TIMEOUT,
+                )
+        except requests.Timeout:
+            logger.error(
+                "Error getting Vertex AI %s in %s for project %s: request timed out.",
+                resource_type,
+                location,
+                project_id,
+            )
+            return None
 
         # Handle response with common error patterns
         data, should_continue = handle_vertex_api_response(
