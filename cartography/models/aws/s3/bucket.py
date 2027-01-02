@@ -61,7 +61,29 @@ class S3BucketToAWSAccountRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class S3BucketSchema(CartographyNodeSchema):
-    """Representation of an AWS S3 [Bucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Bucket.html)."""
+    """
+    Representation of an AWS S3 [Bucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Bucket.html).
+
+    Cartography records anonymous access to a bucket from two sources, and keeps
+    each source's result in its own properties so that the reason for the result
+    is traceable. `policy_anonymous_access` and `policy_anonymous_actions` hold the
+    result of the bucket policy. `acl_anonymous_access` and `acl_anonymous_actions`
+    hold the result of the bucket ACL. Both stay raw: they do not apply AWS
+    overrides such as disabled ACLs or Block Public Access. `anonymous_access` and
+    `anonymous_actions` hold the combined result, which the `aws_s3acl_analysis`
+    job computes as follows:
+
+    | `acl_anonymous_access` | `policy_anonymous_access` | `anonymous_access` |
+    |---|---|---|
+    | false | true | true |
+    | true | false | true |
+    | true | true | true |
+    | false | false | false |
+
+    A source that Cartography has not read yet has a null result. When one source
+    is null and the other is not true, `anonymous_access` is null, not false. The
+    combined result does not apply AWS overrides yet either.
+    """
 
     # Implementation note:
     # Base schema for AWSS3Bucket nodes with core properties.
@@ -90,24 +112,43 @@ class S3BucketSchema(CartographyNodeSchema):
 
 @dataclass(frozen=True)
 class S3BucketPolicyProperties(CartographyNodeProperties):
-    """Properties from bucket policy analysis."""
+    """Properties from bucket policy and ACL analysis."""
 
     id: PropertyRef = PropertyRef("Name", description="Same as `name`, as seen below")
     lastupdated: PropertyRef = PropertyRef("lastupdated", set_in_kwargs=True)
+    policy_anonymous_access: PropertyRef = PropertyRef(
+        "policy_anonymous_access",
+        description="True if the bucket policy allows anonymous access. The [policyuniverse](https://github.com/Netflix-Skunkworks/policyuniverse) library evaluates the policy. `anonymous_access` combines this value with `acl_anonymous_access`. When a policy read fails, this property and `policy_anonymous_actions` keep the result of the last successful read. Both are null until a policy read succeeds.",
+    )
+    policy_anonymous_actions: PropertyRef = PropertyRef(
+        "policy_anonymous_actions",
+        description="Sorted list of anonymous internet accessible actions that the bucket policy allows, as the policy spells them, for example `s3:Get*`. The [policyuniverse](https://github.com/Netflix-Skunkworks/policyuniverse#internet-accessible-policy) library evaluates the policy.",
+    )
+    acl_anonymous_access: PropertyRef = PropertyRef(
+        "acl_anonymous_access",
+        set_by_analysis=True,
+        description="True if the bucket ACL grants any permission to the `AllUsers` or `AuthenticatedUsers` group, false if Cartography read the ACL and it grants neither group a permission. `AuthenticatedUsers` means any signed request from any AWS account, so a grant to that group counts as anonymous access here. Null until an ACL read succeeds. When an ACL read fails, the analysis uses the ACL grants of the last successful read. This raw ACL result ignores overrides such as disabled ACLs and Block Public Access. Set by the `aws_s3acl_analysis` job.",
+    )
+    acl_anonymous_actions: PropertyRef = PropertyRef(
+        "acl_anonymous_actions",
+        set_by_analysis=True,
+        description="List of S3 actions that the public grants of the bucket ACL allow, for example `s3:ListBucket` for a `READ` grant. Empty when the ACL has no public grant, and null until an ACL read succeeds. Set by the `aws_s3acl_analysis` job.",
+    )
     anonymous_access: PropertyRef = PropertyRef(
         "anonymous_access",
         extra_index=True,
-        description="True if this bucket has a policy applied to it that allows anonymous access or if it is open to the internet.  These policy determinations are made by using the [policyuniverse](https://github.com/Netflix-Skunkworks/policyuniverse) library.",
+        set_by_analysis=True,
+        description="True if the bucket policy or the bucket ACL allows anonymous access: `acl_anonymous_access` OR `policy_anonymous_access`. False only when both are false. Null when one of them is null and neither is true. Set by the `aws_s3acl_analysis` job. See the table in the node description.",
     )
     anonymous_actions: PropertyRef = PropertyRef(
         "anonymous_actions",
-        description="List of anonymous internet accessible actions that may be run on the bucket.  This list is taken by running [policyuniverse](https://github.com/Netflix-Skunkworks/policyuniverse#internet-accessible-policy) on the policy that applies to the bucket.",
+        set_by_analysis=True,
+        description="List of anonymous internet accessible actions that may be run on the bucket: `policy_anonymous_actions` followed by the `acl_anonymous_actions` that the policy list does not already contain. Null when `anonymous_access` is null. Set by the `aws_s3acl_analysis` job.",
     )
 
 
 @dataclass(frozen=True)
 class S3BucketPolicySchema(CartographyNodeSchema):
-    """Representation of an AWS S3 [Bucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Bucket.html)."""
 
     # Implementation note:
     # Composite schema for S3 bucket policy-derived properties.
@@ -180,7 +221,6 @@ class S3BucketToKMSKeyByIdRel(CartographyRelSchema):
 
 @dataclass(frozen=True)
 class S3BucketEncryptionSchema(CartographyNodeSchema):
-    """Representation of an AWS S3 [Bucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Bucket.html)."""
 
     # Implementation note:
     # Composite schema for S3 bucket encryption properties.
@@ -215,7 +255,6 @@ class S3BucketVersioningProperties(CartographyNodeProperties):
 
 @dataclass(frozen=True)
 class S3BucketVersioningSchema(CartographyNodeSchema):
-    """Representation of an AWS S3 [Bucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Bucket.html)."""
 
     # Implementation note:
     # Composite schema for S3 bucket versioning properties.
@@ -253,7 +292,6 @@ class S3BucketPublicAccessBlockProperties(CartographyNodeProperties):
 
 @dataclass(frozen=True)
 class S3BucketPublicAccessBlockSchema(CartographyNodeSchema):
-    """Representation of an AWS S3 [Bucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Bucket.html)."""
 
     # Implementation note:
     # Composite schema for S3 bucket public access block properties.
@@ -281,7 +319,6 @@ class S3BucketOwnershipProperties(CartographyNodeProperties):
 
 @dataclass(frozen=True)
 class S3BucketOwnershipSchema(CartographyNodeSchema):
-    """Representation of an AWS S3 [Bucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Bucket.html)."""
 
     # Implementation note:
     # Composite schema for S3 bucket ownership properties.
@@ -311,7 +348,6 @@ class S3BucketLoggingProperties(CartographyNodeProperties):
 
 @dataclass(frozen=True)
 class S3BucketLoggingSchema(CartographyNodeSchema):
-    """Representation of an AWS S3 [Bucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Bucket.html)."""
 
     # Implementation note:
     # Composite schema for S3 bucket logging properties.

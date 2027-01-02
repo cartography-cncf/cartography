@@ -113,6 +113,24 @@ RETURN n, r, n2
 ### Which [S3](https://aws.amazon.com/s3/) buckets have a policy granting any level of anonymous access to the bucket?
 ```cypher
 MATCH (s:AWSS3Bucket)
+WHERE s.policy_anonymous_access = true
+RETURN s
+```
+[test it locally](http://localhost:7474/browser/?preselectAuthMethod=NO_AUTH&db=neo4j&connectURL=bolt://neo4j:neo4j@localhost:7474&cmd=edit&arg=MATCH%20%28s%3AAWSS3Bucket%29%0AWHERE%20s.policy_anonymous_access%20%3D%20true%0ARETURN%20s)
+
+### Which [S3](https://aws.amazon.com/s3/) buckets have an ACL granting access to the `AllUsers` or `AuthenticatedUsers` groups?
+```cypher
+MATCH (s:AWSS3Bucket)
+WHERE s.acl_anonymous_access = true
+RETURN s
+```
+[test it locally](http://localhost:7474/browser/?preselectAuthMethod=NO_AUTH&db=neo4j&connectURL=bolt://neo4j:neo4j@localhost:7474&cmd=edit&arg=MATCH%20%28s%3AAWSS3Bucket%29%0AWHERE%20s.acl_anonymous_access%20%3D%20true%0ARETURN%20s)
+
+`AuthenticatedUsers` covers any signed AWS request, from any AWS account, so a grant to that group is not unauthenticated access, but it is open to anyone with AWS credentials.
+
+### Which [S3](https://aws.amazon.com/s3/) buckets allow any level of anonymous access through their policy or their ACL?
+```cypher
+MATCH (s:AWSS3Bucket)
 WHERE s.anonymous_access = true
 RETURN s
 ```

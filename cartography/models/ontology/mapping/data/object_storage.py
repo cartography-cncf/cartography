@@ -32,9 +32,8 @@ aws_mapping = OntologyMapping(
                     special_handling="equal_boolean",
                     extra={"values": ["Enabled"]},
                 ),
-                OntologyFieldMapping(
-                    ontology_field="public", node_field="anonymous_access"
-                ),
+                # _ont_public combines the bucket policy and the bucket ACL, so the
+                # AWS_S3ACL_ANALYSIS job sets it, not a single bucket field.
             ],
         ),
     ],
