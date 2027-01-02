@@ -751,6 +751,9 @@ class Module(str, Enum):
     CROWDSTRIKE = "CrowdStrike"
     """CrowdStrike endpoint security"""
 
+    CURSOR = "Cursor"
+    """Cursor AI code editor"""
+
     DATABRICKS = "Databricks"
     """Databricks lakehouse platform"""
 
@@ -876,6 +879,7 @@ MODULE_TO_CARTOGRAPHY_INTEL = {
     Module.BIGFIX: "bigfix",
     Module.CLOUDFLARE: "cloudflare",
     Module.CROWDSTRIKE: "crowdstrike",
+    Module.CURSOR: "cursor",
     Module.DATABRICKS: "databricks",
     Module.DIGITALOCEAN: "digitalocean",
     Module.DUO: "duo",

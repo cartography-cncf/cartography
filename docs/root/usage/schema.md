@@ -41,6 +41,7 @@ Cartography metadata schema, which is attached here to keep it out of the orphan
 - [Circleci](../modules/circleci/schema.md)
 - [Cloudflare](../modules/cloudflare/schema.md)
 - [Crowdstrike](../modules/crowdstrike/schema.md)
+- [Cursor](../modules/cursor/schema.md)
 - [Cve](../modules/cve/schema.md)
 - [Cve Metadata](../modules/cve_metadata/schema.md)
 - [Databricks](../modules/databricks/schema.md)

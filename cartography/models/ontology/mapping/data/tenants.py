@@ -82,6 +82,8 @@ airbyte_mapping = OntologyMapping(
 
 # Anthropic: No field to map in AnthropicOrganization (minimal properties)
 
+# Cursor: No field to map in CursorTeam (minimal properties)
+
 # Opsgenie
 opsgenie_mapping = OntologyMapping(
     module_name="opsgenie",

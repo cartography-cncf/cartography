@@ -481,6 +481,8 @@ class Config:
     :param pylon_api_token: Pylon API token. Optional.
     :type pylon_base_url: string
     :param pylon_base_url: Pylon API base URL. Defaults to the region in the token prefix. Optional.
+    :type cursor_api_key: string
+    :param cursor_api_key: Cursor team API key. Optional.
     :type baseten_api_key: str
     :param baseten_api_key: Baseten API key used to read the Management API. Optional.
     :type baseten_skip_cleanup: bool
@@ -1067,6 +1069,7 @@ class Config:
         devin_enterprise_id: str | None = None,
         devin_api_url: str | None = None,
         bigfix_ca_bundle: str | None = None,
+        cursor_api_key: str | None = None,
     ):
         self.neo4j_uri = neo4j_uri
         self.neo4j_user = neo4j_user
@@ -1292,6 +1295,7 @@ class Config:
         self.fivetran_api_secret = fivetran_api_secret
         self.pylon_api_token = pylon_api_token
         self.pylon_base_url = pylon_base_url
+        self.cursor_api_key = cursor_api_key
         self.baseten_api_key = baseten_api_key
         self.baseten_skip_cleanup = baseten_skip_cleanup
         self.subimage_client_id = subimage_client_id

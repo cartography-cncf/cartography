@@ -84,6 +84,7 @@ PANEL_HEX = "Hex Options"
 PANEL_FIVETRAN = "Fivetran Options"
 PANEL_PYLON = "Pylon Options"
 PANEL_BASETEN = "Baseten Options"
+PANEL_CURSOR = "Cursor Options"
 PANEL_AIRBYTE = "Airbyte Options"
 PANEL_LANGSMITH = "LangSmith Options"
 PANEL_DATADOG = "Datadog Options"
@@ -176,6 +177,7 @@ MODULE_PANELS = {
     "fivetran": PANEL_FIVETRAN,
     "pylon": PANEL_PYLON,
     "baseten": PANEL_BASETEN,
+    "cursor": PANEL_CURSOR,
     "airbyte": PANEL_AIRBYTE,
     "langsmith": PANEL_LANGSMITH,
     "datadog": PANEL_DATADOG,
@@ -2283,6 +2285,18 @@ class CLI:
                     ),
                     rich_help_panel=PANEL_PYLON,
                     hidden=PANEL_PYLON not in visible_panels,
+                ),
+            ] = None,
+            # =================================================================
+            # Cursor Options
+            # =================================================================
+            cursor_api_key_env_var: Annotated[
+                str | None,
+                typer.Option(
+                    "--cursor-api-key-env-var",
+                    help="Environment variable name containing a Cursor team API key.",
+                    rich_help_panel=PANEL_CURSOR,
+                    hidden=PANEL_CURSOR not in visible_panels,
                 ),
             ] = None,
             # =================================================================
@@ -4446,6 +4460,15 @@ class CLI:
                 )
                 pylon_api_token = os.environ.get(pylon_api_token_env_var)
 
+            # Read Cursor API key
+            cursor_api_key = None
+            if cursor_api_key_env_var:
+                logger.debug(
+                    "Reading Cursor API key from environment variable %s",
+                    cursor_api_key_env_var,
+                )
+                cursor_api_key = os.environ.get(cursor_api_key_env_var)
+
             # Read Baseten API key
             baseten_api_key = None
             if baseten_api_key_env_var:
@@ -5064,6 +5087,7 @@ class CLI:
                 fivetran_api_secret=fivetran_api_secret,
                 pylon_api_token=pylon_api_token,
                 pylon_base_url=pylon_base_url,
+                cursor_api_key=cursor_api_key,
                 baseten_api_key=baseten_api_key,
                 baseten_skip_cleanup=baseten_skip_cleanup,
                 sentry_token=sentry_token,
