@@ -443,3 +443,76 @@ SERVICE_LAST_ACCESSED_DETAILS_LAST_PAGE = {
     ],
     "IsTruncated": False,
 }
+
+ROOT_TRUST_ACCOUNT_ID = "100000000001"
+ROOT_TRUSTED_ACCOUNT_ID = "100000000002"
+ROOT_TRUST_TARGET_ROLE_ARN = f"arn:aws:iam::{ROOT_TRUST_ACCOUNT_ID}:role/cross-account"
+ROOT_TRUST_SELF_ROLE_ARN = f"arn:aws:iam::{ROOT_TRUST_ACCOUNT_ID}:role/own-account"
+
+# Roles that trust an account's root principal. cross-account trusts the root of
+# ROOT_TRUSTED_ACCOUNT_ID; own-account trusts the root of its own account.
+LIST_ROLES_ROOT_TRUST = {
+    "Roles": [
+        {
+            "AssumeRolePolicyDocument": {
+                "Version": "2012-10-17",
+                "Statement": [
+                    {
+                        "Effect": "Allow",
+                        "Principal": {
+                            "AWS": f"arn:aws:iam::{ROOT_TRUSTED_ACCOUNT_ID}:root",
+                        },
+                        "Action": "sts:AssumeRole",
+                    },
+                ],
+            },
+            "MaxSessionDuration": 3600,
+            "RoleId": "AROA00000000000000020",
+            "CreateDate": datetime.datetime(2026, 1, 1, 0, 0, 1),
+            "RoleName": "cross-account",
+            "Path": "/",
+            "Arn": ROOT_TRUST_TARGET_ROLE_ARN,
+        },
+        {
+            "AssumeRolePolicyDocument": {
+                "Version": "2012-10-17",
+                "Statement": [
+                    {
+                        "Effect": "Allow",
+                        "Principal": {
+                            "AWS": f"arn:aws:iam::{ROOT_TRUST_ACCOUNT_ID}:root",
+                        },
+                        "Action": "sts:AssumeRole",
+                    },
+                ],
+            },
+            "MaxSessionDuration": 3600,
+            "RoleId": "AROA00000000000000021",
+            "CreateDate": datetime.datetime(2026, 1, 1, 0, 0, 1),
+            "RoleName": "own-account",
+            "Path": "/",
+            "Arn": ROOT_TRUST_SELF_ROLE_ARN,
+        },
+    ],
+}
+
+# Users in ROOT_TRUSTED_ACCOUNT_ID. Only the first has a policy allowing
+# sts:AssumeRole on cross-account.
+LIST_USERS_ROOT_TRUSTED = {
+    "Users": [
+        {
+            "UserName": "can-assume",
+            "CreateDate": datetime.datetime(2026, 1, 1, 0, 0, 1),
+            "UserId": "AIDA00000000000000020",
+            "Path": "/",
+            "Arn": f"arn:aws:iam::{ROOT_TRUSTED_ACCOUNT_ID}:user/can-assume",
+        },
+        {
+            "UserName": "cannot-assume",
+            "CreateDate": datetime.datetime(2026, 1, 1, 0, 0, 1),
+            "UserId": "AIDA00000000000000021",
+            "Path": "/",
+            "Arn": f"arn:aws:iam::{ROOT_TRUSTED_ACCOUNT_ID}:user/cannot-assume",
+        },
+    ],
+}
