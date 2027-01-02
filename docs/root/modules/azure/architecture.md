@@ -129,10 +129,38 @@ tenant, and the tags kept from a registry a sync couldn't read still link. The
 link follows the tag as the registry reports it at sync time, which can differ
 from the digest a running replica pulled before the tag moved.
 
+## Virtual machine exposure
+
+`AzureVirtualMachine.exposed_internet` is `true` when the internet has a path to
+a network interface of the virtual machine and the network security groups on
+that path let traffic through. A path is either a public IP address on the
+network interface or an internet-facing load balancer that routes to it.
+
+Cartography evaluates the inbound rules of the network interface's security
+group and the subnet's security group the way Azure does: the matching rule with
+the lowest priority number applies, and both groups must allow the same TCP or
+UDP port. For a load balancer, only the backend ports of its load balancing
+rules and inbound NAT rules count.
+
+When the graph can't settle whether traffic gets through, the virtual machine
+stays exposed:
+
+- A network interface with no security group at either level isn't filtered.
+  Azure blocks inbound traffic to a Standard SKU public IP address in that case,
+  but Cartography doesn't store the SKU.
+- A deny rule counts only if it covers every source, source port, and
+  destination.
+- A security group whose rules weren't synced is ignored.
+
+An allow rule counts only if its source is `*`, `Internet`, `0.0.0.0/0`, or
+`::/0`. Cartography evaluates IPv4 and IPv6 traffic separately. The analysis
+doesn't evaluate Azure Firewall rules or route tables.
+
 ## Load Balancer Exposure
 
 Analysis jobs connect internet-facing Azure load balancers to private virtual
-machines through `EXPOSE`. Azure Firewall protection is inferred through
+machines through `EXPOSE` when the virtual machine's network security groups
+allow the traffic. Azure Firewall protection is inferred through
 virtual network topology. This is an approximation and does not validate the
 effective route path or evaluate firewall rules.
 
