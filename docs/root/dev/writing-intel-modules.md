@@ -388,13 +388,13 @@ ECR (and other container registries) store different types of artifacts that sha
 | `image` | `Image` | Standard container image |
 | `attestation` | `ImageAttestation` | SLSA/Sigstore attestation |
 | `manifest_list` | `ImageManifestList` | Multi-arch manifest list |
-| `artifact` | none | Another OCI artifact, such as a Helm chart (Azure Container Registry) |
+| `artifact` | none | Another OCI artifact, such as a Helm chart (Amazon ECR and Azure Container Registry) |
 
 Without conditional labels, we cannot accurately map these to distinct ontology
 types. An `AWSECRImage` node with `type: "attestation"` should be labeled as
 `ImageAttestation` in the ontology, not just generic `Image`. Production ECR
-values are `image`, `attestation`, and `manifest_list`. Exact matching is
-case-sensitive, so uppercase variants do not match.
+values are `image`, `attestation`, `manifest_list`, and `artifact`. Exact matching
+is case-sensitive, so uppercase variants do not match.
 
 **How it works:**
 - Labels with empty `conditions` are applied unconditionally in the ingestion query's `SET` clause

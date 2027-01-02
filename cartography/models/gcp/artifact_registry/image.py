@@ -310,7 +310,7 @@ class GCPArtifactRegistryImageSchema(CartographyNodeSchema):
 
 @dataclass(frozen=True)
 class GCPArtifactRegistryImageManifestChildSchema(CartographyNodeSchema):
-    """A single-platform image referenced by an Artifact Registry manifest list."""
+    """A single-platform image, or a BuildKit attestation, referenced by an Artifact Registry manifest list. The manifest list links to both through `CONTAINS_IMAGE`."""
 
     label: str = "GCPArtifactRegistryImage"
     properties: GCPArtifactRegistryImageManifestChildNodeProperties = (

@@ -16,6 +16,9 @@ from cartography.helpers import batch
 from cartography.intel.gcp.artifact_registry.util import (
     ARTIFACT_REGISTRY_LOAD_BATCH_SIZE,
 )
+from cartography.intel.gcp.artifact_registry.util import (
+    is_buildkit_attestation_platform,
+)
 from cartography.intel.gcp.artifact_registry.util import load_matchlinks_with_progress
 from cartography.intel.gcp.artifact_registry.util import (
     load_nodes_without_relationships,
@@ -241,7 +244,11 @@ def transform_manifests(
         transformed.append(
             {
                 "digest": digest,
-                "type": "image",
+                "type": (
+                    "attestation"
+                    if is_buildkit_attestation_platform(platform)
+                    else "image"
+                ),
                 "architecture": platform.get("architecture"),
                 "os": platform.get("os"),
                 "os_version": platform.get("os.version") or platform.get("osVersion"),

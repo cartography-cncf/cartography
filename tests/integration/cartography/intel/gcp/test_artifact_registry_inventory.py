@@ -20,6 +20,7 @@ DIGEST_1 = "sha256:" + "1" * 64
 DIGEST_2 = "sha256:" + "2" * 64
 AMD64 = "sha256:" + "a" * 64
 ARM64 = "sha256:" + "b" * 64
+ATTESTATION = "sha256:" + "c" * 64
 SINGLE_IMAGE = "application/vnd.oci.image.manifest.v1+json"
 IMAGE_INDEX = "application/vnd.oci.image.index.v1+json"
 
@@ -49,7 +50,8 @@ def _image_index(
             {
                 "digest": platform_digest,
                 "architecture": architecture,
-                "os": "linux",
+                # BuildKit reports both fields as unknown for an attestation.
+                "os": "unknown" if architecture == "unknown" else "linux",
                 "variant": variant,
                 "mediaType": SINGLE_IMAGE,
             }
@@ -306,6 +308,38 @@ def test_changed_platform_images_are_written_again(
 
     # Assert
     assert _platform_images(neo4j_session, PROJECT_ID) == expected_platform_images
+
+
+def test_platform_image_reported_as_attestation_is_relabeled(
+    neo4j_session, monkeypatch
+):
+    # Arrange
+    _create_project(neo4j_session, PROJECT_ID)
+    for update_tag, architecture in ((1, "arm64"), (2, "unknown")):
+        listing = [
+            _image_index(
+                PROJECT_ID,
+                REPO_ID,
+                DIGEST_1,
+                ["v1"],
+                [(AMD64, "amd64", None), (ATTESTATION, architecture, None)],
+            ),
+        ]
+
+        # Act
+        _sync(neo4j_session, monkeypatch, PROJECT_ID, REPO_ID, listing, update_tag)
+
+    # Assert
+    labels = neo4j_session.run(
+        "MATCH (n:GCPArtifactRegistryImage {digest: $digest}) RETURN labels(n)",
+        digest=ATTESTATION,
+    ).single(strict=True)[0]
+    assert "ImageAttestation" in labels
+    # The attestation keeps its link, or the orphan cleanup would delete it.
+    assert _platform_images(neo4j_session, PROJECT_ID) == {
+        (DIGEST_1, AMD64, "amd64", None, True),
+        (DIGEST_1, ATTESTATION, "unknown", None, False),
+    }
 
 
 @pytest.mark.parametrize(

@@ -30,6 +30,9 @@ from cartography.intel.gcp.artifact_registry.manifest import parse_docker_image_
 from cartography.intel.gcp.artifact_registry.util import (
     ARTIFACT_REGISTRY_LOAD_BATCH_SIZE,
 )
+from cartography.intel.gcp.artifact_registry.util import (
+    is_buildkit_attestation_platform,
+)
 from cartography.intel.gcp.artifact_registry.util import load_matchlinks_with_progress
 from cartography.intel.gcp.artifact_registry.util import (
     load_nodes_without_relationships,
@@ -109,7 +112,6 @@ ALL_MANIFEST_ACCEPT = ", ".join(
 )
 
 ATTESTATION_MEDIA_TYPE_FRAGMENTS = {"attestation", "in-toto"}
-BUILDKIT_ATTESTATION_PLATFORM = "unknown"
 SLSA_PROVENANCE_PREDICATE_PREFIX = "https://slsa.dev/provenance/"
 SPDX_MEDIA_TYPE_FRAGMENTS = {"spdx+json", "spdx.json"}
 GITHUB_URL_PREFIXES = (
@@ -330,16 +332,6 @@ async def _fetch_attestation_provenance(
     return {}
 
 
-def _is_buildkit_attestation_manifest(image_manifest: dict[str, Any]) -> bool:
-    # BuildKit gives attestation manifests an unknown/unknown platform so runtimes
-    # never pull them. The dockerImages API reports each index entry's platform
-    # but not its annotations, so the platform is the available marker.
-    return (
-        image_manifest.get("architecture") == BUILDKIT_ATTESTATION_PLATFORM
-        and image_manifest.get("os") == BUILDKIT_ATTESTATION_PLATFORM
-    )
-
-
 def _embedded_attestation_digests(
     docker_artifacts_raw: list[dict[str, Any]],
 ) -> set[str]:
@@ -348,7 +340,7 @@ def _embedded_attestation_digests(
         for artifact in docker_artifacts_raw
         for image_manifest in artifact.get("imageManifests") or []
         if image_manifest.get("digest")
-        and _is_buildkit_attestation_manifest(image_manifest)
+        and is_buildkit_attestation_platform(image_manifest)
     }
 
 
@@ -358,7 +350,7 @@ def _platform_image_digests(docker_artifacts_raw: list[dict[str, Any]]) -> set[s
         for artifact in docker_artifacts_raw
         for image_manifest in artifact.get("imageManifests") or []
         if image_manifest.get("digest")
-        and not _is_buildkit_attestation_manifest(image_manifest)
+        and not is_buildkit_attestation_platform(image_manifest)
     }
 
 
@@ -375,7 +367,7 @@ def _embedded_attestation_refs(
             image_manifest["digest"]
             for image_manifest in image_manifests
             if image_manifest.get("digest")
-            and _is_buildkit_attestation_manifest(image_manifest)
+            and is_buildkit_attestation_platform(image_manifest)
         ]
         if not attestation_digests:
             continue
@@ -383,7 +375,7 @@ def _embedded_attestation_refs(
             image_manifest["digest"]
             for image_manifest in image_manifests
             if image_manifest.get("digest")
-            and not _is_buildkit_attestation_manifest(image_manifest)
+            and not is_buildkit_attestation_platform(image_manifest)
         }
         if platform_digests and platform_digests <= skip_subject_digests:
             continue
