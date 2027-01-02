@@ -3,35 +3,37 @@
 Note: you might want to add `LIMIT 30` at the end of these queries to make sure they RETURN
 quickly in case you have a large graph.
 
+The AWS IAM queries below follow only the `POLICY` relationship from a principal to its policies. A principal also links to an `AWSPolicy` through `HAS_PERMISSIONS_BOUNDARY` when the policy is its permissions boundary. A boundary caps the permissions of a principal and grants none, so don't use an untyped hop such as `(:AWSPolicy)--(:AWSPrincipal)`, which also matches boundary policies.
+
 ### Which AWS IAM roles have admin permissions in my accounts?
 ```cypher
-MATCH (stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(a:AWSAccount)
+MATCH (stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(a:AWSAccount)
 WHERE stmt.effect = "Allow"
 AND any(x IN stmt.action WHERE x = '*')
 RETURN *
 ```
-[test it locally](http://localhost:7474/browser/?preselectAuthMethod=NO_AUTH&db=neo4j&connectURL=bolt://neo4j:neo4j@localhost:7474&cmd=edit&arg=MATCH%20%28stmt%3AAWSPolicyStatement%29--%28pol%3AAWSPolicy%29--%28principal%3AAWSPrincipal%29--%28a%3AAWSAccount%29%0AWHERE%20stmt.effect%20%3D%20%22Allow%22%0AAND%20any%28x%20IN%20stmt.action%20WHERE%20x%20%3D%20%27%2A%27%29%0ARETURN%20%2A)
+[test it locally](http://localhost:7474/browser/?preselectAuthMethod=NO_AUTH&db=neo4j&connectURL=bolt://neo4j:neo4j@localhost:7474&cmd=edit&arg=MATCH%20%28stmt%3AAWSPolicyStatement%29--%28pol%3AAWSPolicy%29%3C-%5B%3APOLICY%5D-%28principal%3AAWSPrincipal%29--%28a%3AAWSAccount%29%0AWHERE%20stmt.effect%20%3D%20%22Allow%22%0AAND%20any%28x%20IN%20stmt.action%20WHERE%20x%20%3D%20%27%2A%27%29%0ARETURN%20%2A)
 
 ### Which AWS IAM roles in my environment have the ability to delete policies?
 ```cypher
-MATCH (stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(acc:AWSAccount)
+MATCH (stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(acc:AWSAccount)
 WHERE stmt.effect = "Allow"
 AND any(x IN stmt.action WHERE x="iam:DeletePolicy" )
 RETURN *
 ```
-[test it locally](http://localhost:7474/browser/?preselectAuthMethod=NO_AUTH&db=neo4j&connectURL=bolt://neo4j:neo4j@localhost:7474&cmd=edit&arg=MATCH%20%28stmt%3AAWSPolicyStatement%29--%28pol%3AAWSPolicy%29--%28principal%3AAWSPrincipal%29--%28acc%3AAWSAccount%29%0AWHERE%20stmt.effect%20%3D%20%22Allow%22%0AAND%20any%28x%20IN%20stmt.action%20WHERE%20x%3D%22iam%3ADeletePolicy%22%20%29%0ARETURN%20%2A)
+[test it locally](http://localhost:7474/browser/?preselectAuthMethod=NO_AUTH&db=neo4j&connectURL=bolt://neo4j:neo4j@localhost:7474&cmd=edit&arg=MATCH%20%28stmt%3AAWSPolicyStatement%29--%28pol%3AAWSPolicy%29%3C-%5B%3APOLICY%5D-%28principal%3AAWSPrincipal%29--%28acc%3AAWSAccount%29%0AWHERE%20stmt.effect%20%3D%20%22Allow%22%0AAND%20any%28x%20IN%20stmt.action%20WHERE%20x%3D%22iam%3ADeletePolicy%22%20%29%0ARETURN%20%2A)
 
 Note: can replace "`iam:DeletePolicy`" to search for other IAM actions.
 
 
 ### Which AWS IAM roles in my environment have an action that contains the word "create"?
 ```cypher
-MATCH (stmt:AWSPolicyStatement)--(pol:AWSPolicy)--(principal:AWSPrincipal)--(acc:AWSAccount)
+MATCH (stmt:AWSPolicyStatement)--(pol:AWSPolicy)<-[:POLICY]-(principal:AWSPrincipal)--(acc:AWSAccount)
 WHERE stmt.effect = "Allow"
 AND any(x IN stmt.action WHERE toLower(x) contains "create")
 RETURN *
 ```
-[test it locally](http://localhost:7474/browser/?preselectAuthMethod=NO_AUTH&db=neo4j&connectURL=bolt://neo4j:neo4j@localhost:7474&cmd=edit&arg=MATCH%20%28stmt%3AAWSPolicyStatement%29--%28pol%3AAWSPolicy%29--%28principal%3AAWSPrincipal%29--%28acc%3AAWSAccount%29%0AWHERE%20stmt.effect%20%3D%20%22Allow%22%0AAND%20any%28x%20IN%20stmt.action%20WHERE%20toLower%28x%29%20contains%20%22create%22%29%0ARETURN%20%2A)
+[test it locally](http://localhost:7474/browser/?preselectAuthMethod=NO_AUTH&db=neo4j&connectURL=bolt://neo4j:neo4j@localhost:7474&cmd=edit&arg=MATCH%20%28stmt%3AAWSPolicyStatement%29--%28pol%3AAWSPolicy%29%3C-%5B%3APOLICY%5D-%28principal%3AAWSPrincipal%29--%28acc%3AAWSAccount%29%0AWHERE%20stmt.effect%20%3D%20%22Allow%22%0AAND%20any%28x%20IN%20stmt.action%20WHERE%20toLower%28x%29%20contains%20%22create%22%29%0ARETURN%20%2A)
 
 ### What [RDS](https://aws.amazon.com/rds/) instances are installed in my [AWS](https://aws.amazon.com/) accounts?
 ```cypher
