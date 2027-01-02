@@ -1,7 +1,7 @@
 GET_NVD_API_DATA = {
-    "resultsPerPage": 3,
+    "resultsPerPage": 4,
     "startIndex": 0,
-    "totalResults": 3,
+    "totalResults": 4,
     "format": "NVD_CVE",
     "version": "2.0",
     "timestamp": "2024-01-10T19:30:07.520",
@@ -129,6 +129,46 @@ GET_NVD_API_DATA = {
                     },
                 ],
                 "metrics": {},
+                "weaknesses": [],
+                "references": [],
+            },
+        },
+        {
+            # Trimmed from https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=CVE-1999-0001
+            "cve": {
+                "id": "CVE-1999-0001",
+                "sourceIdentifier": "cve@mitre.org",
+                "published": "1999-12-30T05:00:00.000",
+                "lastModified": "2026-06-16T21:47:13.977",
+                "vulnStatus": "Modified",
+                "descriptions": [
+                    {
+                        "lang": "en",
+                        "value": "ip_input.c in BSD-derived TCP/IP implementations allows a denial of service.",
+                    },
+                ],
+                "metrics": {
+                    "cvssMetricV2": [
+                        {
+                            "source": "nvd@nist.gov",
+                            "type": "Primary",
+                            "cvssData": {
+                                "version": "2.0",
+                                "vectorString": "AV:N/AC:L/Au:N/C:N/I:N/A:P",
+                                "baseScore": 5.0,
+                                "accessVector": "NETWORK",
+                                "accessComplexity": "LOW",
+                                "authentication": "NONE",
+                                "confidentialityImpact": "NONE",
+                                "integrityImpact": "NONE",
+                                "availabilityImpact": "PARTIAL",
+                            },
+                            "baseSeverity": "MEDIUM",
+                            "exploitabilityScore": 10.0,
+                            "impactScore": 2.9,
+                        },
+                    ],
+                },
                 "weaknesses": [],
                 "references": [],
             },
