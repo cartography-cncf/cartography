@@ -1,0 +1,6 @@
+# Wiz
+
+```{toctree}
+config
+schema
+```
