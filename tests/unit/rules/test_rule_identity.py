@@ -31,6 +31,12 @@ def test_rule_ids_do_not_use_compliance_prefixes():
         assert not rule.id.startswith(("cis_", "nist_ai_")), rule.id
 
 
+def test_previous_rule_ids_point_to_exactly_one_rule():
+    previous_ids = [old for rule in RULES.values() for old in rule.previous_ids]
+    assert len(previous_ids) == len(set(previous_ids))
+    assert RULES.keys().isdisjoint(previous_ids)
+
+
 def test_rule_names_do_not_use_compliance_control_prefixes():
     for rule in RULES.values():
         assert not COMPLIANCE_NAME_PREFIX.match(rule.name), rule.name

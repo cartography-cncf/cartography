@@ -70,6 +70,28 @@ jobs:
       - name: Run unit tests
         run: make test_unit
 
+  rule-versions:
+    # Only a pull request's merge commit has the base branch as its first parent.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13"
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+      - name: Install the project
+        run: uv sync --frozen --dev
+      - name: Check that changed rules have a new version
+        run: uv run --frozen python -m tests.check_rule_versions HEAD^1
+
   # The integration suite is bound by Neo4j, not Python, so it is split across jobs, each
   # with its own Neo4j, rather than across processes on one runner. Whole test files move
   # between shards (see tests/sharding.py), balanced by tests/shard_durations.json.

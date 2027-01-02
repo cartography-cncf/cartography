@@ -1132,6 +1132,8 @@ class Rule:
     """References or links to external resources related to the Rule."""
     frameworks: tuple[Framework, ...] = ()
     """Compliance framework requirement/control mappings for this rule."""
+    previous_ids: tuple[str, ...] = ()
+    """IDs that this Rule had before it was renamed. Consumers that store findings or settings by Rule ID use them to carry that data over. Keep every entry: a consumer can upgrade across several renames at once. List an ID only when the Rule kept its Facts and their identity fields, not when it was split or merged."""
 
     @property
     def modules(self) -> set[Module]:
