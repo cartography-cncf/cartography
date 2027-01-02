@@ -816,3 +816,97 @@ def test_map_permissions(neo4j_session):
     assert results
     for result in results:
         assert result["rel_count"] == 1
+
+
+def _assume_role_pairs(neo4j_session) -> set[tuple[str, str]]:
+    rows = neo4j_session.run(
+        """
+        MATCH (src:AWSPrincipal)-[:STS_ASSUMEROLE_ALLOW]->(dst:AWSRole)
+        RETURN src.arn AS src, dst.arn AS dst
+        """
+    )
+    return {(record["src"], record["dst"]) for record in rows}
+
+
+def test_stale_trust_does_not_refresh_assume_role_allow(neo4j_session):
+    role_0 = "arn:aws:iam::000000000000:role/example-role-0"
+    role_1 = "arn:aws:iam::000000000000:role/example-role-1"
+    policy_id = f"{role_0}/inline_policy/assume-role-1"
+
+    # Arrange: role-1 trusts role-0, and role-0 may call sts:AssumeRole on it.
+    _create_base_account(neo4j_session)
+    cartography.intel.aws.iam.sync_role_assumptions(
+        neo4j_session,
+        tests.data.aws.iam.LIST_ROLES,
+        TEST_ACCOUNT_ID,
+        1,
+    )
+    load(
+        neo4j_session,
+        AWSInlinePolicySchema(),
+        [
+            {
+                "id": policy_id,
+                "arn": None,
+                "name": "assume-role-1",
+                "type": "inline",
+                "principal_arns": [role_0],
+            }
+        ],
+        lastupdated=1,
+        AWS_ID=TEST_ACCOUNT_ID,
+    )
+    cartography.intel.aws.iam.load_policy_statements(
+        neo4j_session,
+        _transform_policy_statements(
+            [
+                {
+                    "Effect": "Allow",
+                    "Action": "sts:AssumeRole",
+                    "Resource": role_1,
+                }
+            ],
+            policy_id,
+        ),
+        1,
+    )
+
+    # Act
+    cartography.intel.aws.iam.sync_assumerole_relationships(
+        neo4j_session,
+        TEST_ACCOUNT_ID,
+        1,
+        {"UPDATE_TAG": 1, "AWS_ID": TEST_ACCOUNT_ID},
+    )
+
+    # Assert
+    assert (role_0, role_1) in _assume_role_pairs(neo4j_session)
+
+    # Act: the trust still carries update tag 1, which is what a revoked trust
+    # looks like before cleanup_iam() deletes it. Derivation must ignore it.
+    cartography.intel.aws.iam.sync_assumerole_relationships(
+        neo4j_session,
+        TEST_ACCOUNT_ID,
+        2,
+        {"UPDATE_TAG": 2, "AWS_ID": TEST_ACCOUNT_ID},
+    )
+
+    # Assert
+    assert (role_0, role_1) not in _assume_role_pairs(neo4j_session)
+
+    # Act: a trust rewritten during this sync still produces the derived edge.
+    cartography.intel.aws.iam.sync_role_assumptions(
+        neo4j_session,
+        tests.data.aws.iam.LIST_ROLES,
+        TEST_ACCOUNT_ID,
+        3,
+    )
+    cartography.intel.aws.iam.sync_assumerole_relationships(
+        neo4j_session,
+        TEST_ACCOUNT_ID,
+        3,
+        {"UPDATE_TAG": 3, "AWS_ID": TEST_ACCOUNT_ID},
+    )
+
+    # Assert
+    assert (role_0, role_1) in _assume_role_pairs(neo4j_session)
