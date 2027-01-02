@@ -48,3 +48,36 @@ def get_ghcr_enriched_attestations(
         query,
         org_url=org_url,
     )
+
+
+@timeit
+def get_ghcr_attestations_for_digests(
+    neo4j_session: neo4j.Session,
+    org_url: str,
+    digests: list[str],
+) -> list[dict[str, Any]]:
+    """
+    Return the stored attestations of the given image digests, in the shape
+    GitHubContainerImageAttestationSchema loads.
+
+    :param neo4j_session: The neo4j session object.
+    :param org_url: The GitHub organization URL that scopes the attestations.
+    :param digests: The image digests whose attestations to return.
+    :return: One dict per attestation node.
+    """
+    query = """
+    MATCH (:GitHubOrganization {id: $org_url})-[:RESOURCE]->(att:GitHubContainerImageAttestation)
+    WHERE att.attests_digest IN $digests
+    RETURN att.id AS id, att.bundle_id AS bundle_id,
+           att.predicate_type AS predicate_type,
+           att.attests_digest AS attests_digest,
+           att.source_uri AS source_uri,
+           att.source_revision AS source_revision,
+           att.source_file AS source_file
+    """
+    return neo4j_session.execute_read(
+        read_list_of_dicts_tx,
+        query,
+        org_url=org_url,
+        digests=digests,
+    )

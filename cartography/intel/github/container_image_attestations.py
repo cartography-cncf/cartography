@@ -20,8 +20,10 @@ from urllib.parse import quote
 from urllib.parse import urlsplit
 
 import neo4j
+import requests
 
 from cartography.client.core.tx import load
+from cartography.client.github.container_images import get_ghcr_attestations_for_digests
 from cartography.client.github.container_images import get_ghcr_enriched_attestations
 from cartography.graph.job import GraphJob
 from cartography.intel.github.util import fetch_all_rest_api_pages
@@ -33,9 +35,13 @@ from cartography.models.github.container_image_attestations import (
 from cartography.models.github.container_images import (
     GitHubContainerImageProvenanceSchema,
 )
+from cartography.util import DEFAULT_HTTP_TIMEOUT
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
+
+# Bundles are a few KB; the cap guards against a corrupt length header.
+_BUNDLE_MAX_BYTES = 16 * 1024 * 1024
 
 
 def _digests_from_manifests(raw_manifests: list[dict[str, Any]]) -> list[str]:
@@ -65,6 +71,82 @@ def _decode_dsse_payload(envelope: dict[str, Any]) -> dict[str, Any] | None:
         logger.debug("Failed to JSON-decode DSSE payload: %s", exc)
         return None
     return result if isinstance(result, dict) else None
+
+
+def _snappy_decompress(data: bytes) -> bytes:
+    """Decode raw Snappy: https://github.com/google/snappy/blob/main/format_description.txt"""
+    length = 0
+    pos = 0
+    for shift in range(0, 35, 7):
+        if pos >= len(data):
+            raise ValueError("Snappy data ends inside its length header")
+        byte = data[pos]
+        pos += 1
+        length |= (byte & 0x7F) << shift
+        if byte < 0x80:
+            break
+    else:
+        raise ValueError("Snappy length header is longer than 5 bytes")
+    if length > _BUNDLE_MAX_BYTES:
+        raise ValueError("Snappy output would exceed the bundle size cap")
+
+    out = bytearray()
+    while pos < len(data):
+        tag = data[pos]
+        pos += 1
+        kind = tag & 0x03
+        if kind == 0:
+            extra = max((tag >> 2) - 59, 0)
+        else:
+            extra = (0, 1, 2, 4)[kind]
+        if pos + extra > len(data):
+            raise ValueError("Snappy data ends inside an element")
+        value = int.from_bytes(data[pos : pos + extra], "little")
+        pos += extra
+
+        if kind == 0:
+            size = (value if extra else tag >> 2) + 1
+            if pos + size > len(data):
+                raise ValueError("Snappy data ends inside a literal")
+            out += data[pos : pos + size]
+            pos += size
+        else:
+            if kind == 1:
+                size = 4 + ((tag >> 2) & 0x07)
+                offset = ((tag >> 5) << 8) | value
+            else:
+                size = (tag >> 2) + 1
+                offset = value
+            if not 0 < offset <= len(out):
+                raise ValueError("Snappy copy points outside the output")
+            start = len(out) - offset
+            if size <= offset:
+                out += out[start : start + size]
+            else:
+                # The copy overlaps its own output, so repeat the pattern.
+                out += (out[start:] * (size // offset + 1))[:size]
+        if len(out) > length:
+            raise ValueError("Snappy output is longer than its header says")
+
+    if len(out) != length:
+        raise ValueError("Snappy output is shorter than its header says")
+    return bytes(out)
+
+
+def _fetch_bundle(bundle_url: str) -> dict[str, Any] | None:
+    """The URL is pre-signed, so send no GitHub token and never log it."""
+    try:
+        response = requests.get(bundle_url, timeout=DEFAULT_HTTP_TIMEOUT)
+        response.raise_for_status()
+        bundle = json.loads(_snappy_decompress(response.content))
+    except (requests.RequestException, ValueError, RecursionError) as exc:
+        logger.warning(
+            "Skipping a GitHub attestation whose bundle could not be fetched "
+            "or decoded: %s",
+            type(exc).__name__,
+        )
+        return None
+    return bundle if isinstance(bundle, dict) else None
 
 
 def _normalize_source_uri(uri: str | None) -> str | None:
@@ -167,12 +249,16 @@ def get_attestations_for_digest(
     """
     base_url = rest_api_base_url(api_url)
     endpoint = _attestations_endpoint(organization, digest)
-    return fetch_all_rest_api_pages(
+    attestations = fetch_all_rest_api_pages(
         token,
         base_url,
         endpoint,
         result_key="attestations",
     )
+    for attestation in attestations:
+        if not attestation.get("bundle") and attestation.get("bundle_url"):
+            attestation["bundle"] = _fetch_bundle(attestation["bundle_url"])
+    return attestations
 
 
 def transform_attestations(
@@ -185,27 +271,20 @@ def transform_attestations(
     digest also populates the provenance enrichment row used by
     ``GitHubContainerImageProvenanceSchema``.
 
-    The GitHub Attestations API increasingly returns ``bundle: null`` with a
-    short-lived signed ``bundle_url`` pointing at the actual sigstore bundle
-    (snappy-compressed ``.json.sn``). Following that URL is a follow-up; for
-    now we skip attestations without an inline bundle so we do not pollute
-    the graph with rows that have no extractable provenance.
+    An attestation without a bundle, inline or fetched from ``bundle_url``, is
+    skipped so the graph holds no row without extractable provenance.
     """
     attestation_rows: list[dict[str, Any]] = []
     provenance_by_digest: dict[str, dict[str, Any]] = {}
-    skipped_lazy = 0
 
     for digest, attestations in attestations_by_digest.items():
         for idx, attestation in enumerate(attestations):
             bundle = attestation.get("bundle")
             if not bundle:
-                # bundle_url is lazy-served (snappy-compressed sigstore bundle).
-                # Until we add bundle_url support, skip rather than create an
-                # empty row.
-                if attestation.get("bundle_url"):
-                    skipped_lazy += 1
                 continue
             envelope = bundle.get("dsseEnvelope") or {}
+            if not isinstance(envelope, dict):
+                continue
             statement = _decode_dsse_payload(envelope) or {}
             predicate_type = statement.get("predicateType") or attestation.get(
                 "predicate_type",
@@ -238,14 +317,6 @@ def transform_attestations(
                     "parent_image_uri": None,
                     "parent_image_digest": None,
                 }
-
-    if skipped_lazy:
-        logger.warning(
-            "Skipped %d GitHub attestation(s) served via bundle_url; inline "
-            "bundle ingestion only — bundle_url follow-up needed for full "
-            "provenance coverage.",
-            skipped_lazy,
-        )
 
     # A row without a source would null the source an image label already set.
     return attestation_rows, [
@@ -332,6 +403,7 @@ def sync_container_image_attestations(
 
     attestations_by_digest: dict[str, list[dict[str, Any]]] = {}
     observed_and_skipped: set[str] = set()
+    failed_digests: list[str] = []
     for digest in digests:
         if digest in skip:
             observed_and_skipped.add(digest)
@@ -344,6 +416,8 @@ def sync_container_image_attestations(
         )
         if attestations:
             attestations_by_digest[digest] = attestations
+        if any(not att.get("bundle") and att.get("bundle_url") for att in attestations):
+            failed_digests.append(digest)
 
     attestation_rows, provenance_rows = transform_attestations(
         organization,
@@ -371,6 +445,29 @@ def sync_container_image_attestations(
         org_url,
         update_tag,
     )
+
+    if failed_digests:
+        # Reload the stored attestations that a failed bundle download hid, so
+        # cleanup spares them without skipping the rest of the organization.
+        logger.warning(
+            "Keeping stored GHCR attestations for %d digests in %s: "
+            "a bundle download failed.",
+            len(failed_digests),
+            organization,
+        )
+        loaded_ids = {row["id"] for row in attestation_rows}
+        load_attestations(
+            neo4j_session,
+            [
+                row
+                for row in get_ghcr_attestations_for_digests(
+                    neo4j_session, org_url, failed_digests
+                )
+                if row["id"] not in loaded_ids
+            ],
+            org_url,
+            update_tag,
+        )
 
     cleanup_params = dict(common_job_parameters)
     cleanup_params["org_url"] = org_url
