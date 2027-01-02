@@ -1,6 +1,5 @@
 import json
 import logging
-import re
 from typing import Any
 from typing import Dict
 from typing import List
@@ -13,6 +12,12 @@ from cartography.graph.job import GraphJob
 from cartography.helpers import batch
 from cartography.intel.aws.util.botocore_config import create_boto3_client
 from cartography.intel.container_arch import normalize_architecture
+from cartography.intel.registry_manifest import ATTESTATION
+from cartography.intel.registry_manifest import classify_index_entry
+from cartography.intel.registry_manifest import classify_manifest
+from cartography.intel.registry_manifest import IMAGE
+from cartography.intel.registry_manifest import MANIFEST_LIST_MEDIA_TYPES
+from cartography.intel.registry_manifest import REFERENCE_TYPE_ANNOTATION
 from cartography.models.aws.ecr.image import ECRImageBaseSchema
 from cartography.models.aws.ecr.image import ECRImageSchema
 from cartography.models.aws.ecr.repository import ECRRepositorySchema
@@ -23,28 +28,6 @@ from cartography.util import to_asynchronous
 from cartography.util import to_synchronous
 
 logger = logging.getLogger(__name__)
-
-# Manifest list media types
-MANIFEST_LIST_MEDIA_TYPES = {
-    "application/vnd.docker.distribution.manifest.list.v2+json",
-    "application/vnd.oci.image.index.v1+json",
-}
-
-IMAGE_CONFIG_MEDIA_TYPES = {
-    "application/vnd.docker.container.image.v1+json",
-    "application/vnd.oci.image.config.v1+json",
-}
-ATTESTATION_MEDIA_TYPE_FRAGMENTS = (
-    "attestation",
-    "cosign",
-    "in-toto",
-    "notary",
-    "sigstore",
-)
-# Cosign can store a signature or attestation as an ordinary image whose tag names
-# the digest it is for, so its media types don't set it apart.
-COSIGN_TAG = re.compile(r"sha256-([0-9a-f]{64})\.(?:sig|att)")
-
 
 REPO_BATCH_SIZE = 100
 # API maximums for describe_images maxResults and batch_get_image imageIds.
@@ -65,21 +48,6 @@ def get_ecr_repositories(
     for page in paginator.paginate():
         ecr_repositories.extend(page["repositories"])
     return ecr_repositories
-
-
-def _type_from_artifact_media_type(artifact_media_type: str | None) -> str:
-    """
-    Tell an image from the other artifacts a repository can hold, such as a
-    signature, a Helm chart, or a BuildKit cache. ECR reports no artifact media
-    type for some older images, so a manifest without one counts as an image.
-    """
-    if not artifact_media_type or artifact_media_type in IMAGE_CONFIG_MEDIA_TYPES:
-        return "image"
-    if any(
-        fragment in artifact_media_type for fragment in ATTESTATION_MEDIA_TYPE_FRAGMENTS
-    ):
-        return "attestation"
-    return "artifact"
 
 
 def _parse_manifest_list(
@@ -108,22 +76,14 @@ def _parse_manifest_list(
         architecture = platform_info.get("architecture")
         os_name = platform_info.get("os")
 
-        # Determine if this is an attestation
         annotations = manifest_ref.get("annotations", {})
-        is_attestation = (
-            architecture == "unknown" and os_name == "unknown"
-        ) or annotations.get("vnd.docker.reference.type") == "attestation-manifest"
+        kind = classify_index_entry(manifest_ref)
+        is_attestation = kind.type == ATTESTATION
 
         all_images.append(
             {
                 "digest": digest,
-                "type": (
-                    "attestation"
-                    if is_attestation
-                    else _type_from_artifact_media_type(
-                        manifest_ref.get("artifactType")
-                    )
-                ),
+                "type": kind.type,
                 "architecture": (
                     normalize_architecture(architecture)
                     if architecture is not None
@@ -132,15 +92,11 @@ def _parse_manifest_list(
                 "os": os_name,
                 "variant": platform_info.get("variant"),
                 "attestation_type": (
-                    annotations.get("vnd.docker.reference.type")
+                    annotations.get(REFERENCE_TYPE_ANNOTATION)
                     if is_attestation
                     else None
                 ),
-                "attests_digest": (
-                    annotations.get("vnd.docker.reference.digest")
-                    if is_attestation
-                    else None
-                ),
+                "attests_digest": kind.attests_digest,
                 "media_type": manifest_ref.get("mediaType"),
                 "artifact_media_type": manifest_ref.get("artifactType"),
             }
@@ -159,12 +115,15 @@ def _add_artifact_details(
     if detail is None:
         return image
     image_type = image["type"]
-    if image_type == "image":
-        image_type = _type_from_artifact_media_type(detail.get("artifactMediaType"))
-    if image_type == "image":
+    if image_type == IMAGE:
+        image_type = classify_manifest(
+            artifact_type=detail.get("artifactMediaType"),
+            subject_digest=detail.get("subjectManifestDigest"),
+        ).type
+    if image_type == IMAGE:
         return image
     attests_digest = image.get("attests_digest")
-    if image_type == "attestation" and not attests_digest:
+    if image_type == ATTESTATION and not attests_digest:
         attests_digest = detail.get("subjectManifestDigest")
     return {
         **image,
@@ -313,13 +272,13 @@ def load_ecr_repositories(
 def _single_manifest_record(img: Dict[str, Any]) -> Dict[str, Any]:
     """The AWSECRImage record of a manifest that no manifest list describes."""
     artifact_media_type = img.get("artifactMediaType")
-    image_type = _type_from_artifact_media_type(artifact_media_type)
-    attests_digest = None
-    if cosign_tag := COSIGN_TAG.fullmatch(img.get("imageTag") or ""):
-        image_type = "attestation"
-        attests_digest = f"sha256:{cosign_tag.group(1)}"
-    elif image_type == "attestation":
-        attests_digest = img.get("subjectManifestDigest")
+    kind = classify_manifest(
+        artifact_type=artifact_media_type,
+        subject_digest=img.get("subjectManifestDigest"),
+        tags=[img["imageTag"]] if img.get("imageTag") else [],
+    )
+    image_type = kind.type
+    attests_digest = kind.attests_digest
     record = {
         "imageDigest": img["imageDigest"],
         "type": image_type,
@@ -327,7 +286,7 @@ def _single_manifest_record(img: Dict[str, Any]) -> Dict[str, Any]:
         "os": None,
         "variant": None,
     }
-    if image_type != "image":
+    if image_type != IMAGE:
         record["attests_digest"] = attests_digest
         record["media_type"] = img.get("imageManifestMediaType")
         record["artifact_media_type"] = artifact_media_type

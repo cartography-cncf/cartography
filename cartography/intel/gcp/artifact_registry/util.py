@@ -44,25 +44,8 @@ ARTIFACT_REGISTRY_LIST_TIMEOUT = 60.0
 # Without a page size the list methods return about 30 items a page, so listing
 # a large registry is mostly round trips. 1,000 is the most the API allows.
 ARTIFACT_REGISTRY_LIST_PAGE_SIZE = 1000
-MANIFEST_LIST_MEDIA_TYPES = {
-    "application/vnd.docker.distribution.manifest.list.v2+json",
-    "application/vnd.oci.image.index.v1+json",
-}
-
-BUILDKIT_ATTESTATION_PLATFORM = "unknown"
-
 ItemT = TypeVar("ItemT")
 ResultT = TypeVar("ResultT")
-
-
-def is_buildkit_attestation_platform(platform: dict[str, Any]) -> bool:
-    # BuildKit gives attestation manifests an unknown/unknown platform so runtimes
-    # never pull them. The dockerImages API reports each index entry's platform
-    # but not its annotations, so the platform is the available marker.
-    return (
-        platform.get("architecture") == BUILDKIT_ATTESTATION_PLATFORM
-        and platform.get("os") == BUILDKIT_ATTESTATION_PLATFORM
-    )
 
 
 def _load_with_progress(

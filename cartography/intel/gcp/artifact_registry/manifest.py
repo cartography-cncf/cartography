@@ -16,14 +16,12 @@ from cartography.helpers import batch
 from cartography.intel.gcp.artifact_registry.util import (
     ARTIFACT_REGISTRY_LOAD_BATCH_SIZE,
 )
-from cartography.intel.gcp.artifact_registry.util import (
-    is_buildkit_attestation_platform,
-)
 from cartography.intel.gcp.artifact_registry.util import load_matchlinks_with_progress
 from cartography.intel.gcp.artifact_registry.util import (
     load_nodes_without_relationships,
 )
-from cartography.intel.gcp.artifact_registry.util import MANIFEST_LIST_MEDIA_TYPES
+from cartography.intel.registry_manifest import classify_index_entry
+from cartography.intel.registry_manifest import MANIFEST_LIST_MEDIA_TYPES
 from cartography.models.gcp.artifact_registry.image import (
     GCPArtifactRegistryImageContainsImageMatchLink,
 )
@@ -244,11 +242,7 @@ def transform_manifests(
         transformed.append(
             {
                 "digest": digest,
-                "type": (
-                    "attestation"
-                    if is_buildkit_attestation_platform(platform)
-                    else "image"
-                ),
+                "type": classify_index_entry({**entry, "platform": platform}).type,
                 "architecture": platform.get("architecture"),
                 "os": platform.get("os"),
                 "os_version": platform.get("os.version") or platform.get("osVersion"),

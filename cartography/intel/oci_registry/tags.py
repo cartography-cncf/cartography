@@ -1,5 +1,4 @@
 import logging
-import re
 from typing import Any
 
 import neo4j
@@ -7,14 +6,11 @@ import neo4j
 from cartography.client.core.tx import load
 from cartography.graph.job import GraphJob
 from cartography.intel.oci_registry.client import OCIRegistryClient
+from cartography.intel.registry_manifest import COSIGN_TAG
 from cartography.models.oci_registry.tag import OCIRegistryImageTagSchema
 from cartography.util import timeit
 
 logger = logging.getLogger(__name__)
-
-# Cosign stores signatures, attestations, and SBOMs under tags named after the
-# image digest. They are not images, and resolving each one costs a request.
-_COSIGN_TAG = re.compile(r"^sha256-[0-9a-f]{64}\.(sig|att|sbom)$")
 
 
 @timeit
@@ -23,7 +19,9 @@ def get(client: OCIRegistryClient, repository: str) -> list[dict[str, Any]]:
     tags: list[dict[str, Any]] = []
     for page in client.list_tags(repository):
         for name in page:
-            if _COSIGN_TAG.match(name):
+            # Cosign tags name signatures, attestations, and SBOMs, not images,
+            # and resolving each one costs a request.
+            if COSIGN_TAG.fullmatch(name):
                 continue
             digest = client.get_manifest_digest(repository, name)
             if digest:

@@ -891,3 +891,52 @@ def test_attestation_and_label_source(
         "digest",
         "BUILT_FROM",
     ) == {(digest, parent_digest)}
+
+
+def test_cosign_signature_is_an_attestation_without_layers(neo4j_session):
+    # Arrange: Cosign stores a signature as an image whose layer holds the
+    # signed payload.
+    neo4j_session.run("MATCH (n) DETACH DELETE n").consume()
+    _create_test_org(neo4j_session)
+    signature_digest = "sha256:" + "e" * 64
+    signature = {
+        **GET_CONTAINER_IMAGES_RESPONSE[0],
+        "_digest": signature_digest,
+        "layers": [
+            {
+                "mediaType": "application/vnd.dev.cosign.simplesigning.v1+json",
+                "digest": "sha256:" + "f" * 64,
+                "size": 250,
+            },
+        ],
+    }
+
+    # Act
+    load_container_images(
+        neo4j_session,
+        transform_container_images([signature]),
+        TEST_ORG_ID,
+        TEST_GITLAB_URL,
+        TEST_UPDATE_TAG,
+    )
+
+    # Assert
+    assert (
+        neo4j_session.run(
+            """
+        MATCH (img:GitLabContainerImage {digest: $digest})
+        RETURN img.type AS type, img:Image AS image,
+               img:ImageAttestation AS attestation,
+               img.layer_diff_ids AS layer_diff_ids
+        """,
+            digest=signature_digest,
+        ).data()
+        == [
+            {
+                "type": "attestation",
+                "image": False,
+                "attestation": True,
+                "layer_diff_ids": None,
+            },
+        ]
+    )

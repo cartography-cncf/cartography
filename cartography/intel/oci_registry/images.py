@@ -10,8 +10,12 @@ from cartography.intel.container_image_layers import build_next_layer_rows
 from cartography.intel.container_image_layers import ContainerImageLayerGraphShape
 from cartography.intel.container_image_layers import get_complete_layer_digests
 from cartography.intel.container_image_layers import refresh_layer_closures
-from cartography.intel.oci_registry.client import MANIFEST_LIST_MEDIA_TYPES
 from cartography.intel.oci_registry.client import OCIRegistryClient
+from cartography.intel.registry_manifest import ATTESTATION
+from cartography.intel.registry_manifest import classify_index_entry
+from cartography.intel.registry_manifest import classify_manifest_document
+from cartography.intel.registry_manifest import IMAGE
+from cartography.intel.registry_manifest import MANIFEST_LIST_MEDIA_TYPES
 from cartography.intel.supply_chain import image_config_label_provenance
 from cartography.intel.supply_chain import LABEL_PROVENANCE_VERSION
 from cartography.models.oci_registry.image import OCIRegistryImageSchema
@@ -37,17 +41,6 @@ OCI_REGISTRY_LAYER_GRAPH = ContainerImageLayerGraphShape(
     has_next=True,
 )
 
-_IMAGE_CONFIG_MEDIA_TYPES = frozenset(
-    [
-        "application/vnd.oci.image.config.v1+json",
-        "application/vnd.docker.container.image.v1+json",
-    ],
-)
-_LAYER_MEDIA_TYPE_PREFIXES = (
-    "application/vnd.oci.image.layer.",
-    "application/vnd.docker.image.rootfs.",
-)
-
 
 def _is_manifest_list(manifest: dict[str, Any]) -> bool:
     return not manifest.get("artifactType") and (
@@ -57,18 +50,7 @@ def _is_manifest_list(manifest: dict[str, Any]) -> bool:
 
 
 def _is_container_image(manifest: dict[str, Any]) -> bool:
-    """
-    Tell a runnable image from another artifact stored in the registry, such as a
-    Helm chart, a cosign signature, or an in-toto attestation. Those reuse the
-    image manifest format, so only the config and layer media types set them apart.
-    """
-    if manifest.get("artifactType"):
-        return False
-    config_media_type = (manifest.get("config") or {}).get("mediaType")
-    return config_media_type in _IMAGE_CONFIG_MEDIA_TYPES and all(
-        str(layer.get("mediaType", "")).startswith(_LAYER_MEDIA_TYPE_PREFIXES)
-        for layer in manifest.get("layers") or []
-    )
+    return classify_manifest_document(manifest).type == IMAGE
 
 
 def _layer_diff_ids(manifest: dict[str, Any]) -> list[str] | None:
@@ -93,12 +75,7 @@ def _layer_diff_ids(manifest: dict[str, Any]) -> list[str] | None:
 
 
 def _is_attestation(descriptor: dict[str, Any]) -> bool:
-    annotations = descriptor.get("annotations") or {}
-    platform = descriptor.get("platform") or {}
-    return (
-        annotations.get("vnd.docker.reference.type") == "attestation-manifest"
-        or platform.get("os") == "unknown"
-    )
+    return classify_index_entry(descriptor).type == ATTESTATION
 
 
 @timeit
